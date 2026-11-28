@@ -8248,6 +8248,10 @@ kbd {
   padding: 3px 12px;
   border-bottom: 1px solid var(--border);
   font-size: 12.5px;
+}
+
+/* Saisir pour glisser : la poignée seulement (un clic sur la ligne la choisit). */
+.rebase-grip {
   cursor: grab;
 }
 
@@ -8271,6 +8275,10 @@ kbd {
 
 .rebase-action {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
   width: 140px;
   padding: 2px 8px;
   border: 1px solid var(--border);
@@ -8284,16 +8292,31 @@ kbd {
 }
 
 .rebase-action.act-reword {
-  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--border));
 }
 
 .rebase-action.act-squash,
 .rebase-action.act-fixup {
-  border-color: color-mix(in srgb, var(--merged) 50%, var(--border));
+  border-color: color-mix(in srgb, var(--merged) 70%, var(--border));
 }
 
 .rebase-action.act-drop {
-  border-color: color-mix(in srgb, var(--del) 50%, var(--border));
+  border-color: color-mix(in srgb, var(--del) 70%, var(--border));
+}
+
+.rebase-action .ico {
+  color: var(--faint);
+}
+
+/* Commit réuni : la cible, sous le sujet. */
+.rebase-into {
+  display: block;
+  font-size: 11px;
+}
+
+/* L'aide des touches passe à la ligne plutôt que d'être coupée. */
+.rebase-hint {
+  white-space: normal;
 }
 
 .rebase-main {
@@ -8309,7 +8332,7 @@ kbd {
 }
 
 .rebase-row.act-drop .rebase-subject {
-  color: var(--faint);
+  color: var(--muted);
   text-decoration: line-through;
 }
 
