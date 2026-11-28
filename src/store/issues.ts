@@ -10,7 +10,7 @@ import { closeCenterViews } from "./range";
 /** Une liste est relue au plus toutes les deux minutes (le bouton passe outre). */
 const STALE_MS = 120_000;
 
-export type IssueFilter = "all" | "mine";
+export type IssueFilter = "all" | "mine" | "mentioned";
 
 interface ListEntry {
   list: IssueSummary[] | null;
@@ -45,7 +45,8 @@ export const useIssues = create<IssuesState>((set, get) => ({
     inflight.add(key);
     set((s) => ({ lists: { ...s.lists, [key]: { list: cur?.list ?? null, loading: true, error: null, at: Date.now() } } }));
     try {
-      const list = await api.listIssues(ctx.kind, ctx.url, ctx.account, ctx.repo, filter === "mine" ? accountLogin(ctx.account) : null);
+      const login = accountLogin(ctx.account);
+      const list = await api.listIssues(ctx.kind, ctx.url, ctx.account, ctx.repo, filter === "mine" ? login : null, filter === "mentioned" ? login : null);
       set((s) => ({ lists: { ...s.lists, [key]: { list, loading: false, error: null, at: Date.now() } } }));
     } catch (e) {
       set((s) => ({ lists: { ...s.lists, [key]: { list: cur?.list ?? null, loading: false, error: errorCode(e), at: Date.now() } } }));

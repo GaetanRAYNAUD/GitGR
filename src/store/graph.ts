@@ -10,6 +10,10 @@ import type { Commit, CommitDetails, FileChange, FileDiff, RefsInfo } from "../l
 
 /** Taille d'une page d'historique. */
 export const PAGE_SIZE = 1000;
+
+/** Au rechargement de l'historique, pages relues au plus pour retrouver une sélection faite
+ *  plus loin que la première (au-delà, elle est perdue). */
+const KEEP_PAGES = 10;
 /** Pseudo-SHA de la ligne « modifications en cours ». */
 export const WIP = "WIP";
 /** Nombre de détails de commit gardés en cache. */
@@ -129,8 +133,25 @@ export const useGraph = create<GraphStore>((set, get) => {
       generation[path] = gen;
       patch(path, { refs, loading: true, error: undefined, pageError: undefined });
       try {
-        const commits = await api.repoLog(path, 0, PAGE_SIZE);
+        let commits = await api.repoLog(path, 0, PAGE_SIZE);
         if (generation[path] !== gen) return;
+        let last = commits.length;
+        // Sélection (simple ou multiple) faite au-delà de la première page : les pages déjà
+        // chargées avant le rechargement sont relues pour la retrouver.
+        const before = get().graphs[path];
+        const wanted = [...(before?.picked ?? []), ...(before?.selected && before.selected !== WIP ? [before.selected] : [])];
+        const loadedBefore = Math.min(before?.commits.length ?? 0, KEEP_PAGES * PAGE_SIZE);
+        const missing = () => {
+          const have = new Set(commits.map((c) => c.sha));
+          return wanted.some((s) => !have.has(s) && before?.commits.some((c) => c.sha === s));
+        };
+        while (last === PAGE_SIZE && commits.length < loadedBefore && missing()) {
+          const page = await api.repoLog(path, commits.length, PAGE_SIZE);
+          if (generation[path] !== gen) return;
+          const seen = new Set(commits.map((c) => c.sha));
+          commits = [...commits, ...page.filter((c) => !seen.has(c.sha))];
+          last = page.length;
+        }
         const selected = get().graphs[path]?.selected ?? null;
         // Un stash sélectionné n'est pas dans l'historique (ses lignes sont ajoutées à l'affichage) :
         // gardé tant qu'il est dans la pile.
@@ -142,7 +163,7 @@ export const useGraph = create<GraphStore>((set, get) => {
           picked: picked.length > 1 ? picked : [],
           commits,
           loading: false,
-          done: commits.length < PAGE_SIZE,
+          done: last < PAGE_SIZE,
           fingerprint: fp,
           selected: keep ? selected : null,
         });

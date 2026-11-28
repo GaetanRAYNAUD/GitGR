@@ -378,13 +378,14 @@ export interface Api {
   /** Crée la PR / MR, ou renvoie celle qui existe déjà pour ces branches (`existing`). */
   createPull(kind: ProviderKind, url: string, account: string | null, request: NewPull): Promise<Pull>;
   /** Issues ouvertes (`assignee` : seulement celles de ce login). */
-  listIssues(kind: ProviderKind, url: string, account: string | null, repo: string, assignee: string | null): Promise<IssueSummary[]>;
+  listIssues(kind: ProviderKind, url: string, account: string | null, repo: string, assignee: string | null, mentioned?: string | null): Promise<IssueSummary[]>;
   issueDetail(kind: ProviderKind, url: string, account: string | null, repo: string, number: number): Promise<IssueDetail>;
   issueAction(kind: ProviderKind, url: string, account: string | null, repo: string, number: number, action: IssueAction): Promise<void>;
   /** Nom de branche proposé pour une issue (`12-titre-court`, préfixe éventuel). */
   issueBranchName(number: number, title: string, prefix: string): Promise<string>;
   /** Dernières exécutions de CI du dépôt (`branch` : seulement celle-là). */
-  ciRuns(kind: ProviderKind, url: string, account: string | null, repo: string, branch: string | null): Promise<CiRun[]>;
+  /** `sha` : seulement les exécutions de ce commit. */
+  ciRuns(kind: ProviderKind, url: string, account: string | null, repo: string, branch: string | null, sha?: string): Promise<CiRun[]>;
   /** Relance les jobs en échec d'une exécution. */
   ciRetry(kind: ProviderKind, url: string, account: string | null, repo: string, id: number): Promise<void>;
   /** Commits de la release d'un tag (depuis le tag précédent). */
@@ -476,7 +477,7 @@ const mockReleases: (NewRelease & { kind: ProviderKind })[] = [];
 /** Issues du backend simulé (modifiées par les actions). */
 const mockIssues: IssueDetail[] = [
   { number: 12, title: "Le graphe saute au rechargement", state: "open", author: { id: 8, login: "max", name: "Max", avatar: null }, assignees: [{ id: 7, login: "camille", name: "Camille", avatar: null }], labels: [{ name: "bug", color: "d73a4a", description: null }], comments: 1, url: "https://gitlab.exemple.fr/demo/gitgr/-/issues/12", updated: 1764300000, body: "Après un **fetch**, la sélection revient en haut.", created: 1764200000, milestone: "v0.4", commentsList: [{ id: "1", author: { id: 8, login: "max", name: "Max", avatar: null }, body: "Vu sous Windows.", at: 1764250000 }] },
-  { number: 9, title: "Thème sombre : contraste des étiquettes", state: "open", author: { id: 7, login: "camille", name: "Camille", avatar: null }, assignees: [], labels: [], comments: 0, url: "https://gitlab.exemple.fr/demo/gitgr/-/issues/9", updated: 1764100000, body: "", created: 1764000000, milestone: null, commentsList: [] },
+  { number: 9, title: "Thème sombre : contraste des étiquettes", state: "open", author: { id: 7, login: "camille", name: "Camille", avatar: null }, assignees: [], labels: [], comments: 0, url: "https://gitlab.exemple.fr/demo/gitgr/-/issues/9", updated: 1764100000, body: "Vu avec @camille : les étiquettes claires sont illisibles.", created: 1764000000, milestone: null, commentsList: [] },
 ];
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -637,11 +638,11 @@ const tauriApi: Api = {
   pullDraft: (path, source, target, kind) => invoke("pull_draft", { path, source, target, kind }),
   remoteDefaultBranch: (kind, url, repo, account) => invoke("remote_default_branch", { kind, url, repo, account }),
   createPull: (kind, url, account, request) => invoke("create_pull", { kind, url, account, request }),
-  listIssues: (kind, url, account, repo, assignee) => invoke("list_issues", { kind, url, account, repo, assignee }),
+  listIssues: (kind, url, account, repo, assignee, mentioned) => invoke("list_issues", { kind, url, account, repo, assignee, mentioned: mentioned ?? null }),
   issueDetail: (kind, url, account, repo, number) => invoke("issue_detail", { kind, url, account, repo, number }),
   issueAction: (kind, url, account, repo, number, action) => invoke("issue_action", { kind, url, account, repo, number, action }),
   issueBranchName: (number, title, prefix) => invoke("issue_branch_name", { number, title, prefix }),
-  ciRuns: (kind, url, account, repo, branch) => invoke("ci_runs", { kind, url, account, repo, branch }),
+  ciRuns: (kind, url, account, repo, branch, sha) => invoke("ci_runs", { kind, url, account, repo, branch, sha: sha ?? null }),
   ciRetry: (kind, url, account, repo, id) => invoke("ci_retry", { kind, url, account, repo, id }),
   releaseDraft: (path, tag) => invoke("release_draft", { path, tag }),
   createRelease: (kind, url, account, request) => invoke("create_release", { kind, url, account, request }),
@@ -1486,7 +1487,14 @@ const mockApi: Api = {
     await mockDelay();
     const h = mockHistory(path);
     if (!h.refs.refs.some((r) => r.kind === "tag" && r.short === tag)) throw "tag_not_found";
-    return { previous: "v0.7.0", commits: h.commits.slice(0, 6).map((c) => ({ sha: c.sha, subject: c.subject })) };
+    return {
+      previous: "v0.7.0",
+      commits: h.commits.slice(0, 6).map((c) => ({ sha: c.sha, subject: c.subject })),
+      pulls: [
+        { number: 14, title: "Graphe virtualisé", mark: "!" },
+        { number: 12, title: "Profils par dépôt", mark: "!" },
+      ],
+    };
   },
   async createRelease(kind, _url, account, request) {
     await mockDelay();
@@ -1495,7 +1503,7 @@ const mockApi: Api = {
     const url = kind === "github" ? `https://github.com/${request.repo}/releases/tag/${request.tag}` : `https://gitlab.com/${request.repo}/-/releases/${request.tag}`;
     return { url, warnings: kind === "gitlab" && request.draft ? ["release_draft_unsupported"] : [] };
   },
-  async ciRuns(_kind, _url, account, _repo, branch) {
+  async ciRuns(_kind, _url, account, _repo, branch, sha) {
     await mockDelay();
     if (!account) throw "account_missing";
     const now = Math.floor(Date.now() / 1000);
@@ -1504,15 +1512,27 @@ const mockApi: Api = {
       { id: 300, name: "CI", title: "feat(graph): rendu canvas virtualisé", state: "failure", branch: "feature/graph-rendering", sha: "238d75b0000000000000000000000000000000bb", event: "pull_request", url: "https://ci.exemple/300", created: now - 3600, updated: now - 3500 },
       { id: 299, name: "Nuit", title: null, state: "success", branch: "main", sha: "0e79b4f0000000000000000000000000000000cc", event: "schedule", url: "https://ci.exemple/299", created: now - 86400, updated: now - 86000 },
     ];
+    if (sha) {
+      // Le commit le plus récent de l'historique simulé : deux workflows (un en échec).
+      const head = mockHistory("C:/Users/demo/Projects/GitGR").commits[0]?.sha;
+      return sha === head
+        ? [
+            { id: 310, name: "CI", title: null, state: "success", branch: "main", sha, event: "push", url: "https://ci.exemple/310", created: now - 600, updated: now - 300 },
+            { id: 311, name: "E2E", title: null, state: "failure", branch: "main", sha, event: "push", url: "https://ci.exemple/311", created: now - 600, updated: now - 200 },
+          ]
+        : [];
+    }
     return branch ? all.filter((r) => r.branch === branch) : all;
   },
   async ciRetry() {
     await mockDelay();
   },
-  async listIssues(_kind, _url, account, _repo, assignee) {
+  async listIssues(_kind, _url, account, _repo, assignee, mentioned) {
     await mockDelay();
     if (!account) throw "account_missing";
-    return mockIssues.filter((i) => i.state === "open" && (!assignee || i.assignees.some((a) => a.login === assignee)));
+    return mockIssues.filter(
+      (i) => i.state === "open" && (!assignee || i.assignees.some((a) => a.login === assignee)) && (!mentioned || `${i.title}\n${i.body}`.includes(`@${mentioned}`)),
+    );
   },
   async issueDetail(_kind, _url, _account, _repo, number) {
     await mockDelay();

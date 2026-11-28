@@ -39,6 +39,36 @@ describe("graphe : chargement", () => {
     expect(repo().selected).toBe(kept);
   });
 
+  it("au rechargement, relit les pages suivantes pour garder une sélection faite au-delà de la première", async () => {
+    await g().refresh(REPO_A);
+    await g().loadMore(REPO_A);
+    const far = history().commits.slice(PAGE_SIZE + 5, PAGE_SIZE + 7).map((c) => c.sha);
+    g().select(REPO_A, far[0]);
+    g().togglePick(REPO_A, far[1]);
+    expect(repo().picked).toHaveLength(2);
+    const refs = history().refs;
+    vi.spyOn(api, "repoRefs").mockResolvedValueOnce({ ...refs, head: history().commits[1].sha });
+    const log = vi.spyOn(api, "repoLog");
+    await g().refresh(REPO_A);
+    expect(log).toHaveBeenCalledWith(REPO_A, PAGE_SIZE, PAGE_SIZE);
+    expect(repo().commits).toHaveLength(MOCK_COMMIT_COUNT);
+    expect(repo().done).toBe(true);
+    expect(repo().selected).toBe(far[1]);
+    expect([...repo().picked].sort()).toEqual([...far].sort());
+  });
+
+  it("au rechargement, une sélection dans la première page ne relit pas les suivantes", async () => {
+    await g().refresh(REPO_A);
+    await g().loadMore(REPO_A);
+    g().select(REPO_A, history().commits[2].sha);
+    const refs = history().refs;
+    vi.spyOn(api, "repoRefs").mockResolvedValueOnce({ ...refs, head: history().commits[1].sha });
+    const log = vi.spyOn(api, "repoLog");
+    await g().refresh(REPO_A);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(repo().commits).toHaveLength(PAGE_SIZE);
+  });
+
   it("charge la page suivante, sans doublon, jusqu'à la fin", async () => {
     await g().refresh(REPO_A);
     await g().loadMore(REPO_A);

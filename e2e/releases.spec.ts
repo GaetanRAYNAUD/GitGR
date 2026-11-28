@@ -38,6 +38,8 @@ test("release d'un tag : notes tirées des commits, créée sur GitLab avec le c
   await expect(d).toContainText("Sur GitLab, demo/gitgr");
   const notes = d.getByLabel("Notes (Markdown)");
   await expect(notes).toHaveValue(/### Corrections\n\n- correctif local pas encore poussé/);
+  // Merge requests fusionnées depuis le tag précédent, en tête, avec leur numéro GitLab.
+  await expect(notes).toHaveValue(/^### Merge requests fusionnées\n\n- Graphe virtualisé \(!14\)\n- Profils par dépôt \(!12\)\n/);
   // GitLab : ni brouillon ni pré-version.
   await expect(d.getByLabel("Brouillon (publiée plus tard)")).toHaveCount(0);
   await d.getByLabel("Pousser d’abord le tag v0.8.0 sur origin").uncheck();

@@ -54,3 +54,42 @@ test("issues : section de la barre latérale, vue d'une issue, commenter, fermer
   await expect(view.locator(".pull-state")).toHaveText("Fermée");
   await expect(view.getByRole("button", { name: "Rouvrir l’issue" })).toBeVisible();
 });
+
+test("issues : filtre par étiquette, parmi celles des issues lues", async ({ page }) => {
+  await seed(page);
+  const sidebar = page.getByRole("navigation", { name: "Branches et tags" });
+  const filters = sidebar.getByRole("group", { name: "Filtre des issues" });
+  await expect(sidebar.getByRole("treeitem", { name: /^#9/ })).toBeVisible();
+  await filters.getByRole("button", { name: "Étiquette" }).click();
+  await page.getByRole("menu").getByRole("menuitemradio", { name: "bug" }).or(page.getByRole("menu").getByRole("menuitem", { name: "bug" })).click();
+  await expect(filters.getByRole("button", { name: "Étiquette : bug" })).toHaveAttribute("class", /on/);
+  await expect(sidebar.getByRole("treeitem", { name: /^#9/ })).toHaveCount(0);
+  await expect(sidebar.getByRole("treeitem", { name: /^#12/ })).toBeVisible();
+  // Retour à toutes.
+  await filters.getByRole("button", { name: "Étiquette : bug" }).click();
+  await page.getByRole("menu").getByText("Toutes les étiquettes").click();
+  await expect(sidebar.getByRole("treeitem", { name: /^#9/ })).toBeVisible();
+});
+
+test("issues : où je suis mentionné", async ({ page }) => {
+  await seed(page);
+  const sidebar = page.getByRole("navigation", { name: "Branches et tags" });
+  const mentioned = sidebar.getByRole("group", { name: "Filtre des issues" }).getByRole("button", { name: "Mentionné" });
+  await expect(mentioned).toHaveAttribute("title", /GitLab : mention cherchée dans le titre et la description/);
+  await mentioned.click();
+  await expect(sidebar.getByRole("treeitem", { name: /^#9/ })).toBeVisible();
+  await expect(sidebar.getByRole("treeitem", { name: /^#12/ })).toHaveCount(0);
+});
+
+test("issues : filtre par jalon", async ({ page }) => {
+  await seed(page);
+  const sidebar = page.getByRole("navigation", { name: "Branches et tags" });
+  const filters = sidebar.getByRole("group", { name: "Filtre des issues" });
+  await filters.getByRole("button", { name: "Jalon" }).click();
+  await page.getByRole("menu").getByText("v0.4", { exact: true }).click();
+  await expect(sidebar.getByRole("treeitem", { name: /^#9/ })).toHaveCount(0);
+  await expect(sidebar.getByRole("treeitem", { name: /^#12/ })).toBeVisible();
+  // Jalon et « Mentionné » ensemble : rien, et la liste le dit.
+  await filters.getByRole("button", { name: "Mentionné" }).click();
+  await expect(sidebar.getByText("Aucune issue ne correspond à ces filtres.")).toBeVisible();
+});

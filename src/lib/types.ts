@@ -394,12 +394,13 @@ export interface IssueSummary {
   comments: number;
   url: string;
   updated: number;
+  /** Titre du jalon. */
+  milestone: string | null;
 }
 
 export interface IssueDetail extends IssueSummary {
   body: string;
   created: number;
-  milestone: string | null;
   commentsList: { id: string; author: Person | null; body: string; at: number }[];
 }
 
@@ -443,6 +444,8 @@ export interface RebaseStep {
 export interface ReleaseDraft {
   previous: string | null;
   commits: { sha: string; subject: string }[];
+  /** PR / MR fusionnées dans la plage (lues dans les commits de merge) ; `mark` : `#` ou `!`. */
+  pulls: { number: number; title: string; mark: string }[];
 }
 
 export interface NewRelease {

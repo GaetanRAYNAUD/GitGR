@@ -564,6 +564,8 @@
     "discardBody": "Le nom et les notes saisis seront perdus.",
     "discard": "Abandonner",
     "notes": {
+      "pullRequests": "Pull requests fusionnées",
+      "mergeRequests": "Merge requests fusionnées",
       "feat": "Nouveautés",
       "fix": "Corrections",
       "other": "Autres changements",
@@ -639,6 +641,9 @@
     }
   },
   "ci": {
+    "commitTitle": "CI",
+    "commitLabel": "Exécutions de CI de ce commit",
+    "commitRunHint": "{{name}} : {{state}} — ouvrir dans le navigateur",
     "workflow": "Workflow",
     "allWorkflows": "Tous les workflows",
     "label": "Exécutions de CI",
@@ -690,17 +695,29 @@
     }
   },
   "issues": {
+    "milestoneFilter": "Jalon",
+    "milestoneChosen": "Jalon : {{milestone}}",
+    "milestoneHint": "Ne montrer que les issues d’un jalon",
+    "milestoneAll": "Tous les jalons",
+    "emptyFiltered": "Aucune issue ne correspond à ces filtres.",
+    "mentionedHint": "Issues où vous êtes mentionné. GitLab : mention cherchée dans le titre et la description seulement (pas dans les commentaires).",
+    "labelFilter": "Étiquette",
+    "labelChosen": "Étiquette : {{label}}",
+    "labelHint": "Ne montrer que les issues qui portent une étiquette",
+    "labelAll": "Toutes les étiquettes",
     "section": "Issues",
     "refresh": "Relire les issues",
     "filter": "Filtre des issues",
     "filters": {
       "all": "Ouvertes",
-      "mine": "Les miennes"
+      "mine": "Les miennes",
+      "mentioned": "Mentionné"
     },
     "loading": "Lecture des issues…",
     "empty": {
       "all": "Aucune issue ouverte.",
-      "mine": "Aucune issue ouverte ne vous est assignée."
+      "mine": "Aucune issue ouverte ne vous est assignée.",
+      "mentioned": "Aucune issue ouverte ne vous mentionne."
     },
     "comments_one": "{{count}} commentaire",
     "comments_other": "{{count}} commentaires",
@@ -1146,6 +1163,9 @@
     "copyFailed": "Copie impossible : le presse-papiers est indisponible."
   },
   "binary": {
+    "curtain": "Rideau",
+    "curtainLabel": "Rideau entre l’image avant (à gauche) et après (à droite)",
+    "curtainValue": "{{value}} % de la nouvelle image visible",
     "bytes": "o",
     "kb": "Ko",
     "mb": "Mo",
