@@ -54,7 +54,7 @@ test("exécutions de CI : pipelines lus sur GitLab, échec relancé", async ({ s
     await expect(rows).toHaveCount(2);
     await expect(rows.first()).toHaveAttribute("aria-label", "Pipeline #77, En échec");
     await rows.first().click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Relancer les jobs en échec" }).click();
+    await page.getByRole("menuitem", { name: "Relancer les jobs en échec ou annulés" }).click();
     await expect(page.getByText("Pipeline #77 : jobs en échec relancés.")).toBeVisible();
     expect(requests).toContain("POST /api/v4/projects/groupe%2Fprojet/pipelines/77/retry");
   } finally {

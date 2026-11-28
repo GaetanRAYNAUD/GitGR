@@ -138,17 +138,18 @@ export function githubSections(text: string, steps: CiStep[], whole: string): Lo
 // eslint-disable-next-line no-control-regex
 const GL_SECTION = /section_(start|end):(\d+):([A-Za-z0-9_.-]+)(?:\[[^\]]*\])?\r?(?:\x1b\[0K)?/g;
 
-/** Journal GitLab rangé par section (`section_start` / `section_end`) ; ce qui est hors de
- *  toute section va dans une section nommée `whole`. L'en-tête d'une section (texte qui suit
- *  son marqueur) lui sert de nom. */
-export function gitlabSections(text: string, whole: string): LogSection[] {
+/** Journal GitLab rangé par section (`section_start` / `section_end`). Ce qui est hors de toute
+ *  section va dans une section nommée `start` avant la première, `end` après (`whole` s'il n'y
+ *  a aucune section). L'en-tête d'une section (texte qui suit son marqueur) lui sert de nom. */
+export function gitlabSections(text: string, whole: string, start = whole, end = whole): LogSection[] {
   const out: LogSection[] = [];
   let open: { section: LogSection; start: number } | null = null;
   let loose: LogSection | null = null;
+  let named = false;
   const target = () => {
     if (open) return open.section;
     if (!loose) {
-      loose = { name: whole, lines: [] };
+      loose = { name: named ? end : start, lines: [] };
       out.push(loose);
     }
     return loose;
@@ -161,6 +162,7 @@ export function gitlabSections(text: string, whole: string): LogSection[] {
       const after = raw.slice((m.index ?? 0) + whole_.length);
       if (kind === "start") {
         const section: LogSection = { name: "", lines: [] };
+        named = true;
         out.push(section);
         open = { section, start: Number(ts) };
         loose = null;
@@ -181,8 +183,19 @@ export function gitlabSections(text: string, whole: string): LogSection[] {
     if (rest === "" && raw !== "") return;
     target().lines.push({ n: i + 1, text: rest });
   });
+  if (!named && out.length === 1) out[0].name = whole;
   return out;
 }
+
+/** Ligne d'erreur : `##[error]` (GitHub), ou texte en rouge ANSI, ou `ERROR:` (GitLab). */
+export function isErrorLine(l: LogLine): boolean {
+  if (l.kind === "error") return true;
+  if (l.kind) return false;
+  return ansiSegments(l.text).some((s) => s.fg === 1 || s.fg === 9) || /\bERROR\b/.test(plainText(l.text));
+}
+
+/** Étape en échec : son état (GitHub), sinon une ligne d'erreur (GitLab, qui ne dit pas l'état). */
+export const sectionFailed = (s: LogSection) => (s.state ? s.state === "failure" : s.lines.some(isErrorLine));
 
 /** Lignes qui contiennent `query` (sans casse), dans l'ordre : `[section, ligne]`. */
 export function findInLog(sections: LogSection[], query: string): [number, number][] {
