@@ -1118,9 +1118,9 @@ pub async fn create_release(kind: String, url: String, account: Option<String>, 
 
 /// Dernières exécutions de CI du dépôt (`branch` : seulement celle-là).
 #[tauri::command]
-pub async fn ci_runs(kind: String, url: String, account: Option<String>, repo: String, branch: Option<String>, store: StoreState<'_>) -> Result<Vec<crate::ci::CiRun>, String> {
+pub async fn ci_runs(kind: String, url: String, account: Option<String>, repo: String, branch: Option<String>, sha: Option<String>, store: StoreState<'_>) -> Result<Vec<crate::ci::CiRun>, String> {
     let (k, api, token) = pull_access(&store, account, &kind, &url)?;
-    blocking(move || crate::ci::runs(k, &api, &token, &repo, branch.as_deref())).await
+    blocking(move || crate::ci::runs(k, &api, &token, &repo, branch.as_deref(), sha.as_deref())).await
 }
 
 /// Relance les jobs en échec d'une exécution.
@@ -1132,9 +1132,9 @@ pub async fn ci_retry(kind: String, url: String, account: Option<String>, repo: 
 
 /// Issues ouvertes du dépôt (`assignee` : seulement celles de ce login).
 #[tauri::command]
-pub async fn list_issues(kind: String, url: String, account: Option<String>, repo: String, assignee: Option<String>, store: StoreState<'_>) -> Result<Vec<crate::issues::IssueSummary>, String> {
+pub async fn list_issues(kind: String, url: String, account: Option<String>, repo: String, assignee: Option<String>, mentioned: Option<String>, store: StoreState<'_>) -> Result<Vec<crate::issues::IssueSummary>, String> {
     let (k, api, token) = pull_access(&store, account, &kind, &url)?;
-    blocking(move || crate::issues::list(k, &api, &token, &repo, assignee.as_deref())).await
+    blocking(move || crate::issues::list(k, &api, &token, &repo, assignee.as_deref(), mentioned.as_deref())).await
 }
 
 /// Une issue, avec ses commentaires.

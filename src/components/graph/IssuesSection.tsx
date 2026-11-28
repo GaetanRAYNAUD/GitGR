@@ -1,6 +1,7 @@
 // Section « Issues » de la barre latérale : les issues ouvertes des remotes GitHub / GitLab du
-// dépôt (toutes, ou les miennes). Clic : vue de l'issue à la place du graphe. Rien n'est lu tant
-// que la section est masquée (le parent ne la monte pas).
+// dépôt (toutes, ou les miennes), filtrables par étiquette (parmi celles des issues lues). Clic :
+// vue de l'issue à la place du graphe. Rien n'est lu tant que la section est masquée (le parent
+// ne la monte pas).
 
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -13,13 +14,13 @@ import { useApp } from "../../store/app";
 import { useGraph } from "../../store/graph";
 import { type IssueFilter, listKey, useIssues } from "../../store/issues";
 import { pullCtxKey, type PullContext } from "../../store/pullList";
-import { openContextMenu, type MenuItem } from "../ContextMenu";
+import { openContextMenu, openMenuBelow, type MenuItem } from "../ContextMenu";
 import { Icon } from "../Icon";
 import { PersonAvatar } from "../PersonAvatar";
 import { ResizableBlock } from "../Splitter";
 
 export const ISSUES_SECTION = "issues";
-const FILTERS: IssueFilter[] = ["all", "mine"];
+const FILTERS: IssueFilter[] = ["all", "mine", "mentioned"];
 
 export function issueMenu(t: TFunction, path: string, ctx: PullContext, issue: IssueSummary): MenuItem[] {
   return [
@@ -37,6 +38,10 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
   const ensure = useIssues((s) => s.ensure);
   const opened = useIssues((s) => s.open[path]);
   const [filter, setFilter] = useState<IssueFilter>("all");
+  /** Étiquette choisie (nom) : seulement les issues qui la portent. */
+  const [label, setLabel] = useState<string | null>(null);
+  /** Jalon choisi (titre) : seulement ses issues. */
+  const [milestone, setMilestone] = useState<string | null>(null);
   const withAccount = contexts.filter((c) => c.account);
   const keys = withAccount.map((c) => listKey(c, filter)).join("\n");
   // Relue aussi à chaque nouvel état des refs (fetch, fetch automatique), au plus toutes les
@@ -52,9 +57,17 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
   const q = query.toLowerCase();
   const groups = withAccount.map((ctx) => {
     const entry = lists[listKey(ctx, filter)];
-    const issues = (entry?.list ?? []).filter((i) => !q || i.title.toLowerCase().includes(q) || String(i.number) === q.replace(/^#/, ""));
+    const issues = (entry?.list ?? []).filter(
+      (i) => (!q || i.title.toLowerCase().includes(q) || String(i.number) === q.replace(/^#/, "")) && (!label || i.labels.some((l) => l.name === label)) && (!milestone || i.milestone === milestone),
+    );
     return { ctx, entry, issues };
   });
+  const loaded = groups.flatMap((g) => g.entry?.list ?? []);
+  const milestones = [...new Set([...loaded.flatMap((i) => (i.milestone ? [i.milestone] : [])), ...(milestone ? [milestone] : [])])].sort((a, b) => a.localeCompare(b));
+  // Étiquettes des issues lues (toutes forges), triées ; la choisie reste proposée.
+  const labels = [...new Set([...groups.flatMap((g) => (g.entry?.list ?? []).flatMap((i) => i.labels.map((l) => l.name))), ...(label ? [label] : [])])].sort((a, b) =>
+    a.localeCompare(b),
+  );
   const total = groups.reduce((n, g) => n + g.issues.length, 0);
   if (q && total === 0) return null;
   const loading = groups.some((g) => g.entry?.loading);
@@ -99,10 +112,52 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
         <ResizableBlock layoutKey={sectionKey(ISSUES_SECTION)} label={t("layout.section", { name })} className="side-content">
           <div className="pull-filters" role="group" aria-label={t("issues.filter")}>
             {FILTERS.map((f) => (
-              <button key={f} className={filter === f ? "on" : undefined} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+              <button
+                key={f}
+                className={filter === f ? "on" : undefined}
+                aria-pressed={filter === f}
+                title={f === "mentioned" ? t("issues.mentionedHint") : undefined}
+                onClick={() => setFilter(f)}
+              >
                 {t(`issues.filters.${f}`)}
               </button>
             ))}
+            {labels.length > 0 && (
+              <button
+                className={label ? "on pull-filter-pick" : "pull-filter-pick"}
+                aria-haspopup="menu"
+                aria-label={label ? t("issues.labelChosen", { label }) : t("issues.labelFilter")}
+                title={t("issues.labelHint")}
+                onClick={(e) =>
+                  openMenuBelow(e.currentTarget, [
+                    { label: t("issues.labelAll"), checked: label === null, onClick: () => setLabel(null) },
+                    "sep",
+                    ...labels.map((l): MenuItem => ({ label: l, checked: l === label, onClick: () => setLabel(l) })),
+                  ])
+                }
+              >
+                {label ?? t("issues.labelFilter")}
+                <Icon name="chevron" size={10} />
+              </button>
+            )}
+            {milestones.length > 0 && (
+              <button
+                className={milestone ? "on pull-filter-pick" : "pull-filter-pick"}
+                aria-haspopup="menu"
+                aria-label={milestone ? t("issues.milestoneChosen", { milestone }) : t("issues.milestoneFilter")}
+                title={t("issues.milestoneHint")}
+                onClick={(e) =>
+                  openMenuBelow(e.currentTarget, [
+                    { label: t("issues.milestoneAll"), checked: milestone === null, onClick: () => setMilestone(null) },
+                    "sep",
+                    ...milestones.map((m): MenuItem => ({ label: m, checked: m === milestone, onClick: () => setMilestone(m) })),
+                  ])
+                }
+              >
+                {milestone ?? t("issues.milestoneFilter")}
+                <Icon name="chevron" size={10} />
+              </button>
+            )}
           </div>
           {groups.map(({ ctx, entry, issues }) => (
             <div key={pullCtxKey(ctx)} className="pull-group">
@@ -114,7 +169,7 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
               ) : !entry?.list ? (
                 <p className="side-empty">{t("issues.loading")}</p>
               ) : issues.length === 0 ? (
-                <p className="side-empty">{t(`issues.empty.${filter}`)}</p>
+                <p className="side-empty">{label || milestone ? t("issues.emptyFiltered") : t(`issues.empty.${filter}`)}</p>
               ) : (
                 <ul role="group">
                   {issues.map((i) => {

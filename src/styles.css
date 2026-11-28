@@ -5731,6 +5731,16 @@ p.pf-account-keys.bad,
   white-space: nowrap;
 }
 
+/* Filtre à liste (étiquette des issues) : un chevron après le choix. */
+.pull-filters .pull-filter-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .pull-filters button.on {
   background: var(--sel);
   border-color: transparent;
@@ -7946,6 +7956,40 @@ body.commit-dragging * {
   grid-area: 1 / 1;
 }
 
+/* Rideau : les deux images superposées dans une boîte à la taille de la plus grande ; le
+   calque de l'image d'après (taille de la boîte) découpé à gauche de `--curtain`, un trait à
+   l'endroit. */
+.bin-curtain {
+  position: relative;
+  display: grid;
+  place-items: center;
+  max-width: 100%;
+}
+
+.bin-curtain > img,
+.bin-curtain-after {
+  grid-area: 1 / 1;
+}
+
+.bin-curtain-after {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  justify-self: stretch;
+  clip-path: inset(0 0 0 var(--curtain));
+}
+
+.bin-curtain-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--curtain);
+  width: 2px;
+  margin-left: -1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
 .bin-fade figcaption input[type="range"] {
   flex: 1;
   max-width: 280px;
@@ -8274,6 +8318,24 @@ kbd {
 
 .ci-state {
   min-width: 92px;
+}
+
+/* CI d'un commit, dans ses détails : une pastille par exécution (nom du workflow). */
+.ci-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: 6px;
+}
+
+.ci-state.ci-chip {
+  min-width: 0;
+  cursor: pointer;
+}
+
+.ci-state.ci-chip:disabled {
+  cursor: default;
 }
 
 .ci-state.ci-failure {
