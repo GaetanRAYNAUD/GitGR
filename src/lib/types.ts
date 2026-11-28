@@ -75,6 +75,8 @@ export interface Settings {
   editor?: string;
   /** Dossier du dernier clone, proposé pour le suivant. */
   cloneDir?: string | null;
+  /** Préfixe des branches créées pour une issue (`feature/` : `feature/12-titre`). */
+  issueBranchPrefix?: string;
   /** Notifications des providers désactivées (aucune lecture). */
   notificationsOff?: boolean;
   /** Notifications du système désactivées (le badge de l'app reste). */
