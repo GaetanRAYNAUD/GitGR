@@ -14,7 +14,7 @@ import { sectionKey } from "../../lib/layout";
 import type { IssueSummary, RepoUi } from "../../lib/types";
 import { useApp } from "../../store/app";
 import { useGraph } from "../../store/graph";
-import { type IssueFilter, listKey, useIssueDialog, useIssues } from "../../store/issues";
+import { type IssueFilter, LIST_LIMIT, listKey, useIssueDialog, useIssues } from "../../store/issues";
 import { pullCtxKey, type PullContext } from "../../store/pullList";
 import { openContextMenu, openMenuBelow, type MenuItem } from "../ContextMenu";
 import { Icon } from "../Icon";
@@ -49,13 +49,15 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
   const [label, setLabel] = useState<string | null>(null);
   /** Jalon choisi (titre) : seulement ses issues. */
   const [milestone, setMilestone] = useState<string | null>(null);
+  /** Les fermées au lieu des ouvertes. */
+  const [closed, setClosed] = useState(false);
   const withAccount = contexts.filter((c) => c.account);
-  const keys = withAccount.map((c) => listKey(c, filter)).join("\n");
+  const keys = withAccount.map((c) => listKey(c, filter, closed)).join("\n");
   // Relue aussi à chaque nouvel état des refs (fetch, fetch automatique), au plus toutes les
   // deux minutes (cf. store/issues).
   const refs = useGraph((s) => s.graphs[path]?.refs);
   useEffect(() => {
-    for (const c of withAccount) void ensure(c, filter);
+    for (const c of withAccount) void ensure(c, filter, false, closed);
     // `keys` résume les contextes et le filtre.
   }, [keys, refs]);
 
@@ -99,7 +101,7 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
   }
   const q = query.toLowerCase();
   const groups = withAccount.map((ctx) => {
-    const entry = lists[listKey(ctx, filter)];
+    const entry = lists[listKey(ctx, filter, closed)];
     const issues = (entry?.list ?? []).filter(
       (i) => (!q || i.title.toLowerCase().includes(q) || String(i.number) === q.replace(/^#/, "")) && (!label || i.labels.some((l) => l.name === label)) && (!milestone || i.milestone === milestone),
     );
@@ -128,7 +130,7 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
           aria-label={t("issues.refresh")}
           title={t("issues.refresh")}
           disabled={loading}
-          onClick={() => withAccount.forEach((c) => void ensure(c, filter, true))}
+          onClick={() => withAccount.forEach((c) => void ensure(c, filter, true, closed))}
         >
           <Icon name="fetch" size={13} />
         </button>
@@ -157,6 +159,10 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
                 );
               })}
             </span>
+            {/* Ouvertes ou fermées : une bascule, les autres filtres restent. */}
+            <button className={closed ? "on pull-filter-pick" : "pull-filter-pick"} aria-pressed={closed} title={t("issues.closedHint")} onClick={() => setClosed((v) => !v)}>
+              <span className="pull-filter-text">{t("issues.closedFilter")}</span>
+            </button>
             {labels.length > 0 && (
               <button
                 className={label ? "on pull-filter-pick" : "pull-filter-pick"}
@@ -200,7 +206,7 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
               {entry?.error && !entry.list ? (
                 <p className="side-empty" role="alert">
                   {errorMessage(t, entry.error)}{" "}
-                  <button className="link" onClick={() => void ensure(ctx, filter, true)}>
+                  <button className="link" onClick={() => void ensure(ctx, filter, true, closed)}>
                     {t("prv.retry")}
                   </button>
                 </p>
@@ -208,7 +214,13 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
                 <p className="side-empty">{t("issues.loading")}</p>
               ) : issues.length === 0 ? (
                 <p className="side-empty">
-                  {label || milestone ? t("issues.emptyFiltered") : filter === "mentioned" && ctx.kind === "gitlab" ? t("issues.empty.mentionedGitlab") : t(`issues.empty.${filter}`)}
+                  {label || milestone
+                    ? t("issues.emptyFiltered")
+                    : closed
+                      ? t(`issues.emptyClosed.${filter}`)
+                      : filter === "mentioned" && ctx.kind === "gitlab"
+                        ? t("issues.empty.mentionedGitlab")
+                        : t(`issues.empty.${filter}`)}
                 </p>
               ) : (
                 <ul role="group">
@@ -242,6 +254,8 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
                   })}
                 </ul>
               )}
+              {/* Une seule page lue : la forge en a peut-être d'autres, plus anciennes. */}
+              {(entry?.list?.length ?? 0) >= LIST_LIMIT && <p className="side-empty">{t("issues.truncated", { count: LIST_LIMIT })}</p>}
             </div>
           ))}
         </ResizableBlock>

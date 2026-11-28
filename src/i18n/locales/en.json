@@ -43,6 +43,8 @@
     "restore": "Restore"
   },
   "settings": {
+    "issuePrefix": "Issue branch prefix",
+    "issuePrefixHint": "Added before the name suggested by an issue’s “Create a branch…”: with feature/, issue #12 gives feature/12-title. Empty: no prefix.",
     "editor": "File editor",
     "editorHint": "Command that opens a repository file (“Open in editor” on right-click). {file} places the path, otherwise it is added at the end; {line} the line (from blame). Empty: the system’s default program.",
     "editorPlaceholder": "code -r",
@@ -774,6 +776,10 @@
     }
   },
   "issues": {
+    "closedFilter": "Closed",
+    "closedHint": "Show closed issues instead of open ones",
+    "truncated": "Only the {{count}} most recent: the others are on the forge.",
+    "emptyClosed": {"all": "No closed issues.", "mine": "No closed issues assigned to you.", "mentioned": "No closed issues mention you."},
     "linked_pr": "Linked work:",
     "linked_mr": "Linked work:",
     "showBranch": "Show branch {{branch}} in the graph",

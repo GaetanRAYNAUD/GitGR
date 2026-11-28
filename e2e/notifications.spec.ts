@@ -98,3 +98,21 @@ test("nouvelle notification : annoncée par le système ; réglages pour la coup
   await expect(page.getByRole("checkbox", { name: "Notifications du système" })).toBeDisabled();
   await expect(page.getByRole("radiogroup", { name: "Fréquence" }).getByRole("radio", { name: "Rapide" })).toBeDisabled();
 });
+
+test("notification d'une issue : ouverte dans GitGR, numéro en #", async ({ page }) => {
+  await seed(page);
+  await openNextRepo(page, "GitGR");
+  await expect(bell(page)).toHaveAccessibleName("Notifications (2 nouvelles)");
+  await page.evaluate((account) => {
+    (window as unknown as { __mockAddNotification: (n: unknown) => void }).__mockAddNotification({
+      id: "n8", account, kind: "gitlab", url: "https://gitlab.exemple.fr", repo: "demo/gitgr", subject: "issue", number: 12,
+      title: "Le graphe saute au rechargement", reason: "assigned", webUrl: null, updatedAt: Math.floor(Date.now() / 1000),
+    });
+  }, ACCOUNT);
+  await bell(page).click();
+  await panel(page).getByRole("button", { name: "Actualiser" }).click();
+  const item = panel(page).getByRole("button", { name: /Le graphe saute au rechargement/ });
+  await expect(item).toContainText("#12");
+  await item.click();
+  await expect(page.getByRole("region", { name: /^Issue #12 / })).toBeVisible();
+});

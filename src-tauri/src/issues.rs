@@ -80,20 +80,26 @@ fn get(kind: Kind, api: &str, path: &str, token: &str) -> Result<Value, String> 
     Ok(r.json)
 }
 
-/// Issues ouvertes du dépôt (100 au plus, les plus récemment modifiées d'abord) ; `assignee` :
-/// seulement celles assignées à ce login.
-/// Issues ouvertes ; `assignee` : seulement celles de ce login ; `mentioned` : celles où ce login
-/// est mentionné (GitHub : filtre exact ; GitLab n'en a pas : « @login » cherché dans le titre et
-/// la description, les commentaires ne sont pas lus).
-pub fn list(kind: Kind, api: &str, token: &str, repo: &str, assignee: Option<&str>, mentioned: Option<&str>) -> Result<Vec<IssueSummary>, String> {
+/// Issues du dépôt (100 au plus, les plus récemment modifiées d'abord), ouvertes ou fermées
+/// (`closed`) ; `assignee` : seulement celles de ce login ; `mentioned` : celles où ce login est
+/// mentionné (GitHub : filtre exact ; GitLab n'en a pas : « @login » cherché dans le titre et la
+/// description, les commentaires ne sont pas lus).
+pub fn list(kind: Kind, api: &str, token: &str, repo: &str, assignee: Option<&str>, mentioned: Option<&str>, closed: bool) -> Result<Vec<IssueSummary>, String> {
     check_repo(repo)?;
     let who = |key: &str| assignee.map(|a| format!("&{key}={}", crate::pulls::enc(a))).unwrap_or_default();
     let mention = |key: &str, at: &str| mentioned.map(|m| format!("&{key}={}", crate::pulls::enc(&format!("{at}{m}")))).unwrap_or_default();
     let path = match kind {
-        Kind::GitHub => format!("{}/issues?state=open&sort=updated&per_page=100{}{}", project(kind, repo), who("assignee"), mention("mentioned", "")),
-        Kind::GitLab => format!(
-            "{}/issues?state=opened&order_by=updated_at&with_labels_details=true&per_page=100{}{}",
+        Kind::GitHub => format!(
+            "{}/issues?state={}&sort=updated&per_page=100{}{}",
             project(kind, repo),
+            if closed { "closed" } else { "open" },
+            who("assignee"),
+            mention("mentioned", "")
+        ),
+        Kind::GitLab => format!(
+            "{}/issues?state={}&order_by=updated_at&with_labels_details=true&per_page=100{}{}",
+            project(kind, repo),
+            if closed { "closed" } else { "opened" },
             who("assignee_username"),
             mention("search", "@")
         ),
@@ -377,8 +383,64 @@ fn front_matter(text: &str) -> (Option<String>, String, Vec<String>, String) {
     (name, title, labels, body)
 }
 
-/// Modèles d'issue Markdown du dépôt, lus sur la branche par défaut du remote (`remote/HEAD`),
-/// sinon sur HEAD. Les formulaires YAML de GitHub (`.yml`) ne sont pas lus.
+/// Texte d'une valeur YAML (chaîne, nombre…), vide sinon.
+fn yaml_text(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.trim().to_string(),
+        Value::Number(n) => n.to_string(),
+        Value::Bool(b) => b.to_string(),
+        _ => String::new(),
+    }
+}
+
+/// Liste de noms (`[a, b]` ou `"a, b"`).
+fn yaml_list(v: &Value) -> Vec<String> {
+    match v {
+        Value::Array(a) => a.iter().map(yaml_text).filter(|x| !x.is_empty()).collect(),
+        Value::String(s) => s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Formulaire d'issue GitHub (`.yml`) mis en Markdown comme GitHub le fait à l'envoi : un titre
+/// `### Libellé` par champ, suivi de sa valeur par défaut ; cases à cocher en liste `- [ ]` ;
+/// choix d'une liste en commentaire (`<!-- a | b -->`). Les blocs `markdown` (texte d'aide du
+/// formulaire) ne sont pas repris. `None` : pas un formulaire (pas de `body`).
+fn form_template(text: &str, stem: &str) -> Option<IssueTemplate> {
+    let v: Value = serde_norway::from_str(text).ok()?;
+    let items = v["body"].as_array()?;
+    let mut out: Vec<String> = Vec::new();
+    for item in items {
+        let a = &item["attributes"];
+        let label = yaml_text(&a["label"]);
+        let section = match item["type"].as_str().unwrap_or("") {
+            "textarea" | "input" => {
+                let value = yaml_text(&a["value"]);
+                format!("### {label}\n\n{value}").trim_end().to_string()
+            }
+            "dropdown" => {
+                let options = yaml_list(&a["options"]).join(" | ");
+                format!("### {label}\n\n<!-- {options} -->")
+            }
+            "checkboxes" => {
+                let boxes: Vec<String> = a["options"].as_array().into_iter().flatten().map(|o| format!("- [ ] {}", yaml_text(&o["label"]))).collect();
+                format!("### {label}\n\n{}", boxes.join("\n"))
+            }
+            _ => continue,
+        };
+        out.push(section);
+    }
+    let name = yaml_text(&v["name"]);
+    Some(IssueTemplate {
+        name: if name.is_empty() { stem.to_string() } else { name },
+        body: out.join("\n\n"),
+        title: yaml_text(&v["title"]),
+        labels: yaml_list(&v["labels"]),
+    })
+}
+
+/// Modèles d'issue du dépôt, lus sur la branche par défaut du remote (`remote/HEAD`), sinon sur
+/// HEAD : Markdown, et formulaires YAML de GitHub (cf. [`form_template`] ; `config.yml` écarté).
 pub fn templates(path: &Path, kind: Kind, remote: Option<&str>) -> Vec<IssueTemplate> {
     let remote_head = remote.filter(|r| !r.is_empty() && !r.starts_with('-') && !r.contains("..")).map(|r| format!("refs/remotes/{r}/HEAD"));
     let rev = remote_head.filter(|r| run(Some(path), &["rev-parse", "--verify", "-q", &format!("{r}^{{commit}}")]).is_ok()).unwrap_or_else(|| "HEAD".into());
@@ -387,11 +449,19 @@ pub fn templates(path: &Path, kind: Kind, remote: Option<&str>) -> Vec<IssueTemp
     let Ok(names) = run(Some(path), &["ls-tree", "-z", "--name-only", &rev, dir]) else { return Vec::new() };
     let mut out: Vec<IssueTemplate> = names
         .split(' ')
-        .filter(|l| l.to_lowercase().ends_with(".md"))
         .filter_map(|file| {
+            let lower = file.to_lowercase();
+            let base = lower.rsplit('/').next().unwrap_or(&lower);
+            let yaml = kind == Kind::GitHub && (base.ends_with(".yml") || base.ends_with(".yaml")) && base != "config.yml" && base != "config.yaml";
+            if !yaml && !lower.ends_with(".md") {
+                return None;
+            }
             let text = show(path, &rev, file)?;
             let stem = file.rsplit('/').next().unwrap_or(file);
-            let stem = stem[..stem.len() - 3].to_string();
+            let stem = stem[..stem.rfind('.').unwrap_or(stem.len())].to_string();
+            if yaml {
+                return form_template(&text, &stem);
+            }
             let (name, title, labels, body) = if kind == Kind::GitHub { front_matter(&text) } else { (None, String::new(), Vec::new(), text) };
             Some(IssueTemplate { name: name.unwrap_or(stem), body, title, labels })
         })
@@ -438,7 +508,7 @@ mod tests {
             r#"[{"number":3,"title":"Bug","state":"open","user":{"login":"max"},"assignees":[{"login":"camille"}],"labels":[{"name":"bug","color":"D73A4A"}],"comments":2,"html_url":"https://g/o/r/issues/3","updated_at":"2026-11-28T08:00:00Z"},
                {"number":4,"title":"PR","state":"open","pull_request":{"url":"x"},"user":{"login":"max"}}]"#,
         )]);
-        let list = list(Kind::GitHub, &url, "t", "o/r", Some("camille"), None).unwrap();
+        let list = list(Kind::GitHub, &url, "t", "o/r", Some("camille"), None, false).unwrap();
         assert!(requests.recv().unwrap().starts_with("GET /repos/o/r/issues?state=open&sort=updated&per_page=100&assignee=camille "));
         assert_eq!(list.len(), 1);
         assert_eq!((list[0].number, list[0].comments, list[0].labels[0].color.as_deref()), (3, 2, Some("d73a4a")));
@@ -447,11 +517,20 @@ mod tests {
     #[test]
     fn mentioned_filter_on_github_and_gitlab() {
         let (url, requests) = serve(vec![(200, "[]"), (200, "[]")]);
-        list(Kind::GitHub, &url, "t", "o/r", None, Some("camille")).unwrap();
+        list(Kind::GitHub, &url, "t", "o/r", None, Some("camille"), false).unwrap();
         assert!(requests.recv().unwrap().starts_with("GET /repos/o/r/issues?state=open&sort=updated&per_page=100&mentioned=camille "));
         // GitLab : pas de filtre de mention, « @login » cherché dans le titre et la description.
-        list(Kind::GitLab, &url, "t", "g/p", None, Some("camille")).unwrap();
+        list(Kind::GitLab, &url, "t", "g/p", None, Some("camille"), false).unwrap();
         assert!(requests.recv().unwrap().starts_with("GET /projects/g%2Fp/issues?state=opened&order_by=updated_at&with_labels_details=true&per_page=100&search=%40camille "));
+    }
+
+    #[test]
+    fn lists_closed_issues() {
+        let (url, requests) = serve(vec![(200, "[]"), (200, "[]")]);
+        list(Kind::GitHub, &url, "t", "o/r", None, None, true).unwrap();
+        assert!(requests.recv().unwrap().starts_with("GET /repos/o/r/issues?state=closed&"));
+        list(Kind::GitLab, &url, "t", "g/p", None, None, true).unwrap();
+        assert!(requests.recv().unwrap().starts_with("GET /projects/g%2Fp/issues?state=closed&"));
     }
 
     #[test]
@@ -575,11 +654,28 @@ mod tests {
         std::fs::create_dir_all(p.join(".gitlab/issue_templates")).unwrap();
         std::fs::write(p.join(".github/ISSUE_TEMPLATE/bug.md"), "---\nname: Bug\nlabels: [bug]\n---\n## Étapes\n").unwrap();
         std::fs::write(p.join(".github/ISSUE_TEMPLATE/config.yml"), "blank_issues_enabled: false\n").unwrap();
+        std::fs::write(
+            p.join(".github/ISSUE_TEMPLATE/idee.yml"),
+            "name: Proposer une idée\ntitle: \"[Idée] \"\nlabels: [idée, à trier]\nbody:\n  - type: markdown\n    attributes:\n      value: Merci !\n  - type: textarea\n    id: besoin\n    attributes:\n      label: Le besoin\n  - type: input\n    attributes:\n      label: Version\n      value: \"0.3\"\n  - type: dropdown\n    attributes:\n      label: Plateforme\n      options: [Windows, Linux]\n  - type: checkboxes\n    attributes:\n      label: Vérifications\n      options:\n        - label: J'ai cherché les doublons\n",
+        )
+        .unwrap();
         std::fs::write(p.join(".gitlab/issue_templates/Idée.md"), "## Idée\n").unwrap();
         run(Some(p), &["add", "."]).unwrap();
         run(Some(p), &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "m"]).unwrap();
         let gh = templates(p, Kind::GitHub, Some("origin"));
-        assert_eq!(gh, [IssueTemplate { name: "Bug".into(), body: "## Étapes".into(), title: String::new(), labels: vec!["bug".into()] }]);
+        assert_eq!(gh.len(), 2);
+        assert_eq!(gh[0], IssueTemplate { name: "Bug".into(), body: "## Étapes".into(), title: String::new(), labels: vec!["bug".into()] });
+        assert_eq!(
+            gh[1],
+            IssueTemplate {
+                name: "Proposer une idée".into(),
+                body: "### Le besoin\n\n### Version\n\n0.3\n\n### Plateforme\n\n<!-- Windows | Linux -->\n\n### Vérifications\n\n- [ ] J'ai cherché les doublons".into(),
+                title: "[Idée]".into(),
+                labels: vec!["idée".into(), "à trier".into()],
+            }
+        );
+        // GitLab n'a pas de formulaires : les `.yml` ne sont pas lus.
+        assert!(templates(p, Kind::GitLab, None).iter().all(|t| t.name != "Proposer une idée"));
         let gl = templates(p, Kind::GitLab, None);
         assert_eq!((gl.len(), gl[0].name.as_str(), gl[0].body.as_str()), (1, "Idée", "## Idée"));
     }

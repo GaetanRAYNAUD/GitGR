@@ -1158,11 +1158,20 @@ pub async fn ci_cancel(kind: String, url: String, account: Option<String>, repo:
     blocking(move || crate::ci::cancel(k, &api, &token, &repo, id)).await
 }
 
-/// Issues ouvertes du dépôt (`assignee` : seulement celles de ce login).
+/// Issues du dépôt, ouvertes ou fermées (`assignee` : seulement celles de ce login).
 #[tauri::command]
-pub async fn list_issues(kind: String, url: String, account: Option<String>, repo: String, assignee: Option<String>, mentioned: Option<String>, store: StoreState<'_>) -> Result<Vec<crate::issues::IssueSummary>, String> {
+pub async fn list_issues(
+    kind: String,
+    url: String,
+    account: Option<String>,
+    repo: String,
+    assignee: Option<String>,
+    mentioned: Option<String>,
+    closed: Option<bool>,
+    store: StoreState<'_>,
+) -> Result<Vec<crate::issues::IssueSummary>, String> {
     let (k, api, token) = pull_access(&store, account, &kind, &url)?;
-    blocking(move || crate::issues::list(k, &api, &token, &repo, assignee.as_deref(), mentioned.as_deref())).await
+    blocking(move || crate::issues::list(k, &api, &token, &repo, assignee.as_deref(), mentioned.as_deref(), closed.unwrap_or(false))).await
 }
 
 /// Une issue, avec ses commentaires.

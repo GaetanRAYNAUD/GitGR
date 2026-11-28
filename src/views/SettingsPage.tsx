@@ -76,6 +76,36 @@ function EditorRow({ value, onChange }: { value: string; onChange: (v: string) =
   );
 }
 
+/** Préfixe des branches créées pour une issue, enregistré en quittant le champ (ou Entrée). */
+function IssuePrefixRow({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const { t } = useTranslation();
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const save = (v: string) => v.trim() !== value && onChange(v.trim());
+  return (
+    <Row id="st-issue-prefix" htmlFor="st-issue-prefix-input" title={t("settings.issuePrefix")} help={t("settings.issuePrefixHint")}>
+      <input
+        id="st-issue-prefix-input"
+        className="pf-input mono st-short-input"
+        value={draft}
+        placeholder="feature/"
+        spellCheck={false}
+        autoComplete="off"
+        aria-describedby="st-issue-prefix-help"
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => save(draft)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") save(draft);
+          if (e.key === "Escape" && draft !== value) {
+            e.stopPropagation();
+            setDraft(value);
+          }
+        }}
+      />
+    </Row>
+  );
+}
+
 /** Section « À propos » : version installée, recherche et installation des mises à jour. */
 function AboutSection() {
   const { t } = useTranslation();
@@ -301,6 +331,7 @@ export function SettingsPage() {
               onChange={(autoStash) => update({ autoStash })}
             />
             <EditorRow value={settings.editor ?? ""} onChange={(editor) => update({ editor: editor.trim() || undefined })} />
+            <IssuePrefixRow value={settings.issueBranchPrefix ?? ""} onChange={(p) => update({ issueBranchPrefix: p || undefined })} />
           </section>
           )}
 

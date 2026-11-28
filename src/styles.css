@@ -4257,6 +4257,11 @@ body.resizing-y * {
   transform: translateY(-50%);
 }
 
+/* Champ court d'un réglage (préfixe…). */
+.st-short-input {
+  width: min(220px, 100%);
+}
+
 /* Éditeur des fichiers : la commande prend la place, « Choisir… » à sa droite. */
 .st-editor {
   display: flex;

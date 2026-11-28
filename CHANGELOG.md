@@ -6,6 +6,9 @@ notes de la release GitHub (et celles que l'app affiche à la mise à jour).
 
 ## Non publié
 
+- Issues : les issues fermées se montrent d'un clic (« Fermées »), les formulaires d'issue de GitHub servent de modèles, le préfixe des branches d'issue se règle (Réglages › Git), et une notification d'issue l'ouvre dans GitGR. La section dit quand elle ne montre que les 100 plus récentes.
+- Réglages : l'éditeur des fichiers, le diff complet, le blame en marge et « ignorer les espaces » sont enfin gardés au redémarrage.
+
 - Issues : la vue d'une issue montre ses branches (celles dont le nom commence par son numéro, comme « 12-titre ») et leurs PR / MR ouvertes. Une PR / MR créée depuis une telle branche propose « Closes #12 », pour fermer l'issue à la fusion.
 
 - Issues : créez une issue depuis GitGR (bouton + de la section Issues, ou la palette), avec les modèles du dépôt, ses assignés et ses étiquettes. Dans la vue d'une issue, « Modifier » change son titre, sa description, ses assignés et ses étiquettes, et « Supprimer… » la supprime si votre compte en a le droit.

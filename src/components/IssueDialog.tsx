@@ -17,7 +17,7 @@ import { useDismiss } from "../lib/useDismiss";
 import { useRestoreFocus } from "../lib/useRestoreFocus";
 import { useApp } from "../store/app";
 import { useDialogs } from "../store/dialogs";
-import { listKey, useIssueDialog, useIssues } from "../store/issues";
+import { refreshLists, useIssueDialog, useIssues } from "../store/issues";
 import { accountLogin, pullCtxKey, usePullContexts, type PullContext } from "../store/pullList";
 import { useProfiles } from "../store/profiles";
 import { Icon } from "./Icon";
@@ -32,9 +32,8 @@ export function IssueDialogHost() {
 
 /** Après la création : listes déjà lues relues, vue de l'issue ouverte, message avec le lien. */
 function announce(t: TFunction, path: string, ctx: PullContext, number: number, url: string) {
-  const { lists, ensure, show } = useIssues.getState();
-  for (const f of ["all", "mine", "mentioned"] as const) if (lists[listKey(ctx, f)]) void ensure(ctx, f, true);
-  show(path, ctx, number);
+  refreshLists(ctx);
+  useIssues.getState().show(path, ctx, number);
   useApp.getState().notify(t("issues.created", { number }), false, [
     { label: t("issues.openForge"), onClick: () => void api.openUrl(url).catch(() => {}) },
     { label: t("pr.copy"), keep: true, onClick: () => void navigator.clipboard?.writeText(url).catch(() => {}) },

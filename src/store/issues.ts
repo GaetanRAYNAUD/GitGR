@@ -23,7 +23,8 @@ interface IssuesState {
   lists: Record<string, ListEntry | undefined>;
   details: Record<string, { detail: IssueDetail | null; error: string | null; loading?: boolean } | undefined>;
   open: Record<string, { ctx: PullContext; number: number } | undefined>;
-  ensure(ctx: PullContext, filter: IssueFilter, force?: boolean): Promise<void>;
+  /** `closed` : les issues fermées au lieu des ouvertes. */
+  ensure(ctx: PullContext, filter: IssueFilter, force?: boolean, closed?: boolean): Promise<void>;
   loadDetail(ctx: PullContext, number: number): Promise<void>;
   show(path: string, ctx: PullContext, number: number): void;
   close(path: string): void;
@@ -31,7 +32,17 @@ interface IssuesState {
   forget(path: string, ctx: PullContext, number: number): void;
 }
 
-export const listKey = (ctx: PullContext, filter: IssueFilter) => `${pullCtxKey(ctx)}|${filter}`;
+export const listKey = (ctx: PullContext, filter: IssueFilter, closed = false) => `${pullCtxKey(ctx)}|${filter}${closed ? "|closed" : ""}`;
+
+/** Les listes d'un dépôt déjà lues (filtres, ouvertes ou fermées) relues : pas une requête pour
+ *  une liste jamais affichée. */
+export function refreshLists(ctx: PullContext) {
+  const { lists, ensure } = useIssues.getState();
+  for (const f of ["all", "mine", "mentioned"] as const) for (const closed of [false, true]) if (lists[listKey(ctx, f, closed)]) void ensure(ctx, f, true, closed);
+}
+
+/** Une liste de 100 issues : la forge en a peut-être d'autres (une seule page lue). */
+export const LIST_LIMIT = 100;
 export const detailKey = (ctx: PullContext, n: number) => `${pullCtxKey(ctx)}#${n}`;
 const inflight = new Set<string>();
 
@@ -39,16 +50,16 @@ export const useIssues = create<IssuesState>((set, get) => ({
   lists: {},
   details: {},
   open: {},
-  async ensure(ctx, filter, force = false) {
+  async ensure(ctx, filter, force = false, closed = false) {
     if (!ctx.account) return;
-    const key = listKey(ctx, filter);
+    const key = listKey(ctx, filter, closed);
     const cur = get().lists[key];
     if (inflight.has(key) || (!force && cur && Date.now() - cur.at < STALE_MS)) return;
     inflight.add(key);
     set((s) => ({ lists: { ...s.lists, [key]: { list: cur?.list ?? null, loading: true, error: null, at: Date.now() } } }));
     try {
       const login = accountLogin(ctx.account);
-      const list = await api.listIssues(ctx.kind, ctx.url, ctx.account, ctx.repo, filter === "mine" ? login : null, filter === "mentioned" ? login : null);
+      const list = await api.listIssues(ctx.kind, ctx.url, ctx.account, ctx.repo, filter === "mine" ? login : null, filter === "mentioned" ? login : null, closed);
       set((s) => ({ lists: { ...s.lists, [key]: { list, loading: false, error: null, at: Date.now() } } }));
     } catch (e) {
       set((s) => ({ lists: { ...s.lists, [key]: { list: cur?.list ?? null, loading: false, error: errorCode(e), at: Date.now() } } }));
