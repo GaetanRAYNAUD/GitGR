@@ -6,6 +6,8 @@ notes de la release GitHub (et celles que l'app affiche à la mise à jour).
 
 ## Non publié
 
+- Stash sélectionné : les fichiers non suivis sont marqués sans survol, « Plus d'actions » donne tout le menu du stash (branche, renommer…), et les boutons disent ce qu'ils font.
+
 - Fenêtres : une confirmation (« Abandonner la release ? »…) s'affiche maintenant au-dessus de la fenêtre qui la demande, et plus dessous.
 - Créer une release : le bouton dit « Publier la release » ou « Enregistrer le brouillon », GitLab prévient qu'il publie tout de suite, un nom vide est refusé, et le compte qui publie est toujours affiché.
 

@@ -2301,7 +2301,9 @@ h2 {
 }
 
 .file-item:hover .file-actions,
-.file-item:focus-within .file-actions {
+.file-item:focus-within .file-actions,
+/* Une marque (« non suivi ») se voit toujours, pas seulement au survol. */
+.file-actions:has(.file-tag) {
   display: flex;
 }
 
@@ -3680,6 +3682,21 @@ body.resizing-y * {
   align-items: baseline;
   gap: 4px 10px;
   font-size: 12px;
+}
+
+/* Séparateur « · » entre les éléments de la méta, comme dans la section Stashes. */
+.stash-panel-meta > * + *::before {
+  content: "·";
+  margin-right: 10px;
+  color: var(--faint);
+}
+
+.stash-panel-actions .icon-btn {
+  margin-left: auto;
+}
+
+.section-h-note {
+  font-size: 11px;
 }
 
 .stash-panel-actions {
@@ -6617,8 +6634,9 @@ p.pf-account-keys.bad,
 }
 
 /* « non suivi » dans une ligne de fichier survolée ou active : faint passerait sous AA. */
-.file-row:hover .side-meta,
-.file-row.on .side-meta {
+.file-item:hover .side-meta,
+.file-item:focus-within .side-meta,
+.file-row.on + .file-actions .side-meta {
   color: var(--muted);
 }
 

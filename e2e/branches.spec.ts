@@ -378,12 +378,15 @@ test.describe("dépôt avec des modifications", () => {
     // Clic : comme un commit, le graphe reste et le stash va dans le panneau de droite (ses
     // fichiers, non suivis compris) ; un fichier ouvre son diff, Échap revient au graphe.
     await stashes.getByRole("treeitem").first().click();
-    const details = page.getByRole("complementary", { name: "Détails du commit" });
+    const details = page.getByRole("complementary", { name: /^Stash « / });
     const graphList = page.getByRole("listbox", { name: "Historique des commits" });
     await expect(graphList).toBeVisible();
     await expect(graphList.getByRole("option", { selected: true })).toHaveClass(/stash/);
     await expect(details.locator(".file-row")).toHaveCount(4);
     await expect(details.locator(".file-item", { hasText: "notes.txt" })).toContainText("non suivi");
+    // « non suivi » visible sans survol, et lu.
+    await expect(details.locator(".file-item", { hasText: "notes.txt" }).locator(".file-tag")).toBeVisible();
+    await expect(details.locator(".file-row", { hasText: "notes.txt" })).toHaveAttribute("aria-description", /non suivi/);
     await details.locator(".file-row", { hasText: "notes.txt" }).click();
     const diff = page.getByRole("region", { name: "Diff de notes.txt" });
     await expect(diff.locator("tr.add").first()).toBeVisible();
