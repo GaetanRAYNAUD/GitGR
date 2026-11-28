@@ -8382,8 +8382,9 @@ kbd {
   min-width: 92px;
 }
 
-/* CI d'un commit, dans ses détails : une pastille par exécution (nom du workflow). */
-.ci-line {
+/* CI d'un commit, dans ses détails : une pastille par exécution (nom du workflow). Classe à
+   part de `.ci-line` (les lignes du journal). */
+.commit-ci-runs {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -8416,15 +8417,50 @@ kbd {
   --state: var(--faint);
 }
 
+/* Colonnes alignées d'une ligne à l'autre : largeurs bornées, coupées au besoin. */
 .ci-name {
   flex: none;
+  width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: 600;
 }
 
 .ci-branch,
 .ci-event {
   flex: none;
-  font-size: 11.5px;
+  font-size: 11px;
+}
+
+.ci-branch {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ci-event {
+  min-width: 56px;
+}
+
+/* Lignes de 28 px : pastille d'état resserrée. */
+.ci-row .ci-state {
+  padding-block: 1px;
+}
+
+/* Exécution ouverte sous la liste : liseré, même quand la ligne choisie est une autre. */
+.ci-row.opened {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.ci-as {
+  flex: none;
+  font-size: 12px;
+}
+
+.ci-trunc {
+  flex: none;
+  display: inline-flex;
+  color: var(--mod);
 }
 
 /* Vue d'une issue : méta, actions, description et commentaires, réponse en bas. */
@@ -8752,12 +8788,29 @@ kbd {
   color: var(--mod);
 }
 
+/* Erreur / avertissement : une icône en plus de la couleur. */
+.ci-mark {
+  display: inline-flex;
+  vertical-align: -1px;
+  margin-right: 4px;
+}
+
+.ci-mark.error {
+  color: var(--del);
+}
+
+.ci-mark.warning {
+  color: var(--mod);
+}
+
+/* Recherche : liseré plutôt qu'un fond épais (les couleurs du journal gardent leur contraste). */
 .ci-line.hit {
-  background: color-mix(in srgb, var(--mod) 14%, transparent);
+  box-shadow: inset 2px 0 0 var(--mod);
 }
 
 .ci-line.current {
-  background: color-mix(in srgb, var(--mod) 32%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .ci-more {
@@ -8795,9 +8848,10 @@ kbd {
   color: var(--merged);
 }
 
+/* Cyan : celui des voies, mêlé au texte pour passer 4,5:1 dans les deux thèmes. */
 .ansi-6,
 .ansi-14 {
-  color: var(--accent);
+  color: color-mix(in srgb, var(--g7) 75%, var(--text));
 }
 
 .ansi-7,
