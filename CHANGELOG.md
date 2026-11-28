@@ -6,6 +6,8 @@ notes de la release GitHub (et celles que l'app affiche à la mise à jour).
 
 ## Non publié
 
+- Issues : la vue d'une issue montre ses branches (celles dont le nom commence par son numéro, comme « 12-titre ») et leurs PR / MR ouvertes. Une PR / MR créée depuis une telle branche propose « Closes #12 », pour fermer l'issue à la fusion.
+
 - Issues : créez une issue depuis GitGR (bouton + de la section Issues, ou la palette), avec les modèles du dépôt, ses assignés et ses étiquettes. Dans la vue d'une issue, « Modifier » change son titre, sa description, ses assignés et ses étiquettes, et « Supprimer… » la supprime si votre compte en a le droit.
 
 - Worktrees : la raison d'un verrou est vraiment facultative, et un worktree verrouillé ou disparu se reconnaît à son icône. Bisect : le focus reste sur le bouton pendant un verdict et revient au graphe à la fin.

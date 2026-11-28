@@ -774,6 +774,11 @@
     }
   },
   "issues": {
+    "linked_pr": "Linked work:",
+    "linked_mr": "Linked work:",
+    "showBranch": "Show branch {{branch}} in the graph",
+    "showPull_pr": "View pull request {{ref}}",
+    "showPull_mr": "View merge request {{ref}}",
     "people": "Assignees and labels",
     "new": "New issue…",
     "newTitle": "New issue",
@@ -2099,6 +2104,8 @@
     "custom": "Custom color…"
   },
   "pr": {
+    "closesIssue": "Closes issue #{{number}} “{{title}}” when merged.",
+    "linkedIssue": "Branch of issue #{{number}} “{{title}}” (“Closes #{{number}}” removed: it will stay open).",
     "targetKind": {
       "default": "default",
       "recent": "recent"
