@@ -77,12 +77,21 @@ fn get(kind: Kind, api: &str, path: &str, token: &str) -> Result<Value, String> 
 
 /// Issues ouvertes du dépôt (100 au plus, les plus récemment modifiées d'abord) ; `assignee` :
 /// seulement celles assignées à ce login.
-pub fn list(kind: Kind, api: &str, token: &str, repo: &str, assignee: Option<&str>) -> Result<Vec<IssueSummary>, String> {
+/// Issues ouvertes ; `assignee` : seulement celles de ce login ; `mentioned` : celles où ce login
+/// est mentionné (GitHub : filtre exact ; GitLab n'en a pas : « @login » cherché dans le titre et
+/// la description, les commentaires ne sont pas lus).
+pub fn list(kind: Kind, api: &str, token: &str, repo: &str, assignee: Option<&str>, mentioned: Option<&str>) -> Result<Vec<IssueSummary>, String> {
     check_repo(repo)?;
     let who = |key: &str| assignee.map(|a| format!("&{key}={}", crate::pulls::enc(a))).unwrap_or_default();
+    let mention = |key: &str, at: &str| mentioned.map(|m| format!("&{key}={}", crate::pulls::enc(&format!("{at}{m}")))).unwrap_or_default();
     let path = match kind {
-        Kind::GitHub => format!("{}/issues?state=open&sort=updated&per_page=100{}", project(kind, repo), who("assignee")),
-        Kind::GitLab => format!("{}/issues?state=opened&order_by=updated_at&with_labels_details=true&per_page=100{}", project(kind, repo), who("assignee_username")),
+        Kind::GitHub => format!("{}/issues?state=open&sort=updated&per_page=100{}{}", project(kind, repo), who("assignee"), mention("mentioned", "")),
+        Kind::GitLab => format!(
+            "{}/issues?state=opened&order_by=updated_at&with_labels_details=true&per_page=100{}{}",
+            project(kind, repo),
+            who("assignee_username"),
+            mention("search", "@")
+        ),
     };
     let v = get(kind, api, &path, token)?;
     Ok(v.as_array().map(|a| a.iter().filter_map(|i| summary(kind, i)).collect()).unwrap_or_default())
@@ -206,10 +215,20 @@ mod tests {
             r#"[{"number":3,"title":"Bug","state":"open","user":{"login":"max"},"assignees":[{"login":"camille"}],"labels":[{"name":"bug","color":"D73A4A"}],"comments":2,"html_url":"https://g/o/r/issues/3","updated_at":"2026-11-28T08:00:00Z"},
                {"number":4,"title":"PR","state":"open","pull_request":{"url":"x"},"user":{"login":"max"}}]"#,
         )]);
-        let list = list(Kind::GitHub, &url, "t", "o/r", Some("camille")).unwrap();
+        let list = list(Kind::GitHub, &url, "t", "o/r", Some("camille"), None).unwrap();
         assert!(requests.recv().unwrap().starts_with("GET /repos/o/r/issues?state=open&sort=updated&per_page=100&assignee=camille "));
         assert_eq!(list.len(), 1);
         assert_eq!((list[0].number, list[0].comments, list[0].labels[0].color.as_deref()), (3, 2, Some("d73a4a")));
+    }
+
+    #[test]
+    fn mentioned_filter_on_github_and_gitlab() {
+        let (url, requests) = serve(vec![(200, "[]"), (200, "[]")]);
+        list(Kind::GitHub, &url, "t", "o/r", None, Some("camille")).unwrap();
+        assert!(requests.recv().unwrap().starts_with("GET /repos/o/r/issues?state=open&sort=updated&per_page=100&mentioned=camille "));
+        // GitLab : pas de filtre de mention, « @login » cherché dans le titre et la description.
+        list(Kind::GitLab, &url, "t", "g/p", None, Some("camille")).unwrap();
+        assert!(requests.recv().unwrap().starts_with("GET /projects/g%2Fp/issues?state=opened&order_by=updated_at&with_labels_details=true&per_page=100&search=%40camille "));
     }
 
     #[test]

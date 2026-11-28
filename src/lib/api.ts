@@ -378,7 +378,7 @@ export interface Api {
   /** Crée la PR / MR, ou renvoie celle qui existe déjà pour ces branches (`existing`). */
   createPull(kind: ProviderKind, url: string, account: string | null, request: NewPull): Promise<Pull>;
   /** Issues ouvertes (`assignee` : seulement celles de ce login). */
-  listIssues(kind: ProviderKind, url: string, account: string | null, repo: string, assignee: string | null): Promise<IssueSummary[]>;
+  listIssues(kind: ProviderKind, url: string, account: string | null, repo: string, assignee: string | null, mentioned?: string | null): Promise<IssueSummary[]>;
   issueDetail(kind: ProviderKind, url: string, account: string | null, repo: string, number: number): Promise<IssueDetail>;
   issueAction(kind: ProviderKind, url: string, account: string | null, repo: string, number: number, action: IssueAction): Promise<void>;
   /** Nom de branche proposé pour une issue (`12-titre-court`, préfixe éventuel). */
@@ -477,7 +477,7 @@ const mockReleases: (NewRelease & { kind: ProviderKind })[] = [];
 /** Issues du backend simulé (modifiées par les actions). */
 const mockIssues: IssueDetail[] = [
   { number: 12, title: "Le graphe saute au rechargement", state: "open", author: { id: 8, login: "max", name: "Max", avatar: null }, assignees: [{ id: 7, login: "camille", name: "Camille", avatar: null }], labels: [{ name: "bug", color: "d73a4a", description: null }], comments: 1, url: "https://gitlab.exemple.fr/demo/gitgr/-/issues/12", updated: 1764300000, body: "Après un **fetch**, la sélection revient en haut.", created: 1764200000, milestone: "v0.4", commentsList: [{ id: "1", author: { id: 8, login: "max", name: "Max", avatar: null }, body: "Vu sous Windows.", at: 1764250000 }] },
-  { number: 9, title: "Thème sombre : contraste des étiquettes", state: "open", author: { id: 7, login: "camille", name: "Camille", avatar: null }, assignees: [], labels: [], comments: 0, url: "https://gitlab.exemple.fr/demo/gitgr/-/issues/9", updated: 1764100000, body: "", created: 1764000000, milestone: null, commentsList: [] },
+  { number: 9, title: "Thème sombre : contraste des étiquettes", state: "open", author: { id: 7, login: "camille", name: "Camille", avatar: null }, assignees: [], labels: [], comments: 0, url: "https://gitlab.exemple.fr/demo/gitgr/-/issues/9", updated: 1764100000, body: "Vu avec @camille : les étiquettes claires sont illisibles.", created: 1764000000, milestone: null, commentsList: [] },
 ];
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -638,7 +638,7 @@ const tauriApi: Api = {
   pullDraft: (path, source, target, kind) => invoke("pull_draft", { path, source, target, kind }),
   remoteDefaultBranch: (kind, url, repo, account) => invoke("remote_default_branch", { kind, url, repo, account }),
   createPull: (kind, url, account, request) => invoke("create_pull", { kind, url, account, request }),
-  listIssues: (kind, url, account, repo, assignee) => invoke("list_issues", { kind, url, account, repo, assignee }),
+  listIssues: (kind, url, account, repo, assignee, mentioned) => invoke("list_issues", { kind, url, account, repo, assignee, mentioned: mentioned ?? null }),
   issueDetail: (kind, url, account, repo, number) => invoke("issue_detail", { kind, url, account, repo, number }),
   issueAction: (kind, url, account, repo, number, action) => invoke("issue_action", { kind, url, account, repo, number, action }),
   issueBranchName: (number, title, prefix) => invoke("issue_branch_name", { number, title, prefix }),
@@ -1527,10 +1527,12 @@ const mockApi: Api = {
   async ciRetry() {
     await mockDelay();
   },
-  async listIssues(_kind, _url, account, _repo, assignee) {
+  async listIssues(_kind, _url, account, _repo, assignee, mentioned) {
     await mockDelay();
     if (!account) throw "account_missing";
-    return mockIssues.filter((i) => i.state === "open" && (!assignee || i.assignees.some((a) => a.login === assignee)));
+    return mockIssues.filter(
+      (i) => i.state === "open" && (!assignee || i.assignees.some((a) => a.login === assignee)) && (!mentioned || `${i.title}\n${i.body}`.includes(`@${mentioned}`)),
+    );
   },
   async issueDetail(_kind, _url, _account, _repo, number) {
     await mockDelay();
