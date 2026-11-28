@@ -6,6 +6,8 @@ notes de la release GitHub (et celles que l'app affiche à la mise à jour).
 
 ## Non publié
 
+- Palette de commandes (Ctrl+P) : commandes rangées par groupe, les libellés ne sont plus coupés, une commande impossible dit pourquoi sur sa ligne, et une recherche sans résultat propose de chercher le texte dans le graphe. Liste des raccourcis (F1) : le curseur est dans la recherche, et « ctrl maj k » s'écrit aussi avec des espaces.
+
 - Issues : filtre par jalon.
 - Issues : filtre « Mentionné » (sur GitLab, la mention est cherchée dans le titre et la description) et filtre par étiquette.
 - Créer une release : les notes proposées commencent par les PR / MR fusionnées depuis le tag précédent, avec leur numéro (lien sur la forge).

@@ -1,6 +1,9 @@
 // Palette de commandes (Ctrl+P) : toutes les actions de l'app au même endroit, recherche floue,
-// raccourci affiché à droite ; dépôt ouvert : ses actions, celles du commit sélectionné, le
-// checkout de ses branches, les autres onglets, celles du fichier ouvert (diff, blame, historique). Sans recherche, les dernières lancées en tête. ↑ / ↓ (Début, Fin, Pg↑, Pg↓), Entrée pour lancer, Échap pour fermer.
+// raccourci affiché à droite. Dépôt ouvert : ses actions, celles du fichier ouvert (diff, blame,
+// historique), celles du commit sélectionné, le checkout de ses branches, les autres onglets.
+// Sans recherche : rangées par groupe sous un en-tête, les dernières lancées en tête ; pendant
+// une recherche, le groupe à droite de chaque ligne. ↑ / ↓ (Début, Fin, Pg↑, Pg↓), Entrée pour
+// lancer, Échap pour fermer. Une commande impossible dit pourquoi sur sa ligne.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -8,7 +11,7 @@ import type { TFunction } from "i18next";
 import { create } from "zustand";
 import { trapTab } from "../lib/focusTrap";
 import { fuzzyFilter } from "../lib/fuzzy";
-import { SHORTCUTS } from "../lib/shortcuts";
+import { keyLabel, keyParts, SHORTCUTS } from "../lib/shortcuts";
 import { useDismiss } from "../lib/useDismiss";
 import { useRestoreFocus } from "../lib/useRestoreFocus";
 import { repoName, useApp } from "../store/app";
@@ -175,15 +178,15 @@ export function buildCommands(t: TFunction): Command[] {
     if (running && isNetworkOp(running)) list.push(cmd("cancelNetwork", t("repo.netCancelOp", { op: t(`repo.${running}`) }), r, () => void api.cancelNetwork(path)));
     // Fichier ouvert au milieu : les actions de son clic droit, comme sur son titre.
     const open = openFileMenu(t, path);
-    if (open) list.push(...menuCommands(open.items, `file:${open.file}`, t("palette.groups.file", { file: open.file }), t("palette.unavailable")));
+    if (open) list.push(...menuCommands(open.items, `file:${open.file}`, t("palette.groups.file", { file: open.file }), t("palette.unavailableFile")));
     // Commit sélectionné dans le graphe : les actions de son clic droit (un stash : les siennes,
     // jamais reset / revert sur son commit interne).
     const sha = useGraph.getState().graphs[path]?.selected;
     const stash = sha ? useStashes.getState().lists[path]?.list.find((s) => s.sha === sha) : undefined;
     if (stash) {
-      list.push(...menuCommands(stashMenu(t, path, stash, () => {}), `commit:${stash.sha}`, t("stashes.panelTitle"), t("palette.unavailable")));
+      list.push(...menuCommands(stashMenu(t, path, stash, () => {}), `commit:${stash.sha}`, t("stashes.panelTitle"), t("palette.unavailableStash")));
     } else if (sha && sha !== WIP) {
-      list.push(...menuCommands(commitMenu(t, path, sha, refs), `commit:${sha}`, t("palette.groups.commit", { sha: sha.slice(0, 7) }), t("palette.unavailable")));
+      list.push(...menuCommands(commitMenu(t, path, sha, refs), `commit:${sha}`, t("palette.groups.commit", { sha: sha.slice(0, 7) }), t("palette.unavailableCommit")));
     }
     const b = t("palette.groups.branches");
     for (const ref of refs?.refs ?? []) {
@@ -206,6 +209,25 @@ export function CommandPaletteHost() {
   return open ? <CommandPalette /> : null;
 }
 
+/** Ligne de la liste : un en-tête de groupe, ou une commande (`i` : sa place parmi les commandes). */
+export type PaletteRow = { head: string } | { c: Command; i: number };
+
+/** Sans recherche, la liste rangée sous des en-têtes : les `recent` premières sous « Récentes »,
+ *  puis un en-tête à chaque changement de groupe. Pendant une recherche, sans en-têtes (le
+ *  groupe est montré sur chaque ligne). */
+export function paletteRows(results: Command[], searching: boolean, recent: number, recentLabel: string): PaletteRow[] {
+  if (searching) return results.map((c, i) => ({ c, i }));
+  const rows: PaletteRow[] = [];
+  let last: string | null = null;
+  results.forEach((c, i) => {
+    const head = i < recent ? recentLabel : c.group;
+    if (head !== last) rows.push({ head });
+    last = head;
+    rows.push({ c, i });
+  });
+  return rows;
+}
+
 const PAGE = 8;
 
 function CommandPalette() {
@@ -214,20 +236,46 @@ function CommandPalette() {
   const ref = useRef<HTMLDivElement>(null);
   const [q, setQ] = useState("");
   const [cursor, setCursor] = useState(0);
+  /** Raison annoncée après Entrée sur une commande impossible (rien n'est lancé). */
+  const [said, setSaid] = useState<string | null>(null);
   useDismiss(ref, true, hide);
   useRestoreFocus();
   // Lues à l'ouverture : la palette se ferme avant d'agir, rien ne change pendant qu'elle est là.
   const all = useMemo(() => buildCommands(t), [t]);
   const recent = useMemo(() => recentCommands(), []);
-  const results = useMemo(() => (q.trim() ? fuzzyFilter(all, q, (c) => c.label, (c) => c.group) : withRecentFirst(all, recent)), [all, q, recent]);
+  const searching = !!q.trim();
+  const matched = useMemo(() => (searching ? fuzzyFilter(all, q, (c) => c.label, (c) => c.group) : withRecentFirst(all, recent)), [all, q, recent, searching]);
+  // Aucun résultat dans un dépôt ouvert : chercher le texte dans le graphe, plutôt qu'une impasse.
+  const path = useApp((s) => (s.active && !s.settingsOpen ? s.active : null));
+  const results = useMemo<Command[]>(() => {
+    if (matched.length || !path) return matched;
+    const text = q.trim();
+    return [
+      {
+        id: "find",
+        label: t("palette.findInGraph", { text }),
+        group: t("palette.groups.repo"),
+        keys: keysOf("find"),
+        run: () => {
+          useGraphFind.getState().open(path);
+          useGraphFind.getState().setQuery(path, text);
+        },
+      },
+    ];
+  }, [matched, path, q, t]);
+  const nRecent = searching ? 0 : recent.filter((id) => all.some((c) => c.id === id)).length;
+  const rows = useMemo(() => paletteRows(results, searching, nRecent, t("palette.groups.recent")), [results, searching, nRecent, t]);
   const at = Math.min(cursor, Math.max(0, results.length - 1));
+  const names = t("shortcuts.keyNames", { returnObjects: true }) as Record<string, string>;
+  const spoken = (keys: string) => keyParts(keys).map((k) => keyLabel(k, names)).join("+");
   useEffect(() => {
     document.getElementById(`palette-${at}`)?.scrollIntoView({ block: "nearest" });
   }, [at]);
 
   const run = (c: Command) => {
     if (c.why) {
-      useApp.getState().notify(c.why);
+      // Rien à lancer : la raison est déjà sur la ligne, on la redit pour un lecteur d'écran.
+      setSaid(c.why);
       return;
     }
     hide();
@@ -236,24 +284,29 @@ function CommandPalette() {
     requestAnimationFrame(() => c.run());
   };
 
+  const status = said ?? (!searching ? "" : matched.length ? t("palette.count", { count: matched.length }) : t("palette.none"));
+
   return (
     <div className="overlay quick-overlay">
       <div className="dialog quick-open palette" role="dialog" aria-modal="true" aria-label={t("palette.title")} ref={ref} onKeyDown={(e) => trapTab(e, ref.current)}>
         <label className="search quick-search">
-          <Icon name="search" size={15} />
+          <Icon name="search" size={14} />
           <input
             autoFocus
             value={q}
             placeholder={t("palette.placeholder")}
-            aria-label={t("palette.placeholder")}
+            aria-label={t("palette.title")}
+            aria-describedby="palette-hint"
             role="combobox"
-            aria-expanded={results.length > 0}
-            aria-controls={results.length ? "palette-list" : undefined}
+            aria-autocomplete="list"
+            aria-expanded="true"
+            aria-controls="palette-list"
             aria-activedescendant={results[at] ? `palette-${at}` : undefined}
             spellCheck={false}
             onChange={(e) => {
               setQ(e.target.value);
               setCursor(0);
+              setSaid(null);
             }}
             onKeyDown={(e) => {
               const n = results.length;
@@ -262,6 +315,7 @@ function CommandPalette() {
               if (e.key in move) {
                 e.preventDefault();
                 if (n) setCursor(Math.max(0, move[e.key]));
+                setSaid(null);
               } else if (e.key === "Enter") {
                 e.preventDefault();
                 if (results[at]) run(results[at]);
@@ -269,36 +323,54 @@ function CommandPalette() {
             }}
           />
         </label>
-        {results.length === 0 ? (
-          <div className="quick-empty">
-            <p className="muted">{t("palette.none")}</p>
-          </div>
-        ) : (
-          <ul className="quick-list" id="palette-list" role="listbox" aria-label={t("palette.title")}>
-            {results.map((c, i) => (
-              <li
-                key={c.id}
-                id={`palette-${i}`}
-                role="option"
-                aria-selected={i === at}
-                aria-disabled={c.why ? true : undefined}
-                aria-description={c.why}
-                className={[i === at ? "quick-item on" : "quick-item", c.why && "disabled"].filter(Boolean).join(" ")}
-                title={c.why}
-                onMouseMove={() => i !== at && setCursor(i)}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  run(c);
-                }}
-              >
-                <span className="quick-name">{c.label}</span>
-                <span className="quick-path">{c.group}</span>
-                {c.keys && <Keys combo={c.keys} />}
-              </li>
-            ))}
+        {matched.length === 0 && <p className="muted quick-empty">{t("palette.none")}</p>}
+        {results.length > 0 && (
+          <ul className="quick-list" id="palette-list" role="listbox" aria-label={t("palette.listLabel")}>
+            {rows.map((row) => {
+              if ("head" in row) {
+                return (
+                  <li key={`head:${row.head}`} role="presentation" className="eyebrow palette-head">
+                    {row.head}
+                  </li>
+                );
+              }
+              const { c, i } = row;
+              const on = i === at;
+              // Ligne active d'une commande impossible : sa raison à la place du groupe.
+              const aside = on && c.why ? c.why : searching ? c.group : null;
+              return (
+                <li
+                  key={c.id}
+                  id={`palette-${i}`}
+                  role="option"
+                  aria-selected={on}
+                  aria-disabled={c.why ? true : undefined}
+                  aria-label={[c.label, c.group, c.keys && spoken(c.keys)].filter(Boolean).join(", ")}
+                  aria-description={c.why}
+                  className={[on ? "quick-item on" : "quick-item", c.why && "disabled"].filter(Boolean).join(" ")}
+                  title={c.why}
+                  onMouseMove={() => i !== at && setCursor(i)}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    run(c);
+                  }}
+                >
+                  <span className="quick-name">{c.label}</span>
+                  {aside && <span className={on && c.why ? "quick-path palette-why" : "quick-path"}>{aside}</span>}
+                  {c.keys && <Keys combo={c.keys} />}
+                </li>
+              );
+            })}
           </ul>
         )}
-        <p className="muted quick-hint">{t("palette.hint")}</p>
+        <div role="status" className="visually-hidden">
+          {status}
+        </div>
+        {results.length > 0 && (
+          <p className="muted quick-hint" id="palette-hint">
+            {t("palette.hint")}
+          </p>
+        )}
       </div>
     </div>
   );
