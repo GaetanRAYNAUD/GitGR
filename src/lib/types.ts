@@ -420,6 +420,37 @@ export interface CiRun {
   updated: number;
 }
 
+/** Étape d'un job de CI (GitHub ; GitLab les écrit en sections dans le journal). */
+export interface CiStep {
+  number: number;
+  name: string;
+  state: string;
+  /** Début et fin (secondes Unix), 0 si inconnus. */
+  started: number;
+  finished: number;
+}
+
+/** Job d'une exécution de CI (src-tauri/src/ci.rs). */
+export interface CiJob {
+  id: number;
+  name: string;
+  /** Étape du pipeline (GitLab). */
+  stage: string | null;
+  state: CiRun["state"];
+  started: number;
+  finished: number;
+  url: string | null;
+  steps: CiStep[];
+}
+
+/** Journal d'un job : texte brut ; `truncated` : seule la fin d'un très long journal. */
+export interface CiLog {
+  text: string;
+  truncated: boolean;
+  /** Lecture arrêtée avant la fin (journal de plus de 64 Mo). */
+  cut?: boolean;
+}
+
 /** Signature d'un commit, vérifiée par git (src-tauri/src/signing.rs). */
 export interface CommitSignature {
   status: "good" | "untrusted" | "bad" | "expired" | "revoked" | "unknown" | "none";

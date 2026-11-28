@@ -1130,6 +1130,34 @@ pub async fn ci_retry(kind: String, url: String, account: Option<String>, repo: 
     blocking(move || crate::ci::retry(k, &api, &token, &repo, id)).await
 }
 
+/// Jobs d'une exécution de CI, avec leurs étapes (GitHub).
+#[tauri::command]
+pub async fn ci_jobs(kind: String, url: String, account: Option<String>, repo: String, run: u64, store: StoreState<'_>) -> Result<Vec<crate::ci::CiJob>, String> {
+    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    blocking(move || crate::ci::jobs(k, &api, &token, &repo, run)).await
+}
+
+/// Journal d'un job (la fin d'un très long journal).
+#[tauri::command]
+pub async fn ci_job_log(kind: String, url: String, account: Option<String>, repo: String, job: u64, store: StoreState<'_>) -> Result<crate::ci::CiLog, String> {
+    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    blocking(move || crate::ci::job_log(k, &api, &token, &repo, job)).await
+}
+
+/// Relance un job.
+#[tauri::command]
+pub async fn ci_retry_job(kind: String, url: String, account: Option<String>, repo: String, job: u64, store: StoreState<'_>) -> Result<(), String> {
+    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    blocking(move || crate::ci::retry_job(k, &api, &token, &repo, job)).await
+}
+
+/// Annule une exécution en cours.
+#[tauri::command]
+pub async fn ci_cancel(kind: String, url: String, account: Option<String>, repo: String, id: u64, store: StoreState<'_>) -> Result<(), String> {
+    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    blocking(move || crate::ci::cancel(k, &api, &token, &repo, id)).await
+}
+
 /// Issues ouvertes du dépôt (`assignee` : seulement celles de ce login).
 #[tauri::command]
 pub async fn list_issues(kind: String, url: String, account: Option<String>, repo: String, assignee: Option<String>, mentioned: Option<String>, store: StoreState<'_>) -> Result<Vec<crate::issues::IssueSummary>, String> {
