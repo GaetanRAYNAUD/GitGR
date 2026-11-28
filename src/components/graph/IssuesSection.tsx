@@ -14,7 +14,7 @@ import { sectionKey } from "../../lib/layout";
 import type { IssueSummary, RepoUi } from "../../lib/types";
 import { useApp } from "../../store/app";
 import { useGraph } from "../../store/graph";
-import { type IssueFilter, listKey, useIssues } from "../../store/issues";
+import { type IssueFilter, listKey, useIssueDialog, useIssues } from "../../store/issues";
 import { pullCtxKey, type PullContext } from "../../store/pullList";
 import { openContextMenu, openMenuBelow, type MenuItem } from "../ContextMenu";
 import { Icon } from "../Icon";
@@ -64,6 +64,7 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
   const toggleOpen = () => setUi(path, { ...ui, collapsed: open ? [...ui.collapsed, ISSUES_SECTION] : ui.collapsed.filter((k) => k !== ISSUES_SECTION) });
   const headMenu = (e: React.MouseEvent) =>
     openContextMenu(e, [
+      ...(withAccount.length ? [{ label: t("issues.new"), onClick: () => useIssueDialog.getState().show(path) }, "sep" as const] : []),
       { label: t(open ? "sidebar.collapse" : "sidebar.expand"), onClick: toggleOpen },
       { label: t("sidebar.hideSection"), onClick: () => setUi(path, { ...ui, hidden: [...ui.hidden, ISSUES_SECTION] }) },
     ]);
@@ -119,6 +120,9 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
     <div className="side-group issues-group">
       <div className="section-h pulls-head">
         {head(total)}
+        <button className="icon-btn pulls-refresh" aria-label={t("issues.new")} title={t("issues.new")} onClick={() => useIssueDialog.getState().show(path, withAccount[0]?.remote ?? null)}>
+          <Icon name="plus" size={13} />
+        </button>
         <button
           className={loading ? "icon-btn pulls-refresh running" : "icon-btn pulls-refresh"}
           aria-label={t("issues.refresh")}

@@ -27,6 +27,8 @@ interface IssuesState {
   loadDetail(ctx: PullContext, number: number): Promise<void>;
   show(path: string, ctx: PullContext, number: number): void;
   close(path: string): void;
+  /** Issue supprimée : retirée des listes et du détail, sa vue fermée. */
+  forget(path: string, ctx: PullContext, number: number): void;
 }
 
 export const listKey = (ctx: PullContext, filter: IssueFilter) => `${pullCtxKey(ctx)}|${filter}`;
@@ -72,4 +74,25 @@ export const useIssues = create<IssuesState>((set, get) => ({
     void get().loadDetail(ctx, number);
   },
   close: (path) => set((s) => (s.open[path] === undefined ? s : { open: { ...s.open, [path]: undefined } })),
+  forget(path, ctx, number) {
+    const prefix = `${pullCtxKey(ctx)}|`;
+    set((s) => ({
+      lists: Object.fromEntries(
+        Object.entries(s.lists).map(([k, e]) => [k, k.startsWith(prefix) && e?.list ? { ...e, list: e.list.filter((i) => i.number !== number) } : e]),
+      ),
+      details: { ...s.details, [detailKey(ctx, number)]: undefined },
+      open: s.open[path]?.number === number && pullCtxKey(s.open[path]!.ctx) === pullCtxKey(ctx) ? { ...s.open, [path]: undefined } : s.open,
+    }));
+  },
+}));
+
+/** Fenêtre « Nouvelle issue » (`remote` : celui proposé d'abord). */
+export const useIssueDialog = create<{
+  open: { id: number; path: string; remote: string | null } | null;
+  show(path: string, remote?: string | null): void;
+  close(): void;
+}>((set) => ({
+  open: null,
+  show: (path, remote = null) => set({ open: { id: Date.now(), path, remote } }),
+  close: () => set({ open: null }),
 }));

@@ -19,6 +19,7 @@ import { useApp } from "./store/app";
 import { useOps } from "./store/ops";
 import { PublishDialogHost } from "./components/PublishDialog";
 import { PullDialogHost } from "./components/PullDialog";
+import { IssueDialogHost } from "./components/IssueDialog";
 import { useProfiles } from "./store/profiles";
 import { ProfilesPage } from "./views/ProfilesPage";
 import { SettingsPage } from "./views/SettingsPage";
@@ -387,6 +388,7 @@ export default function App() {
       </div>
 
       <PullDialogHost />
+      <IssueDialogHost />
       <PublishDialogHost />
       <QuickOpenHost />
       <CommandPaletteHost />
