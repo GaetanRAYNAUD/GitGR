@@ -564,6 +564,8 @@
     "discardBody": "The name and notes you typed will be lost.",
     "discard": "Discard",
     "notes": {
+      "pullRequests": "Merged pull requests",
+      "mergeRequests": "Merged merge requests",
       "feat": "New",
       "fix": "Fixes",
       "other": "Other changes",
