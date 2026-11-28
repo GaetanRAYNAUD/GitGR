@@ -35,9 +35,9 @@ describe("<BinaryPreview />", () => {
     expect(await screen.findByRole("img", { name: "Image avant la modification" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Image après la modification" })).toBeInTheDocument();
     expect(screen.getByText(/1,2 Ko → 1,8 Ko/)).toHaveTextContent("(+650 o)");
-    await userEvent.click(screen.getByRole("button", { name: "Fondu" }));
-    expect(screen.getByRole("button", { name: "Fondu" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("slider", { name: "Fondu entre l’image avant et après" })).toHaveAttribute("aria-valuetext", "50 % de la nouvelle image");
+    await userEvent.click(screen.getByRole("radio", { name: "Fondu" }));
+    expect(screen.getByRole("radio", { name: "Fondu" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("slider", { name: "Fondu entre Avant et Après" })).toHaveAttribute("aria-valuetext", "50 % de « Après »");
   });
   it("autre binaire : la taille seulement", async () => {
     render(<BinaryPreview sides={{ path: "/r", old: null, new: { rev: "x", file: "data.bin" } }} />);
@@ -52,6 +52,6 @@ describe("<BinaryPreview /> image illisible", () => {
     render(<BinaryPreview sides={{ path: "/r", old: { rev: "x^", file: "logo.png" }, new: { rev: "x", file: "logo.png" } }} />);
     fireEvent.error(await screen.findByRole("img", { name: "Image après la modification" }));
     expect(screen.getByText("Image illisible : pas d’aperçu.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Fondu" })).toBeNull();
+    expect(screen.queryByRole("radio", { name: "Fondu" })).toBeNull();
   });
 });

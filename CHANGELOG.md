@@ -6,6 +6,8 @@ notes de la release GitHub (et celles que l'app affiche à la mise à jour).
 
 ## Non publié
 
+- Aperçu des images : le rideau se tire directement sur l'image, son trait se voit sur toutes les images, et dans un conflit les deux côtés gardent le nom de leur branche en fondu et en rideau. Le filtre par auteur tient sur une ligne et ne fait plus sauter le graphe.
+
 - Stash sélectionné : les fichiers non suivis sont marqués sans survol, « Plus d'actions » donne tout le menu du stash (branche, renommer…), et les boutons disent ce qu'ils font.
 
 - Fenêtres : une confirmation (« Abandonner la release ? »…) s'affiche maintenant au-dessus de la fenêtre qui la demande, et plus dessous.

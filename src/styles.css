@@ -7294,7 +7294,8 @@ body.commit-dragging * {
 
 .graph-find-count {
   flex: 1;
-  min-width: 0;
+  /* Jamais réduit à rien : le résultat du filtre reste lisible. */
+  min-width: 90px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -7945,7 +7946,7 @@ body.commit-dragging * {
 }
 
 .bin-delta {
-  color: var(--faint);
+  color: var(--muted);
 }
 
 .bin-sides {
@@ -7981,7 +7982,8 @@ body.commit-dragging * {
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: repeating-conic-gradient(var(--panel2) 0 25%, var(--hover) 0 50%) 0 0 / 16px 16px;
+  /* Damier assez marqué pour voir le bord d'une image blanche ou transparente. */
+  background: repeating-conic-gradient(var(--panel) 0 25%, color-mix(in srgb, var(--border-strong) 60%, var(--panel)) 0 50%) 0 0 / 16px 16px;
   overflow: auto;
 }
 
@@ -8003,6 +8005,8 @@ body.commit-dragging * {
   display: grid;
   place-items: center;
   max-width: 100%;
+  cursor: ew-resize;
+  touch-action: none;
 }
 
 .bin-curtain > img,
@@ -8025,8 +8029,24 @@ body.commit-dragging * {
   left: var(--curtain);
   width: 2px;
   margin-left: -1px;
-  background: var(--accent);
+  /* Encre du texte bordée du fond : visible sur n'importe quelle image, dans les deux thèmes. */
+  background: var(--text);
+  box-shadow: 0 0 0 1px var(--bg);
   pointer-events: none;
+}
+
+/* Poignée au milieu du trait. */
+.bin-curtain-line::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: var(--text);
+  box-shadow: 0 0 0 2px var(--bg);
 }
 
 .bin-fade figcaption input[type="range"] {
@@ -8045,13 +8065,45 @@ body.commit-dragging * {
 
 /* Filtre par auteurs dans la barre de recherche du graphe : libellé à gauche du champ. */
 .author-filter {
-  flex: 0 1 480px;
+  flex: 0 1 360px;
   min-width: 200px;
 }
 
 .author-filter .mpick-field {
   flex-direction: row;
   align-items: center;
+}
+
+/* Dans la barre de recherche du graphe (26 px) : le libellé est lu, pas affiché (l'icône le
+   dit), et le champ reste sur une ligne au lieu de faire sauter le graphe. */
+.author-filter .mpick-field > span:first-child {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.author-filter .mpick {
+  min-height: 26px;
+  padding: 1px 4px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.author-filter .mpick input {
+  min-width: 80px;
+  height: 22px;
+}
+
+.author-filter .mpick-label {
+  flex: none;
+  max-width: 60%;
+}
+
+.author-filter .mpick-detail {
+  flex: 1;
 }
 
 .graph-find .icon-btn.on {
