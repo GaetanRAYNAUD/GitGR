@@ -394,12 +394,13 @@ export interface IssueSummary {
   comments: number;
   url: string;
   updated: number;
+  /** Titre du jalon. */
+  milestone: string | null;
 }
 
 export interface IssueDetail extends IssueSummary {
   body: string;
   created: number;
-  milestone: string | null;
   commentsList: { id: string; author: Person | null; body: string; at: number }[];
 }
 

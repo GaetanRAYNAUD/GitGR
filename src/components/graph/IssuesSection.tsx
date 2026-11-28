@@ -40,6 +40,8 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
   const [filter, setFilter] = useState<IssueFilter>("all");
   /** Étiquette choisie (nom) : seulement les issues qui la portent. */
   const [label, setLabel] = useState<string | null>(null);
+  /** Jalon choisi (titre) : seulement ses issues. */
+  const [milestone, setMilestone] = useState<string | null>(null);
   const withAccount = contexts.filter((c) => c.account);
   const keys = withAccount.map((c) => listKey(c, filter)).join("\n");
   // Relue aussi à chaque nouvel état des refs (fetch, fetch automatique), au plus toutes les
@@ -56,10 +58,12 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
   const groups = withAccount.map((ctx) => {
     const entry = lists[listKey(ctx, filter)];
     const issues = (entry?.list ?? []).filter(
-      (i) => (!q || i.title.toLowerCase().includes(q) || String(i.number) === q.replace(/^#/, "")) && (!label || i.labels.some((l) => l.name === label)),
+      (i) => (!q || i.title.toLowerCase().includes(q) || String(i.number) === q.replace(/^#/, "")) && (!label || i.labels.some((l) => l.name === label)) && (!milestone || i.milestone === milestone),
     );
     return { ctx, entry, issues };
   });
+  const loaded = groups.flatMap((g) => g.entry?.list ?? []);
+  const milestones = [...new Set([...loaded.flatMap((i) => (i.milestone ? [i.milestone] : [])), ...(milestone ? [milestone] : [])])].sort((a, b) => a.localeCompare(b));
   // Étiquettes des issues lues (toutes forges), triées ; la choisie reste proposée.
   const labels = [...new Set([...groups.flatMap((g) => (g.entry?.list ?? []).flatMap((i) => i.labels.map((l) => l.name))), ...(label ? [label] : [])])].sort((a, b) =>
     a.localeCompare(b),
@@ -136,6 +140,24 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
                 <Icon name="chevron" size={10} />
               </button>
             )}
+            {milestones.length > 0 && (
+              <button
+                className={milestone ? "on pull-filter-pick" : "pull-filter-pick"}
+                aria-haspopup="menu"
+                aria-label={milestone ? t("issues.milestoneChosen", { milestone }) : t("issues.milestoneFilter")}
+                title={t("issues.milestoneHint")}
+                onClick={(e) =>
+                  openMenuBelow(e.currentTarget, [
+                    { label: t("issues.milestoneAll"), checked: milestone === null, onClick: () => setMilestone(null) },
+                    "sep",
+                    ...milestones.map((m): MenuItem => ({ label: m, checked: m === milestone, onClick: () => setMilestone(m) })),
+                  ])
+                }
+              >
+                {milestone ?? t("issues.milestoneFilter")}
+                <Icon name="chevron" size={10} />
+              </button>
+            )}
           </div>
           {groups.map(({ ctx, entry, issues }) => (
             <div key={pullCtxKey(ctx)} className="pull-group">
@@ -147,7 +169,7 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
               ) : !entry?.list ? (
                 <p className="side-empty">{t("issues.loading")}</p>
               ) : issues.length === 0 ? (
-                <p className="side-empty">{label ? t("issues.emptyLabel", { label }) : t(`issues.empty.${filter}`)}</p>
+                <p className="side-empty">{label || milestone ? t("issues.emptyFiltered") : t(`issues.empty.${filter}`)}</p>
               ) : (
                 <ul role="group">
                   {issues.map((i) => {
