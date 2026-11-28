@@ -1629,6 +1629,7 @@ const mockApi: Api = {
       i.comments = i.commentsList.length;
     } else if (action.type === "close") i.state = "closed";
     else if (action.type === "reopen") i.state = "open";
+    else if (action.type === "unassign") i.assignees = i.assignees.filter((a) => a.login !== action.login);
     else i.assignees = [...i.assignees, { id: 7, login: action.login, name: null, avatar: null }];
   },
   async issueBranchName(number, title, prefix) {

@@ -404,7 +404,7 @@ export interface IssueDetail extends IssueSummary {
   commentsList: { id: string; author: Person | null; body: string; at: number }[];
 }
 
-export type IssueAction = { type: "comment"; body: string } | { type: "close" } | { type: "reopen" } | { type: "assign"; login: string };
+export type IssueAction = { type: "comment"; body: string } | { type: "close" } | { type: "reopen" } | { type: "assign"; login: string } | { type: "unassign"; login: string };
 
 /** Une exécution de CI (src-tauri/src/ci.rs). */
 export interface CiRun {

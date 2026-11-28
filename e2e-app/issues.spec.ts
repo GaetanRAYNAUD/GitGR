@@ -57,7 +57,7 @@ test("issues : liste lue sur GitLab, vue d'une issue, commentaire envoyé", asyn
 
     const sidebar = page.getByRole("navigation", { name: "Branches et tags" });
     await sidebar.getByRole("treeitem", { name: /^#5/ }).click();
-    const view = page.getByRole("region", { name: "Issue #5" });
+    const view = page.getByRole("region", { name: /^Issue #5 / });
     await expect(view.locator(".issue-text")).toContainText("Dix secondes.");
     await view.getByRole("textbox", { name: "Commenter" }).fill("Je regarde");
     await view.getByRole("button", { name: "Commenter" }).click();

@@ -1,5 +1,5 @@
 //! Issues GitHub / GitLab d'un dépôt : liste (ouvertes, les miennes), détail avec commentaires,
-//! et ce qu'on y fait depuis GitGR (commenter, fermer, rouvrir, s'assigner).
+//! et ce qu'on y fait depuis GitGR (commenter, fermer, rouvrir, s'assigner, se retirer).
 
 use crate::providers::Kind;
 use crate::pull_view::{iso_time, Comment};
@@ -137,8 +137,10 @@ pub enum IssueAction {
     Comment { body: String },
     Close,
     Reopen,
-    /// S'assigner (le login du compte).
+    /// S'assigner (le login du compte), sans retirer les autres assignés.
     Assign { login: String },
+    /// Se retirer des assignés (le login du compte), sans toucher aux autres.
+    Unassign { login: String },
 }
 
 /// Ce qu'on fait sur une issue ; une action refusée par le provider rend `issue_forbidden`.
@@ -159,14 +161,22 @@ pub fn act(kind: Kind, api: &str, token: &str, repo: &str, number: u64, action: 
         (Kind::GitLab, IssueAction::Close) => (base, json!({ "state_event": "close" }), "put"),
         (Kind::GitLab, IssueAction::Reopen) => (base, json!({ "state_event": "reopen" }), "put"),
         (Kind::GitHub, IssueAction::Assign { login }) => (format!("{base}/assignees"), json!({ "assignees": [login] }), "post"),
-        (Kind::GitLab, IssueAction::Assign { .. }) => {
-            // L'identifiant du compte du token (l'interface ne connaît que son login).
+        (Kind::GitHub, IssueAction::Unassign { login }) => (format!("{base}/assignees"), json!({ "assignees": [login] }), "delete"),
+        (Kind::GitLab, IssueAction::Assign { .. } | IssueAction::Unassign { .. }) => {
+            // GitLab remplace la liste entière : celle de l'issue, avec ou sans le compte du token
+            // (l'interface ne connaît que son login).
             let me = get(kind, api, "/user", token)?["id"].as_u64().ok_or("provider_unexpected")?;
-            (base, json!({ "assignee_ids": [me] }), "put")
+            let mut ids: Vec<u64> = get(kind, api, &base, token)?["assignees"].as_array().map(|a| a.iter().filter_map(|p| p["id"].as_u64()).collect()).unwrap_or_default();
+            ids.retain(|&id| id != me);
+            if matches!(action, IssueAction::Assign { .. }) {
+                ids.push(me);
+            }
+            (base, json!({ "assignee_ids": ids }), "put")
         }
     };
     let method = match method {
         "post" => Method::Post(&body),
+        "delete" => Method::DeleteWith(&body),
         "patch" => Method::Patch(&body),
         _ => Method::Put(&body),
     };
@@ -247,6 +257,36 @@ mod tests {
         act(Kind::GitLab, &url, "t", "g/p", 5, &IssueAction::Close).unwrap();
         let r = requests.recv().unwrap();
         assert!(r.starts_with("PUT /projects/g%2Fp/issues/5 ") && r.contains(r#""state_event":"close""#), "{r}");
+    }
+
+    #[test]
+    fn gitlab_assign_keeps_the_others() {
+        let (url, requests) = serve(vec![
+            (200, r#"{"id":7,"username":"camille"}"#),
+            (200, r#"{"iid":5,"assignees":[{"id":3,"username":"max"}]}"#),
+            (200, "{}"),
+            (200, r#"{"id":7,"username":"camille"}"#),
+            (200, r#"{"iid":5,"assignees":[{"id":3,"username":"max"},{"id":7,"username":"camille"}]}"#),
+            (200, "{}"),
+        ]);
+        act(Kind::GitLab, &url, "t", "g/p", 5, &IssueAction::Assign { login: "camille".into() }).unwrap();
+        requests.recv().unwrap();
+        requests.recv().unwrap();
+        let r = requests.recv().unwrap();
+        assert!(r.starts_with("PUT /projects/g%2Fp/issues/5 ") && r.contains(r#""assignee_ids":[3,7]"#), "{r}");
+        act(Kind::GitLab, &url, "t", "g/p", 5, &IssueAction::Unassign { login: "camille".into() }).unwrap();
+        requests.recv().unwrap();
+        requests.recv().unwrap();
+        let r = requests.recv().unwrap();
+        assert!(r.contains(r#""assignee_ids":[3]"#), "{r}");
+    }
+
+    #[test]
+    fn github_unassign_deletes() {
+        let (url, requests) = serve(vec![(200, "{}")]);
+        act(Kind::GitHub, &url, "t", "o/r", 5, &IssueAction::Unassign { login: "camille".into() }).unwrap();
+        let r = requests.recv().unwrap();
+        assert!(r.starts_with("DELETE /repos/o/r/issues/5/assignees ") && r.contains(r#""assignees":["camille"]"#), "{r}");
     }
 
     #[test]

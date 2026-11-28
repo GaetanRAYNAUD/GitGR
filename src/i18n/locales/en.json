@@ -743,16 +743,23 @@
     "section": "Issues",
     "refresh": "Reload issues",
     "filter": "Issue filter",
+    "filterWho": "Open issues: which ones",
+    "noAccount": "Connect an account for this forge to see its issues here.",
+    "refreshOne": "Reload the issue",
+    "unassignMe": "Unassign me",
+    "closeConfirmTitle": "Close issue #{{number}}?",
+    "closeConfirmBody": "It will be closed on the forge, for everyone. You can reopen it.",
     "filters": {
-      "all": "Open",
+      "all": "All",
       "mine": "Mine",
-      "mentioned": "Mentioned"
+      "mentioned": "Mentioning me"
     },
     "loading": "Reading issues…",
     "empty": {
       "all": "No open issue.",
       "mine": "No open issue is assigned to you.",
-      "mentioned": "No open issue mentions you."
+      "mentioned": "No open issue mentions you.",
+      "mentionedGitlab": "No open issue mentions you in its title or description (GitLab does not search comments)."
     },
     "comments_one": "{{count}} comment",
     "comments_other": "{{count}} comments",
