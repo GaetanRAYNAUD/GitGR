@@ -695,12 +695,16 @@
     }
   },
   "issues": {
+    "milestoneFilter": "Jalon",
+    "milestoneChosen": "Jalon : {{milestone}}",
+    "milestoneHint": "Ne montrer que les issues d’un jalon",
+    "milestoneAll": "Tous les jalons",
+    "emptyFiltered": "Aucune issue ne correspond à ces filtres.",
     "mentionedHint": "Issues où vous êtes mentionné. GitLab : mention cherchée dans le titre et la description seulement (pas dans les commentaires).",
     "labelFilter": "Étiquette",
     "labelChosen": "Étiquette : {{label}}",
     "labelHint": "Ne montrer que les issues qui portent une étiquette",
     "labelAll": "Toutes les étiquettes",
-    "emptyLabel": "Aucune issue avec l’étiquette « {{label}} ».",
     "section": "Issues",
     "refresh": "Relire les issues",
     "filter": "Filtre des issues",
