@@ -8463,3 +8463,278 @@ kbd {
 .diff-thread-state {
   font-size: 11.5px;
 }
+
+/* Détail d'une exécution (CiRunDetail) : la liste des exécutions garde une hauteur réglable, le
+   détail prend le reste ; jobs à gauche, job choisi à droite. */
+.ci-runs {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+
+.ci-runs.open {
+  flex: 0 0 auto;
+  height: 32%;
+  min-height: 96px;
+}
+
+.ci-runs.open.sized {
+  flex: none;
+}
+
+.ci-detail {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  border-top: 1px solid var(--border);
+}
+
+.ci-jobs {
+  flex: 0 0 220px;
+  min-width: 0;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  overflow: auto;
+  border-right: 1px solid var(--border);
+}
+
+.ci-jobs:focus-visible {
+  outline: none;
+}
+
+.ci-jobs:focus-visible .ci-job.active {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.ci-job {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 2px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ci-job:hover {
+  background: var(--hover);
+}
+
+.ci-job.on {
+  background: var(--sel);
+}
+
+.ci-job-name,
+.ci-step-name,
+.ci-job-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ci-job-title {
+  flex: 0 1 auto;
+  font-weight: 600;
+}
+
+.ci-job-time {
+  flex: none;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Pastille d'état sans libellé (jobs, étapes) : la couleur de l'état sur l'icône. */
+.ci-dot {
+  --state: var(--add);
+  flex: none;
+  display: inline-flex;
+  color: var(--state);
+}
+
+.ci-dot.ci-failure {
+  --state: var(--del);
+}
+
+.ci-dot.ci-running,
+.ci-dot.ci-pending {
+  --state: var(--mod);
+}
+
+.ci-dot.ci-canceled,
+.ci-dot.ci-skipped,
+.ci-dot.ci-neutral,
+.ci-dot.ci-manual {
+  --state: var(--faint);
+}
+
+.ci-job-view {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ci-job-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ci-log-search {
+  flex: 0 1 240px;
+  min-width: 140px;
+  margin-left: auto;
+}
+
+.ci-log-count {
+  flex: none;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.ci-log {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 0 12px;
+}
+
+.ci-log:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.ci-log-note {
+  margin: 4px 10px;
+  font-size: 12px;
+}
+
+.ci-step-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 26px;
+  padding: 2px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.ci-step-head:hover {
+  background: var(--hover);
+}
+
+.ci-lines {
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.ci-line {
+  display: flex;
+  gap: 10px;
+  padding: 0 10px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ci-ln {
+  flex: 0 0 52px;
+  color: var(--faint);
+  text-align: right;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.ci-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.ci-line-group {
+  font-weight: 600;
+}
+
+.ci-line-error .ci-text {
+  color: var(--del);
+}
+
+.ci-line-warning .ci-text {
+  color: var(--mod);
+}
+
+.ci-line.hit {
+  background: color-mix(in srgb, var(--mod) 14%, transparent);
+}
+
+.ci-line.current {
+  background: color-mix(in srgb, var(--mod) 32%, transparent);
+}
+
+.ci-more {
+  padding: 2px 10px 2px 62px;
+}
+
+/* Couleurs ANSI du journal, sur les jetons du thème (lisibles en clair et en sombre). */
+.ansi-0,
+.ansi-8 {
+  color: var(--faint);
+}
+
+.ansi-1,
+.ansi-9 {
+  color: var(--del);
+}
+
+.ansi-2,
+.ansi-10 {
+  color: var(--add);
+}
+
+.ansi-3,
+.ansi-11 {
+  color: var(--mod);
+}
+
+.ansi-4,
+.ansi-12 {
+  color: var(--link);
+}
+
+.ansi-5,
+.ansi-13 {
+  color: var(--merged);
+}
+
+.ansi-6,
+.ansi-14 {
+  color: var(--accent);
+}
+
+.ansi-7,
+.ansi-15 {
+  color: var(--text);
+}
+
+.ansi-bold {
+  font-weight: 700;
+}
+
+@container (max-width: 640px) {
+  .ci-jobs {
+    flex-basis: 150px;
+  }
+}
