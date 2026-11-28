@@ -19,6 +19,8 @@ import { Picker } from "../Picker";
 import { useEscape, useReturnFocus } from "./DiffBody";
 import { BackButton } from "./DiffView";
 import { listKeys, RetryNotice, scrollRow, useCommitWhen } from "./viewKit";
+import { cancelRun, CiRunDetail, isActiveState } from "./CiRunDetail";
+import { ResizableBlock } from "../Splitter";
 
 type StateFilter = "all" | "failure" | "running";
 const REFRESH_MS = 20_000;
@@ -31,11 +33,24 @@ export function CiView({ path, branch: initialBranch }: { path: string; branch: 
   const listRef = useRef<HTMLUListElement>(null);
   const returnFocus = useReturnFocus(sectionRef);
   const close = useCiView((s) => s.close);
+  /** Exécution ouverte sous la liste (ses jobs, le journal du job choisi). */
+  const [opened, setOpened] = useState<number | null>(null);
+  /** Change à chaque ouverture au clavier : le journal prend le focus. */
+  const [focusLog, setFocusLog] = useState(0);
   const back = useCallback(() => {
     returnFocus();
     close(path);
   }, [close, path, returnFocus]);
-  useEscape(back);
+  // Échap remonte d'un niveau : le détail d'une exécution, puis l'écran.
+  const openedRef = useRef(opened);
+  openedRef.current = opened;
+  const escape = useCallback(() => {
+    if (openedRef.current !== null) {
+      setOpened(null);
+      listRef.current?.focus();
+    } else back();
+  }, [back]);
+  useEscape(escape);
   const contexts = usePullContexts(path);
   const [remote, setRemote] = useState<string | null>(null);
   const ctx: PullContext | undefined = contexts.find((c) => c.remote === remote) ?? contexts.find((c) => c.remote === "origin") ?? contexts[0];
@@ -84,6 +99,7 @@ export function CiView({ path, branch: initialBranch }: { path: string; branch: 
     return filter === "all" ? all : all.filter((r) => (filter === "failure" ? r.state === "failure" : r.state === "running" || r.state === "pending"));
   }, [runs, key, filter, workflow]);
   const at = Math.min(row, Math.max(0, list.length - 1));
+  const openedRun = opened === null ? null : (list.find((r) => r.id === opened) ?? null);
 
   // Focus sur la liste dès qu'elle a des lignes (une fois).
   const focused = useRef(false);
@@ -107,8 +123,13 @@ export function CiView({ path, branch: initialBranch }: { path: string; branch: 
       useApp.setState({ error: errorCode(e) });
     }
   };
+  const showJobs = (r: CiRun, keyboard = false) => {
+    setOpened(r.id);
+    if (keyboard) setFocusLog((n) => n + 1);
+  };
   const items = (r: CiRun): MenuItem[] => [
     { header: name(r) },
+    { label: t("ci.jobs"), onClick: () => showJobs(r) },
     { label: t("ci.open"), disabled: !r.url, onClick: () => open(r) },
     { label: t("ci.showCommit"), onClick: () => reveal(r) },
     {
@@ -117,13 +138,19 @@ export function CiView({ path, branch: initialBranch }: { path: string; branch: 
       title: r.state === "failure" || r.state === "canceled" ? undefined : t("ci.retryWhy"),
       onClick: () => void retry(r),
     },
+    {
+      label: t("ci.cancel"),
+      disabled: !isActiveState(r.state),
+      title: isActiveState(r.state) ? undefined : t("ci.cancelWhy"),
+      onClick: () => ctx && void cancelRun(ctx, r, name(r), t, () => setReload((n) => n + 1)),
+    },
   ];
   const onKeyDown = listKeys(list.length, at, {
     go: (i) => {
       setRow(i);
       scrollRow(`ci-${i}`);
     },
-    enter: (shift) => (shift ? reveal(list[at]) : open(list[at])),
+    enter: (shift) => (shift ? reveal(list[at]) : showJobs(list[at], true)),
     menu: () => {
       const box = document.getElementById(`ci-${at}`)?.getBoundingClientRect();
       if (box) useContextMenu.getState().open(box.left + 12, box.bottom, items(list[at]));
@@ -192,40 +219,45 @@ export function CiView({ path, branch: initialBranch }: { path: string; branch: 
           ) : list.length === 0 ? (
             <p className="muted pull-pad">{t(filter === "all" && workflow === null ? "ci.empty" : "ci.emptyFilter")}</p>
           ) : (
-            <ul ref={listRef} className="reflog-list ci-list" role="listbox" tabIndex={0} aria-label={t("ci.list")} aria-activedescendant={`ci-${at}`} onKeyDown={onKeyDown}>
-              {list.map((r, i) => (
-                <li
-                  key={r.id}
-                  id={`ci-${i}`}
-                  role="option"
-                  aria-selected={i === at}
-                  aria-label={`${name(r)}, ${t(`ci.state.${r.state}`)}`}
-                  aria-description={[r.title, r.branch, r.sha.slice(0, 7), when(r.created)].filter(Boolean).join(", ")}
-                  className={["reflog-row ci-row", i === at && "on active"].filter(Boolean).join(" ")}
-                  onClick={() => setRow(i)}
-                  onDoubleClick={() => open(r)}
-                  onContextMenu={(ev) => {
-                    setRow(i);
-                    openContextMenu(ev, items(r));
-                  }}
-                >
-                  <span className={`pull-state ci-state ci-${r.state}`}>
-                    <Icon name={CI_ICONS[r.state] ?? "commit"} size={12} />
-                    {t(`ci.state.${r.state}`)}
-                  </span>
-                  <span className="ci-name">{name(r)}</span>
-                  <span className="reflog-message" title={r.title ?? ""}>
-                    {r.title}
-                  </span>
-                  {r.branch && <span className="mono muted ci-branch">{r.branch}</span>}
-                  <span className="mono muted reflog-sha">{r.sha.slice(0, 7)}</span>
-                  {r.event && <span className="muted ci-event">{t(`ci.events.${r.event}`, { defaultValue: r.event })}</span>}
-                  <span className="muted reflog-time" title={full(r.created)}>
-                    {when(r.created)}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <>
+              <ResizableBlock layoutKey="h:ci-runs" label={t("ci.runsHeight")} className={openedRun ? "ci-runs open" : "ci-runs"}>
+              <ul ref={listRef} className="reflog-list ci-list" role="listbox" tabIndex={0} aria-label={t("ci.list")} aria-activedescendant={`ci-${at}`} onKeyDown={onKeyDown}>
+                {list.map((r, i) => (
+                  <li
+                    key={r.id}
+                    id={`ci-${i}`}
+                    role="option"
+                    aria-selected={i === at}
+                    aria-label={`${name(r)}, ${t(`ci.state.${r.state}`)}`}
+                    aria-description={[r.title, r.branch, r.sha.slice(0, 7), when(r.created)].filter(Boolean).join(", ")}
+                    className={["reflog-row ci-row", i === at && "on active"].filter(Boolean).join(" ")}
+                    onClick={() => setRow(i)}
+                    onDoubleClick={() => showJobs(r)}
+                    onContextMenu={(ev) => {
+                      setRow(i);
+                      openContextMenu(ev, items(r));
+                    }}
+                  >
+                    <span className={`pull-state ci-state ci-${r.state}`}>
+                      <Icon name={CI_ICONS[r.state] ?? "commit"} size={12} />
+                      {t(`ci.state.${r.state}`)}
+                    </span>
+                    <span className="ci-name">{name(r)}</span>
+                    <span className="reflog-message" title={r.title ?? ""}>
+                      {r.title}
+                    </span>
+                    {r.branch && <span className="mono muted ci-branch">{r.branch}</span>}
+                    <span className="mono muted reflog-sha">{r.sha.slice(0, 7)}</span>
+                    {r.event && <span className="muted ci-event">{t(`ci.events.${r.event}`, { defaultValue: r.event })}</span>}
+                    <span className="muted reflog-time" title={full(r.created)}>
+                      {when(r.created)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              </ResizableBlock>
+              {openedRun && ctx && <CiRunDetail key={openedRun.id} ctx={ctx} run={openedRun} focusLog={focusLog} onChanged={() => setReload((n) => n + 1)} />}
+            </>
           )}
         </>
       )}

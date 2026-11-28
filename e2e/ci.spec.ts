@@ -72,3 +72,55 @@ test("CI d'un commit dans ses détails : une pastille par exécution, rien pour 
   await page.waitForTimeout(600);
   await expect(ci).toHaveCount(0);
 });
+
+test("détail d'une exécution : jobs, étape en échec dépliée, journal en couleurs, recherche, annuler", async ({ page }) => {
+  await seed(page);
+  await page.keyboard.press("Control+p");
+  await page.getByRole("combobox").fill("exécutions");
+  await page.keyboard.press("Enter");
+  const view = page.getByRole("region", { name: "Exécutions de CI" });
+  const list = view.getByRole("listbox", { name: "Exécutions, la plus récente d’abord" });
+  await expect(list).toBeFocused();
+
+  // Entrée sur l'exécution en échec (la 2e) : ses jobs, le job en échec choisi d'office.
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  const jobs = view.getByRole("listbox", { name: "Jobs de l’exécution" });
+  await expect(jobs.getByRole("option")).toHaveCount(2);
+  await expect(jobs.getByRole("option", { selected: true })).toHaveAttribute("aria-label", "test, En échec");
+  const log = view.getByRole("region", { name: "Journal du job test" });
+  await expect(log).toBeFocused();
+  // Sections du journal (GitLab) : la dernière dépliée ; couleurs ANSI ; la fin hors section.
+  await expect(log.getByRole("button", { name: /Executing step_script/ })).toHaveAttribute("aria-expanded", "false");
+  await expect(log.getByRole("button", { name: /^Journal/ }).last()).toHaveAttribute("aria-expanded", "true");
+  await expect(log.locator(".ci-line").last()).toHaveText(/ERROR: Job failed: exit code 1/);
+  await expect(log.locator(".ansi-1").last()).toHaveText("ERROR: Job failed: exit code 1");
+  await expect(log.getByRole("button", { name: /Install/ })).toContainText("55 s");
+
+  // Recherche (Ctrl+F depuis le journal) : l'étape repliée s'ouvre sur le résultat.
+  await page.keyboard.press("Control+f");
+  const search = view.getByRole("textbox", { name: "Chercher dans le journal" });
+  await expect(search).toBeFocused();
+  await search.fill("ops.test");
+  await search.press("Enter");
+  await expect(view.getByRole("status").filter({ hasText: "1 / 1" })).toBeVisible();
+  await expect(log.getByRole("button", { name: /Executing step_script/ })).toHaveAttribute("aria-expanded", "true");
+  await expect(log.locator(".ci-line.current")).toHaveText(/ops\.test\.ts \(1 en échec\)/);
+  await expect(log.locator(".ansi-1").first()).toHaveText("✗");
+
+  // Échap : la recherche, puis le détail, puis l'écran.
+  await search.press("Escape");
+  await expect(search).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await expect(jobs).toHaveCount(0);
+  await expect(list).toBeFocused();
+
+  // Exécution en cours : GitLab donne le journal en cours ; annulation avec confirmation.
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Enter");
+  await expect(view.getByRole("region", { name: "Journal du job build" })).toContainText("Compilation…");
+  await list.getByRole("option").first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Annuler l’exécution…" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Annuler l’exécution" }).click();
+  await expect(page.getByText("CI : annulation demandée.")).toBeVisible();
+});
