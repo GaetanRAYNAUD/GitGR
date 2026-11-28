@@ -5731,6 +5731,16 @@ p.pf-account-keys.bad,
   white-space: nowrap;
 }
 
+/* Filtre à liste (étiquette des issues) : un chevron après le choix. */
+.pull-filters .pull-filter-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .pull-filters button.on {
   background: var(--sel);
   border-color: transparent;
