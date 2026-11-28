@@ -4,7 +4,8 @@
 // rouvrir, s'assigner / se retirer, créer une branche pour elle, ouvrir sur la forge. « Modifier »
 // rend titre, description, assignés et étiquettes modifiables, enregistrés d'un bloc (quitter
 // avec des changements demande confirmation). « Supprimer » (confirmé) : seulement pour qui en a
-// le droit sur la forge, sinon le refus est dit.
+// le droit sur la forge, sinon le refus est dit. En tête, le travail lié : branches dont le nom
+// commence par son numéro (`12-…`) et PR / MR ouvertes depuis l'une d'elles (cf. lib/issues).
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -16,7 +17,9 @@ import { useGraph } from "../../store/graph";
 import { detailKey, listKey, useIssues } from "../../store/issues";
 import { useApp } from "../../store/app";
 import { useOps } from "../../store/ops";
-import { accountLogin, type PullContext } from "../../store/pullList";
+import { accountLogin, pullCtxKey, usePullList, type PullContext } from "../../store/pullList";
+import { issueOfBranch } from "../../lib/issues";
+import { pullRef } from "../../lib/pulls";
 import { Icon } from "../Icon";
 import { Markdown } from "../Markdown";
 import { personKey, useIssuePicks } from "../issuePicks";
@@ -179,6 +182,7 @@ export function IssueView({ path, ctx, number }: { path: string; ctx: PullContex
               {d.assignees.length ? t("issues.assignedTo", { names: d.assignees.map((a) => a.name ?? a.login).join(", ") }) : t("issues.unassigned")}
             </span>
           </div>
+          <IssueLinks path={path} ctx={ctx} number={number} onLeave={returnFocus} />
           <div className="issue-actions">
             {me && (
               <button className="btn sm" aria-disabled={!!busy || undefined} onClick={() => void act("assign", mine ? { type: "unassign", login: me } : { type: "assign", login: me })}>
@@ -329,5 +333,49 @@ function IssueEdit({ ctx, d, busy, error, onCancel, onSave }: { ctx: PullContext
         </button>
       </div>
     </form>
+  );
+}
+
+/** Branches (locales, et celles du remote sans copie locale) et PR / MR ouvertes liées à l'issue. */
+function IssueLinks({ path, ctx, number, onLeave }: { path: string; ctx: PullContext; number: number; onLeave: () => void }) {
+  const { t } = useTranslation();
+  const refs = useGraph((s) => s.graphs[path]?.refs?.refs);
+  const pulls = usePullList((s) => s.lists[pullCtxKey(ctx)]?.list?.pulls);
+  useEffect(() => {
+    void usePullList.getState().ensure(ctx);
+    // `ctx` est rendu par sa clé.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pullCtxKey(ctx), ctx.account]);
+  const prefix = `${ctx.remote}/`;
+  const local = (refs ?? []).filter((r) => r.kind === "local" && issueOfBranch(r.short) === number);
+  const remote = (refs ?? []).filter(
+    (r) => r.kind === "remote" && r.short.startsWith(prefix) && issueOfBranch(r.short) === number && !local.some((l) => l.short === r.short.slice(prefix.length)),
+  );
+  const linked = (pulls ?? []).filter((p) => !p.fork && issueOfBranch(p.sourceBranch) === number);
+  if (!local.length && !remote.length && !linked.length) return null;
+  const term = ctx.kind === "gitlab" ? "mr" : "pr";
+  /** La vue s'en va : le graphe montre le commit de la branche. */
+  const showBranch = (sha: string) => {
+    onLeave();
+    useIssues.getState().close(path);
+    void useGraph.getState().reveal(path, sha);
+  };
+  return (
+    <div className="issue-links" role="group" aria-label={t(`issues.linked_${term}`)}>
+      <span className="muted">{t(`issues.linked_${term}`)}</span>
+      {[...local, ...remote].map((r) => (
+        <button key={r.name} type="button" className="issue-link mono" title={t("issues.showBranch", { branch: r.short })} onClick={() => showBranch(r.target)}>
+          <Icon name="branch" size={12} />
+          {r.short}
+        </button>
+      ))}
+      {linked.map((p) => (
+        <button key={p.number} type="button" className="issue-link" title={t(`issues.showPull_${term}`, { ref: pullRef(ctx.kind, p.number) })} onClick={() => usePullList.getState().show(path, ctx, p.number)}>
+          <Icon name="pr" size={12} />
+          <span className="mono">{pullRef(ctx.kind, p.number)}</span>
+          <span className="issue-link-title">{p.title}</span>
+        </button>
+      ))}
+    </div>
   );
 }
