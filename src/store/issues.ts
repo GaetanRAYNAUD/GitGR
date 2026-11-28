@@ -21,7 +21,7 @@ interface ListEntry {
 
 interface IssuesState {
   lists: Record<string, ListEntry | undefined>;
-  details: Record<string, { detail: IssueDetail | null; error: string | null } | undefined>;
+  details: Record<string, { detail: IssueDetail | null; error: string | null; loading?: boolean } | undefined>;
   open: Record<string, { ctx: PullContext; number: number } | undefined>;
   ensure(ctx: PullContext, filter: IssueFilter, force?: boolean): Promise<void>;
   loadDetail(ctx: PullContext, number: number): Promise<void>;
@@ -56,6 +56,7 @@ export const useIssues = create<IssuesState>((set, get) => ({
   },
   async loadDetail(ctx, number) {
     const key = detailKey(ctx, number);
+    set((s) => ({ details: { ...s.details, [key]: { detail: s.details[key]?.detail ?? null, error: null, loading: true } } }));
     try {
       const detail = await api.issueDetail(ctx.kind, ctx.url, ctx.account, ctx.repo, number);
       set((s) => ({ details: { ...s.details, [key]: { detail, error: null } } }));
