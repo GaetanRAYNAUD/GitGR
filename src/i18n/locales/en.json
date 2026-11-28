@@ -1146,6 +1146,9 @@
     "copyFailed": "Copy failed: the clipboard is unavailable."
   },
   "binary": {
+    "curtain": "Curtain",
+    "curtainLabel": "Curtain between the image before (left) and after (right)",
+    "curtainValue": "{{value}}% of the new image visible",
     "bytes": "B",
     "kb": "KB",
     "mb": "MB",
