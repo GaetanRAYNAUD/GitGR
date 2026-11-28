@@ -37,7 +37,6 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 ### Étape 5 — profils
 
 - [ ] **Où garder les secrets (phrases de passe des clés, tokens, autres mots de passe)** : au choix, le **trousseau du système** (comme aujourd'hui, retrouvé au redémarrage) ou **la mémoire de l'application seulement** (jamais écrit sur le disque, oublié à la fermeture : redemandé à chaque lancement, au premier usage). Réglage global, avec éventuellement une exception par secret. Tant qu'il n'est pas configuré, l'app **demande le choix au premier usage** (première phrase de passe ou premier token saisi), avec une explication courte des deux options. À prévoir : l'askpass (`askpass.rs`) lit aujourd'hui le trousseau — en mémoire, il faudra que le processus principal lui donne la phrase (canal local, jamais une variable d'environnement ni un fichier) ; un trousseau indisponible (Linux sans Secret Service) propose d'office la mémoire.
-- [ ] Signature des tags et vérification dans les détails d'un commit (faits, cf. [FAIT.md](FAIT.md)) ; reste : vérification dans le graphe (marque par ligne : coûteux, `%G?` lance gpg pour chaque commit — à faire en arrière-plan, sur les lignes visibles), signataires autorisés SSH (`gpg.ssh.allowedSignersFile`) proposés depuis les profils.
 
 ### Étape 6 — providers
 
