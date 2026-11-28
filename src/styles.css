@@ -8603,6 +8603,40 @@ kbd {
   padding: 8px 16px;
 }
 
+/* Travail lié à une issue : branches et PR / MR, en puces cliquables. */
+.issue-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 16px 0;
+  font-size: 12px;
+}
+
+.issue-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 320px;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.issue-link:hover {
+  background: var(--hover);
+}
+
+.issue-link-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Supprimer : à l'écart des actions courantes. */
 .issue-delete {
   margin-left: auto;

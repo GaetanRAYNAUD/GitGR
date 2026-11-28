@@ -2,6 +2,8 @@
 // branche courante vers une branche d'un remote. La branche est poussée d'abord si besoin ; le
 // titre et la description sont pré-remplis d'après ses commits et le modèle du dépôt ; relecteurs,
 // assignés et étiquettes sont choisis dans les listes du dépôt (en cache, cf. store/pullOptions).
+// Une branche d'issue (`12-titre`) : si l'issue #12 est ouverte sur le dépôt cible, la
+// description dit « Closes #12 » (l'issue se ferme à la fusion).
 //
 // Ce qui empêche la création s'affiche en tête, sous la route. Une saisie en cours n'est pas
 // perdue par mégarde : un clic à côté ne ferme plus, Échap demande d'abord confirmation.
@@ -16,6 +18,7 @@ import { trapTab } from "../lib/focusTrap";
 import { useRestoreFocus } from "../lib/useRestoreFocus";
 import { linkedAccounts, PROVIDER_NAMES } from "../lib/providers";
 import { draftText, orderTargets, pullRef, pullSource, type PullTarget } from "../lib/pulls";
+import { closesIssue, issueOfBranch, withCloses } from "../lib/issues";
 import { recentBranches } from "../lib/refs";
 import { relativeTime } from "../lib/format";
 import type { Person, Pull, ProviderKind, RefsInfo } from "../lib/types";
@@ -203,9 +206,35 @@ function PullDialog({ path, initial }: { path: string; initial?: PullTarget }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tgtKey, branches.join("\n")]);
 
+  // Issue de la branche (`12-titre`), si elle est ouverte sur le dépôt cible : lue une fois par
+  // dépôt cible, puis « Closes #12 » ajouté à la description proposée.
+  const sourceBranch = source?.branch ?? null;
+  const issueNumber = sourceBranch ? issueOfBranch(sourceBranch) : null;
+  const [linked, setLinked] = useState<{ number: number; title: string } | null>(null);
+  const linkedRef = useRef(linked);
+  linkedRef.current = linked;
+  useEffect(() => {
+    setLinked(null);
+    if (!issueNumber || !tgt?.account || !tgt.url) return;
+    let live = true;
+    api.issueDetail(tgt.provider, tgt.url, tgt.account, tgt.repo, issueNumber).then(
+      (d) => live && d.state === "open" && setLinked({ number: d.number, title: d.title }),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+    // `tgt` est rendu par sa clé.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [issueNumber, tgtKey]);
+  const touchedText = useRef(textTouched);
+  touchedText.current = textTouched;
+  useEffect(() => {
+    if (linked && !touchedText.current) setBody((b) => withCloses(b, linked.number));
+  }, [linked]);
+
   // Titre et description d'après les commits de la branche absents de la cible (tant qu'ils
   // n'ont pas été modifiés à la main).
-  const sourceBranch = source?.branch ?? null;
   useEffect(() => {
     if (textTouched || !sourceBranch || !targetBranch) return;
     let live = true;
@@ -214,7 +243,7 @@ function PullDialog({ path, initial }: { path: string; initial?: PullTarget }) {
         if (!live) return;
         const text = draftText(d.commits, sourceBranch, d.template);
         setTitle(text.title);
-        setBody(text.body);
+        setBody(linkedRef.current ? withCloses(text.body, linkedRef.current.number) : text.body);
         setTemplates(d.templates ?? []);
         setTemplateName(null);
       },
@@ -478,6 +507,12 @@ function PullDialog({ path, initial }: { path: string; initial?: PullTarget }) {
                 }}
               />
             </label>
+            {linked && (
+              <p className="account-hint pull-closes">
+                <Icon name="comment" size={13} />
+                {closesIssue(body, linked.number) ? t("pr.closesIssue", { number: linked.number, title: linked.title }) : t("pr.linkedIssue", { number: linked.number, title: linked.title })}
+              </p>
+            )}
             <label className="menu-check">
               <input type="checkbox" checked={draft} disabled={!!busy} onChange={(e) => setDraft(e.target.checked)} />
               {t("pr.draft")}

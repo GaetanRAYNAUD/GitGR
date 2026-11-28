@@ -183,3 +183,33 @@ test("issues : supprimer sans en avoir le droit dit pourquoi", async ({ page }) 
   await expect(view.getByRole("alert")).toContainText("n’a pas le droit de supprimer cette issue");
   await expect(view).toBeVisible();
 });
+
+test("issues : la branche d'une issue est liée, et sa PR / MR la ferme", async ({ page }) => {
+  await seed(page);
+  const sidebar = page.getByRole("navigation", { name: "Branches et tags" });
+  await sidebar.getByRole("treeitem", { name: /^#12/ }).click();
+  const view = page.getByRole("region", { name: /^Issue #12 / });
+  await expect(view.getByRole("group", { name: "Travail lié :" })).toHaveCount(0);
+  await view.getByRole("button", { name: "Créer une branche…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Nouvelle branche" });
+  await dialog.getByRole("button", { name: "Créer" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // La branche créée apparaît dans le travail lié ; un clic la montre dans le graphe.
+  const links = view.getByRole("group", { name: "Travail lié :" });
+  await expect(links.getByRole("button", { name: /12-le-graphe-saute-au-rechargement/ })).toBeVisible();
+
+  // Sa merge request propose « Closes #12 ».
+  await page.keyboard.press("Control+p");
+  await page.keyboard.type("Créer une PR");
+  await page.keyboard.press("Enter");
+  const pull = page.getByRole("dialog", { name: "Créer une merge request" });
+  await expect(pull.getByRole("textbox", { name: "Description" })).toHaveValue(/Closes #12$/);
+  await expect(pull).toContainText("Ferme l’issue #12 « Le graphe saute au rechargement » à la fusion.");
+  // Rien de saisi à la main : Échap ferme sans confirmation.
+  await page.keyboard.press("Escape");
+  await expect(pull).toHaveCount(0);
+
+  await links.getByRole("button", { name: /12-le-graphe-saute-au-rechargement/ }).click();
+  await expect(view).toHaveCount(0);
+});
