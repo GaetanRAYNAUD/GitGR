@@ -7946,6 +7946,40 @@ body.commit-dragging * {
   grid-area: 1 / 1;
 }
 
+/* Rideau : les deux images superposées dans une boîte à la taille de la plus grande ; le
+   calque de l'image d'après (taille de la boîte) découpé à gauche de `--curtain`, un trait à
+   l'endroit. */
+.bin-curtain {
+  position: relative;
+  display: grid;
+  place-items: center;
+  max-width: 100%;
+}
+
+.bin-curtain > img,
+.bin-curtain-after {
+  grid-area: 1 / 1;
+}
+
+.bin-curtain-after {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  justify-self: stretch;
+  clip-path: inset(0 0 0 var(--curtain));
+}
+
+.bin-curtain-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--curtain);
+  width: 2px;
+  margin-left: -1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
 .bin-fade figcaption input[type="range"] {
   flex: 1;
   max-width: 280px;

@@ -1146,6 +1146,9 @@
     "copyFailed": "Copie impossible : le presse-papiers est indisponible."
   },
   "binary": {
+    "curtain": "Rideau",
+    "curtainLabel": "Rideau entre l’image avant (à gauche) et après (à droite)",
+    "curtainValue": "{{value}} % de la nouvelle image visible",
     "bytes": "o",
     "kb": "Ko",
     "mb": "Mo",
