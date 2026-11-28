@@ -20,6 +20,8 @@ pub struct IssueSummary {
     pub comments: u64,
     pub url: String,
     pub updated: i64,
+    /// Titre du jalon.
+    pub milestone: Option<String>,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -29,7 +31,6 @@ pub struct IssueDetail {
     pub issue: IssueSummary,
     pub body: String,
     pub created: i64,
-    pub milestone: Option<String>,
     pub comments_list: Vec<Comment>,
 }
 
@@ -64,6 +65,7 @@ fn summary(kind: Kind, v: &Value) -> Option<IssueSummary> {
         comments,
         url: url.to_string(),
         updated: time_of(&v["updated_at"]),
+        milestone: text(&v["milestone"], "title"),
     })
 }
 
@@ -124,7 +126,6 @@ pub fn detail(kind: Kind, api: &str, token: &str, repo: &str, number: u64) -> Re
     Ok(IssueDetail {
         body: text(&v, if kind == Kind::GitHub { "body" } else { "description" }).unwrap_or_default(),
         created: time_of(&v["created_at"]),
-        milestone: text(&v["milestone"], "title"),
         issue,
         comments_list,
     })
@@ -241,7 +242,7 @@ mod tests {
         let d = detail(Kind::GitLab, &url, "t", "g/p", 5).unwrap();
         assert!(requests.recv().unwrap().starts_with("GET /projects/g%2Fp/issues/5?with_labels_details=true "));
         requests.recv().unwrap();
-        assert_eq!((d.body.as_str(), d.milestone.as_deref(), d.comments_list.len()), ("Trop lent", Some("v1"), 1));
+        assert_eq!((d.body.as_str(), d.issue.milestone.as_deref(), d.comments_list.len()), ("Trop lent", Some("v1"), 1));
         assert_eq!(d.comments_list[0].body, "Je regarde");
         act(Kind::GitLab, &url, "t", "g/p", 5, &IssueAction::Close).unwrap();
         let r = requests.recv().unwrap();

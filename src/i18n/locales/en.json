@@ -695,12 +695,16 @@
     }
   },
   "issues": {
+    "milestoneFilter": "Milestone",
+    "milestoneChosen": "Milestone: {{milestone}}",
+    "milestoneHint": "Only show the issues of a milestone",
+    "milestoneAll": "All milestones",
+    "emptyFiltered": "No issue matches these filters.",
     "mentionedHint": "Issues that mention you. GitLab: the mention is looked for in the title and description only (not in comments).",
     "labelFilter": "Label",
     "labelChosen": "Label: {{label}}",
     "labelHint": "Only show issues with a given label",
     "labelAll": "All labels",
-    "emptyLabel": "No issue with the “{{label}}” label.",
     "section": "Issues",
     "refresh": "Reload issues",
     "filter": "Issue filter",
