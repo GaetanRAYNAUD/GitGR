@@ -8104,7 +8104,7 @@ body.commit-dragging * {
 }
 
 /* Touches seules équivalentes (↑ ↓ Début Fin) : côte à côte, un peu plus d'air entre elles. */
-.shortcuts-keys > span + span {
+.shortcuts-keys.singles > span + span {
   margin-left: 4px;
 }
 

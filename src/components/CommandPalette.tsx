@@ -326,10 +326,10 @@ function CommandPalette() {
         {matched.length === 0 && <p className="muted quick-empty">{t("palette.none")}</p>}
         {results.length > 0 && (
           <ul className="quick-list" id="palette-list" role="listbox" aria-label={t("palette.listLabel")}>
-            {rows.map((row) => {
+            {rows.map((row, r) => {
               if ("head" in row) {
                 return (
-                  <li key={`head:${row.head}`} role="presentation" className="eyebrow palette-head">
+                  <li key={`head:${r}`} role="presentation" className="eyebrow palette-head">
                     {row.head}
                   </li>
                 );
