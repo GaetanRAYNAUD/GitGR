@@ -613,8 +613,9 @@ fn named_templates(path: &Path, rev: &str, kind: Option<Kind>) -> Vec<PrTemplate
     };
     let mut out: Vec<PrTemplate> = Vec::new();
     for dir in dirs {
-        let Ok(names) = run(Some(path), &["ls-tree", "--name-only", rev, dir]) else { continue };
-        for file in names.lines().filter(|l| l.to_lowercase().ends_with(".md")) {
+        // `-z` : noms accentués tels quels (sans les guillemets de `core.quotePath`).
+        let Ok(names) = run(Some(path), &["ls-tree", "-z", "--name-only", rev, dir]) else { continue };
+        for file in names.split(' ').filter(|l| l.to_lowercase().ends_with(".md")) {
             let name = file.rsplit('/').next().unwrap_or(file);
             let name = &name[..name.len() - 3];
             if let Some(body) = show(path, rev, file) {
@@ -650,7 +651,7 @@ pub(crate) fn check_ref(r: &str) -> Result<(), String> {
 }
 
 /// Fichier `file` tel qu'il est sur `rev`, s'il existe et n'est pas trop gros.
-fn show(path: &Path, rev: &str, file: &str) -> Option<String> {
+pub(crate) fn show(path: &Path, rev: &str, file: &str) -> Option<String> {
     let text = run(Some(path), &["show", &format!("{rev}:{file}")]).ok()?;
     (!text.trim().is_empty() && text.len() <= MAX_TEMPLATE).then(|| text.trim_end().to_string())
 }
@@ -658,8 +659,8 @@ fn show(path: &Path, rev: &str, file: &str) -> Option<String> {
 fn template(path: &Path, rev: &str, kind: Option<Kind>) -> Option<String> {
     let github = || GITHUB_TEMPLATES.iter().find_map(|f| show(path, rev, f));
     let gitlab = || {
-        let names = run(Some(path), &["ls-tree", "--name-only", rev, GITLAB_TEMPLATES]).ok()?;
-        let files: Vec<&str> = names.lines().filter(|l| l.to_lowercase().ends_with(".md")).collect();
+        let names = run(Some(path), &["ls-tree", "-z", "--name-only", rev, GITLAB_TEMPLATES]).ok()?;
+        let files: Vec<&str> = names.split(' ').filter(|l| l.to_lowercase().ends_with(".md")).collect();
         // `Default.md`, sinon le seul modèle.
         let pick = files.iter().find(|f| f.to_lowercase().ends_with("/default.md")).or(if files.len() == 1 { files.first() } else { None })?;
         show(path, rev, pick)

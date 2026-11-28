@@ -1,11 +1,14 @@
 //! Issues GitHub / GitLab d'un dépôt : liste (ouvertes, les miennes), détail avec commentaires,
-//! et ce qu'on y fait depuis GitGR (commenter, fermer, rouvrir, s'assigner, se retirer).
+//! et ce qu'on y fait depuis GitGR (créer, modifier, commenter, fermer, rouvrir, s'assigner, se
+//! retirer), avec les modèles d'issue du dépôt.
 
 use crate::providers::Kind;
 use crate::pull_view::{iso_time, Comment};
-use crate::pulls::{check_repo, parse_label, parse_person, project, refused, request, text, Label, Method, Person};
+use crate::git::run;
+use crate::pulls::{check_repo, parse_label, parse_person, project, refused, request, show, text, Label, Method, Person};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::path::Path;
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -141,13 +144,30 @@ pub enum IssueAction {
     Assign { login: String },
     /// Se retirer des assignés (le login du compte), sans toucher aux autres.
     Unassign { login: String },
+    /// Titre, description, assignés et étiquettes, d'un bloc (les listes remplacent celles de
+    /// l'issue).
+    Edit {
+        title: String,
+        body: String,
+        #[serde(default)]
+        assignees: Vec<Person>,
+        #[serde(default)]
+        labels: Vec<String>,
+    },
+    /// Supprimer l'issue (GitLab : propriétaire du projet ; GitHub : administrateur du dépôt,
+    /// par GraphQL, l'API REST ne le permet pas).
+    Delete,
 }
 
 /// Ce qu'on fait sur une issue ; une action refusée par le provider rend `issue_forbidden`.
 pub fn act(kind: Kind, api: &str, token: &str, repo: &str, number: u64, action: &IssueAction) -> Result<(), String> {
     check_repo(repo)?;
     let base = format!("{}/issues/{number}", project(kind, repo));
+    if matches!(action, IssueAction::Delete) {
+        return delete(kind, api, token, &base);
+    }
     let (path, body, method) = match (kind, action) {
+        (_, IssueAction::Delete) => unreachable!(),
         (_, IssueAction::Comment { body }) => {
             let body = body.trim();
             if body.is_empty() {
@@ -173,6 +193,18 @@ pub fn act(kind: Kind, api: &str, token: &str, repo: &str, number: u64, action: 
             }
             (base, json!({ "assignee_ids": ids }), "put")
         }
+        (_, IssueAction::Edit { title, body, assignees, labels }) => {
+            let title = title.trim();
+            if title.is_empty() {
+                return Err("issue_title_missing".into());
+            }
+            let edit = match kind {
+                Kind::GitHub => json!({ "title": title, "body": body, "assignees": logins(assignees), "labels": labels }),
+                // Liste vide : `[0]` retire tout le monde (une liste vide n'est pas comprise partout).
+                Kind::GitLab => json!({ "title": title, "description": body, "assignee_ids": if assignees.is_empty() { vec![0] } else { ids(assignees) }, "labels": labels.join(",") }),
+            };
+            (base, edit, if kind == Kind::GitHub { "patch" } else { "put" })
+        }
     };
     let method = match method {
         "post" => Method::Post(&body),
@@ -186,6 +218,186 @@ pub fn act(kind: Kind, api: &str, token: &str, repo: &str, number: u64, action: 
         403 | 404 => Err("issue_forbidden".into()),
         s => Err(refused(s)),
     }
+}
+
+/// Suppression : `DELETE` chez GitLab, mutation `deleteIssue` chez GitHub (par l'identifiant
+/// global de l'issue). Pas le droit : `issue_delete_forbidden`.
+fn delete(kind: Kind, api: &str, token: &str, base: &str) -> Result<(), String> {
+    let forbidden = || Err("issue_delete_forbidden".to_string());
+    match kind {
+        Kind::GitLab => {
+            let r = request(kind, api, base, token, Method::Delete)?;
+            match r.status {
+                200..=299 => Ok(()),
+                403 | 404 => forbidden(),
+                s => Err(refused(s)),
+            }
+        }
+        Kind::GitHub => {
+            let node = get(kind, api, base, token)?["node_id"].as_str().ok_or("provider_unexpected")?.to_string();
+            // GraphQL : `/graphql` sur api.github.com, `/api/graphql` sur GitHub Enterprise (`/api/v3`).
+            let root = api.trim_end_matches('/');
+            let root = root.strip_suffix("/v3").unwrap_or(root);
+            let query = json!({ "query": "mutation($id: ID!) { deleteIssue(input: {issueId: $id}) { clientMutationId } }", "variables": { "id": node } });
+            let r = request(kind, root, "/graphql", token, Method::Post(&query))?;
+            match r.status {
+                // Refus dans la réponse (`errors`), avec un statut 200.
+                200..=299 if r.json["errors"].as_array().is_some_and(|e| !e.is_empty()) => forbidden(),
+                200..=299 => Ok(()),
+                401 | 403 | 404 => forbidden(),
+                s => Err(refused(s)),
+            }
+        }
+    }
+}
+
+fn logins(people: &[Person]) -> Vec<String> {
+    people.iter().map(|p| p.login.clone()).collect()
+}
+
+fn ids(people: &[Person]) -> Vec<u64> {
+    people.iter().map(|p| p.id).collect()
+}
+
+/// Demande de création, telle que l'interface la remplit.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct NewIssue {
+    pub title: String,
+    pub body: String,
+    #[serde(default)]
+    pub assignees: Vec<Person>,
+    /// Noms des étiquettes.
+    #[serde(default)]
+    pub labels: Vec<String>,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CreatedIssue {
+    pub number: u64,
+    pub url: String,
+}
+
+/// Crée l'issue, avec ses assignés et étiquettes ; un refus du provider rend `issue_forbidden`
+/// (pas le droit, ou issues désactivées sur le dépôt).
+pub fn create(kind: Kind, api: &str, token: &str, repo: &str, issue: &NewIssue) -> Result<CreatedIssue, String> {
+    check_repo(repo)?;
+    let title = issue.title.trim();
+    if title.is_empty() {
+        return Err("issue_title_missing".into());
+    }
+    let mut body = match kind {
+        Kind::GitHub => json!({ "title": title, "body": issue.body }),
+        Kind::GitLab => json!({ "title": title, "description": issue.body }),
+    };
+    if !issue.assignees.is_empty() {
+        match kind {
+            Kind::GitHub => body["assignees"] = logins(&issue.assignees).into(),
+            Kind::GitLab => body["assignee_ids"] = ids(&issue.assignees).into(),
+        }
+    }
+    if !issue.labels.is_empty() {
+        body["labels"] = match kind {
+            Kind::GitHub => issue.labels.clone().into(),
+            Kind::GitLab => issue.labels.join(",").into(),
+        };
+    }
+    let r = request(kind, api, &format!("{}/issues", project(kind, repo)), token, Method::Post(&body))?;
+    match r.status {
+        200..=299 => {
+            let (number, url) = match kind {
+                Kind::GitHub => (r.json["number"].as_u64(), r.json["html_url"].as_str()),
+                Kind::GitLab => (r.json["iid"].as_u64(), r.json["web_url"].as_str()),
+            };
+            Ok(CreatedIssue { number: number.ok_or("provider_unexpected")?, url: url.unwrap_or_default().to_string() })
+        }
+        403 | 404 | 410 => Err("issue_forbidden".into()),
+        s => Err(refused(s)),
+    }
+}
+
+/// Modèle d'issue du dépôt.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueTemplate {
+    /// Nom affiché : `name` de l'en-tête (GitHub), sinon le nom du fichier sans `.md`.
+    pub name: String,
+    /// Description, sans l'en-tête.
+    pub body: String,
+    /// Titre proposé (`title` de l'en-tête GitHub, souvent un préfixe comme « [Bug] »).
+    pub title: String,
+    /// Étiquettes proposées (`labels` de l'en-tête GitHub).
+    pub labels: Vec<String>,
+}
+
+const GITHUB_ISSUE_TEMPLATES: &str = ".github/ISSUE_TEMPLATE/";
+const GITLAB_ISSUE_TEMPLATES: &str = ".gitlab/issue_templates/";
+
+/// Valeur d'une clé de l'en-tête YAML, sans guillemets.
+fn unquote(v: &str) -> String {
+    let v = v.trim();
+    let v = v.strip_prefix('"').and_then(|x| x.strip_suffix('"')).or_else(|| v.strip_prefix('\'').and_then(|x| x.strip_suffix('\''))).unwrap_or(v);
+    v.trim().to_string()
+}
+
+/// Sépare l'en-tête (`---` … `---`) d'un modèle GitHub : nom, titre, étiquettes, puis le corps.
+/// Seules les formes simples de YAML sont lues (`clé: valeur`, liste `[a, b]`, `a, b` ou `- a`).
+fn front_matter(text: &str) -> (Option<String>, String, Vec<String>, String) {
+    let Some(rest) = text.strip_prefix("---").filter(|r| r.starts_with('\n') || r.starts_with("\r\n")) else {
+        return (None, String::new(), Vec::new(), text.to_string());
+    };
+    let Some(end) = rest.find("\n---") else { return (None, String::new(), Vec::new(), text.to_string()) };
+    let head = &rest[..end];
+    let body = rest[end + 4..].trim_start_matches(['\r', '\n']).trim_end().to_string();
+    let (mut name, mut title, mut labels) = (None, String::new(), Vec::new());
+    let mut in_labels = false;
+    for line in head.lines() {
+        let trimmed = line.trim();
+        if in_labels {
+            if let Some(item) = trimmed.strip_prefix("- ") {
+                labels.push(unquote(item));
+                continue;
+            }
+            in_labels = false;
+        }
+        let Some((key, value)) = line.split_once(':') else { continue };
+        let value = value.trim();
+        match key.trim() {
+            "name" => name = Some(unquote(value)).filter(|n| !n.is_empty()),
+            "title" => title = unquote(value),
+            "labels" if value.is_empty() => in_labels = true,
+            "labels" => {
+                let list = value.trim_start_matches('[').trim_end_matches(']');
+                labels.extend(list.split(',').map(unquote).filter(|l| !l.is_empty()));
+            }
+            _ => {}
+        }
+    }
+    (name, title, labels, body)
+}
+
+/// Modèles d'issue Markdown du dépôt, lus sur la branche par défaut du remote (`remote/HEAD`),
+/// sinon sur HEAD. Les formulaires YAML de GitHub (`.yml`) ne sont pas lus.
+pub fn templates(path: &Path, kind: Kind, remote: Option<&str>) -> Vec<IssueTemplate> {
+    let remote_head = remote.filter(|r| !r.is_empty() && !r.starts_with('-') && !r.contains("..")).map(|r| format!("refs/remotes/{r}/HEAD"));
+    let rev = remote_head.filter(|r| run(Some(path), &["rev-parse", "--verify", "-q", &format!("{r}^{{commit}}")]).is_ok()).unwrap_or_else(|| "HEAD".into());
+    let dir = if kind == Kind::GitHub { GITHUB_ISSUE_TEMPLATES } else { GITLAB_ISSUE_TEMPLATES };
+    // `-z` : noms accentués tels quels (sans les guillemets de `core.quotePath`).
+    let Ok(names) = run(Some(path), &["ls-tree", "-z", "--name-only", &rev, dir]) else { return Vec::new() };
+    let mut out: Vec<IssueTemplate> = names
+        .split(' ')
+        .filter(|l| l.to_lowercase().ends_with(".md"))
+        .filter_map(|file| {
+            let text = show(path, &rev, file)?;
+            let stem = file.rsplit('/').next().unwrap_or(file);
+            let stem = stem[..stem.len() - 3].to_string();
+            let (name, title, labels, body) = if kind == Kind::GitHub { front_matter(&text) } else { (None, String::new(), Vec::new(), text) };
+            Some(IssueTemplate { name: name.unwrap_or(stem), body, title, labels })
+        })
+        .collect();
+    out.sort_by_key(|t| t.name.to_lowercase());
+    out
 }
 
 /// Nom de branche proposé pour une issue : `12-titre-court` (minuscules, sans accents ni signes,
@@ -287,6 +499,89 @@ mod tests {
         act(Kind::GitHub, &url, "t", "o/r", 5, &IssueAction::Unassign { login: "camille".into() }).unwrap();
         let r = requests.recv().unwrap();
         assert!(r.starts_with("DELETE /repos/o/r/issues/5/assignees ") && r.contains(r#""assignees":["camille"]"#), "{r}");
+    }
+
+    fn person(id: u64, login: &str) -> Person {
+        Person { id, login: login.into(), name: None, avatar: None }
+    }
+
+    #[test]
+    fn creates_on_github_and_gitlab() {
+        let (url, requests) = serve(vec![
+            (201, r#"{"number":9,"html_url":"https://g/o/r/issues/9"}"#),
+            (201, r#"{"iid":4,"web_url":"https://l/g/p/-/issues/4"}"#),
+            (410, r#"{"message":"Issues are disabled for this repo"}"#),
+        ]);
+        let new = NewIssue { title: " Bug ".into(), body: "Corps".into(), assignees: vec![person(7, "camille")], labels: vec!["bug".into(), "ui".into()] };
+        assert_eq!(create(Kind::GitHub, &url, "t", "o/r", &new).unwrap(), CreatedIssue { number: 9, url: "https://g/o/r/issues/9".into() });
+        let r = requests.recv().unwrap();
+        assert!(r.starts_with("POST /repos/o/r/issues ") && r.contains(r#""title":"Bug""#) && r.contains(r#""assignees":["camille"]"#) && r.contains(r#""labels":["bug","ui"]"#), "{r}");
+        assert_eq!(create(Kind::GitLab, &url, "t", "g/p", &new).unwrap().number, 4);
+        let r = requests.recv().unwrap();
+        assert!(r.starts_with("POST /projects/g%2Fp/issues ") && r.contains(r#""description":"Corps""#) && r.contains(r#""assignee_ids":[7]"#) && r.contains(r#""labels":"bug,ui""#), "{r}");
+        assert_eq!(create(Kind::GitHub, &url, "t", "o/r", &new).unwrap_err(), "issue_forbidden");
+        let blank = NewIssue { title: "  ".into(), body: String::new(), assignees: vec![], labels: vec![] };
+        assert_eq!(create(Kind::GitHub, "http://127.0.0.1:9", "t", "o/r", &blank).unwrap_err(), "issue_title_missing");
+    }
+
+    #[test]
+    fn edits_in_one_request() {
+        let (url, requests) = serve(vec![(200, "{}"), (200, "{}")]);
+        let edit = IssueAction::Edit { title: "T".into(), body: "D".into(), assignees: vec![person(7, "camille")], labels: vec!["a".into(), "b".into()] };
+        act(Kind::GitHub, &url, "t", "o/r", 5, &edit).unwrap();
+        let r = requests.recv().unwrap();
+        assert!(r.starts_with("PATCH /repos/o/r/issues/5 ") && r.contains(r#""body":"D""#) && r.contains(r#""assignees":["camille"]"#) && r.contains(r#""labels":["a","b"]"#), "{r}");
+        let clear = IssueAction::Edit { title: "T".into(), body: "D".into(), assignees: vec![], labels: vec![] };
+        act(Kind::GitLab, &url, "t", "g/p", 5, &clear).unwrap();
+        let r = requests.recv().unwrap();
+        assert!(r.starts_with("PUT /projects/g%2Fp/issues/5 ") && r.contains(r#""assignee_ids":[0]"#) && r.contains(r#""labels":"""#) && r.contains(r#""description":"D""#), "{r}");
+        let blank = IssueAction::Edit { title: " ".into(), body: String::new(), assignees: vec![], labels: vec![] };
+        assert_eq!(act(Kind::GitLab, "http://127.0.0.1:9", "t", "g/p", 5, &blank).unwrap_err(), "issue_title_missing");
+    }
+
+    #[test]
+    fn deletes_on_gitlab_and_github() {
+        let (url, requests) = serve(vec![
+            (204, ""),
+            (200, r#"{"number":5,"node_id":"I_abc"}"#),
+            (200, r#"{"data":{"deleteIssue":{"clientMutationId":null}}}"#),
+            (200, r#"{"number":5,"node_id":"I_abc"}"#),
+            (200, r#"{"errors":[{"type":"FORBIDDEN","message":"no"}]}"#),
+        ]);
+        act(Kind::GitLab, &url, "t", "g/p", 5, &IssueAction::Delete).unwrap();
+        assert!(requests.recv().unwrap().starts_with("DELETE /projects/g%2Fp/issues/5 "));
+        act(Kind::GitHub, &url, "t", "o/r", 5, &IssueAction::Delete).unwrap();
+        assert!(requests.recv().unwrap().starts_with("GET /repos/o/r/issues/5 "));
+        let r = requests.recv().unwrap();
+        assert!(r.starts_with("POST /graphql ") && r.contains("deleteIssue") && r.contains(r#""id":"I_abc""#), "{r}");
+        assert_eq!(act(Kind::GitHub, &url, "t", "o/r", 5, &IssueAction::Delete).unwrap_err(), "issue_delete_forbidden");
+    }
+
+    #[test]
+    fn reads_github_front_matter() {
+        let (name, title, labels, body) = front_matter("---\nname: Signaler un bug\nabout: Quelque chose ne marche pas\ntitle: \"[Bug] \"\nlabels: bug, 'à trier'\n---\n\n## Étapes\n");
+        assert_eq!((name.as_deref(), title.as_str(), labels, body.as_str()), (Some("Signaler un bug"), "[Bug]", vec!["bug".to_string(), "à trier".to_string()], "## Étapes"));
+        let (_, _, labels, _) = front_matter("---\nname: X\nlabels:\n  - bug\n  - \"ui\"\nassignees: max\n---\nCorps");
+        assert_eq!(labels, ["bug", "ui"]);
+        assert_eq!(front_matter("## Sans en-tête").3, "## Sans en-tête");
+    }
+
+    #[test]
+    fn lists_issue_templates() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        run(Some(p), &["init", "-q", "-b", "main"]).unwrap();
+        std::fs::create_dir_all(p.join(".github/ISSUE_TEMPLATE")).unwrap();
+        std::fs::create_dir_all(p.join(".gitlab/issue_templates")).unwrap();
+        std::fs::write(p.join(".github/ISSUE_TEMPLATE/bug.md"), "---\nname: Bug\nlabels: [bug]\n---\n## Étapes\n").unwrap();
+        std::fs::write(p.join(".github/ISSUE_TEMPLATE/config.yml"), "blank_issues_enabled: false\n").unwrap();
+        std::fs::write(p.join(".gitlab/issue_templates/Idée.md"), "## Idée\n").unwrap();
+        run(Some(p), &["add", "."]).unwrap();
+        run(Some(p), &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "m"]).unwrap();
+        let gh = templates(p, Kind::GitHub, Some("origin"));
+        assert_eq!(gh, [IssueTemplate { name: "Bug".into(), body: "## Étapes".into(), title: String::new(), labels: vec!["bug".into()] }]);
+        let gl = templates(p, Kind::GitLab, None);
+        assert_eq!((gl.len(), gl[0].name.as_str(), gl[0].body.as_str()), (1, "Idée", "## Idée"));
     }
 
     #[test]

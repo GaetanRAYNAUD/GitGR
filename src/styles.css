@@ -8603,6 +8603,15 @@ kbd {
   padding: 8px 16px;
 }
 
+/* Supprimer : à l'écart des actions courantes. */
+.issue-delete {
+  margin-left: auto;
+}
+
+.issue-edit {
+  margin: 12px 16px;
+}
+
 .issue-milestone {
   display: inline-flex;
   align-items: center;

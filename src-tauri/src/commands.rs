@@ -1179,6 +1179,20 @@ pub async fn issue_action(kind: String, url: String, account: Option<String>, re
     blocking(move || crate::issues::act(k, &api, &token, &repo, number, &action)).await
 }
 
+/// Crée une issue (avec ses assignés et étiquettes).
+#[tauri::command]
+pub async fn create_issue(kind: String, url: String, account: Option<String>, repo: String, issue: crate::issues::NewIssue, store: StoreState<'_>) -> Result<crate::issues::CreatedIssue, String> {
+    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    blocking(move || crate::issues::create(k, &api, &token, &repo, &issue)).await
+}
+
+/// Modèles d'issue du dépôt (lus sur la branche par défaut de `remote`).
+#[tauri::command]
+pub async fn issue_templates(path: String, kind: String, remote: Option<String>) -> Result<Vec<crate::issues::IssueTemplate>, String> {
+    let k = providers::Kind::parse(&kind)?;
+    blocking(move || Ok(crate::issues::templates(Path::new(&path), k, remote.as_deref()))).await
+}
+
 /// Nom de branche proposé pour une issue.
 #[tauri::command]
 pub fn issue_branch_name(number: u64, title: String, prefix: String) -> String {
