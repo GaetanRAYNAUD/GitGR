@@ -57,3 +57,18 @@ test("exécutions de CI : depuis la palette, filtres, relancer un échec, depuis
   await expect(view.getByRole("listbox").getByRole("option")).toHaveCount(2);
   await expect(view.getByRole("button", { name: /^Branche/ })).toContainText("main");
 });
+
+test("CI d'un commit dans ses détails : une pastille par exécution, rien pour un commit sans CI", async ({ page }) => {
+  await seed(page);
+  const graph = page.getByRole("listbox", { name: "Historique des commits" });
+  const details = page.getByRole("complementary", { name: "Détails du commit" });
+  await graph.getByRole("option").first().click();
+  const ci = details.getByRole("group", { name: "Exécutions de CI de ce commit" });
+  await expect(ci.getByRole("button", { name: "CI, Réussie" })).toBeVisible();
+  await expect(ci.getByRole("button", { name: "E2E, En échec" })).toBeVisible();
+  // Un autre commit : pas d'exécution, pas de ligne.
+  await graph.getByRole("option").nth(2).click();
+  await expect(details.getByRole("heading")).toBeVisible();
+  await page.waitForTimeout(600);
+  await expect(ci).toHaveCount(0);
+});

@@ -23,7 +23,7 @@ import { listKeys, RetryNotice, scrollRow, useCommitWhen } from "./viewKit";
 type StateFilter = "all" | "failure" | "running";
 const REFRESH_MS = 20_000;
 
-const ICONS: Record<string, IconName> = { success: "check", failure: "alert", running: "clock", pending: "clock", canceled: "close", skipped: "close", manual: "user", neutral: "commit" };
+export const CI_ICONS: Record<string, IconName> = { success: "check", failure: "alert", running: "clock", pending: "clock", canceled: "close", skipped: "close", manual: "user", neutral: "commit" };
 
 export function CiView({ path, branch: initialBranch }: { path: string; branch: string | null }) {
   const { t } = useTranslation();
@@ -210,7 +210,7 @@ export function CiView({ path, branch: initialBranch }: { path: string; branch: 
                   }}
                 >
                   <span className={`pull-state ci-state ci-${r.state}`}>
-                    <Icon name={ICONS[r.state] ?? "commit"} size={12} />
+                    <Icon name={CI_ICONS[r.state] ?? "commit"} size={12} />
                     {t(`ci.state.${r.state}`)}
                   </span>
                   <span className="ci-name">{name(r)}</span>

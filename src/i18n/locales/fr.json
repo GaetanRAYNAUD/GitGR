@@ -639,6 +639,9 @@
     }
   },
   "ci": {
+    "commitTitle": "CI",
+    "commitLabel": "Exécutions de CI de ce commit",
+    "commitRunHint": "{{name}} : {{state}} — ouvrir dans le navigateur",
     "workflow": "Workflow",
     "allWorkflows": "Tous les workflows",
     "label": "Exécutions de CI",

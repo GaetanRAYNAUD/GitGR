@@ -8310,6 +8310,24 @@ kbd {
   min-width: 92px;
 }
 
+/* CI d'un commit, dans ses détails : une pastille par exécution (nom du workflow). */
+.ci-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: 6px;
+}
+
+.ci-state.ci-chip {
+  min-width: 0;
+  cursor: pointer;
+}
+
+.ci-state.ci-chip:disabled {
+  cursor: default;
+}
+
 .ci-state.ci-failure {
   --state: var(--del);
 }

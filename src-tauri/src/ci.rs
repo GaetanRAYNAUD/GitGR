@@ -109,15 +109,32 @@ fn parse_gitlab(v: &Value) -> Vec<CiRun> {
         .unwrap_or_default()
 }
 
-/// Dernières exécutions du dépôt, la plus récente d'abord ; `branch` : seulement celles-là.
-pub fn runs(kind: Kind, api: &str, token: &str, repo: &str, branch: Option<&str>) -> Result<Vec<CiRun>, String> {
+/// Dernières exécutions du dépôt, la plus récente d'abord ; `branch` : seulement celles-là ;
+/// `sha` : seulement celles de ce commit (SHA complet).
+pub fn runs(kind: Kind, api: &str, token: &str, repo: &str, branch: Option<&str>, sha: Option<&str>) -> Result<Vec<CiRun>, String> {
     check_repo(repo)?;
     if let Some(b) = branch {
         check_ref(b)?;
     }
+    if let Some(s) = sha {
+        if s.len() < 7 || !s.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err("invalid_ref".into());
+        }
+    }
+    let by_sha = |key: &str| sha.map(|s| format!("&{key}={s}")).unwrap_or_default();
     let path = match kind {
-        Kind::GitHub => format!("{}/actions/runs?per_page={PER_PAGE}{}", project(kind, repo), branch.map(|b| format!("&branch={}", enc(b))).unwrap_or_default()),
-        Kind::GitLab => format!("{}/pipelines?per_page={PER_PAGE}&order_by=id&sort=desc{}", project(kind, repo), branch.map(|b| format!("&ref={}", enc(b))).unwrap_or_default()),
+        Kind::GitHub => format!(
+            "{}/actions/runs?per_page={PER_PAGE}{}{}",
+            project(kind, repo),
+            branch.map(|b| format!("&branch={}", enc(b))).unwrap_or_default(),
+            by_sha("head_sha")
+        ),
+        Kind::GitLab => format!(
+            "{}/pipelines?per_page={PER_PAGE}&order_by=id&sort=desc{}{}",
+            project(kind, repo),
+            branch.map(|b| format!("&ref={}", enc(b))).unwrap_or_default(),
+            by_sha("sha")
+        ),
     };
     let r = request(kind, api, &path, token, Method::Get)?;
     if !(200..300).contains(&r.status) {
@@ -159,7 +176,7 @@ mod tests {
               {"id":13,"name":"Nuit","status":"queued","head_sha":"aaa","event":"schedule"}
             ]}"#,
         )]);
-        let list = runs(Kind::GitHub, &url, "t", "o/r", Some("main")).unwrap();
+        let list = runs(Kind::GitHub, &url, "t", "o/r", Some("main"), None).unwrap();
         assert!(requests.recv().unwrap().starts_with("GET /repos/o/r/actions/runs?per_page=50&branch=main "));
         assert_eq!(list.iter().map(|r| r.state.as_str()).collect::<Vec<_>>(), ["failure", "running", "pending"]);
         assert_eq!(list[0].title.as_deref(), Some("Ajoute b"));
@@ -172,10 +189,22 @@ mod tests {
             (200, r#"[{"id":77,"status":"failed","ref":"main","sha":"abc","source":"push","web_url":"https://gl/p/-/pipelines/77","created_at":"2026-11-28T08:00:00Z","updated_at":"2026-11-28T08:01:00Z"},{"id":78,"status":"manual","ref":"main","sha":"abd"}]"#),
             (201, "{}"),
         ]);
-        let list = runs(Kind::GitLab, &url, "t", "g/p", None).unwrap();
+        let list = runs(Kind::GitLab, &url, "t", "g/p", None, None).unwrap();
         assert!(requests.recv().unwrap().starts_with("GET /projects/g%2Fp/pipelines?per_page=50&order_by=id&sort=desc "));
         assert_eq!(list.iter().map(|r| (r.id, r.state.as_str())).collect::<Vec<_>>(), [(77, "failure"), (78, "manual")]);
         retry(Kind::GitLab, &url, "t", "g/p", 77).unwrap();
         assert!(requests.recv().unwrap().starts_with("POST /projects/g%2Fp/pipelines/77/retry "));
+    }
+
+    #[test]
+    fn runs_of_one_commit() {
+        let (url, requests) = serve(vec![(200, r#"{"workflow_runs":[]}"#), (200, "[]")]);
+        let sha = "0123456789abcdef0123456789abcdef01234567";
+        runs(Kind::GitHub, &url, "t", "o/r", None, Some(sha)).unwrap();
+        assert!(requests.recv().unwrap().starts_with(&format!("GET /repos/o/r/actions/runs?per_page=50&head_sha={sha} ")));
+        runs(Kind::GitLab, &url, "t", "g/p", None, Some(sha)).unwrap();
+        assert!(requests.recv().unwrap().starts_with(&format!("GET /projects/g%2Fp/pipelines?per_page=50&order_by=id&sort=desc&sha={sha} ")));
+        // Pas un SHA : refusé avant toute requête.
+        assert_eq!(runs(Kind::GitHub, &url, "t", "o/r", None, Some("main&x=1")), Err("invalid_ref".to_string()));
     }
 }
