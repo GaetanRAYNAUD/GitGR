@@ -43,19 +43,19 @@ pub struct NotePull {
 /// PR / MR d'un commit de merge (sujet, corps), si son message en vient. Titre : la première
 /// ligne du corps qui n'est pas la référence (GitHub y met le titre de la PR, GitLab aussi).
 fn pull_of_merge(subject: &str, body: &str) -> Option<NotePull> {
-    let lines = body.lines().map(str::trim).filter(|l| !l.is_empty());
+    let mut lines = body.lines().map(str::trim).filter(|l| !l.is_empty());
     let digits = |s: &str| -> Option<u64> {
         let n: String = s.chars().take_while(char::is_ascii_digit).collect();
         n.parse().ok()
     };
     if let Some(rest) = subject.strip_prefix("Merge pull request #") {
         let number = digits(rest)?;
-        let title = lines.clone().next().unwrap_or(subject).to_string();
+        let title = lines.next().unwrap_or(subject).to_string();
         return Some(NotePull { number, title, mark: "#".into() });
     }
     let reference = body.lines().map(str::trim).find_map(|l| l.strip_prefix("See merge request "))?;
     let number = digits(reference.rsplit_once('!')?.1)?;
-    let title = lines.filter(|l| !l.starts_with("See merge request ")).next().unwrap_or(subject).to_string();
+    let title = lines.find(|l| !l.starts_with("See merge request ")).unwrap_or(subject).to_string();
     Some(NotePull { number, title, mark: "!".into() })
 }
 
