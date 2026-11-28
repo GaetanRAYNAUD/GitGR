@@ -10,6 +10,16 @@ export interface NoteLabels {
   fix: string;
   other: string;
   breaking: string;
+  /** Titres de la section des PR (GitHub) / MR (GitLab) fusionnées. */
+  pullRequests?: string;
+  mergeRequests?: string;
+}
+
+/** PR / MR fusionnée dans la plage de la release ; `mark` : `#` (GitHub) ou `!` (GitLab). */
+export interface NotePull {
+  number: number;
+  title: string;
+  mark: string;
 }
 
 /** `type(portée)!: message` des conventional commits. */
@@ -17,7 +27,14 @@ const CONVENTIONAL = /^(\w+)(?:\(([^)]*)\))?(!)?:\s*(.+)$/;
 
 /** Notes en Markdown : commits regroupés par type s'ils suivent les conventional commits
  *  (changements cassants, nouveautés, corrections, le reste), sinon une simple liste. */
-export function releaseNotes(commits: NoteCommit[], labels: NoteLabels): string {
+export function releaseNotes(commits: NoteCommit[], labels: NoteLabels, pulls: NotePull[] = []): string {
+  // PR / MR fusionnées en tête : la forge en fait des liens (`#12`, `!12`).
+  const merged = pulls.length ? `### ${(pulls.some((p) => p.mark === "!") ? labels.mergeRequests : labels.pullRequests) ?? ""}\n\n${pulls.map((p) => `- ${p.title} (${p.mark}${p.number})`).join("\n")}\n` : "";
+  const rest = commitNotes(commits, labels);
+  return [merged, rest].filter(Boolean).join("\n");
+}
+
+function commitNotes(commits: NoteCommit[], labels: NoteLabels): string {
   if (!commits.length) return "";
   const parsed = commits.map((c) => {
     const m = CONVENTIONAL.exec(c.subject.trim());

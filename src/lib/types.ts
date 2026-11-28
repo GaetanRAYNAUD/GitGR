@@ -443,6 +443,8 @@ export interface RebaseStep {
 export interface ReleaseDraft {
   previous: string | null;
   commits: { sha: string; subject: string }[];
+  /** PR / MR fusionnées dans la plage (lues dans les commits de merge) ; `mark` : `#` ou `!`. */
+  pulls: { number: number; title: string; mark: string }[];
 }
 
 export interface NewRelease {

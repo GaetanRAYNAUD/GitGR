@@ -564,6 +564,8 @@
     "discardBody": "Le nom et les notes saisis seront perdus.",
     "discard": "Abandonner",
     "notes": {
+      "pullRequests": "Pull requests fusionnées",
+      "mergeRequests": "Merge requests fusionnées",
       "feat": "Nouveautés",
       "fix": "Corrections",
       "other": "Autres changements",

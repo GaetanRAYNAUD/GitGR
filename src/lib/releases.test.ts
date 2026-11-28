@@ -30,3 +30,12 @@ describe("nextTagName", () => {
     expect(nextTagName(["latest"])).toBeNull();
   });
 });
+
+describe("releaseNotes : PR / MR fusionnées", () => {
+  const labels = { feat: "Nouveautés", fix: "Corrections", other: "Autres", breaking: "Cassant", pullRequests: "Pull requests fusionnées", mergeRequests: "Merge requests fusionnées" };
+  it("en tête, avec leur numéro comme la forge l'écrit", () => {
+    const out = releaseNotes([{ sha: "a", subject: "feat: x" }], labels, [{ number: 12, title: "Profils", mark: "!" }]);
+    expect(out).toBe("### Merge requests fusionnées\n\n- Profils (!12)\n\n### Nouveautés\n\n- x\n");
+    expect(releaseNotes([], labels, [{ number: 3, title: "Rideau", mark: "#" }])).toBe("### Pull requests fusionnées\n\n- Rideau (#3)\n");
+  });
+});

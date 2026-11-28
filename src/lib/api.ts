@@ -1487,7 +1487,14 @@ const mockApi: Api = {
     await mockDelay();
     const h = mockHistory(path);
     if (!h.refs.refs.some((r) => r.kind === "tag" && r.short === tag)) throw "tag_not_found";
-    return { previous: "v0.7.0", commits: h.commits.slice(0, 6).map((c) => ({ sha: c.sha, subject: c.subject })) };
+    return {
+      previous: "v0.7.0",
+      commits: h.commits.slice(0, 6).map((c) => ({ sha: c.sha, subject: c.subject })),
+      pulls: [
+        { number: 14, title: "Graphe virtualisé", mark: "!" },
+        { number: 12, title: "Profils par dépôt", mark: "!" },
+      ],
+    };
   },
   async createRelease(kind, _url, account, request) {
     await mockDelay();

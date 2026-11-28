@@ -6,6 +6,7 @@ notes de la release GitHub (et celles que l'app affiche à la mise à jour).
 
 ## Non publié
 
+- Créer une release : les notes proposées commencent par les PR / MR fusionnées depuis le tag précédent, avec leur numéro (lien sur la forge).
 - Détails d'un commit : ses exécutions de CI (GitHub Actions, pipelines GitLab), une pastille par exécution avec son état ; un clic l'ouvre dans le navigateur.
 - Aperçu des images modifiées : mode « Rideau », un curseur qui découvre l'image d'après à droite et garde celle d'avant à gauche.
 - Graphe : un commit sélectionné loin dans l'historique (au-delà des 1 000 premiers) reste sélectionné quand l'historique se recharge (après un commit, un fetch…), sélection multiple comprise.
