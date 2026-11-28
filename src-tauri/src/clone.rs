@@ -138,9 +138,11 @@ pub fn clone(url: &str, parent: &str, name: &str, profile: Option<&str>, mut on_
     let (_running, cancel) = start()?;
 
     let key = profile.and_then(crate::remotes::profile_key);
-    let mut env: Vec<(&str, String)> = Vec::new();
-    if let Some(ssh) = crate::remotes::ssh_setup_for_url(url, key.as_deref()) {
-        env.push(("GIT_SSH_COMMAND", ssh.command));
+    let ssh = crate::remotes::ssh_setup_for_url(url, key.as_deref());
+    // Délais d'inactivité comme pour fetch / pull / push (serveur muet : le clone échoue au
+    // lieu de rester bloqué) ; réglages de l'utilisateur gardés.
+    let mut env = git::stall_env(&parent, ssh.as_ref().map(|s| s.command.clone()));
+    if let Some(ssh) = &ssh {
         env.extend(git::askpass_env(&ssh.keys));
     }
     // En HTTPS : token du compte du profil pour l'instance de l'URL (cf. `credential`).
