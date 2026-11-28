@@ -11,6 +11,9 @@ import { matchOptions, placeList } from "./MultiPicker";
 
 const SHOWN = 50;
 
+/** Une suggestion : sa valeur, et une précision affichée à côté (« par défaut »…). */
+export type ComboOption = string | { value: string; detail?: string };
+
 export function ComboField({
   label,
   value,
@@ -23,7 +26,7 @@ export function ComboField({
   label: string;
   value: string;
   onChange: (value: string) => void;
-  options: string[];
+  options: ComboOption[];
   disabled?: boolean;
   mono?: boolean;
   className?: string;
@@ -35,7 +38,7 @@ export function ComboField({
   /** Tant qu'on n'a pas tapé, toutes les suggestions (pas seulement celles qui ressemblent à la valeur). */
   const [typed, setTyped] = useState(false);
   const shown = useMemo(() => {
-    const all = options.map((o) => ({ id: o, label: o }));
+    const all = options.map((o) => (typeof o === "string" ? { id: o, label: o } : { id: o.value, label: o.value, detail: o.detail }));
     return (typed ? matchOptions(all, value) : all).slice(0, SHOWN);
   }, [options, value, typed]);
   const [place, setPlace] = useState({ up: false, max: 200 });
@@ -115,6 +118,7 @@ export function ComboField({
                 {o.label === value ? "✓" : ""}
               </span>
               <span className={mono ? "mpick-label mono" : "mpick-label"}>{o.label}</span>
+              {o.detail && <span className="mpick-detail">{o.detail}</span>}
             </li>
           ))}
         </ul>

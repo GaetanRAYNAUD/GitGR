@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchTitle, draftText, pullSource, pullTargetOf } from "./pulls";
+import { branchTitle, draftText, orderTargets, pullSource, pullTargetOf } from "./pulls";
 import type { GitRef, RefsInfo } from "./types";
 
 const ref = (kind: GitRef["kind"], short: string, extra: Partial<GitRef> = {}): GitRef => ({
@@ -73,5 +73,27 @@ describe("draftText", () => {
 
   it("titre tiré de la branche", () => {
     expect(branchTitle("fix_le-bug")).toBe("Fix le bug");
+  });
+});
+
+describe("orderTargets", () => {
+  it("met la branche par défaut, puis les récentes, puis les autres triées ; la source à la fin", () => {
+    const branches = ["zeta", "main", "feature/a", "dev", "ma-branche"];
+    const out = orderTargets(branches, "main", ["dev", "absente", "main"], "ma-branche");
+    expect(out).toEqual([
+      { value: "main", kind: "default" },
+      { value: "dev", kind: "recent" },
+      { value: "feature/a", kind: null },
+      { value: "zeta", kind: null },
+      { value: "ma-branche", kind: null },
+    ]);
+  });
+
+  it("sans branche par défaut connue ni récentes : ordre alphabétique", () => {
+    expect(orderTargets(["b", "a"], null, [], null).map((o) => o.value)).toEqual(["a", "b"]);
+    // Branche par défaut absente du remote : ignorée.
+    expect(orderTargets(["b"], "main", [], null)).toEqual([{ value: "b", kind: null }]);
+    // Source = branche par défaut : elle reste en tête (la fenêtre dit pourquoi elle ne va pas).
+    expect(orderTargets(["b", "main"], "main", [], "main").map((o) => o.value)).toEqual(["main", "b"]);
   });
 });
