@@ -404,7 +404,39 @@ export interface IssueDetail extends IssueSummary {
   commentsList: { id: string; author: Person | null; body: string; at: number }[];
 }
 
-export type IssueAction = { type: "comment"; body: string } | { type: "close" } | { type: "reopen" } | { type: "assign"; login: string } | { type: "unassign"; login: string };
+export type IssueAction =
+  | { type: "comment"; body: string }
+  | { type: "close" }
+  | { type: "reopen" }
+  | { type: "assign"; login: string }
+  | { type: "unassign"; login: string }
+  /** Titre, description, assignés et étiquettes d'un bloc (les listes remplacent celles de l'issue). */
+  | { type: "edit"; title: string; body: string; assignees: Person[]; labels: string[] }
+  /** Supprimer (GitLab : propriétaire du projet ; GitHub : administrateur du dépôt). */
+  | { type: "delete" };
+
+export interface NewIssue {
+  title: string;
+  body: string;
+  assignees: Person[];
+  /** Noms des étiquettes. */
+  labels: string[];
+}
+
+export interface CreatedIssue {
+  number: number;
+  url: string;
+}
+
+/** Modèle d'issue du dépôt (`.github/ISSUE_TEMPLATE/*.md`, `.gitlab/issue_templates/*.md`). */
+export interface IssueTemplate {
+  name: string;
+  body: string;
+  /** Titre proposé (souvent un préfixe, « [Bug] »), vide sinon. */
+  title: string;
+  /** Étiquettes proposées. */
+  labels: string[];
+}
 
 /** Une exécution de CI (src-tauri/src/ci.rs). */
 export interface CiRun {

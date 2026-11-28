@@ -118,3 +118,68 @@ test("issues : filtre par jalon", async ({ page }) => {
   await filters.getByRole("radio", { name: "Me mentionnent" }).click();
   await expect(sidebar.getByText("Aucune issue ne correspond à ces filtres.")).toBeVisible();
 });
+
+test("issues : créer une issue avec un modèle, la modifier, la supprimer", async ({ page }) => {
+  await seed(page);
+  const sidebar = page.getByRole("navigation", { name: "Branches et tags" });
+  await sidebar.getByRole("button", { name: "Nouvelle issue…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Nouvelle issue" });
+  await expect(dialog).toContainText("Sur GitLab · demo/gitgr · en tant que camille");
+  // Sans titre : le bouton est grisé et dit pourquoi.
+  await expect(dialog.getByRole("button", { name: "Créer l’issue" })).toBeDisabled();
+  await expect(dialog).toContainText("Donnez un titre à l’issue.");
+  // Le modèle remplit la description et ajoute ses étiquettes.
+  await dialog.getByRole("button", { name: /^Modèle/ }).click();
+  await page.getByRole("menu").getByText("Bug", { exact: true }).click();
+  await expect(dialog.getByRole("textbox", { name: "Description (Markdown)" })).toHaveValue(/## Ce qui se passe/);
+  await expect(dialog.getByRole("button", { name: /bug/ }).first()).toBeVisible();
+  await dialog.getByRole("textbox", { name: "Titre" }).fill("Le panneau des stashs clignote");
+  await dialog.getByRole("button", { name: "M’assigner" }).click();
+  // Échap avec une saisie : confirmation d'abord, puis retour à la saisie.
+  await page.keyboard.press("Escape");
+  await expect(dialog).toContainText("Abandonner cette issue ?");
+  await dialog.getByRole("button", { name: "Continuer la saisie" }).click();
+  await dialog.getByRole("textbox", { name: "Titre" }).press("Control+Enter");
+  await expect(dialog).toHaveCount(0);
+
+  // Créée : sa vue s'ouvre à la place du graphe.
+  const view = page.getByRole("region", { name: /^Issue #13 / });
+  await expect(view.locator(".pull-view-title")).toHaveText("Le panneau des stashs clignote");
+  await expect(view).toContainText("Assignée à Camille Dupont");
+  await expect(view.locator(".pull-label")).toHaveText("bug");
+
+  // Modifier : titre et étiquettes, enregistrés d'un bloc (Ctrl+Entrée).
+  await view.getByRole("button", { name: "Modifier" }).click();
+  const form = view.getByRole("form", { name: "Modifier l’issue #13" });
+  await form.getByRole("textbox", { name: "Titre" }).fill("Le panneau des stashs clignote au survol");
+  await form.getByRole("textbox", { name: "Titre" }).press("Control+Enter");
+  await expect(form).toHaveCount(0);
+  await expect(view.locator(".pull-view-title")).toHaveText("Le panneau des stashs clignote au survol");
+  await expect(view.getByRole("button", { name: "Modifier" })).toBeFocused();
+
+  // Modifier puis Échap avec un changement : confirmation, et rien n'est enregistré.
+  await view.getByRole("button", { name: "Modifier" }).click();
+  await form.getByRole("textbox", { name: "Titre" }).fill("Autre");
+  await page.keyboard.press("Escape");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Abandonner" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(view).toBeVisible();
+  await expect(view.locator(".pull-view-title")).toHaveText("Le panneau des stashs clignote au survol");
+
+  // Supprimer : confirmé, puis la vue se ferme et l'issue quitte la liste.
+  await view.getByRole("button", { name: "Supprimer…" }).click();
+  await page.getByRole("alertdialog", { name: "Supprimer l’issue #13 ?" }).getByRole("button", { name: "Supprimer l’issue" }).click();
+  await expect(view).toHaveCount(0);
+  await expect(sidebar.getByRole("treeitem", { name: /^#13/ })).toHaveCount(0);
+});
+
+test("issues : supprimer sans en avoir le droit dit pourquoi", async ({ page }) => {
+  await seed(page);
+  const sidebar = page.getByRole("navigation", { name: "Branches et tags" });
+  await sidebar.getByRole("treeitem", { name: /^#12/ }).click();
+  const view = page.getByRole("region", { name: /^Issue #12 / });
+  await view.getByRole("button", { name: "Supprimer…" }).click();
+  await page.getByRole("alertdialog", { name: "Supprimer l’issue #12 ?" }).getByRole("button", { name: "Supprimer l’issue" }).click();
+  await expect(view.getByRole("alert")).toContainText("n’a pas le droit de supprimer cette issue");
+  await expect(view).toBeVisible();
+});

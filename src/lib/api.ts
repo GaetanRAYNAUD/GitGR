@@ -129,6 +129,9 @@ import type { CiJob, CiLog,
   IssueSummary,
   IssueDetail,
   IssueAction,
+  NewIssue,
+  CreatedIssue,
+  IssueTemplate,
   CiRun,
   CommitSignature,
   RebasePlan,
@@ -383,6 +386,9 @@ export interface Api {
   issueAction(kind: ProviderKind, url: string, account: string | null, repo: string, number: number, action: IssueAction): Promise<void>;
   /** Nom de branche proposé pour une issue (`12-titre-court`, préfixe éventuel). */
   issueBranchName(number: number, title: string, prefix: string): Promise<string>;
+  createIssue(kind: ProviderKind, url: string, account: string | null, repo: string, issue: NewIssue): Promise<CreatedIssue>;
+  /** Modèles d'issue du dépôt, lus sur la branche par défaut de `remote` (sinon HEAD). */
+  issueTemplates(path: string, kind: ProviderKind, remote: string | null): Promise<IssueTemplate[]>;
   /** Dernières exécutions de CI du dépôt (`branch` : seulement celle-là). */
   /** `sha` : seulement les exécutions de ce commit. */
   ciRuns(kind: ProviderKind, url: string, account: string | null, repo: string, branch: string | null, sha?: string): Promise<CiRun[]>;
@@ -649,6 +655,8 @@ const tauriApi: Api = {
   issueDetail: (kind, url, account, repo, number) => invoke("issue_detail", { kind, url, account, repo, number }),
   issueAction: (kind, url, account, repo, number, action) => invoke("issue_action", { kind, url, account, repo, number, action }),
   issueBranchName: (number, title, prefix) => invoke("issue_branch_name", { number, title, prefix }),
+  createIssue: (kind, url, account, repo, issue) => invoke("create_issue", { kind, url, account, repo, issue }),
+  issueTemplates: (path, kind, remote) => invoke("issue_templates", { path, kind, remote }),
   ciRuns: (kind, url, account, repo, branch, sha) => invoke("ci_runs", { kind, url, account, repo, branch, sha: sha ?? null }),
   ciRetry: (kind, url, account, repo, id) => invoke("ci_retry", { kind, url, account, repo, id }),
   ciJobs: (kind, url, account, repo, run) => invoke("ci_jobs", { kind, url, account, repo, run }),
@@ -1624,6 +1632,24 @@ const mockApi: Api = {
     await mockDelay();
     const i = mockIssues.find((x) => x.number === number);
     if (!i) throw "issue_not_found";
+    if (action.type === "delete") {
+      // Démo : le compte n'est pas propriétaire de #12 (refus), les autres se suppriment.
+      if (number === 12) throw "issue_delete_forbidden";
+      mockIssues.splice(mockIssues.indexOf(i), 1);
+      return;
+    }
+    if (action.type === "edit") {
+      if (!action.title.trim()) throw "issue_title_missing";
+      const known = mockIssues.flatMap((x) => x.labels);
+      Object.assign(i, {
+        title: action.title.trim(),
+        body: action.body,
+        assignees: action.assignees,
+        labels: action.labels.map((n) => known.find((l) => l.name === n) ?? { name: n, color: null, description: null }),
+        updated: Math.floor(Date.now() / 1000),
+      });
+      return;
+    }
     if (action.type === "comment") {
       i.commentsList = [...i.commentsList, { id: String(i.commentsList.length + 1), author: { id: 7, login: "camille", name: "Camille", avatar: null }, body: action.body, at: Math.floor(Date.now() / 1000) }];
       i.comments = i.commentsList.length;
@@ -1631,6 +1657,38 @@ const mockApi: Api = {
     else if (action.type === "reopen") i.state = "open";
     else if (action.type === "unassign") i.assignees = i.assignees.filter((a) => a.login !== action.login);
     else i.assignees = [...i.assignees, { id: 7, login: action.login, name: null, avatar: null }];
+  },
+  async createIssue(kind, url, account, _repo, issue) {
+    await mockDelay();
+    if (!account) throw "account_missing";
+    if (!issue.title.trim()) throw "issue_title_missing";
+    const number = Math.max(0, ...mockIssues.map((x) => x.number)) + 1;
+    const page = kind === "github" ? `issues/${number}` : `-/issues/${number}`;
+    const issueUrl = `${url.replace(/\/$/, "")}/demo/gitgr/${page}`;
+    const now = Math.floor(Date.now() / 1000);
+    const known = mockIssues.flatMap((x) => x.labels);
+    mockIssues.unshift({
+      number,
+      title: issue.title.trim(),
+      state: "open",
+      author: { id: 7, login: "camille", name: "Camille", avatar: null },
+      assignees: issue.assignees,
+      labels: issue.labels.map((n) => known.find((l) => l.name === n) ?? { name: n, color: null, description: null }),
+      comments: 0,
+      url: issueUrl,
+      updated: now,
+      body: issue.body,
+      created: now,
+      milestone: null,
+      commentsList: [],
+    });
+    return { number, url: issueUrl };
+  },
+  async issueTemplates(_path, kind) {
+    return [
+      { name: kind === "github" ? "Signaler un bug" : "Bug", body: "## Ce qui se passe\n\n## Ce qui était attendu\n\n## Étapes pour reproduire\n1. ", title: kind === "github" ? "[Bug] " : "", labels: ["bug"] },
+      { name: "Idée", body: "## Le besoin\n\n## La proposition\n", title: "", labels: [] },
+    ];
   },
   async issueBranchName(number, title, prefix) {
     const slug = title.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).slice(0, 6).join("-");

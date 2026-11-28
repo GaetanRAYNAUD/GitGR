@@ -1,20 +1,26 @@
 // Une issue, ouverte à la place du graphe : titre, état, auteur, assignés, étiquettes, jalon,
 // description et commentaires (Markdown, #12 et SHA cliquables) ; commenter (Ctrl+Entrée, en
 // tant que le compte du remote, brouillon gardé jusqu'à l'envoi), fermer (avec confirmation) /
-// rouvrir, s'assigner / se retirer, créer une branche pour elle, ouvrir sur la forge.
+// rouvrir, s'assigner / se retirer, créer une branche pour elle, ouvrir sur la forge. « Modifier »
+// rend titre, description, assignés et étiquettes modifiables, enregistrés d'un bloc (quitter
+// avec des changements demande confirmation). « Supprimer » (confirmé) : seulement pour qui en a
+// le droit sur la forge, sinon le refus est dit.
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { api, errorCode } from "../../lib/api";
 import { errorMessage } from "../../lib/errors";
-import type { IssueAction } from "../../lib/types";
+import type { IssueAction, IssueDetail } from "../../lib/types";
 import { useGraph } from "../../store/graph";
 import { detailKey, listKey, useIssues } from "../../store/issues";
+import { useApp } from "../../store/app";
 import { useOps } from "../../store/ops";
 import { accountLogin, type PullContext } from "../../store/pullList";
 import { Icon } from "../Icon";
 import { Markdown } from "../Markdown";
+import { personKey, useIssuePicks } from "../issuePicks";
+import { MultiPicker } from "../MultiPicker";
 import { PersonAvatar } from "../PersonAvatar";
 import { CommitText } from "./CommitText";
 import { useEscape, useReturnFocus } from "./DiffBody";
@@ -39,6 +45,9 @@ async function reload(ctx: PullContext, number: number) {
   for (const f of ["all", "mine", "mentioned"] as const) if (lists[listKey(ctx, f)]) void ensure(ctx, f, true);
 }
 
+/** Modification en cours avec des changements (quitter la vue demande confirmation). */
+const issueEditing = { dirty: false };
+
 /** Fermer : visible des autres, confirmé d'abord. */
 const confirmClose = (t: TFunction, number: number) => confirmAction(t("issues.closeConfirmTitle", { number }), t("issues.closeConfirmBody"), t("issues.close"));
 
@@ -47,11 +56,22 @@ export function IssueView({ path, ctx, number }: { path: string; ctx: PullContex
   const sectionRef = useRef<HTMLElement>(null);
   const returnFocus = useReturnFocus(sectionRef);
   const close = useIssues((s) => s.close);
-  const back = useCallback(() => {
+  const back = useCallback(async () => {
+    if (issueEditing.dirty && !(await confirmAction(t("prv.leaveEditTitle"), t("prv.leaveEditBody"), t("prv.leaveEditOk"), true))) return;
+    issueEditing.dirty = false;
     returnFocus();
     close(path);
-  }, [close, path, returnFocus]);
-  useEscape(back);
+  }, [close, path, returnFocus, t]);
+  const onBack = useCallback(() => void back(), [back]);
+  useEscape(onBack);
+  const [editing, setEditing] = useState(false);
+  // Modification refermée (enregistrée ou annulée) : le focus revient au bouton « Modifier ».
+  const editRef = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
+  useEffect(() => {
+    if (!editing && wasEditing.current) editRef.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
   const entry = useIssues((s) => s.details[detailKey(ctx, number)]);
   const d = entry?.detail;
   const [draft, setDraft] = useDraft(`issue|${path}|${ctx.remote}#${number}`);
@@ -66,14 +86,24 @@ export function IssueView({ path, ctx, number }: { path: string; ctx: PullContex
     // Une action en cours : les boutons restent focalisables (aria-disabled), le clic est ignoré.
     if (busy) return;
     if (action.type === "close" && !(await confirmClose(t, number))) return;
+    if (action.type === "delete" && !(await confirmAction(t("issues.deleteConfirmTitle", { number }), t("issues.deleteConfirmBody"), t("issues.delete"), true))) return;
     setBusy(name);
     setError(null);
     try {
       await api.issueAction(ctx.kind, ctx.url, ctx.account, ctx.repo, number, action);
+      if (action.type === "delete") {
+        // La vue s'en va : le focus revient d'où on l'avait ouverte.
+        returnFocus();
+        useIssues.getState().forget(path, ctx, number);
+        useApp.getState().notify(t("issues.deleted", { number }));
+        return true;
+      }
       if (action.type === "comment") setDraft("");
       await reload(ctx, number);
+      return true;
     } catch (e) {
       setError(errorCode(e));
+      return false;
     } finally {
       setBusy(null);
     }
@@ -112,7 +142,24 @@ export function IssueView({ path, ctx, number }: { path: string; ctx: PullContex
         )}
       </header>
       {entry?.error && <RetryNotice error={entry.error} onRetry={() => void useIssues.getState().loadDetail(ctx, number)} />}
-      {d && (
+      {d && editing && (
+        <div className="issue-body">
+          <IssueEdit
+            ctx={ctx}
+            d={d}
+            busy={busy === "edit"}
+            error={error}
+            onCancel={() => {
+              setEditing(false);
+              setError(null);
+            }}
+            onSave={async (edit) => {
+              if (await act("edit", edit)) setEditing(false);
+            }}
+          />
+        </div>
+      )}
+      {d && !editing && (
         <div className="issue-body">
           <div className="pull-view-meta">
             {d.author && <PersonAvatar ctx={people} person={d.author} size={16} />}
@@ -141,8 +188,14 @@ export function IssueView({ path, ctx, number }: { path: string; ctx: PullContex
             <button className="btn sm" aria-disabled={!!busy || undefined} onClick={() => !busy && void createIssueBranch(path, d.number, d.title)}>
               {t("issues.branch")}
             </button>
+            <button ref={editRef} className="btn sm" aria-disabled={!!busy || undefined} onClick={() => !busy && setEditing(true)}>
+              {t("issues.edit")}
+            </button>
             <button className="btn sm" aria-disabled={!!busy || undefined} onClick={() => void act("state", { type: d.state === "open" ? "close" : "reopen" })}>
               {t(d.state === "open" ? "issues.close" : "issues.reopen")}
+            </button>
+            <button className="btn sm danger-text issue-delete" aria-disabled={!!busy || undefined} title={t("issues.deleteHint")} onClick={() => void act("delete", { type: "delete" })}>
+              {busy === "delete" ? t("issues.deleting") : t("issues.deleteShort")}
             </button>
           </div>
           {error && (
@@ -192,5 +245,89 @@ export function IssueView({ path, ctx, number }: { path: string; ctx: PullContex
         </div>
       )}
     </section>
+  );
+}
+
+type EditAction = Extract<IssueAction, { type: "edit" }>;
+
+/** Titre, description, assignés et étiquettes de l'issue, enregistrés d'un bloc. */
+function IssueEdit({ ctx, d, busy, error, onCancel, onSave }: { ctx: PullContext; d: IssueDetail; busy: boolean; error: string | null; onCancel: () => void; onSave: (edit: EditAction) => void }) {
+  const { t } = useTranslation();
+  const [title, setTitle] = useState(d.title);
+  const [body, setBody] = useState(d.body);
+  const [assignees, setAssignees] = useState(() => d.assignees.map(personKey));
+  const [labels, setLabels] = useState(() => d.labels.map((l) => l.name));
+  const picks = useIssuePicks(ctx, d.assignees, d.labels);
+  const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+  const dirty = title !== d.title || body !== d.body || !same(assignees, d.assignees.map(personKey)) || !same(labels, d.labels.map((l) => l.name));
+  useEffect(() => {
+    issueEditing.dirty = dirty;
+  }, [dirty]);
+  useEffect(
+    () => () => {
+      issueEditing.dirty = false;
+    },
+    [],
+  );
+  const cancel = async () => {
+    if (dirty && !(await confirmAction(t("prv.leaveEditTitle"), t("prv.leaveEditBody"), t("prv.leaveEditOk"), true))) return;
+    onCancel();
+  };
+  const save = () => {
+    if (!busy && title.trim()) onSave({ type: "edit", title: title.trim(), body, assignees: picks.persons(assignees), labels });
+  };
+  return (
+    <form
+      className="pull-card pull-edit issue-edit"
+      aria-label={t("issues.editLabel", { number: d.number })}
+      onKeyDown={(e) => {
+        // Échap annule la modification (avec confirmation), pas toute la vue.
+        if (e.key === "Escape" && !e.defaultPrevented) {
+          e.stopPropagation();
+          void cancel();
+        }
+        ctrlEnter(save)(e);
+      }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+    >
+      <label className="input-field">
+        <span>{t("pr.titleField")}</span>
+        <input value={title} onChange={(e) => setTitle(e.target.value)} readOnly={busy} autoFocus autoComplete="off" />
+      </label>
+      <label className="input-field">
+        <span>{t("issues.bodyField")}</span>
+        <textarea className="pf-input pull-body" rows={10} value={body} onChange={(e) => setBody(e.target.value)} readOnly={busy} />
+      </label>
+      <MultiPicker
+        label={t("pr.assignees")}
+        options={picks.personOptions}
+        selected={assignees}
+        onChange={(ids) => {
+          picks.keep(ids);
+          setAssignees(ids);
+        }}
+        disabled={busy}
+        placeholder={t("pr.searchPeople")}
+      />
+      <MultiPicker label={t("pr.labels")} options={picks.labelOptions} selected={labels} onChange={setLabels} disabled={busy} placeholder={t("pr.searchLabels")} />
+      {error && (
+        <p className="input-error" role="alert">
+          {errorMessage(t, error)}
+        </p>
+      )}
+      <div className="pull-compose-actions">
+        {!title.trim() && <span className="muted">{t("issues.whyTitle")}</span>}
+        <span className="status-spacer" />
+        <button type="button" className="btn" onClick={() => void cancel()} disabled={busy}>
+          {t("confirm.cancel")}
+        </button>
+        <button type="submit" className="btn primary" disabled={!title.trim()} aria-disabled={busy || undefined} aria-keyshortcuts="Control+Enter" title={t("pr.submitKeys")}>
+          {busy ? t("prv.saving") : t("prv.save")}
+        </button>
+      </div>
+    </form>
   );
 }
