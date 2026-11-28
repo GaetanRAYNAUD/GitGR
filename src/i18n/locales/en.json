@@ -667,6 +667,7 @@
       "skipped": "Skipped job: no log.",
       "manual": "Manual job, not started yet: no log.",
       "loading": "Reading the log…",
+      "cut": "Log too long (over 64 MB): cut, the end is not shown; open it on the forge.",
       "truncated": "Very long log: only the end is shown.",
       "showEarlier_one": "Show the previous line",
       "showEarlier_other": "Show the {{count}} previous lines",

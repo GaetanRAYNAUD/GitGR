@@ -447,6 +447,8 @@ export interface CiJob {
 export interface CiLog {
   text: string;
   truncated: boolean;
+  /** Lecture arrêtée avant la fin (journal de plus de 64 Mo). */
+  cut?: boolean;
 }
 
 /** Signature d'un commit, vérifiée par git (src-tauri/src/signing.rs). */

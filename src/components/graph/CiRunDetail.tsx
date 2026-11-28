@@ -46,8 +46,10 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
   const [jobs, setJobs] = useState<CiJob[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [jobId, setJobId] = useState<number | null>(null);
-  const [log, setLog] = useState<{ job: number; text: string; truncated: boolean } | { job: number; error: string } | null>(null);
-  const [open, setOpen] = useState<{ job: number; set: Set<number> } | null>(null);
+  const [log, setLog] = useState<{ job: number; text: string; truncated: boolean; cut?: boolean } | { job: number; error: string } | null>(null);
+  /** Étapes dépliées du job ; `touched` : choisies par l'utilisateur (sinon recalculées à
+   *  chaque relecture, pour suivre la section en cours). */
+  const [open, setOpen] = useState<{ job: number; set: Set<number>; touched: boolean } | null>(null);
   const [more, setMore] = useState<Set<number>>(new Set());
   const [query, setQuery] = useState("");
   const [hit, setHit] = useState(0);
@@ -103,8 +105,9 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
     }
     let live = true;
     api.ciJobLog(ctx.kind, ctx.url, ctx.account, ctx.repo, job.id).then(
-      (l) => live && setLog({ job: job.id, text: l.text, truncated: l.truncated }),
-      (e) => live && setLog({ job: job.id, error: errorCode(e) }),
+      (l) => live && setLog({ job: job.id, text: l.text, truncated: l.truncated, cut: l.cut }),
+      // Relecture en échec (réseau un instant coupé) : le journal déjà affiché reste.
+      (e) => live && setLog((cur) => (cur && cur.job === job.id && "text" in cur ? cur : { job: job.id, error: errorCode(e) })),
     );
     return () => {
       live = false;
@@ -119,10 +122,15 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
 
   // Étapes dépliées : choisies d'office à l'arrivée du journal d'un job, puis celles de l'utilisateur.
   useEffect(() => {
-    if (sections && job && open?.job !== job.id) setOpen({ job: job.id, set: openByDefault(sections) });
-  }, [sections, job, open?.job]);
+    if (!sections || !job || (open?.job === job.id && open.touched)) return;
+    const set = openByDefault(sections);
+    if (open?.job === job.id && [...set].every((i) => open.set.has(i)) && set.size === open.set.size) return;
+    setOpen({ job: job.id, set, touched: false });
+    // `open` relu ici sans en dépendre : seule l'arrivée d'un journal recalcule.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sections, job]);
   const opened = open && job && open.job === job.id ? open.set : new Set<number>();
-  const toggle = (i: number) => job && setOpen({ job: job.id, set: new Set(opened.has(i) ? [...opened].filter((x) => x !== i) : [...opened, i]) });
+  const toggle = (i: number) => job && setOpen({ job: job.id, set: new Set(opened.has(i) ? [...opened].filter((x) => x !== i) : [...opened, i]), touched: true });
 
   // Suivi : en bas du journal avant une relecture, on y reste après.
   const atBottom = useRef(true);
@@ -147,7 +155,7 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
     const next = (Math.min(hit, hits.length - 1) + dir + hits.length) % hits.length;
     setHit(next);
     const [si, li] = hits[next];
-    if (job && !opened.has(si)) setOpen({ job: job.id, set: new Set([...opened, si]) });
+    if (job && !opened.has(si)) setOpen({ job: job.id, set: new Set([...opened, si]), touched: true });
     // La ligne cherchée peut être avant celles affichées d'office : toutes affichées.
     if (sections && sections[si].lines.length - li > SHOWN_LINES) setMore((m) => new Set([...m, si]));
     requestAnimationFrame(() => document.getElementById(`ci-line-${si}-${li}`)?.scrollIntoView({ block: "center" }));
@@ -197,7 +205,7 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
     if (e.key === "Enter" || e.key === "F3") {
       e.preventDefault();
       goHit(e.shiftKey ? -1 : 1);
-    } else if (e.key === "Escape" && query) {
+    } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
       setQuery("");
@@ -207,6 +215,7 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
   const logKeyDown = (e: React.KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
       e.preventDefault();
+      e.stopPropagation();
       searchRef.current?.focus();
       searchRef.current?.select();
     } else if (e.key === "F3") {
@@ -330,7 +339,7 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
               <p className="muted pull-pad">{t("ci.log.loading")}</p>
             ) : (
               <>
-                {log && "truncated" in log && log.truncated && <p className="muted ci-log-note">{t("ci.log.truncated")}</p>}
+                {log && "truncated" in log && log.truncated && <p className="muted ci-log-note">{t(log.cut ? "ci.log.cut" : "ci.log.truncated")}</p>}
                 {sections.map((s, si) => {
                   const isOpen = opened.has(si);
                   const lines = more.has(si) ? s.lines : s.lines.slice(-SHOWN_LINES);
