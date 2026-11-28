@@ -8138,6 +8138,31 @@ body.commit-dragging * {
 }
 
 /* Bandeau du bisect : même forme que celui de l'auto-stash, teinte de l'accent. */
+/* Icône d'un worktree verrouillé / disparu, avant le nom. */
+.worktree-mark {
+  flex: none;
+  display: inline-flex;
+  color: var(--faint);
+}
+
+.worktree-mark.gone {
+  color: var(--mod);
+}
+
+.worktree-item.gone .side-label {
+  color: var(--faint);
+  text-decoration: line-through;
+}
+
+.bisect-banner .ico {
+  color: var(--accent);
+}
+
+/* Le texte français est long : les boutons passent à la ligne plutôt que de l'écraser. */
+.bisect-banner {
+  flex-wrap: wrap;
+}
+
 .bisect-banner {
   border-bottom-color: color-mix(in srgb, var(--accent) 40%, var(--border));
   background: color-mix(in srgb, var(--accent) 10%, var(--panel));

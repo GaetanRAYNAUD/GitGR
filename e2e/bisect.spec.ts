@@ -33,6 +33,8 @@ test("bisect : un mauvais, un bon, des verdicts jusqu'au premier mauvais commit,
 
   await banner(page).getByRole("button", { name: "Terminer" }).click();
   await expect(banner(page)).toHaveCount(0);
+  // Le bandeau parti, le focus revient au graphe.
+  await expect(graph(page)).toBeFocused();
   await expect(page.locator(".branch-chip-label")).toHaveText("main");
   await expect(graph(page).locator(".bisect-mark")).toHaveCount(0);
 });
