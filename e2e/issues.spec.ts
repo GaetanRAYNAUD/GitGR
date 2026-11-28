@@ -80,3 +80,16 @@ test("issues : où je suis mentionné", async ({ page }) => {
   await expect(sidebar.getByRole("treeitem", { name: /^#9/ })).toBeVisible();
   await expect(sidebar.getByRole("treeitem", { name: /^#12/ })).toHaveCount(0);
 });
+
+test("issues : filtre par jalon", async ({ page }) => {
+  await seed(page);
+  const sidebar = page.getByRole("navigation", { name: "Branches et tags" });
+  const filters = sidebar.getByRole("group", { name: "Filtre des issues" });
+  await filters.getByRole("button", { name: "Jalon" }).click();
+  await page.getByRole("menu").getByText("v0.4", { exact: true }).click();
+  await expect(sidebar.getByRole("treeitem", { name: /^#9/ })).toHaveCount(0);
+  await expect(sidebar.getByRole("treeitem", { name: /^#12/ })).toBeVisible();
+  // Jalon et « Mentionné » ensemble : rien, et la liste le dit.
+  await filters.getByRole("button", { name: "Mentionné" }).click();
+  await expect(sidebar.getByText("Aucune issue ne correspond à ces filtres.")).toBeVisible();
+});
