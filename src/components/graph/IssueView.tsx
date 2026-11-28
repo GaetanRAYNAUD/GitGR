@@ -14,7 +14,7 @@ import { api, errorCode } from "../../lib/api";
 import { errorMessage } from "../../lib/errors";
 import type { IssueAction, IssueDetail } from "../../lib/types";
 import { useGraph } from "../../store/graph";
-import { detailKey, listKey, useIssues } from "../../store/issues";
+import { detailKey, refreshLists, useIssues } from "../../store/issues";
 import { useApp } from "../../store/app";
 import { useOps } from "../../store/ops";
 import { accountLogin, pullCtxKey, usePullList, type PullContext } from "../../store/pullList";
@@ -32,7 +32,8 @@ import { confirmAction, ctrlEnter, RetryNotice, useCommitWhen, useDraft } from "
 
 /** Branche pour une issue (nom proposé `12-titre-court`), depuis la branche courante. */
 export async function createIssueBranch(path: string, number: number, title: string) {
-  const name = await api.issueBranchName(number, title, "").catch(() => `issue-${number}`);
+  const prefix = useApp.getState().settings.issueBranchPrefix ?? "";
+  const name = await api.issueBranchName(number, title, prefix).catch(() => `${prefix}issue-${number}`);
   const head = useGraph.getState().graphs[path]?.refs?.headBranch ?? "HEAD";
   await useOps.getState().newBranch(path, null, head, name);
 }
@@ -44,8 +45,7 @@ export const copyIssueLink = (url: string) => void navigator.clipboard?.writeTex
  *  pour un filtre jamais affiché). */
 async function reload(ctx: PullContext, number: number) {
   await useIssues.getState().loadDetail(ctx, number);
-  const { lists, ensure } = useIssues.getState();
-  for (const f of ["all", "mine", "mentioned"] as const) if (lists[listKey(ctx, f)]) void ensure(ctx, f, true);
+  refreshLists(ctx);
 }
 
 /** Modification en cours avec des changements (quitter la vue demande confirmation). */

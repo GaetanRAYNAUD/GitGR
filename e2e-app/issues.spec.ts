@@ -29,6 +29,8 @@ test("issues : liste lue sur GitLab, vue d'une issue, commentaire envoyé", asyn
     };
     if (req.headers.authorization !== `Bearer ${TOKEN}`) return json(401, { message: "401 Unauthorized" });
     if (req.url === "/api/v4/user") return json(200, { id: 7, username: "camille", name: "Camille Boulot" });
+    if (req.url?.startsWith("/api/v4/projects/groupe%2Fprojet/issues?state=closed"))
+      return json(200, [{ iid: 3, title: "Ancien plantage", state: "closed", author: { id: 8, username: "max", state: "active" }, assignees: [], labels: [], user_notes_count: 0, web_url: "http://gitlab/i/3", updated_at: "2026-11-20T08:00:00Z" }]);
     if (req.url?.startsWith("/api/v4/projects/groupe%2Fprojet/issues?state=opened"))
       return json(200, [{ iid: 5, title: "Lent au démarrage", state: "opened", author: { id: 8, username: "max", state: "active" }, assignees: [], labels: [], user_notes_count: 0, web_url: "http://gitlab/i/5", updated_at: "2026-11-28T08:00:00Z" }]);
     if (req.url === "/api/v4/projects/groupe%2Fprojet/issues/5?with_labels_details=true")
@@ -93,6 +95,11 @@ test("issues : liste lue sur GitLab, vue d'une issue, commentaire envoyé", asyn
     await page.getByRole("button", { name: "Fermer les profils" }).click();
 
     const sidebar = page.getByRole("navigation", { name: "Branches et tags" });
+    // Les fermées, à la demande (state=closed), puis retour aux ouvertes.
+    const closed = sidebar.getByRole("group", { name: "Filtre des issues" }).getByRole("button", { name: "Fermées" });
+    await closed.click();
+    await expect(sidebar.getByRole("treeitem", { name: /^#3/ })).toBeVisible();
+    await closed.click();
     await sidebar.getByRole("treeitem", { name: /^#5/ }).click();
     const view = page.getByRole("region", { name: /^Issue #5 / });
     await expect(view.locator(".issue-text")).toContainText("Dix secondes.");

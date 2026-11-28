@@ -20,6 +20,7 @@ import { useGraph } from "../store/graph";
 import { notificationKey, useNotifications } from "../store/notifications";
 import { useProfiles } from "../store/profiles";
 import { usePullList } from "../store/pullList";
+import { useIssues } from "../store/issues";
 import { Icon, type IconName } from "./Icon";
 
 const REASON_ICON: Record<Notification["reason"], IconName> = {
@@ -54,12 +55,15 @@ function localRepo(n: Notification): { path: string; remote: string } | null {
 
 export async function openNotification(n: Notification) {
   useNotifications.getState().markSeen([n]);
-  const local = n.subject === "pull" && n.number ? localRepo(n) : null;
+  // PR / MR et issues : ouvertes dans GitGR si le dépôt y est connu, sinon sur la forge.
+  const local = (n.subject === "pull" || n.subject === "issue") && n.number ? localRepo(n) : null;
   if (local && n.number) {
     const app = useApp.getState();
     if (app.tabs.includes(local.path)) app.activate(local.path);
     else await app.openPath(local.path);
-    usePullList.getState().show(local.path, { remote: local.remote, kind: n.kind, url: n.url, repo: n.repo, account: n.account }, n.number);
+    const ctx = { remote: local.remote, kind: n.kind, url: n.url, repo: n.repo, account: n.account };
+    if (n.subject === "issue") useIssues.getState().show(local.path, ctx, n.number);
+    else usePullList.getState().show(local.path, ctx, n.number);
     useNotifications.getState().setPanel(false);
     return;
   }
@@ -123,7 +127,8 @@ export function NotificationsBell() {
     const r = relativeTime(s * 1000);
     return t(`time.${r.key}`, { count: r.count });
   };
-  const ref_ = (n: Notification) => (n.number ? `${n.kind === "gitlab" ? "!" : "#"}${n.number}` : "");
+  // GitLab : `!12` pour une MR, `#12` pour une issue.
+  const ref_ = (n: Notification) => (n.number ? `${n.kind === "gitlab" && n.subject !== "issue" ? "!" : "#"}${n.number}` : "");
   const providers = [...new Set(items.map((n) => n.kind))];
   const label = unseen.length ? t("notif.button", { count: unseen.length }) : t("notif.title");
   const hasAccounts = Object.keys(accounts).length > 0;

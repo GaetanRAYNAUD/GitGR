@@ -213,3 +213,35 @@ test("issues : la branche d'une issue est liée, et sa PR / MR la ferme", async 
   await links.getByRole("button", { name: /12-le-graphe-saute-au-rechargement/ }).click();
   await expect(view).toHaveCount(0);
 });
+
+test("issues : les fermées, à la demande", async ({ page }) => {
+  await seed(page);
+  const sidebar = page.getByRole("navigation", { name: "Branches et tags" });
+  const filters = sidebar.getByRole("group", { name: "Filtre des issues" });
+  const closed = filters.getByRole("button", { name: "Fermées" });
+  await expect(closed).toHaveAttribute("aria-pressed", "false");
+  await closed.click();
+  await expect(closed).toHaveAttribute("aria-pressed", "true");
+  await expect(sidebar.getByRole("treeitem", { name: /^#5/ })).toBeVisible();
+  await expect(sidebar.getByRole("treeitem", { name: /^#12/ })).toHaveCount(0);
+  // Fermées et me mentionnent : rien, et la liste le dit.
+  await filters.getByRole("radio", { name: "Me mentionnent" }).click();
+  await expect(sidebar.getByText("Aucune issue fermée ne vous mentionne.")).toBeVisible();
+  await closed.click();
+  await expect(sidebar.getByRole("treeitem", { name: /^#9/ })).toBeVisible();
+});
+
+test("issues : préfixe des branches réglable", async ({ page }) => {
+  await seed(page);
+  await page.evaluate(() => {
+    const state = JSON.parse(localStorage.getItem("gitgr.mock-state") ?? "{}");
+    state.settings = { ...state.settings, issueBranchPrefix: "feature/" };
+    localStorage.setItem("gitgr.mock-state", JSON.stringify(state));
+  });
+  await page.reload();
+  await openNextRepo(page, "GitGR");
+  const sidebar = page.getByRole("navigation", { name: "Branches et tags" });
+  await sidebar.getByRole("treeitem", { name: /^#12/ }).click();
+  await page.getByRole("region", { name: /^Issue #12 / }).getByRole("button", { name: "Créer une branche…" }).click();
+  await expect(page.getByRole("dialog", { name: "Nouvelle branche" }).getByLabel("Nom de la branche")).toHaveValue("feature/12-le-graphe-saute-au-rechargement");
+});

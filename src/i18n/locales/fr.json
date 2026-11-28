@@ -43,6 +43,8 @@
     "restore": "Restaurer"
   },
   "settings": {
+    "issuePrefix": "Préfixe des branches d’issue",
+    "issuePrefixHint": "Ajouté devant le nom proposé par « Créer une branche… » d’une issue : avec feature/, l’issue #12 donne feature/12-titre. Vide : pas de préfixe.",
     "editor": "Éditeur des fichiers",
     "editorHint": "Commande qui ouvre un fichier du dépôt (« Ouvrir dans l’éditeur » au clic droit). {file} place le chemin, sinon il est ajouté à la fin ; {line} la ligne (depuis le blame). Vide : le programme associé du système.",
     "editorPlaceholder": "code -r",
@@ -774,6 +776,10 @@
     }
   },
   "issues": {
+    "closedFilter": "Fermées",
+    "closedHint": "Montrer les issues fermées au lieu des ouvertes",
+    "truncated": "Seulement les {{count}} plus récentes : les autres sont sur la forge.",
+    "emptyClosed": {"all": "Aucune issue fermée.", "mine": "Aucune issue fermée ne vous est assignée.", "mentioned": "Aucune issue fermée ne vous mentionne."},
     "linked_pr": "Travail lié :",
     "linked_mr": "Travail lié :",
     "showBranch": "Montrer la branche {{branch}} dans le graphe",

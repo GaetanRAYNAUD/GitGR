@@ -149,7 +149,7 @@ function announce(fresh: Notification[]) {
   const t = i18n.t.bind(i18n);
   if (fresh.length === 1) {
     const n = fresh[0];
-    void api.systemNotify(t(`notif.reason.${n.reason}`), `${n.repo}${n.number ? ` ${n.kind === "gitlab" ? "!" : "#"}${n.number}` : ""} — ${n.title}`).catch(() => {});
+    void api.systemNotify(t(`notif.reason.${n.reason}`), `${n.repo}${n.number ? ` ${n.kind === "gitlab" && n.subject !== "issue" ? "!" : "#"}${n.number}` : ""} — ${n.title}`).catch(() => {});
   } else {
     void api.systemNotify(t("notif.manyTitle", { count: fresh.length }), fresh.slice(0, 3).map((n) => n.title).join("\n")).catch(() => {});
   }
