@@ -32,7 +32,11 @@ test("release d'un tag : notes groupées par type, créée sur GitLab avec le co
   const mine = sandbox.clone("mine");
   git(mine, "tag", "v1.0.0");
   sandbox.commit(mine, "b.txt", "b\n", "feat: ajoute b");
+  // Une MR fusionnée (commit de merge à la façon de GitLab) : elle ouvre les notes.
+  git(mine, "switch", "-q", "-c", "option-c");
   sandbox.commit(mine, "c.txt", "c\n", "fix(ui): corrige c");
+  git(mine, "switch", "-q", "main");
+  git(mine, "merge", "-q", "--no-ff", "option-c", "-m", "Merge branch 'option-c' into 'main'", "-m", "Option c", "-m", "See merge request groupe/projet!5");
   git(mine, "tag", "-a", "v1.1.0", "-m", "v1.1.0");
   git(mine, "remote", "add", "gitlab", `${url}/groupe/projet.git`);
   git(mine, "remote", "remove", "origin");
@@ -58,12 +62,12 @@ test("release d'un tag : notes groupées par type, créée sur GitLab avec le co
     await page.getByRole("menuitem", { name: "Créer la release…" }).click();
     const d = page.getByRole("dialog", { name: "Release v1.1.0" });
     await expect(d).toContainText("Commits depuis v1.0.0");
-    await expect(d.getByLabel("Notes (Markdown)")).toHaveValue("### Nouveautés\n\n- ajoute b\n\n### Corrections\n\n- **ui** : corrige c\n");
+    await expect(d.getByLabel("Notes (Markdown)")).toHaveValue("### Merge requests fusionnées\n\n- Option c (!5)\n\n### Nouveautés\n\n- ajoute b\n\n### Corrections\n\n- **ui** : corrige c\n");
     // Le faux serveur ne reçoit pas de push git : le tag est « déjà » là-bas.
     await d.getByLabel("Pousser d’abord le tag v1.1.0 sur gitlab").uncheck();
     await d.getByRole("button", { name: "Créer la release" }).click();
     await expect(page.getByText("Release v1.1.0 créée.")).toBeVisible();
-    expect(created).toEqual([{ tag_name: "v1.1.0", name: "v1.1.0", description: "### Nouveautés\n\n- ajoute b\n\n### Corrections\n\n- **ui** : corrige c\n" }]);
+    expect(created).toEqual([{ tag_name: "v1.1.0", name: "v1.1.0", description: "### Merge requests fusionnées\n\n- Option c (!5)\n\n### Nouveautés\n\n- ajoute b\n\n### Corrections\n\n- **ui** : corrige c\n" }]);
   } finally {
     await app.close();
     server.close();
