@@ -750,16 +750,23 @@
     "section": "Issues",
     "refresh": "Relire les issues",
     "filter": "Filtre des issues",
+    "filterWho": "Issues ouvertes : lesquelles",
+    "noAccount": "Connectez un compte de la forge pour voir ses issues ici.",
+    "refreshOne": "Relire l’issue",
+    "unassignMe": "Me retirer",
+    "closeConfirmTitle": "Fermer l’issue #{{number}} ?",
+    "closeConfirmBody": "Elle sera fermée sur la forge, pour tout le monde. Vous pourrez la rouvrir.",
     "filters": {
-      "all": "Ouvertes",
+      "all": "Toutes",
       "mine": "Les miennes",
-      "mentioned": "Mentionné"
+      "mentioned": "Me mentionnent"
     },
     "loading": "Lecture des issues…",
     "empty": {
       "all": "Aucune issue ouverte.",
       "mine": "Aucune issue ouverte ne vous est assignée.",
-      "mentioned": "Aucune issue ouverte ne vous mentionne."
+      "mentioned": "Aucune issue ouverte ne vous mentionne.",
+      "mentionedGitlab": "Aucune issue ouverte ne vous mentionne dans son titre ou sa description (GitLab ne cherche pas dans les commentaires)."
     },
     "comments_one": "{{count}} commentaire",
     "comments_other": "{{count}} commentaires",
