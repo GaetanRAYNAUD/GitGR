@@ -15,7 +15,8 @@ import { errorMessage } from "../lib/errors";
 import { trapTab } from "../lib/focusTrap";
 import { useRestoreFocus } from "../lib/useRestoreFocus";
 import { linkedAccounts, PROVIDER_NAMES } from "../lib/providers";
-import { draftText, pullRef, pullSource, type PullTarget } from "../lib/pulls";
+import { draftText, orderTargets, pullRef, pullSource, type PullTarget } from "../lib/pulls";
+import { recentBranches } from "../lib/refs";
 import { relativeTime } from "../lib/format";
 import type { Person, Pull, ProviderKind, RefsInfo } from "../lib/types";
 import { useDismiss } from "../lib/useDismiss";
@@ -153,20 +154,46 @@ function PullDialog({ path, initial }: { path: string; initial?: PullTarget }) {
   const kind = tgt?.provider ?? null;
   const term = pullTerm(kind);
   const branches = useMemo(() => remoteBranches(refs, targetRemote), [refs, targetRemote]);
+  /** Branche par défaut du dépôt distant (API de la forge, sinon main / master). */
+  const [defaultBranch, setDefaultBranch] = useState<string | null>(null);
+  /** Branches extraites récemment (reflog de HEAD), lues à l'ouverture. */
+  const [recent, setRecent] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    api.reflog(path, "HEAD").then(
+      (log) => live && setRecent(recentBranches(log, (refs?.refs ?? []).filter((r) => r.kind === "local").map((r) => r.short), null)),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+    // Lu une fois : la liste ne bouge pas pendant qu'on choisit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path]);
 
-  // Branche cible proposée : la branche par défaut du dépôt distant (API), sinon main / master.
+  // Branche par défaut du dépôt distant (API), sinon main / master : marquée dans la liste, et
+  // proposée comme cible tant qu'on n'en a pas choisi une (lu par une ref : choisir une branche
+  // ne relance pas la lecture).
+  const touchedRef = useRef(branchTouched);
+  touchedRef.current = branchTouched;
   const tgtKey = tgt ? `${tgt.provider}|${tgt.url}|${tgt.repo}|${tgt.account ?? ""}` : "";
   useEffect(() => {
-    if (branchTouched || !tgt) return;
+    // Autre remote : l'ancienne branche par défaut n'est plus marquée pendant la lecture.
+    setDefaultBranch(null);
+    if (!tgt) return;
     let live = true;
     const fallback = () => branches.find((b) => b === "main") ?? branches.find((b) => b === "master") ?? branches[0] ?? "";
+    const use = (b: string) => {
+      setDefaultBranch(b || null);
+      if (!touchedRef.current) setTargetBranch(b);
+    };
     if (!tgt.account) {
-      setTargetBranch(fallback());
+      use(fallback());
       return;
     }
     api.remoteDefaultBranch(tgt.provider, tgt.url ?? "", tgt.repo, tgt.account).then(
-      (b) => live && setTargetBranch(b),
-      () => live && setTargetBranch(fallback()),
+      (b) => live && use(b),
+      () => live && use(fallback()),
     );
     return () => {
       live = false;
@@ -174,7 +201,7 @@ function PullDialog({ path, initial }: { path: string; initial?: PullTarget }) {
     // `tgt` et `branches` sont rendus par leurs clés : un rafraîchissement des refs (fetch
     // automatique) ne redemande rien.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tgtKey, branchTouched, branches.join("\n")]);
+  }, [tgtKey, branches.join("\n")]);
 
   // Titre et description d'après les commits de la branche absents de la cible (tant qu'ils
   // n'ont pas été modifiés à la main).
@@ -484,7 +511,10 @@ function PullDialog({ path, initial }: { path: string; initial?: PullTarget }) {
                 className="pull-branch"
                 label={t("pr.target")}
                 value={targetBranch}
-                options={branches}
+                options={orderTargets(branches, defaultBranch, recent, source?.remote === targetRemote ? (source?.remoteBranch ?? null) : null).map((o) => ({
+                  value: o.value,
+                  detail: o.kind ? t(`pr.targetKind.${o.kind}`) : undefined,
+                }))}
                 disabled={!!busy}
                 mono
                 onChange={(v) => {

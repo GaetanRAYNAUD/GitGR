@@ -68,3 +68,24 @@ export const pullRef = (kind: ProviderKind | null, n: number) => (kind === "gitl
 
 /** Relecteur qui est une équipe GitHub (`@org/équipe`), pas une personne. */
 export const isTeam = (login: string) => login.startsWith("@") && login.includes("/");
+
+/** Branches cibles proposées pour une PR / MR, dans l'ordre utile : la branche par défaut du
+ *  dépôt distant, puis celles extraites récemment (reflog, la plus récente d'abord), puis les
+ *  autres par ordre alphabétique. La branche source (la sienne) passe en dernier, sauf si c'est
+ *  la branche par défaut (la fenêtre dit alors pourquoi elle ne convient pas). Seules les
+ *  branches présentes sur le remote cible sont gardées. */
+export function orderTargets(branches: string[], defaultBranch: string | null, recent: string[], source: string | null): { value: string; kind: "default" | "recent" | null }[] {
+  const on = new Set(branches);
+  const out: { value: string; kind: "default" | "recent" | null }[] = [];
+  const seen = new Set<string>();
+  const add = (value: string, kind: "default" | "recent" | null) => {
+    if (!on.has(value) || seen.has(value) || (value === source && kind !== "default")) return;
+    seen.add(value);
+    out.push({ value, kind });
+  };
+  if (defaultBranch) add(defaultBranch, "default");
+  for (const b of recent) add(b, "recent");
+  for (const b of [...branches].sort((a, b) => a.localeCompare(b))) add(b, null);
+  if (source && on.has(source) && !seen.has(source)) out.push({ value: source, kind: null });
+  return out;
+}
