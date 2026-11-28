@@ -24,7 +24,7 @@ test("stashes : toute la pile, appliquer le plus ancien sans le retirer, supprim
     // Contenu du plus récent, dans le panneau de droite (le graphe reste) : le fichier suivi et
     // le non suivi, chacun avec son diff.
     await stashes.getByRole("treeitem", { name: /le plus récent/ }).click();
-    const details = page.getByRole("complementary", { name: "Détails du commit" });
+    const details = page.getByRole("complementary", { name: /^Stash « / });
     await expect(details).toContainText("le plus récent");
     await details.locator(".file-row", { hasText: "neuf.txt" }).click();
     await expect(page.getByRole("region", { name: "Diff de neuf.txt" }).locator("tr.add")).toHaveCount(1);
@@ -91,7 +91,7 @@ test("stash partiel de deux fichiers sur trois, et sa ligne dans le graphe sous 
     await expect(rows.nth(2)).toContainText("ajout de b.txt");
 
     await rows.nth(1).click();
-    await expect(page.getByRole("complementary", { name: "Détails du commit" }).locator(".file-row")).toHaveCount(2);
+    await expect(page.getByRole("complementary", { name: /^Stash « / }).locator(".file-row")).toHaveCount(2);
   } finally {
     await app.close();
   }
