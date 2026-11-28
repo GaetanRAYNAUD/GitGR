@@ -9,7 +9,9 @@ import { CommitText, jumpBack, jumpTo, panelNav } from "./CommitText";
 import { api } from "../../lib/api";
 import { errorMessage } from "../../lib/errors";
 import { LAYOUT, useWidthStyle } from "../../lib/layout";
-import type { CommitDetails, CommitSignature } from "../../lib/types";
+import type { CiRun, CommitDetails, CommitSignature } from "../../lib/types";
+import { usePullContexts } from "../../store/pullList";
+import { CI_ICONS } from "./CiView";
 import { useApp } from "../../store/app";
 import { useAuthorAvatars } from "../../store/avatars";
 import { detailsKey, useGraph, WIP } from "../../store/graph";
@@ -88,6 +90,73 @@ function SignatureLine({ path, sha }: { path: string; sha: string }) {
   );
 }
 
+/** Exécutions de CI déjà lues, par forge et commit (une minute) : revenir sur un commit ne
+ *  redemande rien. */
+const ciCache = new Map<string, { at: number; runs: CiRun[] }>();
+const CI_TTL = 60_000;
+/** Attente avant de demander la CI d'un commit : parcourir le graphe au clavier ne lance pas
+ *  une requête par commit. */
+const CI_DELAY = 400;
+
+/** CI du commit sur la forge du remote (origin d'abord) : une pastille par exécution, qui
+ *  ouvre son détail dans le navigateur. Rien sans compte, sans exécution, ou en cas d'erreur
+ *  (une forge injoignable ne doit pas encombrer les détails). */
+function CiLine({ path, sha }: { path: string; sha: string }) {
+  const { t } = useTranslation();
+  const contexts = usePullContexts(path);
+  const ctx = contexts.find((c) => c.remote === "origin" && c.account) ?? contexts.find((c) => c.account);
+  const key = ctx ? `${ctx.kind}|${ctx.url}|${ctx.repo}|${sha}` : null;
+  const [runs, setRuns] = useState<{ key: string; list: CiRun[] } | null>(null);
+  useEffect(() => {
+    if (!ctx || !key) return;
+    const cached = ciCache.get(key);
+    if (cached && Date.now() - cached.at < CI_TTL) {
+      setRuns({ key, list: cached.runs });
+      return;
+    }
+    let live = true;
+    const id = setTimeout(() => {
+      api.ciRuns(ctx.kind, ctx.url, ctx.account, ctx.repo, null, sha).then(
+        (list) => {
+          ciCache.set(key, { at: Date.now(), runs: list });
+          if (live) setRuns({ key, list });
+        },
+        () => {},
+      );
+    }, CI_DELAY);
+    return () => {
+      live = false;
+      clearTimeout(id);
+    };
+    // `key` résume le contexte et le commit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  const list = runs?.key === key ? runs.list : [];
+  if (!list.length) return null;
+  return (
+    <div className="ci-line" role="group" aria-label={t("ci.commitLabel")}>
+      <span className="meta-label">{t("ci.commitTitle")}</span>
+      {list.map((r) => {
+        const name = r.name || t("ci.pipeline", { id: r.id });
+        return (
+          <button
+            key={r.id}
+            type="button"
+            className={`pull-state ci-state ci-${r.state} ci-chip`}
+            disabled={!r.url}
+            title={t("ci.commitRunHint", { name, state: t(`ci.state.${r.state}`) })}
+            aria-label={`${name}, ${t(`ci.state.${r.state}`)}`}
+            onClick={() => r.url && void api.openUrl(r.url)}
+          >
+            <Icon name={CI_ICONS[r.state] ?? "commit"} size={12} />
+            {name}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function Details({ path, d }: { path: string; d: CommitDetails }) {
   const { t, i18n } = useTranslation();
   const openDiff = useGraph((s) => s.openDiff);
@@ -143,6 +212,7 @@ function Details({ path, d }: { path: string; d: CommitDetails }) {
             </div>
           </div>
           <SignatureLine path={path} sha={d.sha} />
+          <CiLine path={path} sha={d.sha} />
           <div className="meta-line">
             <span className="sha-line">
               <span className="mono" title={d.sha}>

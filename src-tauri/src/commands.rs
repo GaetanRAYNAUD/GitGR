@@ -1118,9 +1118,9 @@ pub async fn create_release(kind: String, url: String, account: Option<String>, 
 
 /// Dernières exécutions de CI du dépôt (`branch` : seulement celle-là).
 #[tauri::command]
-pub async fn ci_runs(kind: String, url: String, account: Option<String>, repo: String, branch: Option<String>, store: StoreState<'_>) -> Result<Vec<crate::ci::CiRun>, String> {
+pub async fn ci_runs(kind: String, url: String, account: Option<String>, repo: String, branch: Option<String>, sha: Option<String>, store: StoreState<'_>) -> Result<Vec<crate::ci::CiRun>, String> {
     let (k, api, token) = pull_access(&store, account, &kind, &url)?;
-    blocking(move || crate::ci::runs(k, &api, &token, &repo, branch.as_deref())).await
+    blocking(move || crate::ci::runs(k, &api, &token, &repo, branch.as_deref(), sha.as_deref())).await
 }
 
 /// Relance les jobs en échec d'une exécution.
