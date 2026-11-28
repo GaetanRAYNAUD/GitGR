@@ -34,3 +34,4 @@ dist-ssr
 
 # Caches de TypeScript
 *.tsbuildinfo
+.impeccable/live/

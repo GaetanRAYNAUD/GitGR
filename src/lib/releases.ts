@@ -13,6 +13,8 @@ export interface NoteLabels {
   /** Titres de la section des PR (GitHub) / MR (GitLab) fusionnées. */
   pullRequests?: string;
   mergeRequests?: string;
+  /** Entre la portée et le message (` : ` en français, `: ` en anglais). */
+  scopeSep?: string;
 }
 
 /** PR / MR fusionnée dans la plage de la release ; `mark` : `#` (GitHub) ou `!` (GitLab). */
@@ -44,7 +46,7 @@ function commitNotes(commits: NoteCommit[], labels: NoteLabels): string {
     const [, type, scope, bang, text] = m;
     const t = type.toLowerCase();
     const group = t === "feat" ? ("feat" as const) : t === "fix" ? ("fix" as const) : ("other" as const);
-    return { group, text: scope ? `**${scope}** : ${text}` : text, breaking: !!bang };
+    return { group, text: scope ? `**${scope}**${labels.scopeSep ?? " : "}${text}` : text, breaking: !!bang };
   });
   const conventional = commits.filter((c) => CONVENTIONAL.test(c.subject.trim())).length;
   // Moins de la moitié des messages suivent la convention : une liste, sans titres.

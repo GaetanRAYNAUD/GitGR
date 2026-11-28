@@ -4,7 +4,8 @@
 // retirer : touches P, R, S, F, D comme dans `git rebase -i`), puis on lance le rebase.
 //
 // Clavier : une seule tabulation pour la liste (↑ / ↓, Début / Fin), Entrée sur un commit à
-// renommer amène dans son message, Échap revient à la liste puis ferme la vue.
+// renommer amène dans son message, Échap revient à la liste puis ferme la vue, Ctrl+Entrée
+// lance le rebase. Un commit réuni dit dans quel commit il se fond.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -13,11 +14,17 @@ import { ACTION_KEYS, ACTIONS, moveRow, planProblem, type PlanRow, type RebaseAc
 import { useGraph } from "../../store/graph";
 import { useOps } from "../../store/ops";
 import { useRebaseView } from "../../store/range";
-import { useDialogs } from "../../store/dialogs";
 import { type MenuItem, openMenuBelow } from "../ContextMenu";
 import { useEscape, useReturnFocus } from "./DiffBody";
 import { BackButton } from "./DiffView";
-import { RetryNotice, scrollRow, useCommitWhen } from "./viewKit";
+import { Icon } from "../Icon";
+import { confirmAction, RetryNotice, scrollRow, useCommitWhen } from "./viewKit";
+
+/** Commit dans lequel la ligne `i` (réunie) se fond : le précédent qui n'est pas retiré. */
+export function squashTarget(rows: PlanRow[], i: number): PlanRow | null {
+  for (let k = i - 1; k >= 0; k--) if (rows[k].action !== "drop") return rows[k];
+  return null;
+}
 
 export function RebaseView({ path, base, label, onto = false }: { path: string; base: string | null; label: string; onto?: boolean }) {
   const { t } = useTranslation();
@@ -33,12 +40,12 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
   const dirty = useRef(false);
   const back = useCallback(async () => {
     if (dirty.current) {
-      const ok = await useDialogs.getState().choose({
-        title: t("rebase.leaveTitle"),
-        body: t("rebase.leaveBody"),
-        choices: [{ id: "leave", label: t("rebase.leave"), danger: true }],
-      });
-      if (ok !== "leave") return;
+      // Le focus revient où il était si on reste (confirmAction), sinon à la liste.
+      const ok = await confirmAction(t("rebase.leaveTitle"), t("rebase.leaveBody"), t("rebase.leave"), true);
+      if (!ok) {
+        if (document.activeElement === document.body) listRef.current?.focus();
+        return;
+      }
     }
     leave();
   }, [leave, t]);
@@ -51,7 +58,7 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
   const [reload, setReload] = useState(0);
   const [at, setAt] = useState(0);
   const [dragging, setDragging] = useState<number | null>(null);
-  const { when } = useCommitWhen();
+  const { when, full } = useCommitWhen();
 
   useEffect(() => {
     let live = true;
@@ -111,12 +118,21 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
           label: t(`rebase.actions.${a}`),
           checked: list[i]?.action === a,
           keys: { label: Object.keys(ACTION_KEYS).find((k) => ACTION_KEYS[k] === a)!.toUpperCase(), aria: Object.keys(ACTION_KEYS).find((k) => ACTION_KEYS[k] === a)!.toUpperCase() },
-          onClick: () => setAction(i, a),
+          onClick: () => {
+            setAction(i, a);
+            // Renommer : dans le message ; sinon le focus revient à la liste (ses touches).
+            requestAnimationFrame(() => (a === "reword" ? document.getElementById(`rb-msg-${i}`) : listRef.current)?.focus());
+          },
         }),
       ),
     );
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLUListElement>) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      e.preventDefault();
+      void start();
+      return;
+    }
     if (!list.length || e.target !== e.currentTarget) return;
     const go = (i: number) => {
       const k = Math.max(0, Math.min(list.length - 1, i));
@@ -149,14 +165,14 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
     <section ref={sectionRef} className="pull-view rebase-view" aria-label={t("rebase.label")}>
       <header className="diff-head">
         <BackButton onClick={() => void back()} />
-        <span className="pull-view-title">{t("rebase.title", { branch, base: label })}</span>
+        <span className="pull-view-title">{t(onto ? "rebase.titleOnto" : "rebase.title", { branch, base: label })}</span>
       </header>
-      <p className="muted reflog-hint" title={t("rebase.keys")}>
-        {t("rebase.keys")}
-      </p>
+      {rows && rows.length > 0 && <p className="muted reflog-hint rebase-hint">{t("rebase.keys")}</p>}
       {error && <RetryNotice error={error} onRetry={() => setReload((n) => n + 1)} />}
       {!rows ? (
         !error && <p className="muted pull-pad">{t("details.loading")}</p>
+      ) : rows.length === 0 ? (
+        <p className="muted pull-pad">{t("rebase.empty")}</p>
       ) : (
         <>
           <ul
@@ -168,16 +184,24 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
             aria-activedescendant={`rb-${cur}`}
             onKeyDown={onKeyDown}
           >
-            {rows.map((r, i) => (
+            {rows.map((r, i) => {
+              const into = r.action === "squash" || r.action === "fixup" ? squashTarget(rows, i) : null;
+              return (
               <li
                 key={r.sha}
                 id={`rb-${i}`}
                 role="option"
                 aria-selected={i === cur}
                 aria-label={`${r.subject}, ${t(`rebase.actions.${r.action}`)}`}
+                aria-description={[into && t("rebase.into", { sha: into.sha.slice(0, 7) }), r.pushed && t("rebase.pushed"), r.sha.slice(0, 7), when(r.time)].filter(Boolean).join(", ")}
                 className={["rebase-row", `act-${r.action}`, i === cur && "on active", dragging === i && "dragging"].filter(Boolean).join(" ")}
                 draggable
                 onDragStart={(e) => {
+                  // Sélection de texte dans le message : pas un déplacement de ligne.
+                  if ((e.target as HTMLElement).closest?.("textarea")) {
+                    e.preventDefault();
+                    return;
+                  }
                   setDragging(i);
                   e.dataTransfer.effectAllowed = "move";
                   e.dataTransfer.setData("text/plain", r.sha);
@@ -203,19 +227,23 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
                   className={`rebase-action act-${r.action}`}
                   aria-haspopup="menu"
                   title={t("rebase.actionHint")}
+                  // Le focus reste sur la liste : ses touches (P, R, S, F, D…) marchent encore.
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={(e) => {
                     setAt(i);
                     actionMenu(i, e.currentTarget);
                   }}
                 >
-                  {t(`rebase.actions.${r.action}`)}
+                  <span className="rebase-action-label">{t(`rebase.actions.${r.action}`)}</span>
+                  <Icon name="chevron" size={10} />
                 </button>
                 <span className="rebase-main">
                   {r.action === "reword" ? (
                     <textarea
                       id={`rb-msg-${i}`}
                       className="pf-input rebase-message"
-                      rows={Math.min(6, Math.max(2, r.message.split("\n").length))}
+                      tabIndex={-1}
+                      rows={Math.min(6, Math.max(1, r.message.split("\n").length))}
                       value={r.message}
                       aria-label={t("rebase.newMessage", { subject: r.subject })}
                       onChange={(e) => {
@@ -223,7 +251,10 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
                         setRows((rs) => rs && rs.map((x, k) => (k === i ? { ...x, message: v } : x)));
                       }}
                       onKeyDown={(e) => {
-                        if (e.key === "Escape") {
+                        if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                          e.preventDefault();
+                          void start();
+                        } else if (e.key === "Escape") {
                           e.preventDefault();
                           e.stopPropagation();
                           listRef.current?.focus();
@@ -235,12 +266,16 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
                       {r.subject}
                     </span>
                   )}
+                  {into && <span className="muted rebase-into">{t("rebase.into", { sha: into.sha.slice(0, 7) })}</span>}
                 </span>
                 {r.pushed && <span className="rebase-pushed" title={t("rebase.pushedHint")}>{t("rebase.pushed")}</span>}
                 <span className="mono muted reflog-sha">{r.sha.slice(0, 7)}</span>
-                <span className="muted reflog-time">{when(r.time)}</span>
+                <span className="muted reflog-time" title={full(r.time)}>
+                  {when(r.time)}
+                </span>
               </li>
-            ))}
+              );
+            })}
           </ul>
           <footer className="conflict-foot rebase-foot">
             <span className="muted rebase-summary" role="status">
@@ -263,7 +298,7 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
             <button className="btn sm" onClick={() => void back()}>
               {t("conflict.cancel")}
             </button>
-            <button className="btn sm primary" disabled={!!problem || running} aria-describedby={problem ? "rebase-why" : undefined} onClick={() => void start()}>
+            <button className="btn sm primary" disabled={!!problem || running} aria-describedby={problem ? "rebase-why" : undefined} aria-keyshortcuts="Control+Enter" title={t("rebase.startHint")} onClick={() => void start()}>
               {t("rebase.start")}
             </button>
           </footer>

@@ -9,6 +9,9 @@ describe("releaseNotes", () => {
     const notes = releaseNotes([c("feat(ui): bouton"), c("fix: plantage"), c("chore: deps"), c("feat!: nouvelle API")], L);
     expect(notes).toBe("### Cassants\n\n- nouvelle API\n\n### Nouveautés\n\n- **ui** : bouton\n\n### Corrections\n\n- plantage\n\n### Autres\n\n- deps\n");
   });
+  it("séparateur de la portée selon la langue", () => {
+    expect(releaseNotes([c("feat(ui): button")], { ...L, scopeSep: ": " })).toContain("- **ui**: button");
+  });
   it("messages libres : une simple liste", () => {
     expect(releaseNotes([c("Ajoute le bouton"), c("Corrige le plantage"), c("fix: x")], L)).toBe("- Ajoute le bouton\n- Corrige le plantage\n- fix: x\n");
     expect(releaseNotes([], L)).toBe("");
