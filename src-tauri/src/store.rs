@@ -76,6 +76,10 @@ pub struct Settings {
     /// Mises à jour seulement annoncées : pas de téléchargement en arrière-plan ni
     /// d'installation à la fermeture.
     pub auto_update_off: bool,
+    /// Réglages de l'interface que le backend ne lit pas (éditeur, diff complet, blame en marge,
+    /// préfixe des branches d'issue…) : gardés tels quels, sinon perdus à l'enregistrement.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Branches dont le nom correspond à `pattern` (`*` = n'importe quoi) : couleur `color`
@@ -120,6 +124,7 @@ impl Default for Settings {
             system_notifications_off: false,
             notification_speed: "standard".into(),
             auto_update_off: false,
+            extra: serde_json::Map::new(),
         }
     }
 }
@@ -324,6 +329,16 @@ mod tests {
         assert_eq!(rules[0].color, ColorValue::Palette(0));
         assert_eq!(rules[1].color, ColorValue::Custom("#12ab34".into()));
         assert_eq!(serde_json::to_string(&rules[1]).unwrap(), r##"{"pattern":"x/*","color":"#12ab34"}"##);
+    }
+
+    #[test]
+    fn settings_keep_interface_only_fields() {
+        // Réglages que seul l'interface lit (éditeur, diff complet…) : relus tels quels.
+        let s: Settings = serde_json::from_str(r#"{"theme":"dark","editor":"code -r","diffFull":true,"issueBranchPrefix":"feature/"}"#).unwrap();
+        assert_eq!(s.theme, "dark");
+        let back: serde_json::Value = serde_json::to_value(&s).unwrap();
+        assert_eq!((back["editor"].as_str(), back["diffFull"].as_bool(), back["issueBranchPrefix"].as_str()), (Some("code -r"), Some(true), Some("feature/")));
+        assert_eq!(back["theme"], "dark");
     }
 
     #[test]
