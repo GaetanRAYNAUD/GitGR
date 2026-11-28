@@ -68,7 +68,7 @@ export function ShortcutsList() {
                 {rows.map((s) => (
                   <tr key={s.id}>
                     <td>{label(s)}</td>
-                    <td className="shortcuts-keys">
+                    <td className={singles(s) ? "shortcuts-keys singles" : "shortcuts-keys"}>
                       {s.keys.map((k, i) => (
                         <span key={k}>
                           {i > 0 &&
