@@ -70,7 +70,20 @@ function ReleaseDialog({ path, tag }: { path: string; tag: string }) {
       (d) => {
         if (!live) return;
         setPrevious(d.previous);
-        setNotes(releaseNotes(d.commits, { feat: t("release.notes.feat"), fix: t("release.notes.fix"), other: t("release.notes.other"), breaking: t("release.notes.breaking") }));
+        setNotes(
+          releaseNotes(
+            d.commits,
+            {
+              feat: t("release.notes.feat"),
+              fix: t("release.notes.fix"),
+              other: t("release.notes.other"),
+              breaking: t("release.notes.breaking"),
+              pullRequests: t("release.notes.pullRequests"),
+              mergeRequests: t("release.notes.mergeRequests"),
+            },
+            d.pulls,
+          ),
+        );
       },
       (e) => live && (setNotes(""), setError(errorCode(e))),
     );

@@ -26,6 +26,37 @@ pub struct ReleaseDraft {
     pub previous: Option<String>,
     /// Commits du tag précédent (exclu) à ce tag, du plus récent au plus ancien, sans les merges.
     pub commits: Vec<NoteCommit>,
+    /// PR / MR fusionnées dans la même plage, lues dans les commits de merge (« Merge pull
+    /// request #12 », « See merge request g/p!12 »), de la plus récente à la plus ancienne.
+    pub pulls: Vec<NotePull>,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NotePull {
+    pub number: u64,
+    pub title: String,
+    /// `#` (GitHub) ou `!` (GitLab) : comme la forge l'écrit, pour qu'elle en fasse un lien.
+    pub mark: String,
+}
+
+/// PR / MR d'un commit de merge (sujet, corps), si son message en vient. Titre : la première
+/// ligne du corps qui n'est pas la référence (GitHub y met le titre de la PR, GitLab aussi).
+fn pull_of_merge(subject: &str, body: &str) -> Option<NotePull> {
+    let mut lines = body.lines().map(str::trim).filter(|l| !l.is_empty());
+    let digits = |s: &str| -> Option<u64> {
+        let n: String = s.chars().take_while(char::is_ascii_digit).collect();
+        n.parse().ok()
+    };
+    if let Some(rest) = subject.strip_prefix("Merge pull request #") {
+        let number = digits(rest)?;
+        let title = lines.next().unwrap_or(subject).to_string();
+        return Some(NotePull { number, title, mark: "#".into() });
+    }
+    let reference = body.lines().map(str::trim).find_map(|l| l.strip_prefix("See merge request "))?;
+    let number = digits(reference.rsplit_once('!')?.1)?;
+    let title = lines.find(|l| !l.starts_with("See merge request ")).unwrap_or(subject).to_string();
+    Some(NotePull { number, title, mark: "!".into() })
 }
 
 fn check_tag(tag: &str) -> Result<(), String> {
@@ -52,7 +83,14 @@ pub fn draft(path: &Path, tag: &str) -> Result<ReleaseDraft, String> {
         .filter_map(|l| l.split_once('\x1f'))
         .map(|(sha, subject)| NoteCommit { sha: sha.to_string(), subject: subject.to_string() })
         .collect();
-    Ok(ReleaseDraft { previous, commits })
+    let merges = run(Some(path), &["log", "--merges", NOTES_LIMIT, "--format=%s%x1f%b%x1e", &range, "--"])?;
+    let mut pulls: Vec<NotePull> = Vec::new();
+    for p in merges.split('\x1e').filter_map(|m| m.trim_start_matches('\n').split_once('\x1f')).filter_map(|(s, b)| pull_of_merge(s, b)) {
+        if !pulls.iter().any(|x| x.number == p.number && x.mark == p.mark) {
+            pulls.push(p);
+        }
+    }
+    Ok(ReleaseDraft { previous, commits, pulls })
 }
 
 #[derive(serde::Deserialize, Debug, Clone)]
@@ -179,5 +217,29 @@ mod tests {
         assert_eq!(first.previous, None);
         assert_eq!(first.commits.len(), 1);
         assert_eq!(draft(p, "absent").unwrap_err(), "tag_not_found");
+    }
+
+    #[test]
+    fn pulls_are_read_from_merge_commits() {
+        let gh = pull_of_merge("Merge pull request #42 from o/feat/x", "Ajoute le rideau\n").unwrap();
+        assert_eq!(gh, NotePull { number: 42, title: "Ajoute le rideau".into(), mark: "#".into() });
+        let gl = pull_of_merge("Merge branch 'feat' into 'main'", "Corrige le fetch\n\nSee merge request g/p!7").unwrap();
+        assert_eq!(gl, NotePull { number: 7, title: "Corrige le fetch".into(), mark: "!".into() });
+        // Sans titre dans le corps : le sujet.
+        assert_eq!(pull_of_merge("Merge pull request #3 from o/b", "").unwrap().title, "Merge pull request #3 from o/b");
+        assert_eq!(pull_of_merge("Merge branch 'a'", "rien"), None);
+
+        // Dans une vraie plage : le merge de la branche est lu, pas les autres commits.
+        let repo = temp_repo();
+        let p = repo.path();
+        commit_file(p, "a.txt", "1");
+        run(Some(p), &["tag", "v1.0.0"]).unwrap();
+        run(Some(p), &["switch", "-q", "-c", "feat"]).unwrap();
+        commit_file(p, "b.txt", "1");
+        run(Some(p), &["switch", "-q", "-"]).unwrap();
+        run(Some(p), &["merge", "-q", "--no-ff", "feat", "-m", "Merge pull request #5 from o/feat", "-m", "Nouvelle option"]).unwrap();
+        run(Some(p), &["tag", "v1.1.0"]).unwrap();
+        let d = draft(p, "v1.1.0").unwrap();
+        assert_eq!(d.pulls, vec![NotePull { number: 5, title: "Nouvelle option".into(), mark: "#".into() }]);
     }
 }
