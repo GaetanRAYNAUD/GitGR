@@ -60,12 +60,12 @@ test("release d'un tag : notes groupées par type, créée sur GitLab avec le co
     await sidebar.getByRole("treeitem", { name: /^Tags/ }).click();
     await sidebar.getByRole("treeitem", { name: /^v1\.1\.0/ }).click({ button: "right" });
     await page.getByRole("menuitem", { name: "Créer la release…" }).click();
-    const d = page.getByRole("dialog", { name: "Release v1.1.0" });
+    const d = page.getByRole("dialog", { name: "Nouvelle release v1.1.0" });
     await expect(d).toContainText("Commits depuis v1.0.0");
     await expect(d.getByLabel("Notes (Markdown)")).toHaveValue("### Merge requests fusionnées\n\n- Option c (!5)\n\n### Nouveautés\n\n- ajoute b\n\n### Corrections\n\n- **ui** : corrige c\n");
     // Le faux serveur ne reçoit pas de push git : le tag est « déjà » là-bas.
     await d.getByLabel("Pousser d’abord le tag v1.1.0 sur gitlab").uncheck();
-    await d.getByRole("button", { name: "Créer la release" }).click();
+    await d.getByRole("button", { name: "Publier la release" }).click();
     await expect(page.getByText("Release v1.1.0 créée.")).toBeVisible();
     expect(created).toEqual([{ tag_name: "v1.1.0", name: "v1.1.0", description: "### Merge requests fusionnées\n\n- Option c (!5)\n\n### Nouveautés\n\n- ajoute b\n\n### Corrections\n\n- **ui** : corrige c\n" }]);
   } finally {

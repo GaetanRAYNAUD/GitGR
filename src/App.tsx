@@ -388,10 +388,11 @@ export default function App() {
 
       <PullDialogHost />
       <PublishDialogHost />
-      <DialogHost />
       <QuickOpenHost />
       <CommandPaletteHost />
       <ReleaseDialogHost />
+      {/* Après les fenêtres : une confirmation demandée par l'une d'elles s'affiche au-dessus. */}
+      <DialogHost />
       <BranchColorPopoverHost />
       <ContextMenuHost />
       {ready && git && !git.found && <GitMissing />}
