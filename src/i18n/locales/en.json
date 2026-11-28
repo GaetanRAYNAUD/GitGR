@@ -514,9 +514,15 @@
     }
   },
   "palette": {
-    "unavailable": "Not possible here.",
+    "unavailableCommit": "Not possible on this commit.",
+    "unavailableFile": "Not possible on this file.",
+    "unavailableStash": "Not possible on this stash.",
+    "listLabel": "Commands",
+    "count_one": "{{count}} command",
+    "count_other": "{{count}} commands",
+    "findInGraph": "Search “{{text}}” in the graph",
     "title": "Command palette",
-    "placeholder": "Type a command, a branch, a repository…",
+    "placeholder": "Type a command, a branch, a tab…",
     "none": "No command matches.",
     "hint": "↑ ↓ to choose · Enter to run · Esc to close",
     "settings": "Settings",
@@ -530,6 +536,7 @@
     "noRemote": "The repository has no remote.",
     "noStash": "No stash to reapply.",
     "groups": {
+      "recent": "Recent",
       "commit": "Commit {{sha}}",
       "file": "File {{file}}",
       "app": "GitGR",

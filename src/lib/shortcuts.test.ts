@@ -28,6 +28,8 @@ describe("table des raccourcis", () => {
     const combo = (k: string) => keyParts(k).map((p) => keyLabel(p, names)).join("+");
     expect(filterShortcuts(SHORTCUTS, "precedent", label, combo).map((s) => s.id)).toContain("prevTab");
     expect(filterShortcuts(SHORTCUTS, "ctrl+maj+k", label, combo).map((s) => s.id)).toEqual(["push"]);
+    expect(filterShortcuts(SHORTCUTS, "ctrl maj k", label, combo).map((s) => s.id)).toEqual(["push"]);
+    expect(filterShortcuts(SHORTCUTS, "Ctrl, Maj, K", label, combo).map((s) => s.id)).toEqual(["push"]);
     expect(filterShortcuts(SHORTCUTS, "", label, combo)).toHaveLength(SHORTCUTS.length);
   });
 });

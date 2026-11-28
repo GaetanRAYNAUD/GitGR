@@ -10,6 +10,8 @@ test("palette de commandes : Ctrl+P, recherche floue, raccourci affiché, checko
   const palette = page.getByRole("dialog", { name: "Palette de commandes" });
   const input = palette.getByRole("combobox");
   await expect(input).toBeFocused();
+  // Sans recherche : rangées sous des en-têtes de groupe.
+  await expect(palette.locator(".palette-head").first()).toHaveText("Dépôt");
   await input.fill("push");
   const first = palette.getByRole("option").first();
   await expect(first).toContainText("Push");
@@ -26,9 +28,23 @@ test("palette de commandes : Ctrl+P, recherche floue, raccourci affiché, checko
   await page.keyboard.press("Control+p");
   await input.fill("pop");
   await expect(palette.getByRole("option").first()).toHaveAttribute("aria-disabled", "true");
+  // Raison sur la ligne active ; Entrée ne lance rien et la redit.
+  await expect(palette.getByRole("option").first()).toContainText("Aucun stash à réappliquer.");
   await input.press("Enter");
-  await expect(page.getByText("Aucun stash à réappliquer.")).toBeVisible();
-  // Ctrl+P referme.
+  await expect(palette.getByRole("status")).toHaveText("Aucun stash à réappliquer.");
+  await expect(palette).toBeVisible();
+
+  // Aucun résultat : chercher le texte dans le graphe.
+  await input.fill("zzqx");
+  await expect(palette).toContainText("Aucune commande ne correspond.");
+  await expect(palette.getByRole("option")).toHaveText(/Chercher « zzqx » dans le graphe/);
+  await input.press("Enter");
+  await expect(palette).toHaveCount(0);
+  await expect(page.locator(".graph-find-input")).toHaveValue("zzqx");
+  await page.keyboard.press("Escape");
+  // Ctrl+P ouvre, puis referme.
+  await page.keyboard.press("Control+p");
+  await expect(palette).toBeVisible();
   await page.keyboard.press("Control+p");
   await expect(palette).toHaveCount(0);
 });

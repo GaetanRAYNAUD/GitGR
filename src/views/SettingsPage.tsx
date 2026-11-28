@@ -175,8 +175,13 @@ export function SettingsPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [close]);
 
-  // À l'ouverture, le focus entre dans la page (section en cours de la barre latérale).
-  useEffect(() => document.querySelector<HTMLElement>(".st-nav-item.on")?.focus({ preventScroll: true }), []);
+  // À l'ouverture, le focus entre dans la page (section en cours de la barre latérale) ; sur
+  // les raccourcis clavier (F1), dans leur recherche.
+  useEffect(() => {
+    const search = active === "keys" ? document.querySelector<HTMLElement>(".shortcuts-search input") : null;
+    (search ?? document.querySelector<HTMLElement>(".st-nav-item.on"))?.focus({ preventScroll: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /** Ouvre une section ; retenue jusqu'à la fermeture de l'app. */
   const show = (id: SectionId) => {

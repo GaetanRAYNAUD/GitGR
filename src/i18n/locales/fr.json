@@ -514,9 +514,15 @@
     }
   },
   "palette": {
-    "unavailable": "Impossible ici.",
+    "unavailableCommit": "Pas possible sur ce commit.",
+    "unavailableFile": "Pas possible sur ce fichier.",
+    "unavailableStash": "Pas possible sur ce stash.",
+    "listLabel": "Commandes",
+    "count_one": "{{count}} commande",
+    "count_other": "{{count}} commandes",
+    "findInGraph": "Chercher « {{text}} » dans le graphe",
     "title": "Palette de commandes",
-    "placeholder": "Tapez une commande, une branche, un dépôt…",
+    "placeholder": "Tapez une commande, une branche, un onglet…",
     "none": "Aucune commande ne correspond.",
     "hint": "↑ ↓ pour choisir · Entrée pour lancer · Échap pour fermer",
     "settings": "Réglages",
@@ -530,6 +536,7 @@
     "noRemote": "Le dépôt n’a pas de remote.",
     "noStash": "Aucun stash à réappliquer.",
     "groups": {
+      "recent": "Récentes",
       "commit": "Commit {{sha}}",
       "file": "Fichier {{file}}",
       "app": "GitGR",

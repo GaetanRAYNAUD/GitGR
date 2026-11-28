@@ -8,7 +8,11 @@ test("F1 : la liste des raccourcis, groupée par zone, avec une recherche", asyn
   await expect(section.getByRole("row", { name: /Push/ })).toContainText("CtrlMajK");
 
   const search = section.getByRole("searchbox", { name: "Chercher un raccourci (action ou touche)" });
+  // F1 : le focus est dans la recherche.
+  await expect(search).toBeFocused();
   await search.fill("ctrl+maj+k");
+  await expect(section.getByRole("row")).toHaveCount(1);
+  await search.fill("ctrl maj k");
   await expect(section.getByRole("row")).toHaveCount(1);
   await search.fill("zzz");
   await expect(section).toContainText("Aucun raccourci ne correspond.");
