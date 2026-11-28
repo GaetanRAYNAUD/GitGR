@@ -196,6 +196,8 @@ pub struct CiJob {
 pub struct CiLog {
     pub text: String,
     pub truncated: bool,
+    /// Lecture arrêtée avant la fin (journal de plus de 64 Mo) : ce n'est pas la fin.
+    pub cut: bool,
 }
 
 /// Fin du journal gardée au plus (la fin : c'est là que sont les erreurs).
@@ -293,6 +295,7 @@ fn read_tail(mut reader: impl std::io::Read) -> CiLog {
     let mut chunk = [0u8; 64 * 1024];
     let mut total = 0usize;
     let mut dropped = false;
+    let mut cut = false;
     loop {
         match reader.read(&mut chunk) {
             Ok(0) | Err(_) => break,
@@ -304,6 +307,7 @@ fn read_tail(mut reader: impl std::io::Read) -> CiLog {
                     dropped = true;
                 }
                 if total > LOG_READ_MAX {
+                    cut = true;
                     break;
                 }
             }
@@ -316,7 +320,7 @@ fn read_tail(mut reader: impl std::io::Read) -> CiLog {
     if let Some(i) = buf.iter().position(|&b| b == b'\n').filter(|_| dropped) {
         buf.drain(..=i);
     }
-    CiLog { text: String::from_utf8_lossy(&buf).into_owned(), truncated: dropped }
+    CiLog { text: String::from_utf8_lossy(&buf).into_owned(), truncated: dropped, cut }
 }
 
 /// Journal d'un job. GitHub répond par une redirection vers un lien de téléchargement
@@ -338,7 +342,8 @@ pub fn job_log(kind: Kind, api: &str, token: &str, repo: &str, job: u64) -> Resu
         300..=399 if kind == Kind::GitHub => {
             let location = response.headers().get("location").and_then(|v| v.to_str().ok()).map(str::to_string).ok_or("provider_unexpected")?;
             // Lien signé, hors de l'API : pas de token, en HTTPS seulement.
-            if !location.starts_with("https://") && !location.starts_with("http://127.0.0.1") {
+            // (Serveur local des tests seulement en HTTP.)
+            if !location.starts_with("https://") && !(cfg!(test) && location.starts_with("http://127.0.0.1")) {
                 return Err("provider_unexpected".into());
             }
             let mut log = crate::providers::agent().get(&location).call().map_err(|_| "provider_unreachable".to_string())?;

@@ -667,6 +667,7 @@
       "skipped": "Job ignoré : pas de journal.",
       "manual": "Job manuel, pas encore lancé : pas de journal.",
       "loading": "Lecture du journal…",
+      "cut": "Journal trop long (plus de 64 Mo) : coupé, la fin n’est pas affichée ; ouvrez-le sur la forge.",
       "truncated": "Journal très long : seule la fin est affichée.",
       "showEarlier_one": "Afficher la ligne précédente",
       "showEarlier_other": "Afficher les {{count}} lignes précédentes",
