@@ -22,6 +22,7 @@ import { PickedPanel } from "./PickedPanel";
 import { StagingPanel } from "./StagingPanel";
 import { StashPanel } from "./StashPanel";
 import { useStashList } from "../../store/stashes";
+import { stashLabel } from "../../lib/stashes";
 
 /** Longueur d'un SHA abrégé, comme dans le graphe. */
 const SHORT = 7;
@@ -355,7 +356,7 @@ export function CommitPanel({ path }: { path: string }) {
   return (
     <aside
       className="commit-panel"
-      aria-label={t("details.label")}
+      aria-label={stash ? t("stashes.viewLabel", { name: stashLabel(stash.message).text }) : t("details.label")}
       style={widthStyle}
       onKeyDown={(e) => {
         if (e.key === "ArrowLeft" && e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey && jumpBack(path)) e.preventDefault();

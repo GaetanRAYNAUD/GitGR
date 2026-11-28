@@ -81,7 +81,7 @@ export function WorktreesSection({ path, query, ui }: { path: string; query: str
       >
         <Icon name="chevron" size={13} className={open ? "chev" : "chev closed"} />
         <span className="section-icon">
-          <Icon name="folder" size={15} />
+          <Icon name="worktree" size={15} />
         </span>
         <span className="section-name">{name}</span>
         <span className="section-count">{list.length}</span>
@@ -92,7 +92,7 @@ export function WorktreesSection({ path, query, ui }: { path: string; query: str
             {items.map((w) => {
               const state = w.prunable ? t("worktrees.gone") : w.current ? t("worktrees.here") : w.main ? t("worktrees.main") : w.locked !== null ? t("worktrees.locked") : null;
               return (
-                <li key={w.path}>
+                <li key={w.path} role="none">
                   <button
                     className={w.current ? "side-item worktree-item current" : w.prunable ? "side-item worktree-item gone" : "side-item worktree-item"}
                     role="treeitem"
@@ -101,12 +101,24 @@ export function WorktreesSection({ path, query, ui }: { path: string; query: str
                     data-ti={`worktree:${w.path}`}
                     data-ti-parent={`section:${WORKTREES_SECTION}`}
                     style={{ "--depth": 0 } as React.CSSProperties}
-                    title={[w.path, w.current ? t("worktrees.here") : w.prunable ? t("worktrees.goneHint") : t("worktrees.hint")].join("\n")}
+                    aria-label={worktreeName(w)}
+                    aria-description={[state, w.path, w.locked ? t("worktrees.lockedBecause", { reason: w.locked }) : null, w.prunable ? t("worktrees.goneHint") : null].filter(Boolean).join(", ")}
+                    title={[w.path, w.locked ? t("worktrees.lockedBecause", { reason: w.locked }) : null, w.current ? t("worktrees.here") : w.prunable ? t("worktrees.goneHint") : t("worktrees.hint")].filter(Boolean).join("\n")}
                     onClick={() => {
                       if (!w.current && !w.prunable) useWorktrees.getState().open(w);
                     }}
                     onContextMenu={(e) => openContextMenu(e, worktreeMenu(t, path, w, list))}
                   >
+                    {/* État par une icône qui ne se coupe pas (la méta disparaît la première). */}
+                    {w.prunable ? (
+                      <span className="worktree-mark gone" aria-hidden="true">
+                        <Icon name="alert" size={12} />
+                      </span>
+                    ) : w.locked !== null ? (
+                      <span className="worktree-mark" aria-hidden="true">
+                        <Icon name="lock" size={12} />
+                      </span>
+                    ) : null}
                     <span className="side-label">{worktreeName(w)}</span>
                     <span className="side-meta">{[state, w.path.split("/").pop()].filter(Boolean).join(" · ")}</span>
                   </button>

@@ -412,7 +412,7 @@ function Chip({
     >
       {mark && chip.kind !== "tag" && <RemoteMark mark={mark} size={13} className="chip-mark" />}
       {chip.current && <Icon name="check" size={12} />}
-      {worktree && <Icon name="folder" size={12} className="chip-worktree" />}
+      {worktree && <Icon name="worktree" size={12} className="chip-worktree" />}
       {chip.kind === "tag" && <Icon name="tag" size={12} />}
       {chip.kind === "remote" && <Icon name="cloud" size={12} />}
       <span className="chip-label">{chip.label}</span>
