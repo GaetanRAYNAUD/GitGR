@@ -6,6 +6,8 @@ notes de la release GitHub (et celles que l'app affiche à la mise à jour).
 
 ## Non publié
 
+- Issues : fermer une issue demande confirmation, le commentaire en cours est gardé en quittant la vue, « Me retirer » rend une issue qu'on s'était assignée, et la vue dit avec quel compte on commente. Les #12 et SHA des messages sont cliquables, et « Créer une branche… » est aussi au clic droit d'une issue. Sans compte connecté, la section invite à en connecter un. La section montre d'abord les issues qui vous sont assignées.
+- Issues GitLab : « M'assigner » ne retire plus les autres assignés.
 - Palette de commandes (Ctrl+P) : commandes rangées par groupe, les libellés ne sont plus coupés, une commande impossible dit pourquoi sur sa ligne, et une recherche sans résultat propose de chercher le texte dans le graphe. Liste des raccourcis (F1) : le curseur est dans la recherche, et « ctrl maj k » s'écrit aussi avec des espaces.
 - Exécutions de CI : Entrée (ou double-clic) ouvre une exécution sous la liste — ses jobs, et pour le job choisi ses étapes et son journal en couleurs, avec recherche (Ctrl+F, F3). Le job en échec est choisi d'office. Une exécution en cours est relue toutes les 10 s (sur GitHub, le journal d'un job arrive à sa fin). Relancer un job, annuler une exécution en cours.
 - Issues : filtre par jalon.

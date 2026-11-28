@@ -9,6 +9,7 @@ import { api } from "../../lib/api";
 import { errorMessage } from "../../lib/errors";
 import { PROVIDER_NAMES } from "../../lib/providers";
 import { pullRef } from "../../lib/pulls";
+import { onRadioGroupKeyDown, radioTabIndex } from "../../lib/radioKeys";
 import type { PullSummary, RepoUi } from "../../lib/types";
 import { useApp } from "../../store/app";
 import { useOps } from "../../store/ops";
@@ -137,9 +138,10 @@ export function PullsSection({ path, contexts, query, ui }: { path: string; cont
       </div>
       {open && (
         <ResizableBlock layoutKey={sectionKey(PULLS_SECTION)} label={t("layout.section", { name })} className="side-content">
-          <div className="pull-filters" role="group" aria-label={t("prv.filter")}>
+          {/* Choix exclusif : un seul arrêt de tabulation, flèches pour changer. */}
+          <div className="pull-filters" role="radiogroup" aria-label={t("prv.filter")} onKeyDown={onRadioGroupKeyDown}>
             {FILTERS.map((f) => (
-              <button key={f} className={filter === f ? "on" : undefined} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+              <button key={f} className={filter === f ? "on" : undefined} role="radio" aria-checked={filter === f} tabIndex={radioTabIndex(filter === f, false, true)} onClick={() => setFilter(f)}>
                 {t(`prv.filters.${f}`)}
               </button>
             ))}
@@ -167,7 +169,7 @@ export function PullsSection({ path, contexts, query, ui }: { path: string; cont
                   {pulls.map((p) => {
                     const sel = opened?.number === p.number && pullCtxKey(opened.ctx) === pullCtxKey(ctx);
                     return (
-                      <li key={p.number}>
+                      <li key={p.number} role="none">
                         <button
                           className={sel ? "side-item pull-item sel" : "side-item pull-item"}
                           role="treeitem"

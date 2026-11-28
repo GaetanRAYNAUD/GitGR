@@ -2,11 +2,12 @@
 // recherche, plage, stash) : date courte d'un commit, bandeau d'erreur avec « Réessayer »,
 // clavier d'une liste de commits à une tabulation.
 
-import type { ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { errorMessage } from "../../lib/errors";
 import { commitDate } from "../../lib/format";
 import { Icon } from "../Icon";
+import { useDialogs } from "../../store/dialogs";
 
 /** Date d'un commit comme dans le graphe : relative sur les 7 derniers jours, sinon courte ;
  *  `full` : la date complète (infobulle). */
@@ -59,3 +60,36 @@ export function listKeys(count: number, active: number, h: { go: (i: number) => 
 export const samePath = <F extends { path: string }>(f: F | null, list: F[]): F | null => (f && list.find((x) => x.path === f.path)) || list[0] || null;
 
 export const scrollRow = (id: string) => document.getElementById(id)?.scrollIntoView({ block: "nearest" });
+
+/** Brouillons (commentaire, réponses) par PR / MR ou issue : gardés en changeant d'onglet, en fermant la
+ *  vue ou en passant à une autre PR, jusqu'à l'envoi. Rien ne part sans clic. */
+export const drafts = new Map<string, string>();
+/** Brouillon gardé dans `drafts` : comme `useState`, mais retrouvé au remontage. */
+export function useDraft(key: string): [string, (v: string) => void] {
+  const [value, setValue] = useState(() => drafts.get(key) ?? "");
+  const set = useCallback(
+    (v: string) => {
+      if (v) drafts.set(key, v);
+      else drafts.delete(key);
+      setValue(v);
+    },
+    [key],
+  );
+  return [value, set];
+}
+
+/** Confirmation (fenêtre de l'app) ; le focus revient ensuite à l'élément qui l'avait. */
+export async function confirmAction(title: string, body: string, label: string, danger = false) {
+  const prev = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const ok = (await useDialogs.getState().choose({ title, body, choices: [{ id: "ok", label, danger }] })) === "ok";
+  if (prev?.isConnected) prev.focus();
+  return ok;
+}
+
+/** Ctrl+Entrée dans un champ de texte : `send`. */
+export const ctrlEnter = (send: () => void) => (e: React.KeyboardEvent) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    send();
+  }
+};
