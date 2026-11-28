@@ -28,10 +28,14 @@ async function seed(page: Page) {
 test("issues : section de la barre latérale, vue d'une issue, commenter, fermer, branche proposée", async ({ page }) => {
   await seed(page);
   const sidebar = page.getByRole("navigation", { name: "Branches et tags" });
-  await expect(sidebar.getByRole("treeitem", { name: /^Issues/ })).toContainText("2");
+  await expect(sidebar.getByRole("treeitem", { name: /^Issues/ })).toContainText("1");
   // Filtres exclusifs : un groupe radio, aux flèches.
   const who = sidebar.getByRole("radiogroup", { name: "Issues ouvertes : lesquelles" });
-  await who.getByRole("radio", { name: "Toutes" }).focus();
+  // Par défaut : les miennes ; ← passe à toutes, → revient.
+  await expect(who.getByRole("radio", { name: "Les miennes" })).toHaveAttribute("aria-checked", "true");
+  await who.getByRole("radio", { name: "Les miennes" }).focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(sidebar.getByRole("treeitem", { name: /^Issues/ })).toContainText("2");
   await page.keyboard.press("ArrowRight");
   await expect(who.getByRole("radio", { name: "Les miennes" })).toHaveAttribute("aria-checked", "true");
   await expect(sidebar.getByRole("treeitem", { name: /^#9/ })).toHaveCount(0);
@@ -79,6 +83,7 @@ test("issues : filtre par étiquette, parmi celles des issues lues", async ({ pa
   await seed(page);
   const sidebar = page.getByRole("navigation", { name: "Branches et tags" });
   const filters = sidebar.getByRole("group", { name: "Filtre des issues" });
+  await filters.getByRole("radio", { name: "Toutes" }).click();
   await expect(sidebar.getByRole("treeitem", { name: /^#9/ })).toBeVisible();
   await filters.getByRole("button", { name: "Étiquette" }).click();
   await page.getByRole("menu").getByRole("menuitemradio", { name: "bug" }).or(page.getByRole("menu").getByRole("menuitem", { name: "bug" })).click();

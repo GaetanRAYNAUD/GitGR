@@ -43,7 +43,8 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
   const lists = useIssues((s) => s.lists);
   const ensure = useIssues((s) => s.ensure);
   const opened = useIssues((s) => s.open[path]);
-  const [filter, setFilter] = useState<IssueFilter>("all");
+  // Décidé le 28/11 : les miennes d'abord (celles qu'on a à traiter).
+  const [filter, setFilter] = useState<IssueFilter>("mine");
   /** Étiquette choisie (nom) : seulement les issues qui la portent. */
   const [label, setLabel] = useState<string | null>(null);
   /** Jalon choisi (titre) : seulement ses issues. */
