@@ -632,9 +632,12 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
             </button>
           </span>
         )}
-        <span className="view-toggle">
-          <AnnotateToggle />
-        </span>
+        {/* Fichier pris en entier : pas de lignes à annoter. */}
+        {!whole && (
+          <span className="view-toggle">
+            <AnnotateToggle />
+          </span>
+        )}
         {data && (
           <span className={conflictsLeft ? "conflict-status conflict-left" : changesLeft ? "conflict-status muted" : "conflict-status conflict-done"} role="status" title={status}>
             {!conflictsLeft && !changesLeft && <Icon name="check" size={13} />}
@@ -808,19 +811,23 @@ function WholeConflict({
           labels={[ours, theirs]}
         />
       )}
+      {/* Garder un côté d'un côté ; supprimer, à part et marqué, de l'autre. */}
       <div className="whole-conflict-actions">
-        <button className="btn sm" disabled={busy} onClick={() => onChoose("ours")}>
+        <button type="button" className="btn sm" disabled={busy} onClick={() => onChoose("ours")}>
           {keepLabel("ours")}
         </button>
-        <button className="btn sm" disabled={busy} onClick={() => onChoose("theirs")}>
+        <button type="button" className="btn sm" disabled={busy} onClick={() => onChoose("theirs")}>
           {keepLabel("theirs")}
         </button>
         {sides.ours !== null && sides.theirs !== null && (
-          <button className="btn sm" disabled={busy} onClick={() => onChoose("delete")}>
+          <button type="button" className="btn sm danger-text whole-conflict-delete" disabled={busy} onClick={() => onChoose("delete")}>
             {t("conflict.whole.delete")}
           </button>
         )}
       </div>
+      <p className="visually-hidden" role="status">
+        {busy ? t("conflict.saving") : ""}
+      </p>
     </div>
   );
 }

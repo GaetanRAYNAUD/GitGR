@@ -87,25 +87,28 @@ test("image modifiée : avant / après côte à côte, tailles, puis en fondu", 
   await expect(diff).toContainText("64 × 64 px");
   await expect(diff).toContainText("96 × 64 px");
   await expect(diff.locator(".bin-sizes")).toHaveText(/1,2 Ko → 1,8 Ko \(\+650 o\)/);
-  await diff.getByRole("button", { name: "Fondu" }).click();
-  const slider = diff.getByRole("slider", { name: "Fondu entre l’image avant et après" });
+  await diff.getByRole("radio", { name: "Fondu" }).click();
+  const slider = diff.getByRole("slider", { name: "Fondu entre Avant et Après" });
   await slider.focus();
   await page.keyboard.press("End");
   await expect(slider).toHaveValue("100");
 
   // Rideau : l'image d'après découpée à gauche du curseur (au clavier, flèches / Début).
-  await diff.getByRole("button", { name: "Rideau" }).click();
+  await diff.getByRole("radio", { name: "Rideau" }).click();
   const curtain = diff.getByRole("slider", { name: /^Rideau entre/ });
   await curtain.focus();
   await page.keyboard.press("Home");
   await expect(curtain).toHaveValue("0");
-  await expect(curtain).toHaveAttribute("aria-valuetext", "100 % de la nouvelle image visible");
+  await expect(curtain).toHaveAttribute("aria-valuetext", "100 % de « Après » visible");
   await expect(diff.locator(".bin-curtain-after")).toHaveCSS("clip-path", "inset(0px 0px 0px 0%)");
   await page.keyboard.press("End");
   // Le trait est au bord droit de la boîte des images, là où s'arrête la découpe.
   const box = await diff.locator(".bin-curtain").boundingBox();
   const line = await diff.locator(".bin-curtain-line").boundingBox();
   expect(Math.abs(line!.x + line!.width / 2 - (box!.x + box!.width))).toBeLessThan(2);
+  // Le rideau se tire aussi sur l'image : un clic au quart y met le trait.
+  await page.mouse.click(box!.x + box!.width / 4, box!.y + box!.height / 2);
+  await expect(curtain).toHaveValue("25");
 });
 
 test("clic droit sur un fichier d'un commit : ouvrir, montrer dans le dossier, copier le chemin", async ({ page }) => {

@@ -326,6 +326,7 @@
     "wipMark": "//"
   },
   "authorFilter": {
+    "you": "you",
     "label": "Authors",
     "placeholder": "Name or email",
     "loading": "Reading authors…",
@@ -340,7 +341,9 @@
     "run": "Automatic…",
     "runHint": "Runs a test command on each commit to test, up to the first bad one.",
     "runTitle": "Automatic bisect",
-    "runBody": "The command runs in Git’s shell on each commit to test. Exit code 0: good; 125: skip; 1 to 127: bad.",
+    "runBody": "The command runs in Git’s shell, at the repository root, on each commit to test. Exit code 0: good; 125: skip; any other code from 1 to 127: bad.",
+    "goodHint": "Mark {{sha}} as good",
+    "badHint": "Mark {{sha}} as bad",
     "runCommand": "Test command",
     "runSubmit": "Run",
     "runEmpty": "Enter a command.",
@@ -412,7 +415,7 @@
     "removeAnyway": "Delete anyway",
     "removed": "Worktree {{name}} deleted.",
     "removeCurrent": "It is the folder open in this tab.",
-    "lockedWhy": "Worktree is locked (git worktree unlock to release it).",
+    "lockedWhy": "Worktree is locked: unlock it first.",
     "prune": "Clean up missing worktrees",
     "pruneHint": "Forgets worktrees whose folder was deleted by hand.",
     "pruned": "Missing worktrees cleaned up.",
@@ -983,6 +986,7 @@
     "deletedRemote": "Tag {{tag}} removed from {{remote}} (if it was there)."
   },
   "conflict": {
+    "saving": "Saving the choice…",
     "legend": {
       "label": "Change colors",
       "one": "One side",
@@ -1003,7 +1007,7 @@
       "failed": "Couldn't copy: clipboard unavailable."
     },
     "whole": {
-      "binary": "Binary file in conflict: keep one of the two versions.",
+      "binary": "Binary file in conflict: keep one of the two versions, or delete the file.",
       "deletedOurs": "Deleted in “{{ours}}”, changed in “{{theirs}}”: keep the changed version or confirm the deletion.",
       "deletedTheirs": "Changed in “{{ours}}”, deleted in “{{theirs}}”: keep the changed version or confirm the deletion.",
       "keep": "Keep: {{side}}",
@@ -1246,8 +1250,8 @@
   },
   "binary": {
     "curtain": "Curtain",
-    "curtainLabel": "Curtain between the image before (left) and after (right)",
-    "curtainValue": "{{value}}% of the new image visible",
+    "curtainLabel": "Curtain between {{a}} (left) and {{b}} (right)",
+    "curtainValue": "{{value}}% of “{{b}}” visible",
     "bytes": "B",
     "kb": "KB",
     "mb": "MB",
@@ -1258,14 +1262,14 @@
     "afterAlt": "Image after the change",
     "added": "File added",
     "deleted": "File deleted",
-    "tooBig": "Image too large to preview.",
+    "tooBig": "Image too large to preview (over {{max}}).",
     "unreadable": "Unreadable image: no preview.",
     "noPreview": "Binary file: no preview.",
     "mode": "Image comparison",
     "side": "Side by side",
-    "fadeLabel": "Fade between the image before and after",
+    "fadeLabel": "Fade between {{a}} and {{b}}",
     "fade": "Fade",
-    "fadeValue": "{{value}}% of the new image"
+    "fadeValue": "{{value}}% of “{{b}}”"
   },
   "diff": {
     "big_one": "Very long diff ({{count}} line): not shown right away.",
@@ -1316,6 +1320,11 @@
     "renameHint": "It will move to the top of the stack.",
     "showBase": "Base commit: show it in the graph",
     "viewLabel": "Stash “{{name}}”",
+    "from": "from",
+    "baseLabel": "Base commit {{sha}}: show it in the graph",
+    "more": "More actions",
+    "ofWhichUntracked_one": "including {{count}} untracked",
+    "ofWhichUntracked_other": "including {{count}} untracked",
     "applyShort": "Apply",
     "popShort": "Pop",
     "untracked": "untracked",
@@ -2373,6 +2382,7 @@
     "space": "Space"
   },
   "dialog": {
+    "output": "Command output",
     "fill": "Fill in “{{label}}”.",
     "pickOne": "Tick at least one item."
   }

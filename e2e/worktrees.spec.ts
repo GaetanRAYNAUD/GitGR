@@ -52,6 +52,14 @@ test("worktree : créé depuis une branche, listé dans sa section, puis supprim
   await expect(menu(page).getByRole("menuitem", { name: "Déverrouiller" })).toHaveAttribute("title", "Verrouillé : disque USB");
   await menu(page).getByRole("menuitem", { name: "Déverrouiller" }).click();
   await expect(item).not.toContainText("verrouillé");
+  // Raison facultative pour de vrai : vide, le verrou est posé quand même.
+  await item.click({ button: "right" });
+  await menu(page).getByRole("menuitem", { name: "Verrouiller…" }).click();
+  await expect(lock.getByRole("button", { name: "Verrouiller" })).toBeEnabled();
+  await lock.getByRole("button", { name: "Verrouiller" }).click();
+  await expect(item).toHaveAttribute("aria-description", /verrouillé/);
+  await item.click({ button: "right" });
+  await menu(page).getByRole("menuitem", { name: "Déverrouiller" }).click();
 
   await item.click({ button: "right" });
   await menu(page).getByRole("menuitem", { name: "Supprimer le worktree…" }).click();

@@ -43,7 +43,12 @@ function ChoiceDialog({ request }: { request: ChoiceRequest }) {
         </div>
         <h2 id={`${id}-title`}>{request.title}</h2>
         <p id={`${id}-body`}>{request.body}</p>
-        {request.output && <pre className="dialog-output">{request.output}</pre>}
+        {/* Sortie d'une commande : atteinte au clavier (elle défile) et lue. */}
+        {request.output && (
+          <pre className="dialog-output" tabIndex={0} role="region" aria-label={t("dialog.output")}>
+            {request.output}
+          </pre>
+        )}
         {radio && (
           <fieldset className="dialog-radios">
             <legend className="visually-hidden">{radio.label}</legend>
@@ -107,12 +112,12 @@ function InputDialog({ request }: { request: InputRequest }) {
   const allPicked = pickItems.length > 0 && pickItems.every((i) => picked.has(i.id));
   const error = request.validate?.(value.trim()) ?? null;
   const secondError = request.second?.validate?.(second.trim()) ?? null;
-  const empty = value.trim() === "" || (!!request.second && !request.second.optional && second.trim() === "") || (!!request.picks && picked.size === 0);
+  const empty = (!request.optional && value.trim() === "") || (!!request.second && !request.second.optional && second.trim() === "") || (!!request.picks && picked.size === 0);
   const invalid = !!error || !!secondError;
   // Pourquoi « Créer » (…) est grisé : un champ vide, ou rien de coché.
   const why = !empty
     ? null
-    : value.trim() === ""
+    : !request.optional && value.trim() === ""
       ? t("dialog.fill", { label: request.label })
       : request.picks && picked.size === 0
         ? t("dialog.pickOne")
@@ -146,9 +151,7 @@ function InputDialog({ request }: { request: InputRequest }) {
       >
         <h2 id={`${id}-title`}>{request.title}</h2>
         {request.subtitle && (
-          <p id={`${id}-sub`} className="mono">
-            {request.subtitle}
-          </p>
+          <p id={`${id}-sub`}>{request.subtitle}</p>
         )}
         <label className="input-field">
           <span>{request.label}</span>

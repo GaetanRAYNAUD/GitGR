@@ -1,11 +1,13 @@
-// Aperçu d'un fichier binaire dans le diff : une image avant / après (côte à côte ou en fondu,
-// dimensions et poids), ou, pour les autres binaires, leur taille. Les versions sont lues par
-// `blob_preview` (commit, index ou copie de travail).
+// Aperçu d'un fichier binaire dans le diff : une image avant / après (côte à côte, en fondu, ou
+// en rideau qu'on tire sur l'image ; dimensions et poids), ou, pour les autres binaires, leur
+// taille. Dans un conflit, les deux côtés portent le nom des branches dans tous les modes. Les
+// versions sont lues par `blob_preview` (commit, index ou copie de travail).
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, errorCode } from "../../lib/api";
 import { errorMessage } from "../../lib/errors";
+import { onRadioGroupKeyDown, radioTabIndex } from "../../lib/radioKeys";
 import type { BlobPreview, BlobSide } from "../../lib/types";
 
 export interface BinarySides {
@@ -38,7 +40,6 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
   // Images que la WebView n'a pas su décoder (fichier abîmé, format non pris en charge).
   const [broken, setBroken] = useState<{ old?: boolean; new?: boolean }>({});
   const [reload, setReload] = useState(0);
-  const fadeId = useId();
   const key = JSON.stringify(sides);
 
   useEffect(() => {
@@ -59,7 +60,12 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
   const units: [string, string, string] = [t("binary.bytes"), t("binary.kb"), t("binary.mb")];
   const size = (n: number) => formatSize(n, i18n.language, units);
 
-  if (!state || state.key !== key) return <p className="muted">{t("diff.loading")}</p>;
+  if (!state || state.key !== key)
+    return (
+      <p className="muted" role="status">
+        {t("diff.loading")}
+      </p>
+    );
   if (state.error)
     return (
       <div className="notice error" role="alert">
@@ -71,13 +77,25 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
     );
   const { old: before, new: after } = state.data!;
   const image = (before?.mime ?? after?.mime) != null;
+  // Noms des deux côtés (branches d'un conflit, sinon avant / après), et textes alternatifs.
+  const [l0, l1] = labels ?? [t("binary.before"), t("binary.after")];
+  const alt0 = labels ? l0 : t("binary.beforeAlt");
+  const alt1 = labels ? l1 : t("binary.afterAlt");
+  // Rideau tiré sur l'image : sa position suit le pointeur.
+  const drag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.type === "pointerdown") e.currentTarget.setPointerCapture(e.pointerId);
+    else if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    const box = e.currentTarget.getBoundingClientRect();
+    setCurtain(Math.round(Math.max(0, Math.min(100, ((e.clientX - box.left) / box.width) * 100))));
+  };
 
   // Ligne des tailles : « 12,4 Ko → 14,1 Ko (+1,7 Ko) ».
   const delta = before && after ? after.size - before.size : null;
   const sizes = (
     <p className="bin-sizes">
       {before ? size(before.size) : t("binary.none")}
-      {" → "}
+      {/* Deux branches d'un conflit : pas un « avant → après ». */}
+      {labels ? " · " : " → "}
       {after ? size(after.size) : t("binary.none")}
       {delta !== null && delta !== 0 && (
         <span className="bin-delta"> ({delta > 0 ? "+" : "−"}{size(Math.abs(delta))})</span>
@@ -99,7 +117,7 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
     return (
       <figure className="bin-side">
         <figcaption>
-          <span className="bin-label">{labels ? labels[which === "old" ? 0 : 1] : t(which === "old" ? "binary.before" : "binary.after")}</span>
+          <span className="bin-label">{which === "old" ? l0 : l1}</span>
           {b && (
             <span className="muted">
               {d ? `${d[0]} × ${d[1]} px · ` : ""}
@@ -111,13 +129,13 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
           {!b ? (
             <span className="muted">{t(which === "old" ? "binary.added" : "binary.deleted")}</span>
           ) : tooBig(b) ? (
-            <span className="muted">{t("binary.tooBig")}</span>
+            <span className="muted">{t("binary.tooBig", { max: size(16 * 1024 * 1024) })}</span>
           ) : broken[which] ? (
             <span className="muted">{t("binary.unreadable")}</span>
           ) : (
             <img
               src={b.data!}
-              alt={labels ? labels[which === "old" ? 0 : 1] : t(which === "old" ? "binary.beforeAlt" : "binary.afterAlt")}
+              alt={which === "old" ? alt0 : alt1}
               onLoad={(e) => {
                 const img = e.currentTarget;
                 setDims((x) => ({ ...x, [which]: [img.naturalWidth, img.naturalHeight] }));
@@ -136,9 +154,9 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
       <div className="bin-bar">
         {sizes}
         {canFade && (
-          <div className="view-toggle" role="group" aria-label={t("binary.mode")}>
+          <div className="view-toggle" role="radiogroup" aria-label={t("binary.mode")} onKeyDown={onRadioGroupKeyDown}>
             {(["side", "fade", "curtain"] as const).map((m) => (
-              <button key={m} className={mode === m ? "on" : undefined} aria-pressed={mode === m} onClick={() => setMode(m)}>
+              <button key={m} type="button" className={mode === m ? "on" : undefined} role="radio" aria-checked={mode === m} tabIndex={radioTabIndex(mode === m, false, true)} onClick={() => setMode(m)}>
                 {t(`binary.${m}`)}
               </button>
             ))}
@@ -149,44 +167,44 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
         <figure className="bin-side bin-fade">
           <figcaption>
             <span className="bin-label" aria-hidden="true">
-              {t("binary.before")}
+              {l0}
             </span>
-            <input id={fadeId} aria-label={t("binary.fadeLabel")} type="range" min={0} max={100} value={fade} onChange={(e) => setFade(Number(e.target.value))} aria-valuetext={t("binary.fadeValue", { value: fade })} />
+            <input aria-label={t("binary.fadeLabel", { a: l0, b: l1 })} type="range" min={0} max={100} value={fade} onChange={(e) => setFade(Number(e.target.value))} aria-valuetext={t("binary.fadeValue", { value: fade, b: l1 })} />
             <span className="bin-label" aria-hidden="true">
-              {t("binary.after")}
+              {l1}
             </span>
           </figcaption>
           <div className="bin-frame bin-stack">
-            <img src={before!.data!} alt={t("binary.beforeAlt")} />
-            <img src={after!.data!} alt={t("binary.afterAlt")} style={{ opacity: fade / 100 }} />
+            <img src={before!.data!} alt={alt0} />
+            <img src={after!.data!} alt={alt1} style={{ opacity: fade / 100 }} />
           </div>
         </figure>
       ) : canFade && mode === "curtain" ? (
         <figure className="bin-side bin-fade">
           <figcaption>
             <span className="bin-label" aria-hidden="true">
-              {t("binary.before")}
+              {l0}
             </span>
             <input
-              aria-label={t("binary.curtainLabel")}
+              aria-label={t("binary.curtainLabel", { a: l0, b: l1 })}
               type="range"
               min={0}
               max={100}
               value={curtain}
               onChange={(e) => setCurtain(Number(e.target.value))}
-              aria-valuetext={t("binary.curtainValue", { value: 100 - curtain })}
+              aria-valuetext={t("binary.curtainValue", { value: 100 - curtain, b: l1 })}
             />
             <span className="bin-label" aria-hidden="true">
-              {t("binary.after")}
+              {l1}
             </span>
           </figcaption>
           {/* Une boîte à la taille de la plus grande image : l'image d'après (dans un calque de
               la taille de la boîte) découpée à gauche du rideau, le trait au même endroit. */}
           <div className="bin-frame">
-            <div className="bin-curtain" style={{ "--curtain": `${curtain}%` } as React.CSSProperties}>
-              <img src={before!.data!} alt={t("binary.beforeAlt")} />
+            <div className="bin-curtain" style={{ "--curtain": `${curtain}%` } as React.CSSProperties} onPointerDown={drag} onPointerMove={drag}>
+              <img src={before!.data!} alt={alt0} draggable={false} />
               <div className="bin-curtain-after">
-                <img src={after!.data!} alt={t("binary.afterAlt")} />
+                <img src={after!.data!} alt={alt1} draggable={false} />
               </div>
               <span className="bin-curtain-line" aria-hidden="true" />
             </div>

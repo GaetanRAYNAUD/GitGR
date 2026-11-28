@@ -137,6 +137,7 @@ export const useWorktrees = create<WorktreesState>((set, get) => ({
         subtitle: t("worktrees.lockBody"),
         label: t("worktrees.lockReason"),
         initial: "",
+        optional: true,
         submit: t("worktrees.lock"),
       });
       if (!answer) return false;

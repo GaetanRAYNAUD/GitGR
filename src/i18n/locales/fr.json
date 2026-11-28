@@ -326,6 +326,7 @@
     "wipMark": "//"
   },
   "authorFilter": {
+    "you": "vous",
     "label": "Auteurs",
     "placeholder": "Nom ou e-mail",
     "loading": "Lecture des auteurs…",
@@ -340,7 +341,9 @@
     "run": "Automatique…",
     "runHint": "Lance une commande de test sur chaque commit à tester, jusqu’au premier mauvais.",
     "runTitle": "Bisect automatique",
-    "runBody": "La commande est lancée par le shell de Git sur chaque commit à tester. Code de sortie 0 : bon ; 125 : à passer ; de 1 à 127 : mauvais.",
+    "runBody": "La commande est lancée par le shell de Git, à la racine du dépôt, sur chaque commit à tester. Code de sortie 0 : bon ; 125 : à passer ; tout autre code de 1 à 127 : mauvais.",
+    "goodHint": "Marquer {{sha}} comme bon",
+    "badHint": "Marquer {{sha}} comme mauvais",
     "runCommand": "Commande de test",
     "runSubmit": "Lancer",
     "runEmpty": "Indiquez une commande.",
@@ -412,7 +415,7 @@
     "removeAnyway": "Supprimer quand même",
     "removed": "Worktree {{name}} supprimé.",
     "removeCurrent": "C’est le dossier ouvert dans cet onglet.",
-    "lockedWhy": "Worktree verrouillé (git worktree unlock pour le libérer).",
+    "lockedWhy": "Worktree verrouillé : déverrouillez-le d’abord.",
     "prune": "Nettoyer les worktrees disparus",
     "pruneHint": "Oublie les worktrees dont le dossier a été effacé à la main.",
     "pruned": "Worktrees disparus nettoyés.",
@@ -983,6 +986,7 @@
     "deletedRemote": "Tag {{tag}} retiré de {{remote}} (s’il y était)."
   },
   "conflict": {
+    "saving": "Enregistrement du choix…",
     "legend": {
       "label": "Couleurs des modifications",
       "one": "Un seul côté",
@@ -1003,7 +1007,7 @@
       "failed": "Copie impossible : presse-papiers indisponible."
     },
     "whole": {
-      "binary": "Fichier binaire en conflit : gardez l’une des deux versions.",
+      "binary": "Fichier binaire en conflit : gardez une des deux versions, ou supprimez le fichier.",
       "deletedOurs": "Supprimé de « {{ours}} », modifié dans « {{theirs}} » : gardez la version modifiée ou confirmez la suppression.",
       "deletedTheirs": "Modifié dans « {{ours}} », supprimé de « {{theirs}} » : gardez la version modifiée ou confirmez la suppression.",
       "keep": "Garder : {{side}}",
@@ -1246,8 +1250,8 @@
   },
   "binary": {
     "curtain": "Rideau",
-    "curtainLabel": "Rideau entre l’image avant (à gauche) et après (à droite)",
-    "curtainValue": "{{value}} % de la nouvelle image visible",
+    "curtainLabel": "Rideau entre {{a}} (à gauche) et {{b}} (à droite)",
+    "curtainValue": "{{value}} % de « {{b}} » visible",
     "bytes": "o",
     "kb": "Ko",
     "mb": "Mo",
@@ -1258,14 +1262,14 @@
     "afterAlt": "Image après la modification",
     "added": "Fichier ajouté",
     "deleted": "Fichier supprimé",
-    "tooBig": "Image trop lourde pour l’aperçu.",
+    "tooBig": "Image trop lourde pour l’aperçu (plus de {{max}}).",
     "unreadable": "Image illisible : pas d’aperçu.",
     "noPreview": "Fichier binaire : pas d’aperçu.",
     "mode": "Comparaison des images",
     "side": "Côte à côte",
-    "fadeLabel": "Fondu entre l’image avant et après",
+    "fadeLabel": "Fondu entre {{a}} et {{b}}",
     "fade": "Fondu",
-    "fadeValue": "{{value}} % de la nouvelle image"
+    "fadeValue": "{{value}} % de « {{b}} »"
   },
   "diff": {
     "big_one": "Diff très long ({{count}} ligne) : pas affiché d’office.",
@@ -1316,6 +1320,11 @@
     "renameHint": "Il passera en haut de la pile.",
     "showBase": "Commit de départ : le montrer dans le graphe",
     "viewLabel": "Stash « {{name}} »",
+    "from": "depuis",
+    "baseLabel": "Commit de départ {{sha}} : le montrer dans le graphe",
+    "more": "Plus d’actions",
+    "ofWhichUntracked_one": "dont {{count}} non suivi",
+    "ofWhichUntracked_other": "dont {{count}} non suivis",
     "applyShort": "Appliquer",
     "popShort": "Pop",
     "untracked": "non suivi",
@@ -2373,6 +2382,7 @@
     "space": "Espace"
   },
   "dialog": {
+    "output": "Sortie de la commande",
     "fill": "Remplissez « {{label}} ».",
     "pickOne": "Cochez au moins un élément."
   }

@@ -2,7 +2,7 @@
 // l'historique, l'identité du dépôt en tête ; les commits des auteurs choisis sont mis en avant,
 // les autres estompés (y compris au-delà des commits chargés, cf. `author_commits`).
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, errorCode } from "../../lib/api";
 import { errorMessage } from "../../lib/errors";
@@ -11,10 +11,10 @@ import { useGraphFind } from "../../store/graphFind";
 import { MultiPicker, type PickOption } from "../MultiPicker";
 
 /** Auteurs, avec l'e-mail de l'identité du dépôt (s'il y en a une) en tête. */
-export function authorOptions(authors: Author[], me: string | null, commits: (n: number) => string): PickOption[] {
+export function authorOptions(authors: Author[], me: string | null, commits: (n: number) => string, you = "vous"): PickOption[] {
   const mine = me?.toLowerCase();
   const sorted = mine ? [...authors.filter((a) => a.email.toLowerCase() === mine), ...authors.filter((a) => a.email.toLowerCase() !== mine)] : authors;
-  return sorted.map((a) => ({ id: a.email, label: a.name || a.email, detail: `${a.email} · ${commits(a.count)}` }));
+  return sorted.map((a) => ({ id: a.email, label: a.name || a.email, detail: `${a.email}${mine && a.email.toLowerCase() === mine ? ` (${you})` : ""} · ${commits(a.count)}` }));
 }
 
 export function AuthorFilter({ path, selected }: { path: string; selected: string[] }) {
@@ -32,14 +32,28 @@ export function AuthorFilter({ path, selected }: { path: string; selected: strin
     };
   }, [path]);
 
+  // Ouvert sans auteur choisi : le curseur dans le champ, dès que la liste est lue.
+  const boxRef = useRef<HTMLDivElement>(null);
+  const loaded = !!data && "authors" in data;
+  useEffect(() => {
+    if (loaded && !selected.length) boxRef.current?.querySelector<HTMLInputElement>("input")?.focus();
+    // Une fois, à la lecture de la liste.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
+
   const options = useMemo(
-    () => (data && "authors" in data ? authorOptions(data.authors, data.me, (n) => t("authorFilter.commits", { count: n })) : []),
+    () => (data && "authors" in data ? authorOptions(data.authors, data.me, (n) => t("authorFilter.commits", { count: n }), t("authorFilter.you")) : []),
     [data, t],
   );
 
-  if (data && "error" in data) return <span className="graph-find-set">{errorMessage(t, data.error)}</span>;
+  if (data && "error" in data)
+    return (
+      <span className="graph-find-set" role="alert">
+        {errorMessage(t, data.error)}
+      </span>
+    );
   return (
-    <div className="author-filter">
+    <div className="author-filter" ref={boxRef}>
       <MultiPicker
         label={t("authorFilter.label")}
         options={options}
