@@ -2162,8 +2162,13 @@ h2 {
   background: var(--hover);
 }
 
-.mini:disabled {
+.mini:disabled,
+.mini[aria-disabled="true"] {
   opacity: 0.5;
+}
+
+.mini[aria-disabled="true"] {
+  cursor: default;
 }
 
 .mini.icon {
