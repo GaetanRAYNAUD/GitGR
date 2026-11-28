@@ -1,7 +1,9 @@
 // Panneau de droite quand un stash est sélectionné (dans le graphe ou la section « Stashes ») :
 // comme pour un commit, le graphe reste au milieu ; ici son message, d'où il part, de quoi
-// l'appliquer / le pop / le supprimer, et ses fichiers (suivis, puis non suivis mis de côté
-// avec lui). Un fichier s'ouvre dans le diff, à la place du graphe, comme ceux d'un commit.
+// l'appliquer / le pop / le supprimer (et le reste de son menu : branche, renommer… par
+// « Plus d'actions » ou un clic droit sur l'en-tête), et ses fichiers (suivis, puis non suivis
+// mis de côté avec lui, marqués en permanence). Un fichier s'ouvre dans le diff, à la place du
+// graphe, comme ceux d'un commit.
 
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -11,10 +13,11 @@ import type { FileChange, StashChanges, StashEntry } from "../../lib/types";
 import { useApp } from "../../store/app";
 import { useGraph } from "../../store/graph";
 import { useOps } from "../../store/ops";
-import { openContextMenu } from "../ContextMenu";
+import { openContextMenu, openMenuBelow } from "../ContextMenu";
 import { Icon } from "../Icon";
 import { ChangeCounts, FileList, FileViewToggle } from "./FileList";
 import { fileMenu } from "./menus";
+import { stashMenu } from "./StashesSection";
 import { RetryNotice, useCommitWhen } from "./viewKit";
 
 type StashFile = FileChange & { untracked?: boolean };
@@ -57,41 +60,66 @@ export function StashPanel({ path, entry }: { path: string; entry: StashEntry })
   const ops = useOps.getState();
   const { text, branch } = stashLabel(entry.message);
   const busy = running ? t("repo.busy") : undefined;
+  const untrackedCount = changes?.untrackedFiles.length ?? 0;
+  const notFound = () => useApp.getState().notify(t("sidebar.notFound"));
+  const menu = () => stashMenu(t, path, entry, notFound);
 
   return (
     <>
-      <div className="details-head stash-panel-head">
+      <div className="details-head stash-panel-head" onContextMenu={(e) => openContextMenu(e, menu())}>
         <p className="eyebrow">
           <Icon name="stash" size={13} /> {t("stashes.panelTitle")}
         </p>
         <h2 className="details-subject">{text}</h2>
         <div className="stash-panel-meta muted">
           {branch && <span>{t("stashes.onBranch", { branch })}</span>}
-          <span title={fullDate(entry.time)}>{when(entry.time)}</span>
-          <button className="link mono" title={t("stashes.showBase")} onClick={() => void useGraph.getState().reveal(path, entry.base)}>
-            {entry.base.slice(0, 7)}
-          </button>
+          <time dateTime={new Date(entry.time * 1000).toISOString()} title={fullDate(entry.time)}>
+            {when(entry.time)}
+          </time>
+          <span>
+            {t("stashes.from")}{" "}
+            <button
+              type="button"
+              className="link mono"
+              title={t("stashes.showBase")}
+              aria-label={t("stashes.baseLabel", { sha: entry.base.slice(0, 7) })}
+              onClick={() => void useGraph.getState().reveal(path, entry.base).then((ok) => !ok && notFound())}
+            >
+              {entry.base.slice(0, 7)}
+            </button>
+          </span>
         </div>
+        {/* Pendant une commande : focalisables, la raison lue ; le clic ne fait rien. */}
         <div className="stash-panel-actions">
-          <button className="btn sm primary" disabled={running} title={busy} onClick={() => void ops.applyStash(path, entry.sha, true)}>
+          <button type="button" className="btn sm primary" aria-disabled={running || undefined} aria-description={busy} title={busy ?? t("stashes.pop")} onClick={() => !running && void ops.applyStash(path, entry.sha, true)}>
             {t("stashes.popShort")}
           </button>
-          <button className="btn sm" disabled={running} title={busy} onClick={() => void ops.applyStash(path, entry.sha, false)}>
+          <button type="button" className="btn sm" aria-disabled={running || undefined} aria-description={busy} title={busy ?? t("stashes.apply")} onClick={() => !running && void ops.applyStash(path, entry.sha, false)}>
             {t("stashes.applyShort")}
           </button>
-          <button className="btn sm danger-text" disabled={running} title={busy} onClick={() => void ops.dropStash(path, entry.sha, text)}>
+          <button type="button" className="btn sm danger-text" aria-disabled={running || undefined} aria-description={busy} title={busy} onClick={() => !running && void ops.dropStash(path, entry.sha, text)}>
             {t("stashes.drop")}
+          </button>
+          <button type="button" className="icon-btn" aria-haspopup="menu" aria-label={t("stashes.more")} title={t("stashes.more")} onClick={(e) => openMenuBelow(e.currentTarget, menu())}>
+            <Icon name="more" size={14} />
           </button>
         </div>
       </div>
 
-      <div className="section-h">
-        <span className="section-h-label">{t("details.files", { count: files.length })}</span>
-        <ChangeCounts files={files} />
-        {files.length > 0 && <FileViewToggle />}
-      </div>
+      {files.length > 0 && (
+        <div className="section-h">
+          <span className="section-h-label">{t("details.files", { count: files.length })}</span>
+          {untrackedCount > 0 && <span className="muted section-h-note">{t("stashes.ofWhichUntracked", { count: untrackedCount })}</span>}
+          <ChangeCounts files={files} />
+          <FileViewToggle />
+        </div>
+      )}
       {error && <RetryNotice error={error} onRetry={() => setReload((n) => n + 1)} />}
-      {!changes && !error && <p className="details-note muted">{t("prv.loading")}</p>}
+      {!changes && !error && (
+        <p className="details-note muted" role="status">
+          {t("prv.loading")}
+        </p>
+      )}
       {changes && files.length === 0 && <p className="details-note muted">{t("stashes.noFiles")}</p>}
       {changes && files.length > 0 && (
         <FileList
@@ -109,7 +137,8 @@ export function StashPanel({ path, entry }: { path: string; entry: StashEntry })
               }),
             )
           }
-          actions={(f) => (f.untracked ? <span className="side-meta">{t("stashes.untracked")}</span> : null)}
+          describe={(f) => (f.untracked ? t("stashes.untracked") : null)}
+          actions={(f) => (f.untracked ? <span className="side-meta file-tag">{t("stashes.untracked")}</span> : null)}
         />
       )}
     </>

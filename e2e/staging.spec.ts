@@ -193,7 +193,7 @@ test("stash partiel de plusieurs fichiers : cochés dans la fenêtre, puis une l
   await expect(graph(page).getByRole("option").nth(2)).toHaveClass(/head/);
   await row.click();
   await expect(row).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("complementary", { name: "Détails du commit" }).locator(".file-row")).toHaveCount(2);
+  await expect(page.getByRole("complementary", { name: /^Stash « / }).locator(".file-row")).toHaveCount(2);
   // Palette : les actions du stash, pas celles d'un commit (reset, revert).
   await page.keyboard.press("Control+p");
   const palette = page.getByRole("dialog", { name: "Palette de commandes" });
