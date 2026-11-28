@@ -148,7 +148,7 @@ function CiLine({ path, sha }: { path: string; sha: string }) {
   }, [active]);
   if (!list.length) return null;
   return (
-    <div className="ci-line" role="group" aria-label={t("ci.commitLabel")}>
+    <div className="commit-ci-runs" role="group" aria-label={t("ci.commitLabel")}>
       <span className="meta-label">{t("ci.commitTitle")}</span>
       {list.map((r) => {
         const name = r.name || t("ci.pipeline", { id: r.id });
