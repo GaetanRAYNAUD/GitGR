@@ -6,6 +6,8 @@ notes de la release GitHub (et celles que l'app affiche à la mise à jour).
 
 ## Non publié
 
+- Rebase interactif : un commit réuni dit dans quel commit il se fond, les touches (P, R, S, F, D) marchent encore après un clic, et Ctrl+Entrée lance le rebase. L'aide rappelle que la liste va du plus ancien au plus récent.
+
 - Exécutions de CI : sur GitLab, l'étape qui contient l'erreur est dépliée et marquée d'office ; le journal est plus dense, les lignes d'erreur ont une icône, et la recherche ne brouille plus les couleurs. Le détail suit l'exécution choisie dans la liste, et l'en-tête dit avec quel compte on relance ou annule.
 - Issues : fermer une issue demande confirmation, le commentaire en cours est gardé en quittant la vue, « Me retirer » rend une issue qu'on s'était assignée, et la vue dit avec quel compte on commente. Les #12 et SHA des messages sont cliquables, et « Créer une branche… » est aussi au clic droit d'une issue. Sans compte connecté, la section invite à en connecter un. La section montre d'abord les issues qui vous sont assignées.
 - Issues GitLab : « M'assigner » ne retire plus les autres assignés.

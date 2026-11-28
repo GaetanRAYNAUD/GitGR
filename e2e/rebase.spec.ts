@@ -49,7 +49,7 @@ test("rebase interactif de la branche courante sur une autre, depuis le menu de 
   const locals = page.getByRole("navigation", { name: "Branches et tags" }).locator(".side-group").first();
   await locals.getByRole("treeitem", { name: /^graph-rendering/ }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Rebase interactif de main ici…" }).click();
-  await expect(page.getByRole("region", { name: "Rebase interactif" })).toContainText("Rebase interactif de main depuis feature/graph-rendering");
+  await expect(page.getByRole("region", { name: "Rebase interactif" })).toContainText("Rebase interactif de main sur feature/graph-rendering");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("region", { name: "Rebase interactif" })).toHaveCount(0);
 });
