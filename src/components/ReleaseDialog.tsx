@@ -1,6 +1,8 @@
 // Fenêtre « Créer la release » d'un tag (clic droit sur un tag) : forge du remote, nom, notes
-// tirées des commits depuis le tag précédent (modifiables), brouillon / pré-version (GitHub),
-// tag poussé d'abord. Créée avec le compte du profil du remote.
+// tirées des commits depuis le tag précédent (modifiables), brouillon / pré-version (GitHub ;
+// GitLab publie tout de suite, et le dit), tag poussé d'abord. Créée avec le compte du profil
+// du remote, toujours affiché. Le bouton dit ce qui va se passer (publier / enregistrer le
+// brouillon).
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,6 +17,7 @@ import { useApp } from "../store/app";
 import { useOps } from "../store/ops";
 import { accountLogin, type PullContext, usePullContexts } from "../store/pullList";
 import { useDialogs } from "../store/dialogs";
+import { useProfiles } from "../store/profiles";
 import { Icon } from "./Icon";
 import { Picker } from "./Picker";
 
@@ -44,13 +47,15 @@ function ReleaseDialog({ path, tag }: { path: string; tag: string }) {
   const [draft, setDraft] = useState(false);
   const [prerelease, setPrerelease] = useState(false);
   const [pushFirst, setPushFirst] = useState(true);
-  const [busy, setBusy] = useState(false);
+  /** Étape en cours : tag poussé, puis release créée. */
+  const [busy, setBusy] = useState<"push" | "create" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const touched = useRef(false);
 
   // Une saisie commencée n'est pas jetée par un clic à côté : Échap demande d'abord.
   const cancel = async () => {
-    if (busy) return;
+    // Une confirmation déjà ouverte (Échap l'a demandée) : Échap la ferme, pas une deuxième.
+    if (busy || useDialogs.getState().current) return;
     if (touched.current) {
       const ok = await useDialogs.getState().choose({
         title: t("release.discardTitle"),
@@ -80,6 +85,7 @@ function ReleaseDialog({ path, tag }: { path: string; tag: string }) {
               breaking: t("release.notes.breaking"),
               pullRequests: t("release.notes.pullRequests"),
               mergeRequests: t("release.notes.mergeRequests"),
+              scopeSep: t("release.notes.scopeSep"),
             },
             d.pulls,
           ),
@@ -92,25 +98,43 @@ function ReleaseDialog({ path, tag }: { path: string; tag: string }) {
     };
   }, [path, tag, t]);
 
-  const why = !ctx ? t("release.noForge") : !ctx.account ? t("release.noAccount", { remote: ctx.remote }) : notes === null ? t("release.loading") : null;
+  const why = !ctx
+    ? t("release.noForge")
+    : !ctx.account
+      ? t("release.noAccount", { remote: ctx.remote })
+      : notes === null
+        ? t("release.loading")
+        : !name.trim()
+          ? t("release.nameMissing")
+          : null;
   const ready = !why && !busy;
+  // Brouillon et pré-version : seulement sur GitHub (cachés, et pas envoyés, ailleurs).
+  const github = ctx?.kind === "github";
+  const asDraft = github && draft;
 
   const submit = async () => {
     if (!ready || !ctx) return;
-    setBusy(true);
     setError(null);
-    if (pushFirst && !(await useOps.getState().pushTag(path, tag, ctx.remote))) {
-      setBusy(false);
-      return;
+    if (pushFirst) {
+      setBusy("push");
+      if (!(await useOps.getState().pushTag(path, tag, ctx.remote))) {
+        setError("release_push_failed");
+        setBusy(null);
+        return;
+      }
     }
+    setBusy("create");
     try {
-      const r = await api.createRelease(ctx.kind, ctx.url, ctx.account, { repo: ctx.repo, tag, name, body: notes ?? "", draft, prerelease });
+      const r = await api.createRelease(ctx.kind, ctx.url, ctx.account, { repo: ctx.repo, tag, name: name.trim(), body: notes ?? "", draft: asDraft, prerelease: github && prerelease });
       hide();
+      const open = r.url ? [{ label: t("release.open"), onClick: () => void api.openUrl(r.url) }] : undefined;
+      useApp.getState().notify(t(asDraft ? "release.savedDraft" : "release.created", { tag }), false, open);
+      // Un avertissement de la forge : à part, pour qu'un succès n'ait pas l'air d'une erreur.
       const warn = r.warnings.map((w) => t(`release.warnings.${w}`)).join(" ");
-      useApp.getState().notify([t("release.created", { tag }), warn].filter(Boolean).join(" "), !!warn, r.url ? [{ label: t("release.open"), onClick: () => void api.openUrl(r.url) }] : undefined);
+      if (warn) useApp.getState().notify(warn, true);
     } catch (e) {
       setError(errorCode(e));
-      setBusy(false);
+      setBusy(null);
     }
   };
 
@@ -135,25 +159,40 @@ function ReleaseDialog({ path, tag }: { path: string; tag: string }) {
         }}
       >
         <h2 id="release-title">{t("release.title", { tag })}</h2>
-        <p className="muted dialog-sub">{previous ? t("release.since", { previous }) : notes === null ? t("release.loading") : t("release.first")}</p>
+        <p className="muted dialog-sub">{previous ? t("release.since", { previous }) : notes === null ? " " : t("release.first")}</p>
 
         {contexts.length > 1 && ctx && (
           <div className="input-field">
             <span>{t("release.forge")}</span>
             <Picker
               label={t("release.forge")}
-              disabled={busy}
-              items={() => contexts.map((c) => ({ label: `${c.remote} · ${FORGE[c.kind]} · ${c.repo}`, checked: c.remote === ctx.remote, onClick: () => setCtxKey(c.remote) }))}
+              disabled={!!busy}
+              items={() =>
+                contexts.map((c) => ({
+                  label: [c.remote, FORGE[c.kind], c.repo, c.account && t("release.as", { login: accountLogin(c.account) })].filter(Boolean).join(" · "),
+                  checked: c.remote === ctx.remote,
+                  onClick: () => setCtxKey(c.remote),
+                }))
+              }
             >
               <Icon name={ctx.kind} size={15} />
               <span className="picker-text">{`${ctx.remote} · ${ctx.repo}`}</span>
             </Picker>
           </div>
         )}
-        {contexts.length === 1 && ctx && (
+        {ctx && (
           <p className="account-hint dialog-as">
             <Icon name={ctx.kind} size={14} /> {t("release.on", { forge: FORGE[ctx.kind], repo: ctx.repo })}
-            {ctx.account && <span className="muted"> · {t("release.as", { login: accountLogin(ctx.account) })}</span>}
+            {ctx.account ? (
+              <span className="muted"> · {t("release.as", { login: accountLogin(ctx.account) })}</span>
+            ) : (
+              <>
+                {" "}
+                <button type="button" className="link" onClick={() => useProfiles.getState().openPage()}>
+                  {t("pr.manageAccounts")}
+                </button>
+              </>
+            )}
           </p>
         )}
 
@@ -163,7 +202,7 @@ function ReleaseDialog({ path, tag }: { path: string; tag: string }) {
             autoFocus
             type="text"
             value={name}
-            disabled={busy}
+            disabled={!!busy}
             onChange={(e) => {
               setName(e.target.value);
               touched.current = true;
@@ -173,32 +212,35 @@ function ReleaseDialog({ path, tag }: { path: string; tag: string }) {
         <label className="input-field">
           <span>{t("release.notesLabel")}</span>
           <textarea
-            className="release-notes mono"
+            className="pf-input release-notes mono"
             rows={12}
             value={notes ?? ""}
-            disabled={busy || notes === null}
-            placeholder={t("release.notesEmpty")}
+            disabled={!!busy || notes === null}
+            aria-busy={notes === null || undefined}
+            placeholder={notes === null ? t("release.loading") : t("release.notesEmpty")}
             onChange={(e) => {
               setNotes(e.target.value);
               touched.current = true;
             }}
           />
         </label>
-        {ctx?.kind === "github" && (
+        {github ? (
           <div className="release-checks">
             <label className="menu-check">
-              <input type="checkbox" checked={draft} disabled={busy} onChange={(e) => setDraft(e.target.checked)} />
+              <input type="checkbox" checked={draft} disabled={!!busy} onChange={(e) => setDraft(e.target.checked)} />
               {t("release.draft")}
             </label>
             <label className="menu-check">
-              <input type="checkbox" checked={prerelease} disabled={busy} onChange={(e) => setPrerelease(e.target.checked)} />
+              <input type="checkbox" checked={prerelease} disabled={!!busy} onChange={(e) => setPrerelease(e.target.checked)} />
               {t("release.prerelease")}
             </label>
           </div>
+        ) : (
+          ctx && <p className="account-hint">{t("release.publicNow", { forge: FORGE[ctx.kind] })}</p>
         )}
         {ctx && (
           <label className="menu-check">
-            <input type="checkbox" checked={pushFirst} disabled={busy} onChange={(e) => setPushFirst(e.target.checked)} />
+            <input type="checkbox" checked={pushFirst} disabled={!!busy} onChange={(e) => setPushFirst(e.target.checked)} />
             {t("release.pushFirst", { tag, remote: ctx.remote })}
           </label>
         )}
@@ -207,17 +249,20 @@ function ReleaseDialog({ path, tag }: { path: string; tag: string }) {
             {errorMessage(t, error)}
           </p>
         )}
+        <p className="visually-hidden" role="status">
+          {busy === "push" ? t("release.pushing", { tag }) : busy === "create" ? t("release.creating") : ""}
+        </p>
         <div className="dialog-actions">
           {why && (
             <span id="release-why" className="dialog-why">
               {why}
             </span>
           )}
-          <button type="button" className="btn" onClick={() => void cancel()} disabled={busy}>
+          <button type="button" className="btn" onClick={() => void cancel()} disabled={!!busy}>
             {t("confirm.cancel")}
           </button>
-          <button type="submit" className="btn primary" disabled={!ready} aria-describedby={why ? "release-why" : undefined} title="Ctrl+Entrée">
-            {busy ? t("release.creating") : t("release.create")}
+          <button type="submit" className="btn primary" disabled={!ready} aria-describedby={why ? "release-why" : undefined} aria-keyshortcuts="Control+Enter" title={t("pr.submitKeys")}>
+            {busy === "push" ? t("release.pushing", { tag }) : busy === "create" ? t("release.creating") : t(asDraft ? "release.saveDraft" : "release.publish")}
           </button>
         </div>
       </form>
