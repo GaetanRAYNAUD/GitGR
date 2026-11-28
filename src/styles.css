@@ -7374,8 +7374,14 @@ body.commit-dragging * {
   white-space: nowrap;
 }
 
+/* Ligne active : fond de sélection et liseré d'accent (le fond seul se voit mal). */
 .quick-item.on {
   background: var(--sel);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.quick-item.on .quick-path {
+  color: var(--muted);
 }
 
 /* Nom court en premier, chemin dans le reste : un alias long se coupe au lieu de déborder. */
@@ -7394,7 +7400,7 @@ body.commit-dragging * {
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--faint);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .quick-tag {
@@ -8065,6 +8071,8 @@ body.commit-dragging * {
 }
 
 .shortcuts-search {
+  margin-left: 0;
+  width: auto;
   max-width: 360px;
 }
 
@@ -8095,6 +8103,11 @@ body.commit-dragging * {
   gap: 3px;
 }
 
+/* Touches seules équivalentes (↑ ↓ Début Fin) : côte à côte, un peu plus d'air entre elles. */
+.shortcuts-keys.singles > span + span {
+  margin-left: 4px;
+}
+
 kbd {
   display: inline-block;
   min-width: 18px;
@@ -8118,12 +8131,46 @@ kbd {
   flex: none;
 }
 
+.palette .quick-item {
+  min-height: 28px;
+  padding-block: 4px;
+}
+
+.palette .quick-item kbd {
+  line-height: 14px;
+}
+
 .palette .quick-item.disabled .quick-name {
   color: var(--faint);
 }
 
+.palette .quick-item.on.disabled .quick-name {
+  color: var(--muted);
+}
+
+.palette .quick-item.disabled .kbd-combo {
+  opacity: 0.55;
+}
+
+/* Raison d'une commande impossible, sur sa ligne active : peut se couper. */
+.palette .quick-item .palette-why {
+  flex: 0 1 auto;
+  margin-left: auto;
+}
+
+/* En-tête de groupe (liste sans recherche). */
+.palette-head {
+  padding: 10px 10px 3px;
+  cursor: default;
+}
+
+.palette-head:first-child {
+  padding-top: 2px;
+}
+
 .palette .quick-name {
   flex: 1;
+  max-width: none;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

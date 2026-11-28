@@ -90,9 +90,11 @@ export function keyLabel(key: string, names: Record<string, string>): string {
 
 const fold = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
-/** Raccourcis dont le libellé ou une touche contient le texte cherché (sans casse ni accents). */
+/** Raccourcis dont le libellé ou une touche contient le texte cherché (sans casse ni accents).
+ *  Côté touches, espaces et virgules valent un « + » (« ctrl maj k » = « ctrl+maj+k »). */
 export function filterShortcuts(list: Shortcut[], query: string, label: (s: Shortcut) => string, combo: (k: string) => string): Shortcut[] {
   const q = fold(query.trim());
   if (!q) return list;
-  return list.filter((s) => fold(label(s)).includes(q) || s.keys.some((k) => fold(combo(k)).includes(q)));
+  const keysQ = q.replace(/\s*[\s,+]\s*/g, "+");
+  return list.filter((s) => fold(label(s)).includes(q) || s.keys.some((k) => fold(combo(k)).includes(keysQ)));
 }
