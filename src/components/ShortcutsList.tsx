@@ -1,9 +1,11 @@
 // Liste des raccourcis clavier (Réglages → Raccourcis clavier, F1) : groupés par zone, avec une
-// recherche sur le libellé ou les touches.
+// recherche sur le libellé ou les touches. Des touches seules qui font la même chose (↑ ↓ Début
+// Fin) sont posées côte à côte ; des combinaisons, séparées par « ou ».
 
 import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { filterShortcuts, keyLabel, keyParts, SHORTCUTS, ZONES, type Shortcut } from "../lib/shortcuts";
+import { Icon } from "./Icon";
 
 export function Keys({ combo }: { combo: string }) {
   const { t } = useTranslation();
@@ -25,28 +27,31 @@ export function ShortcutsList() {
   const names = t("shortcuts.keyNames", { returnObjects: true }) as Record<string, string>;
   const label = (s: Shortcut) => t(`shortcuts.items.${s.id}`);
   const combo = (k: string) => keyParts(k).map((p) => keyLabel(p, names)).join("+");
+  /** Toutes les touches de ce raccourci sont seules (pas de combinaison) : côte à côte. */
+  const singles = (s: Shortcut) => s.keys.length > 1 && s.keys.every((k) => keyParts(k).length === 1);
   const shown = useMemo(() => filterShortcuts(SHORTCUTS, query, label, combo), [query, t]);
 
   return (
     <div className="shortcuts">
-      <input
-        className="pf-input shortcuts-search"
-        type="search"
-        value={query}
-        placeholder={t("shortcuts.search")}
-        aria-label={t("shortcuts.search")}
-        aria-controls={`${id}-list`}
-        onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={(e) => {
-          // Échap vide la recherche avant de fermer la page.
-          if (e.key === "Escape" && query) {
-            e.preventDefault();
-            e.stopPropagation();
-            setQuery("");
-          }
-        }}
-      />
-      <div id={`${id}-list`} role="status" className="visually-hidden">
+      <label className="search shortcuts-search">
+        <Icon name="search" size={14} />
+        <input
+          type="search"
+          value={query}
+          placeholder={t("shortcuts.search")}
+          aria-label={t("shortcuts.search")}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            // Échap vide la recherche avant de fermer la page.
+            if (e.key === "Escape" && query) {
+              e.preventDefault();
+              e.stopPropagation();
+              setQuery("");
+            }
+          }}
+        />
+      </label>
+      <div role="status" className="visually-hidden">
         {query ? t("shortcuts.count", { count: shown.length }) : ""}
       </div>
       {shown.length === 0 && <p className="muted">{t("shortcuts.none")}</p>}
@@ -58,15 +63,20 @@ export function ShortcutsList() {
             <h3 id={`${id}-${zone}`} className="eyebrow">
               {t(`shortcuts.zones.${zone}`)}
             </h3>
-            <table className="shortcuts-table">
+            <table className="shortcuts-table" aria-labelledby={`${id}-${zone}`}>
               <tbody>
                 {rows.map((s) => (
                   <tr key={s.id}>
                     <td>{label(s)}</td>
-                    <td className="shortcuts-keys">
+                    <td className={singles(s) ? "shortcuts-keys singles" : "shortcuts-keys"}>
                       {s.keys.map((k, i) => (
                         <span key={k}>
-                          {i > 0 && <span className="muted"> {t("shortcuts.or")} </span>}
+                          {i > 0 &&
+                            (singles(s) ? (
+                              <span className="visually-hidden"> {t("shortcuts.or")} </span>
+                            ) : (
+                              <span className="muted"> {t("shortcuts.or")} </span>
+                            ))}
                           <Keys combo={k} />
                         </span>
                       ))}
