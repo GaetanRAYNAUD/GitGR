@@ -29,7 +29,9 @@ const CONVENTIONAL = /^(\w+)(?:\(([^)]*)\))?(!)?:\s*(.+)$/;
  *  (changements cassants, nouveautés, corrections, le reste), sinon une simple liste. */
 export function releaseNotes(commits: NoteCommit[], labels: NoteLabels, pulls: NotePull[] = []): string {
   // PR / MR fusionnées en tête : la forge en fait des liens (`#12`, `!12`).
-  const merged = pulls.length ? `### ${(pulls.some((p) => p.mark === "!") ? labels.mergeRequests : labels.pullRequests) ?? ""}\n\n${pulls.map((p) => `- ${p.title} (${p.mark}${p.number})`).join("\n")}\n` : "";
+  // Titre selon la marque la plus fréquente (dépôt miroir : d'anciennes MR GitLab parmi des PR).
+  const gitlab = pulls.filter((p) => p.mark === "!").length * 2 > pulls.length;
+  const merged = pulls.length ? `### ${(gitlab ? labels.mergeRequests : labels.pullRequests) ?? ""}\n\n${pulls.map((p) => `- ${p.title} (${p.mark}${p.number})`).join("\n")}\n` : "";
   const rest = commitNotes(commits, labels);
   return [merged, rest].filter(Boolean).join("\n");
 }
