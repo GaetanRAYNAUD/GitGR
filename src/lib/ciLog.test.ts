@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ansiSegments, findInLog, formatDuration, githubSections, gitlabSections, plainText } from "./ciLog";
+import { ansiSegments, findInLog, formatDuration, githubSections, gitlabSections, isErrorLine, plainText, sectionFailed } from "./ciLog";
 import type { CiStep } from "./types";
 
 describe("ansiSegments", () => {
@@ -57,15 +57,31 @@ describe("gitlabSections", () => {
       "section_end:130:step_script\r\x1b[0K",
       "Job failed",
     ].join("\n");
-    const out = gitlabSections(text, "Journal");
+    const out = gitlabSections(text, "Journal", "Début du job", "Fin du job");
     expect(out.map((s) => [s.name, s.duration])).toEqual([
-      ["Journal", undefined],
+      ["Début du job", undefined],
       ["Preparing environment", 12],
       ["Executing step_script", 18],
-      ["Journal", undefined],
+      ["Fin du job", undefined],
     ]);
+    // Sans aucune section : une seule, nommée `whole`.
+    expect(gitlabSections("a\nb", "Journal", "Début du job", "Fin du job").map((s) => s.name)).toEqual(["Journal"]);
     expect(out[2].lines.map((l) => plainText(l.text))).toEqual(["$ npm test", "progression 100%"]);
     expect(out[3].lines.map((l) => l.text)).toEqual(["Job failed"]);
+  });
+});
+
+describe("lignes et étapes en échec", () => {
+  it("##[error], rouge ANSI ou ERROR:, pas un groupe", () => {
+    expect(isErrorLine({ n: 1, text: "x", kind: "error" })).toBe(true);
+    expect(isErrorLine({ n: 1, text: "\x1b[31;1mJob failed\x1b[0m" })).toBe(true);
+    expect(isErrorLine({ n: 1, text: "ERROR: Job failed: exit code 1" })).toBe(true);
+    expect(isErrorLine({ n: 1, text: "ERRORS", kind: "group" })).toBe(false);
+    expect(isErrorLine({ n: 1, text: "tout va bien" })).toBe(false);
+  });
+  it("état de l'étape d'abord, sinon ses lignes", () => {
+    expect(sectionFailed({ name: "a", state: "success", lines: [{ n: 1, text: "ERROR: x" }] })).toBe(false);
+    expect(sectionFailed({ name: "a", lines: [{ n: 1, text: "ERROR: x" }] })).toBe(true);
   });
 });
 

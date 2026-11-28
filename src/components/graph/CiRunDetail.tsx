@@ -5,21 +5,21 @@
 // GitHub ne donne le journal d'un job qu'une fois le job fini.
 //
 // Clavier : ↑ / ↓ dans les jobs, Entrée va au journal ; Ctrl+F cherche dans le journal, Entrée
-// / F3 au suivant, Maj+Entrée / Maj+F3 au précédent. Échap remonte (cf. CiView).
+// / F3 au suivant, Maj+Entrée / Maj+F3 au précédent. Échap remonte (cf. CiView). Un changement
+// d'état du job choisi est annoncé (lecteur d'écran).
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { api, errorCode } from "../../lib/api";
-import { ansiSegments, findInLog, formatDuration, githubSections, gitlabSections, type LogSection, plainText } from "../../lib/ciLog";
+import { ansiSegments, findInLog, formatDuration, githubSections, gitlabSections, isErrorLine, type LogSection, plainText, sectionFailed } from "../../lib/ciLog";
 import type { CiJob, CiRun } from "../../lib/types";
 import { useApp } from "../../store/app";
-import { useDialogs } from "../../store/dialogs";
 import type { PullContext } from "../../store/pullList";
 import { type MenuItem, openContextMenu, useContextMenu } from "../ContextMenu";
 import { Icon } from "../Icon";
 import { CI_ICONS } from "./CiView";
-import { listKeys, RetryNotice } from "./viewKit";
+import { confirmAction, listKeys, RetryNotice } from "./viewKit";
 
 /** Relecture d'une exécution en cours. */
 const POLL_MS = 10_000;
@@ -35,10 +35,23 @@ function pickJob(jobs: CiJob[]): number | null {
   return (jobs.find((j) => j.state === "failure") ?? jobs.find((j) => isActiveState(j.state)) ?? jobs[0])?.id ?? null;
 }
 
-/** Étapes dépliées d'office : celles en échec, sinon la dernière (en cours ou finale). */
+/** Étapes dépliées d'office : celles en échec (GitLab : qui contiennent une erreur), sinon la
+ *  dernière (en cours ou finale). */
 function openByDefault(sections: LogSection[]): Set<number> {
-  const failed = sections.flatMap((s, i) => (s.state === "failure" ? [i] : []));
+  const failed = sections.flatMap((s, i) => (sectionFailed(s) ? [i] : []));
   return new Set(failed.length ? failed : sections.length ? [sections.length - 1] : []);
+}
+
+/** Journal copié en texte brut : sans couleurs, heures GitHub ni marqueurs de section GitLab. */
+export function plainLog(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .map((l) =>
+      plainText(l)
+        .replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z /, "")
+        .replace(/section_(start|end):\d+:[^\r\n]*?\r/g, ""),
+    )
+    .join("\n");
 }
 
 export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContext; run: CiRun; focusLog: number; onChanged: () => void }) {
@@ -58,6 +71,10 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
   const jobsRef = useRef<HTMLUListElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  /** Annonce d'un changement d'état du job choisi (région live). */
+  const [said, setSaid] = useState("");
+  const seen = useRef<{ id: number; state: string } | null>(null);
+  const jobState = (s: string) => t(`ci.jobState.${s}`, { defaultValue: s });
 
   // Jobs : à l'ouverture, puis à chaque relecture.
   useEffect(() => {
@@ -79,6 +96,13 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
 
   const job = jobs?.find((j) => j.id === jobId) ?? null;
   const jobActive = !!job && isActiveState(job.state);
+  useEffect(() => {
+    if (!job) return;
+    const prev = seen.current;
+    seen.current = { id: job.id, state: job.state };
+    if (prev && prev.id === job.id && prev.state !== job.state) setSaid(t("ci.job.stateChanged", { name: job.name, state: jobState(job.state) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [job?.id, job?.state]);
   const active = isActiveState(run.state) || !!jobs?.some((j) => isActiveState(j.state));
 
   // Relecture toutes les 10 s tant que ça tourne et que la fenêtre est visible.
@@ -117,7 +141,7 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
 
   const sections = useMemo(() => {
     if (!job || !log || log.job !== job.id || !("text" in log)) return null;
-    return ctx.kind === "github" ? githubSections(log.text, job.steps, t("ci.log.whole")) : gitlabSections(log.text, t("ci.log.whole"));
+    return ctx.kind === "github" ? githubSections(log.text, job.steps, t("ci.log.whole")) : gitlabSections(log.text, t("ci.log.whole"), t("ci.log.start"), t("ci.log.end"));
   }, [job, log, ctx.kind, t]);
 
   // Étapes dépliées : choisies d'office à l'arrivée du journal d'un job, puis celles de l'utilisateur.
@@ -149,6 +173,7 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
   }, [focusLog, job]);
 
   const hits = useMemo(() => (sections ? findInLog(sections, query) : []), [sections, query]);
+  const hitSet = useMemo(() => new Set(hits.map(([a, b]) => `${a}:${b}`)), [hits]);
   const current = hits.length ? hits[Math.min(hit, hits.length - 1)] : null;
   const goHit = (dir: 1 | -1) => {
     if (!hits.length) return;
@@ -171,13 +196,17 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
       useApp.setState({ error: errorCode(e) });
     }
   };
-  const retryJob = (j: CiJob) => void act(() => api.ciRetryJob(ctx.kind, ctx.url, ctx.account, ctx.repo, j.id), t("ci.job.retried", { name: j.name }));
+  const retryJob = (j: CiJob) => {
+    if (isActiveState(j.state)) return;
+    void act(async () => {
+      await api.ciRetryJob(ctx.kind, ctx.url, ctx.account, ctx.repo, j.id);
+      // En attente d'office, sans attendre la relecture.
+      setJobs((list) => list && list.map((x) => (x.id === j.id ? { ...x, state: "pending", started: 0, finished: 0 } : x)));
+    }, t("ci.job.retried", { name: j.name }));
+  };
   const copyLog = () => {
     if (!log || !("text" in log)) return;
-    const text = log.text
-      .split(/\r?\n/)
-      .map((l) => plainText(l).replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z /, ""))
-      .join("\n");
+    const text = plainLog(log.text);
     void navigator.clipboard?.writeText(text).then(() => useApp.getState().notify(t("ci.log.copied")), () => useApp.getState().notify(t("ci.log.copyFailed")));
   };
   const jobMenu = (j: CiJob): MenuItem[] => [
@@ -247,7 +276,7 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
               id={`ci-job-${i}`}
               role="option"
               aria-selected={j.id === jobId}
-              aria-label={`${j.name}, ${t(`ci.state.${j.state}`)}`}
+              aria-label={[j.stage, j.name, jobState(j.state), d].filter(Boolean).join(", ")}
               className={j.id === jobId ? "ci-job on active" : "ci-job"}
               onClick={() => {
                 setJobId(j.id);
@@ -255,7 +284,7 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
               }}
               onContextMenu={(e) => openContextMenu(e, jobMenu(j))}
             >
-              <span className={`ci-dot ci-${j.state}`} title={t(`ci.state.${j.state}`)}>
+              <span className={`ci-dot ci-${j.state}`} title={jobState(j.state)}>
                 <Icon name={CI_ICONS[j.state] ?? "commit"} size={12} />
               </span>
               <span className="ci-job-name">
@@ -272,17 +301,20 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
           <div className="ci-job-head">
             <span className={`pull-state ci-state ci-${job.state}`}>
               <Icon name={CI_ICONS[job.state] ?? "commit"} size={12} />
-              {t(`ci.state.${job.state}`)}
+              {jobState(job.state)}
             </span>
-            <span className="ci-job-title">{job.name}</span>
+            <span className="ci-job-title" title={job.name}>
+              {job.name}
+            </span>
             {duration(job.started, job.finished, now) && <span className="muted ci-job-time">{duration(job.started, job.finished, now)}</span>}
             <label className="search ci-log-search">
               <Icon name="search" size={13} />
               <input
                 ref={searchRef}
                 value={query}
-                placeholder={t("ci.log.search")}
+                placeholder={t("ci.log.searchHint")}
                 aria-label={t("ci.log.search")}
+                aria-keyshortcuts="Control+F"
                 disabled={!sections}
                 spellCheck={false}
                 onChange={(e) => {
@@ -291,13 +323,23 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
                 }}
                 onKeyDown={searchKey}
               />
-              {query.trim() && (
-                <span className="muted ci-log-count" role="status">
-                  {hits.length ? t("ci.log.hits", { at: Math.min(hit, hits.length - 1) + 1, count: hits.length }) : t("ci.log.noHit")}
-                </span>
-              )}
             </label>
-            <button className="mini" disabled={jobActive} title={jobActive ? t("ci.job.retryRunning") : undefined} onClick={() => retryJob(job)}>
+            {/* Toujours là (vide sans recherche) : la première annonce n'est pas perdue. */}
+            <span className="muted ci-log-count" role="status">
+              {query.trim() ? (hits.length ? t("ci.log.hits", { at: Math.min(hit, hits.length - 1) + 1, count: hits.length }) : t("ci.log.noHit")) : ""}
+            </span>
+            {log && "truncated" in log && log.truncated && (
+              <span className="ci-trunc" title={t(log.cut ? "ci.log.cut" : "ci.log.truncated")} aria-label={t(log.cut ? "ci.log.cut" : "ci.log.truncated")} role="img">
+                <Icon name="alert" size={13} />
+              </span>
+            )}
+            <button
+              className="mini"
+              aria-disabled={jobActive || undefined}
+              aria-description={jobActive ? t("ci.job.retryRunning") : undefined}
+              title={jobActive ? t("ci.job.retryRunning") : undefined}
+              onClick={() => retryJob(job)}
+            >
               <Icon name="fetch" size={13} />
               {t("ci.job.retry")}
             </button>
@@ -348,12 +390,19 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
                     <div key={si} className="ci-step">
                       <button className="ci-step-head" aria-expanded={isOpen} onClick={() => toggle(si)}>
                         <Icon name="chevron" size={12} className={isOpen ? "chev" : "chev closed"} />
-                        {s.state && (
-                          <span className={`ci-dot ci-${s.state}`} title={t(`ci.state.${s.state}`, { defaultValue: s.state })}>
+                        {s.state ? (
+                          <span className={`ci-dot ci-${s.state}`} title={jobState(s.state)}>
                             <Icon name={CI_ICONS[s.state] ?? "commit"} size={11} />
                           </span>
+                        ) : (
+                          sectionFailed(s) && (
+                            <span className="ci-dot ci-failure" title={t("ci.log.hasError")}>
+                              <Icon name="alert" size={11} />
+                            </span>
+                          )
                         )}
                         <span className="ci-step-name">{s.name}</span>
+                        <span className="visually-hidden">{s.state ? `, ${jobState(s.state)}` : sectionFailed(s) ? `, ${t("ci.log.hasError")}` : ""}</span>
                         {s.duration !== undefined && <span className="muted ci-job-time">{formatDuration(s.duration)}</span>}
                       </button>
                       {isOpen && (
@@ -367,18 +416,26 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
                           )}
                           {lines.map((l, k) => {
                             const li = k + hidden;
-                            const isHit = !!query.trim() && hits.some(([a, b]) => a === si && b === li);
+                            const isHit = hitSet.has(`${si}:${li}`);
+                            const isError = l.kind === "error" || (!l.kind && isErrorLine(l));
                             const isCurrent = !!current && current[0] === si && current[1] === li;
                             return (
                               <li
                                 key={l.n}
                                 id={`ci-line-${si}-${li}`}
                                 className={["ci-line", l.kind && `ci-line-${l.kind}`, isHit && "hit", isCurrent && "current"].filter(Boolean).join(" ")}
+                                aria-current={isCurrent || undefined}
                               >
                                 <span className="ci-ln" aria-hidden="true">
                                   {l.n}
                                 </span>
                                 <span className="ci-text">
+                                  {(isError || l.kind === "warning") && (
+                                    <span className={isError ? "ci-mark error" : "ci-mark warning"}>
+                                      <Icon name="alert" size={10} />
+                                      <span className="visually-hidden">{t(isError ? "ci.log.error" : "ci.log.warning")}</span>
+                                    </span>
+                                  )}
                                   {ansiSegments(l.text).map((seg, j) => (
                                     <span key={j} className={[seg.fg !== undefined && `ansi-${seg.fg}`, seg.bold && "ansi-bold"].filter(Boolean).join(" ") || undefined}>
                                       {seg.text}
@@ -399,18 +456,19 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
           </div>
         </section>
       )}
+      <div role="status" className="visually-hidden">
+        {said}
+      </div>
     </div>
   );
 }
 
-/** Confirmation puis annulation d'une exécution en cours. */
-export async function cancelRun(ctx: PullContext, run: CiRun, name: string, t: TFunction, done: () => void) {
-  const ok = await useDialogs.getState().choose({
-    title: t("ci.cancelTitle", { name }),
-    body: t("ci.cancelBody"),
-    choices: [{ id: "cancel", label: t("ci.cancelConfirm"), danger: true }],
-  });
-  if (ok !== "cancel") return;
+/** Confirmation puis annulation d'une exécution en cours. Le focus revient où il était, ou à
+ *  `back` (lancée d'un menu, refermé depuis). */
+export async function cancelRun(ctx: PullContext, run: CiRun, name: string, t: TFunction, done: () => void, back?: () => void) {
+  const ok = await confirmAction(t("ci.cancelTitle", { name }), t("ci.cancelBody"), t("ci.cancelConfirm"), true);
+  if (document.activeElement === document.body) back?.();
+  if (!ok) return;
   try {
     await api.ciCancel(ctx.kind, ctx.url, ctx.account, ctx.repo, run.id);
     useApp.getState().notify(t("ci.canceled", { name }));

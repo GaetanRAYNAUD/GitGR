@@ -1,9 +1,11 @@
 // Exécutions de CI du dépôt (GitHub Actions, pipelines GitLab), ouvertes à la place du graphe :
-// toutes, pas seulement celles des PR / MR. Filtres : branche, état. Relues toutes les 20 s
-// tant qu'une exécution tourne.
+// toutes, pas seulement celles des PR / MR. Filtres : branche, workflow (GitHub) ou pipeline
+// (GitLab), état. Relues toutes les 20 s tant qu'une exécution tourne et que la fenêtre est
+// visible.
 //
-// Clavier : une seule tabulation pour la liste (↑ / ↓, Début / Fin), Entrée = ouvrir sur la
-// forge, Maj+Entrée = le commit dans le graphe, Maj+F10 / touche Menu = actions.
+// Clavier : une seule tabulation pour la liste (↑ / ↓, Début / Fin) ; Entrée = jobs et journal
+// sous la liste (le détail suit ensuite la ligne choisie), Maj+Entrée = le commit dans le
+// graphe, Maj+F10 / touche Menu = actions. Une tabulation pour le filtre d'état (flèches).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -11,7 +13,9 @@ import { api, errorCode } from "../../lib/api";
 import type { CiRun } from "../../lib/types";
 import { useApp } from "../../store/app";
 import { useGraph } from "../../store/graph";
-import { type PullContext, usePullContexts } from "../../store/pullList";
+import { accountLogin, type PullContext, usePullContexts } from "../../store/pullList";
+import { useProfiles } from "../../store/profiles";
+import { onRadioGroupKeyDown, radioTabIndex } from "../../lib/radioKeys";
 import { useCiView } from "../../store/range";
 import { type MenuItem, openContextMenu, useContextMenu } from "../ContextMenu";
 import { Icon, type IconName } from "../Icon";
@@ -64,6 +68,7 @@ export function CiView({ path, branch: initialBranch }: { path: string; branch: 
   const [runs, setRuns] = useState<{ key: string; list: CiRun[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  const [loading, setLoading] = useState(false);
   const [row, setRow] = useState(0);
   const { when, full } = useCommitWhen();
   const key = `${ctx?.remote}|${branch}`;
@@ -71,14 +76,18 @@ export function CiView({ path, branch: initialBranch }: { path: string; branch: 
   useEffect(() => {
     if (!ctx?.account) return;
     let live = true;
-    api.ciRuns(ctx.kind, ctx.url, ctx.account, ctx.repo, branch).then(
-      (list) => {
-        if (!live) return;
-        setRuns({ key, list });
-        setError(null);
-      },
-      (e) => live && setError(errorCode(e)),
-    );
+    setLoading(true);
+    api
+      .ciRuns(ctx.kind, ctx.url, ctx.account, ctx.repo, branch)
+      .then(
+        (list) => {
+          if (!live) return;
+          setRuns({ key, list });
+          setError(null);
+        },
+        (e) => live && setError(errorCode(e)),
+      )
+      .finally(() => live && setLoading(false));
     return () => {
       live = false;
     };
@@ -89,7 +98,9 @@ export function CiView({ path, branch: initialBranch }: { path: string; branch: 
   const active = runs?.list.some((r) => r.state === "running" || r.state === "pending");
   useEffect(() => {
     if (!active) return;
-    const id = setInterval(() => setReload((n) => n + 1), REFRESH_MS);
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible") setReload((n) => n + 1);
+    }, REFRESH_MS);
     return () => clearInterval(id);
   }, [active]);
 
@@ -111,6 +122,11 @@ export function CiView({ path, branch: initialBranch }: { path: string; branch: 
   }, [list.length]);
 
   const name = (r: CiRun) => r.name || t("ci.pipeline", { id: r.id });
+  /** Nom qui distingue deux exécutions du même workflow (menu, confirmation). */
+  const longName = (r: CiRun) => (r.name ? t("ci.runName", { name: r.name, id: r.id }) : name(r));
+  const runState = (s: string) => t(`ci.state.${s}`, { defaultValue: s });
+  const gitlab = ctx?.kind === "gitlab";
+  const me = accountLogin(ctx?.account ?? null);
   const open = (r: CiRun) => r.url && void api.openUrl(r.url);
   const reveal = (r: CiRun) => void useGraph.getState().reveal(path, r.sha).then((ok) => (ok ? close(path) : useApp.getState().notify(t("ci.notInGraph"))));
   const retry = async (r: CiRun) => {
@@ -128,7 +144,7 @@ export function CiView({ path, branch: initialBranch }: { path: string; branch: 
     if (keyboard) setFocusLog((n) => n + 1);
   };
   const items = (r: CiRun): MenuItem[] => [
-    { header: name(r) },
+    { header: longName(r) },
     { label: t("ci.jobs"), onClick: () => showJobs(r) },
     { label: t("ci.open"), disabled: !r.url, onClick: () => open(r) },
     { label: t("ci.showCommit"), onClick: () => reveal(r) },
@@ -142,13 +158,19 @@ export function CiView({ path, branch: initialBranch }: { path: string; branch: 
       label: t("ci.cancel"),
       disabled: !isActiveState(r.state),
       title: isActiveState(r.state) ? undefined : t("ci.cancelWhy"),
-      onClick: () => ctx && void cancelRun(ctx, r, name(r), t, () => setReload((n) => n + 1)),
+      onClick: () => ctx && void cancelRun(ctx, r, longName(r), t, () => setReload((n) => n + 1), () => listRef.current?.focus()),
     },
   ];
   const onKeyDown = listKeys(list.length, at, {
     go: (i) => {
       setRow(i);
       scrollRow(`ci-${i}`);
+      // Détail ouvert : il suit la ligne choisie (le focus reste dans la liste).
+      if (opened !== null) {
+        setOpened(list[i].id);
+        // Sans reprendre le focus dans le journal (seulement à l'ouverture par Entrée).
+        setFocusLog(0);
+      }
     },
     enter: (shift) => (shift ? reveal(list[at]) : showJobs(list[at], true)),
     menu: () => {
@@ -163,6 +185,11 @@ export function CiView({ path, branch: initialBranch }: { path: string; branch: 
       <header className="diff-head">
         <BackButton onClick={back} />
         <span className="pull-view-title">{t("ci.title")}</span>
+        {me && (
+          <span className="muted ci-as" title={t("ci.asHint")}>
+            {t("prv.as", { login: me })}
+          </span>
+        )}
         {contexts.length > 1 && ctx && (
           <Picker label={t("ci.forge")} items={() => contexts.map((c) => ({ label: `${c.remote} · ${c.repo}`, checked: c.remote === ctx.remote, onClick: () => setRemote(c.remote) }))}>
             <Icon name={ctx.kind} size={14} />
@@ -182,35 +209,40 @@ export function CiView({ path, branch: initialBranch }: { path: string; branch: 
         </Picker>
         {(workflows.length > 1 || workflow !== null) && (
           <Picker
-            label={t("ci.workflow")}
+            label={t(gitlab ? "ci.pipelineFilter" : "ci.workflow")}
             items={() => [
-              { label: t("ci.allWorkflows"), checked: workflow === null, onClick: () => setWorkflow(null) },
+              { label: t(gitlab ? "ci.allPipelines" : "ci.allWorkflows"), checked: workflow === null, onClick: () => setWorkflow(null) },
               "sep",
               ...[...new Set([...workflows, ...(workflow ? [workflow] : [])])].map((w) => ({ label: w, checked: w === workflow, onClick: () => setWorkflow(w) })),
             ]}
           >
             <Icon name="list" size={14} />
-            <span className="picker-text">{workflow ?? t("ci.allWorkflows")}</span>
+            <span className="picker-text">{workflow ?? t(gitlab ? "ci.allPipelines" : "ci.allWorkflows")}</span>
           </Picker>
         )}
-        <div className="view-toggle ci-filter" role="group" aria-label={t("ci.stateFilter")}>
+        <div className="view-toggle ci-filter" role="radiogroup" aria-label={t("ci.stateFilter")} onKeyDown={onRadioGroupKeyDown}>
           {(["all", "failure", "running"] as const).map((f) => (
-            <button key={f} className={filter === f ? "on" : undefined} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+            <button key={f} className={filter === f ? "on" : undefined} role="radio" aria-checked={filter === f} tabIndex={radioTabIndex(filter === f, false, true)} onClick={() => setFilter(f)}>
               {t(`ci.filter.${f}`)}
             </button>
           ))}
         </div>
-        <button className="icon-btn" aria-label={t("ci.refresh")} title={t("ci.refresh")} onClick={() => setReload((n) => n + 1)}>
+        <button className={loading ? "icon-btn running" : "icon-btn"} aria-label={t("ci.refresh")} title={t("ci.refresh")} onClick={() => setReload((n) => n + 1)}>
           <Icon name="fetch" size={14} />
         </button>
       </header>
-      <p className="muted reflog-hint" title={t("ci.keys")}>
-        {t("ci.keys")}
+      <p className="muted reflog-hint" title={t(openedRun ? "ci.keysDetail" : "ci.keys")}>
+        {t(openedRun ? "ci.keysDetail" : "ci.keys")}
       </p>
       {!ctx ? (
         <p className="muted pull-pad">{t("ci.noForge")}</p>
       ) : !ctx.account ? (
-        <p className="muted pull-pad">{t("ci.noAccount", { remote: ctx.remote })}</p>
+        <p className="muted pull-pad">
+          {t("ci.noAccount", { remote: ctx.remote })}{" "}
+          <button className="link" onClick={() => useProfiles.getState().openPage()}>
+            {t("pr.manageAccounts")}
+          </button>
+        </p>
       ) : (
         <>
           {error && <RetryNotice error={error} onRetry={() => setReload((n) => n + 1)} />}
@@ -228,9 +260,10 @@ export function CiView({ path, branch: initialBranch }: { path: string; branch: 
                     id={`ci-${i}`}
                     role="option"
                     aria-selected={i === at}
-                    aria-label={`${name(r)}, ${t(`ci.state.${r.state}`)}`}
-                    aria-description={[r.title, r.branch, r.sha.slice(0, 7), when(r.created)].filter(Boolean).join(", ")}
-                    className={["reflog-row ci-row", i === at && "on active"].filter(Boolean).join(" ")}
+                    aria-label={`${name(r)}, ${runState(r.state)}`}
+                    aria-description={[r.title, r.branch, r.sha.slice(0, 7), r.event && t(`ci.events.${r.event}`, { defaultValue: r.event }), when(r.created)].filter(Boolean).join(", ")}
+                    aria-current={r.id === opened || undefined}
+                    className={["reflog-row ci-row", i === at && "on active", r.id === opened && "opened"].filter(Boolean).join(" ")}
                     onClick={() => setRow(i)}
                     onDoubleClick={() => showJobs(r)}
                     onContextMenu={(ev) => {
@@ -240,13 +273,19 @@ export function CiView({ path, branch: initialBranch }: { path: string; branch: 
                   >
                     <span className={`pull-state ci-state ci-${r.state}`}>
                       <Icon name={CI_ICONS[r.state] ?? "commit"} size={12} />
-                      {t(`ci.state.${r.state}`)}
+                      {runState(r.state)}
                     </span>
-                    <span className="ci-name">{name(r)}</span>
-                    <span className="reflog-message" title={r.title ?? ""}>
-                      {r.title}
+                    <span className="ci-name" title={name(r)}>
+                      {name(r)}
                     </span>
-                    {r.branch && <span className="mono muted ci-branch">{r.branch}</span>}
+                    <span className={r.title ? "reflog-message" : "reflog-message faint"} title={r.title ?? ""}>
+                      {r.title || "—"}
+                    </span>
+                    {r.branch && (
+                      <span className="mono muted ci-branch" title={r.branch}>
+                        {r.branch}
+                      </span>
+                    )}
                     <span className="mono muted reflog-sha">{r.sha.slice(0, 7)}</span>
                     {r.event && <span className="muted ci-event">{t(`ci.events.${r.event}`, { defaultValue: r.event })}</span>}
                     <span className="muted reflog-time" title={full(r.created)}>
