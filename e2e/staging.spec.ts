@@ -436,7 +436,7 @@ test("conflit binaire puis fichier supprimé d'un côté : réglés en gardant u
   await panel.getByRole("listbox", { name: "Conflits" }).getByRole("option").filter({ hasText: "logo.png" }).click();
 
   const view = page.getByRole("region", { name: "Résolution du conflit de logo.png" });
-  await expect(view).toContainText("Fichier binaire en conflit : gardez l’une des deux versions.");
+  await expect(view).toContainText("Fichier binaire en conflit : gardez une des deux versions, ou supprimez le fichier.");
   await expect(view.getByRole("img", { name: "Notre branche" })).toBeVisible();
   await expect(view.locator(".bin-label").first()).toHaveText("Notre branche");
   await view.getByRole("button", { name: "Garder : Branche fusionnée" }).click();

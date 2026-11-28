@@ -326,6 +326,7 @@
     "wipMark": "//"
   },
   "authorFilter": {
+    "you": "vous",
     "label": "Auteurs",
     "placeholder": "Nom ou e-mail",
     "loading": "Lecture des auteurs…",
@@ -983,6 +984,7 @@
     "deletedRemote": "Tag {{tag}} retiré de {{remote}} (s’il y était)."
   },
   "conflict": {
+    "saving": "Enregistrement du choix…",
     "legend": {
       "label": "Couleurs des modifications",
       "one": "Un seul côté",
@@ -1003,7 +1005,7 @@
       "failed": "Copie impossible : presse-papiers indisponible."
     },
     "whole": {
-      "binary": "Fichier binaire en conflit : gardez l’une des deux versions.",
+      "binary": "Fichier binaire en conflit : gardez une des deux versions, ou supprimez le fichier.",
       "deletedOurs": "Supprimé de « {{ours}} », modifié dans « {{theirs}} » : gardez la version modifiée ou confirmez la suppression.",
       "deletedTheirs": "Modifié dans « {{ours}} », supprimé de « {{theirs}} » : gardez la version modifiée ou confirmez la suppression.",
       "keep": "Garder : {{side}}",
@@ -1246,8 +1248,8 @@
   },
   "binary": {
     "curtain": "Rideau",
-    "curtainLabel": "Rideau entre l’image avant (à gauche) et après (à droite)",
-    "curtainValue": "{{value}} % de la nouvelle image visible",
+    "curtainLabel": "Rideau entre {{a}} (à gauche) et {{b}} (à droite)",
+    "curtainValue": "{{value}} % de « {{b}} » visible",
     "bytes": "o",
     "kb": "Ko",
     "mb": "Mo",
@@ -1258,14 +1260,14 @@
     "afterAlt": "Image après la modification",
     "added": "Fichier ajouté",
     "deleted": "Fichier supprimé",
-    "tooBig": "Image trop lourde pour l’aperçu.",
+    "tooBig": "Image trop lourde pour l’aperçu (plus de {{max}}).",
     "unreadable": "Image illisible : pas d’aperçu.",
     "noPreview": "Fichier binaire : pas d’aperçu.",
     "mode": "Comparaison des images",
     "side": "Côte à côte",
-    "fadeLabel": "Fondu entre l’image avant et après",
+    "fadeLabel": "Fondu entre {{a}} et {{b}}",
     "fade": "Fondu",
-    "fadeValue": "{{value}} % de la nouvelle image"
+    "fadeValue": "{{value}} % de « {{b}} »"
   },
   "diff": {
     "big_one": "Diff très long ({{count}} ligne) : pas affiché d’office.",

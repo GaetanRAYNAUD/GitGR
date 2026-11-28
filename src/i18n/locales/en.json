@@ -326,6 +326,7 @@
     "wipMark": "//"
   },
   "authorFilter": {
+    "you": "you",
     "label": "Authors",
     "placeholder": "Name or email",
     "loading": "Reading authors…",
@@ -983,6 +984,7 @@
     "deletedRemote": "Tag {{tag}} removed from {{remote}} (if it was there)."
   },
   "conflict": {
+    "saving": "Saving the choice…",
     "legend": {
       "label": "Change colors",
       "one": "One side",
@@ -1003,7 +1005,7 @@
       "failed": "Couldn't copy: clipboard unavailable."
     },
     "whole": {
-      "binary": "Binary file in conflict: keep one of the two versions.",
+      "binary": "Binary file in conflict: keep one of the two versions, or delete the file.",
       "deletedOurs": "Deleted in “{{ours}}”, changed in “{{theirs}}”: keep the changed version or confirm the deletion.",
       "deletedTheirs": "Changed in “{{ours}}”, deleted in “{{theirs}}”: keep the changed version or confirm the deletion.",
       "keep": "Keep: {{side}}",
@@ -1246,8 +1248,8 @@
   },
   "binary": {
     "curtain": "Curtain",
-    "curtainLabel": "Curtain between the image before (left) and after (right)",
-    "curtainValue": "{{value}}% of the new image visible",
+    "curtainLabel": "Curtain between {{a}} (left) and {{b}} (right)",
+    "curtainValue": "{{value}}% of “{{b}}” visible",
     "bytes": "B",
     "kb": "KB",
     "mb": "MB",
@@ -1258,14 +1260,14 @@
     "afterAlt": "Image after the change",
     "added": "File added",
     "deleted": "File deleted",
-    "tooBig": "Image too large to preview.",
+    "tooBig": "Image too large to preview (over {{max}}).",
     "unreadable": "Unreadable image: no preview.",
     "noPreview": "Binary file: no preview.",
     "mode": "Image comparison",
     "side": "Side by side",
-    "fadeLabel": "Fade between the image before and after",
+    "fadeLabel": "Fade between {{a}} and {{b}}",
     "fade": "Fade",
-    "fadeValue": "{{value}}% of the new image"
+    "fadeValue": "{{value}}% of “{{b}}”"
   },
   "diff": {
     "big_one": "Very long diff ({{count}} line): not shown right away.",
