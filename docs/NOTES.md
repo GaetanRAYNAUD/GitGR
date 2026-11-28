@@ -391,7 +391,7 @@ Nouveaux écrans, pas encore passés (faits pendant la nuit du 28/11, revus par 
 - [ ] **Rebase interactif** (`RebaseView`).
 - [ ] **Exécutions de CI** (`CiView`, avec le menu « Workflow »).
 - [ ] **Issues** (`IssuesSection`, `IssueView`).
-- [ ] **Palette de commandes** (`CommandPalette`, Ctrl+P) et **liste des raccourcis** (`ShortcutsList`, F1).
+- [x] **Palette de commandes** (`CommandPalette`, Ctrl+P) et **liste des raccourcis** (`ShortcutsList`, F1) : passées le 28/11 (26/40) — libellés en pleine largeur, en-têtes de groupe sans recherche (« Récentes », Dépôt, Commit…), groupe à droite seulement pendant une recherche, raison d'une commande grisée sur sa ligne active (plus de toast sous le voile ; Entrée la redit), aucun résultat : « Chercher « … » dans le graphe », nombre de résultats annoncé, liseré d'accent sur la ligne active (aussi le sélecteur rapide), contraste du groupe sur la ligne active, lignes de 28 px, raisons par contexte (commit, fichier, stash) ; F1 : focus dans la recherche, « ctrl maj k » trouvé, touches seules côte à côte, loupe, tableaux nommés. Reste (fonctionnalités) : commandes absentes (Revenir au graphe, Branches récentes, Fermer l'onglet, Commiter, Thème, profil du dépôt), marque des actions destructives (Revert, Reset), pertinence de la recherche floue (« co » devrait donner les checkout d'abord), couleur de voie des branches. **À décider** : F1 en panneau flottant au-dessus du dépôt plutôt qu'une page des Réglages.
 - [ ] **Créer une release** (`ReleaseDialog`).
 - [ ] **Worktrees** (`WorktreesSection`, marque dossier sur l'étiquette du graphe) et **bandeau de bisect** (`BisectBanner`, fenêtre « Bisect automatique » et sortie `.dialog-output`).
 - [ ] **Stash sélectionné** (`StashPanel`, panneau de droite).
