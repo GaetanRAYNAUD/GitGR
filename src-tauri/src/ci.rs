@@ -116,10 +116,8 @@ pub fn runs(kind: Kind, api: &str, token: &str, repo: &str, branch: Option<&str>
     if let Some(b) = branch {
         check_ref(b)?;
     }
-    if let Some(s) = sha {
-        if s.len() < 7 || !s.chars().all(|c| c.is_ascii_hexdigit()) {
-            return Err("invalid_ref".into());
-        }
+    if sha.is_some_and(|s| s.len() < 7 || !s.chars().all(|c| c.is_ascii_hexdigit())) {
+        return Err("invalid_ref".into());
     }
     let by_sha = |key: &str| sha.map(|s| format!("&{key}={s}")).unwrap_or_default();
     let path = match kind {
