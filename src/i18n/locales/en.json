@@ -639,6 +639,9 @@
     }
   },
   "ci": {
+    "commitTitle": "CI",
+    "commitLabel": "CI runs of this commit",
+    "commitRunHint": "{{name}}: {{state}} — open in the browser",
     "workflow": "Workflow",
     "allWorkflows": "All workflows",
     "label": "CI runs",

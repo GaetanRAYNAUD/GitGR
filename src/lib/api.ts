@@ -384,7 +384,8 @@ export interface Api {
   /** Nom de branche proposé pour une issue (`12-titre-court`, préfixe éventuel). */
   issueBranchName(number: number, title: string, prefix: string): Promise<string>;
   /** Dernières exécutions de CI du dépôt (`branch` : seulement celle-là). */
-  ciRuns(kind: ProviderKind, url: string, account: string | null, repo: string, branch: string | null): Promise<CiRun[]>;
+  /** `sha` : seulement les exécutions de ce commit. */
+  ciRuns(kind: ProviderKind, url: string, account: string | null, repo: string, branch: string | null, sha?: string): Promise<CiRun[]>;
   /** Relance les jobs en échec d'une exécution. */
   ciRetry(kind: ProviderKind, url: string, account: string | null, repo: string, id: number): Promise<void>;
   /** Commits de la release d'un tag (depuis le tag précédent). */
@@ -641,7 +642,7 @@ const tauriApi: Api = {
   issueDetail: (kind, url, account, repo, number) => invoke("issue_detail", { kind, url, account, repo, number }),
   issueAction: (kind, url, account, repo, number, action) => invoke("issue_action", { kind, url, account, repo, number, action }),
   issueBranchName: (number, title, prefix) => invoke("issue_branch_name", { number, title, prefix }),
-  ciRuns: (kind, url, account, repo, branch) => invoke("ci_runs", { kind, url, account, repo, branch }),
+  ciRuns: (kind, url, account, repo, branch, sha) => invoke("ci_runs", { kind, url, account, repo, branch, sha: sha ?? null }),
   ciRetry: (kind, url, account, repo, id) => invoke("ci_retry", { kind, url, account, repo, id }),
   releaseDraft: (path, tag) => invoke("release_draft", { path, tag }),
   createRelease: (kind, url, account, request) => invoke("create_release", { kind, url, account, request }),
@@ -1495,7 +1496,7 @@ const mockApi: Api = {
     const url = kind === "github" ? `https://github.com/${request.repo}/releases/tag/${request.tag}` : `https://gitlab.com/${request.repo}/-/releases/${request.tag}`;
     return { url, warnings: kind === "gitlab" && request.draft ? ["release_draft_unsupported"] : [] };
   },
-  async ciRuns(_kind, _url, account, _repo, branch) {
+  async ciRuns(_kind, _url, account, _repo, branch, sha) {
     await mockDelay();
     if (!account) throw "account_missing";
     const now = Math.floor(Date.now() / 1000);
@@ -1504,6 +1505,16 @@ const mockApi: Api = {
       { id: 300, name: "CI", title: "feat(graph): rendu canvas virtualisé", state: "failure", branch: "feature/graph-rendering", sha: "238d75b0000000000000000000000000000000bb", event: "pull_request", url: "https://ci.exemple/300", created: now - 3600, updated: now - 3500 },
       { id: 299, name: "Nuit", title: null, state: "success", branch: "main", sha: "0e79b4f0000000000000000000000000000000cc", event: "schedule", url: "https://ci.exemple/299", created: now - 86400, updated: now - 86000 },
     ];
+    if (sha) {
+      // Le commit le plus récent de l'historique simulé : deux workflows (un en échec).
+      const head = mockHistory("C:/Users/demo/Projects/GitGR").commits[0]?.sha;
+      return sha === head
+        ? [
+            { id: 310, name: "CI", title: null, state: "success", branch: "main", sha, event: "push", url: "https://ci.exemple/310", created: now - 600, updated: now - 300 },
+            { id: 311, name: "E2E", title: null, state: "failure", branch: "main", sha, event: "push", url: "https://ci.exemple/311", created: now - 600, updated: now - 200 },
+          ]
+        : [];
+    }
     return branch ? all.filter((r) => r.branch === branch) : all;
   },
   async ciRetry() {
