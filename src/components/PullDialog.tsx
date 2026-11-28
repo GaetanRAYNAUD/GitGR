@@ -178,6 +178,8 @@ function PullDialog({ path, initial }: { path: string; initial?: PullTarget }) {
   touchedRef.current = branchTouched;
   const tgtKey = tgt ? `${tgt.provider}|${tgt.url}|${tgt.repo}|${tgt.account ?? ""}` : "";
   useEffect(() => {
+    // Autre remote : l'ancienne branche par défaut n'est plus marquée pendant la lecture.
+    setDefaultBranch(null);
     if (!tgt) return;
     let live = true;
     const fallback = () => branches.find((b) => b === "main") ?? branches.find((b) => b === "master") ?? branches[0] ?? "";
