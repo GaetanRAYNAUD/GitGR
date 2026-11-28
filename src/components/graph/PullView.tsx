@@ -13,7 +13,6 @@ import { relativeTime } from "../../lib/format";
 import { pullRef } from "../../lib/pulls";
 import type { FileChange, FileDiff, MergeMethod, PullAction, PullCheck, PullDetail, PullThread } from "../../lib/types";
 import type { PersonContext } from "../../store/avatars";
-import { useDialogs } from "../../store/dialogs";
 import { useOps } from "../../store/ops";
 import { useGraph } from "../../store/graph";
 import { detailEntry, usePullList, type PullContext } from "../../store/pullList";
@@ -28,52 +27,20 @@ import { ChangeCounts, FileList, FileViewToggle, StatusBadge } from "./FileList"
 import { useApp } from "../../store/app";
 import { checkoutPull } from "./PullsSection";
 import { CommitText } from "./CommitText";
+import { confirmAction, ctrlEnter, drafts, useDraft } from "./viewKit";
 import { fileMenu } from "./menus";
 import { openContextMenu } from "../ContextMenu";
 
 type Tab = "conversation" | "files" | "checks";
 const TABS: Tab[] = ["conversation", "files", "checks"];
 
-/** Brouillons (commentaire, réponses) par PR / MR : gardés en changeant d'onglet, en fermant la
- *  vue ou en passant à une autre PR, jusqu'à l'envoi. Rien ne part sans clic. */
-const drafts = new Map<string, string>();
 const draftKey = (path: string, ctx: PullContext, number: number, what: string) => `${path}|${ctx.remote}#${number}|${what}`;
-
-/** Brouillon gardé dans `drafts` : comme `useState`, mais retrouvé au remontage. */
-function useDraft(key: string): [string, (v: string) => void] {
-  const [value, setValue] = useState(() => drafts.get(key) ?? "");
-  const set = useCallback(
-    (v: string) => {
-      if (v) drafts.set(key, v);
-      else drafts.delete(key);
-      setValue(v);
-    },
-    [key],
-  );
-  return [value, set];
-}
 
 /** Édition de la description en cours avec des changements (quitter la vue demande confirmation). */
 const pullEditing = { dirty: false };
 
 const onEditDirty = (dirty: boolean) => {
   pullEditing.dirty = dirty;
-};
-
-/** Confirmation (fenêtre de l'app) ; le focus revient ensuite à l'élément qui l'avait. */
-async function confirmAction(title: string, body: string, label: string, danger = false) {
-  const prev = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const ok = (await useDialogs.getState().choose({ title, body, choices: [{ id: "ok", label, danger }] })) === "ok";
-  if (prev?.isConnected) prev.focus();
-  return ok;
-}
-
-/** Ctrl+Entrée dans un champ de texte : `send`. */
-const ctrlEnter = (send: () => void) => (e: React.KeyboardEvent) => {
-  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-    e.preventDefault();
-    send();
-  }
 };
 
 function useAgo() {
