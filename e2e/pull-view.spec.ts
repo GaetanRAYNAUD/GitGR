@@ -41,13 +41,13 @@ test("section Merge requests : filtres, étiquettes des branches, vue de suivi",
   await seed(page);
   await expect(pulls(page).locator(".section-name")).toHaveText("Merge requests");
   await expect(pulls(page).locator(".pull-item")).toHaveCount(3);
-  await pulls(page).getByRole("button", { name: "Les miennes" }).click();
+  await pulls(page).getByRole("radio", { name: "Les miennes" }).click();
   await expect(pulls(page).locator(".pull-item")).toHaveCount(1);
   await expect(item(page, "!12")).toBeVisible();
-  await pulls(page).getByRole("button", { name: "À relire" }).click();
+  await pulls(page).getByRole("radio", { name: "À relire" }).click();
   await expect(pulls(page).locator(".pull-item")).toHaveCount(1);
   await expect(item(page, "!13")).toBeVisible();
-  await pulls(page).getByRole("button", { name: "Ouvertes" }).click();
+  await pulls(page).getByRole("radio", { name: "Ouvertes" }).click();
 
   // La branche de la MR porte son numéro (barre latérale et graphe) ; un clic ouvre la vue.
   await expect(page.locator(".chip .chip-pull", { hasText: "!12" })).toBeVisible();

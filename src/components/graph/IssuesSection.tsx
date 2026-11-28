@@ -1,12 +1,14 @@
 // Section « Issues » de la barre latérale : les issues ouvertes des remotes GitHub / GitLab du
-// dépôt (toutes, ou les miennes), filtrables par étiquette (parmi celles des issues lues). Clic :
-// vue de l'issue à la place du graphe. Rien n'est lu tant que la section est masquée (le parent
-// ne la monte pas).
+// dépôt (toutes, les miennes, celles qui me mentionnent), filtrables par étiquette et par jalon
+// (parmi ceux des issues lues). Clic : vue de l'issue à la place du graphe. Sans compte
+// connecté : une ligne qui invite à en connecter un. Rien n'est lu tant que la section est
+// masquée (le parent ne la monte pas).
 
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { api } from "../../lib/api";
+import { onRadioGroupKeyDown, radioTabIndex } from "../../lib/radioKeys";
 import { errorMessage } from "../../lib/errors";
 import { sectionKey } from "../../lib/layout";
 import type { IssueSummary, RepoUi } from "../../lib/types";
@@ -17,6 +19,8 @@ import { pullCtxKey, type PullContext } from "../../store/pullList";
 import { openContextMenu, openMenuBelow, type MenuItem } from "../ContextMenu";
 import { Icon } from "../Icon";
 import { PersonAvatar } from "../PersonAvatar";
+import { useProfiles } from "../../store/profiles";
+import { copyIssueLink, createIssueBranch } from "./IssueView";
 import { ResizableBlock } from "../Splitter";
 
 export const ISSUES_SECTION = "issues";
@@ -26,8 +30,10 @@ export function issueMenu(t: TFunction, path: string, ctx: PullContext, issue: I
   return [
     { header: `#${issue.number}` },
     { label: t("issues.view"), onClick: () => useIssues.getState().show(path, ctx, issue.number) },
+    { label: t("issues.branch"), onClick: () => void createIssueBranch(path, issue.number, issue.title) },
+    "sep",
     { label: t("issues.openForge"), onClick: () => void api.openUrl(issue.url).catch(() => {}) },
-    { label: t("pr.copy"), onClick: () => void navigator.clipboard?.writeText(issue.url).catch(() => {}) },
+    { label: t("pr.copy"), onClick: () => copyIssueLink(issue.url) },
   ];
 }
 
@@ -52,8 +58,43 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
     // `keys` résume les contextes et le filtre.
   }, [keys, refs]);
 
-  if (!withAccount.length) return null;
   const open = query !== "" || !ui.collapsed.includes(ISSUES_SECTION);
+  const name = t("issues.section");
+  const toggleOpen = () => setUi(path, { ...ui, collapsed: open ? [...ui.collapsed, ISSUES_SECTION] : ui.collapsed.filter((k) => k !== ISSUES_SECTION) });
+  const headMenu = (e: React.MouseEvent) =>
+    openContextMenu(e, [
+      { label: t(open ? "sidebar.collapse" : "sidebar.expand"), onClick: toggleOpen },
+      { label: t("sidebar.hideSection"), onClick: () => setUi(path, { ...ui, hidden: [...ui.hidden, ISSUES_SECTION] }) },
+    ]);
+  const head = (count: number | null) => (
+    <button className="section-btn pulls-toggle" role="treeitem" aria-level={1} aria-expanded={open} data-ti={`section:${ISSUES_SECTION}`} onClick={toggleOpen} onContextMenu={headMenu}>
+      <Icon name="chevron" size={13} className={open ? "chev" : "chev closed"} />
+      <span className="section-icon">
+        <Icon name="comment" size={15} />
+      </span>
+      <span className="section-name">{name}</span>
+      {count !== null && <span className="section-count">{count}</span>}
+    </button>
+  );
+
+  // Aucun compte connecté pour ces remotes : une ligne qui invite à en connecter un (comme les
+  // PR / MR), sans compteur, filtres ni actualiser. Rien n'est lu.
+  if (!withAccount.length) {
+    if (query || !contexts.length) return null;
+    return (
+      <div className="side-group issues-group">
+        <div className="section-h pulls-head">{head(null)}</div>
+        {open && (
+          <p className="side-empty pulls-invite">
+            {t("issues.noAccount")}{" "}
+            <button className="link" onClick={() => useProfiles.getState().openPage()}>
+              {t("pr.manageAccounts")}
+            </button>
+          </p>
+        )}
+      </div>
+    );
+  }
   const q = query.toLowerCase();
   const groups = withAccount.map((ctx) => {
     const entry = lists[listKey(ctx, filter)];
@@ -71,33 +112,12 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
   const total = groups.reduce((n, g) => n + g.issues.length, 0);
   if (q && total === 0) return null;
   const loading = groups.some((g) => g.entry?.loading);
-  const name = t("issues.section");
-  const toggleOpen = () => setUi(path, { ...ui, collapsed: open ? [...ui.collapsed, ISSUES_SECTION] : ui.collapsed.filter((k) => k !== ISSUES_SECTION) });
+  const gitlab = withAccount.some((c) => c.kind === "gitlab");
 
   return (
     <div className="side-group issues-group">
       <div className="section-h pulls-head">
-        <button
-          className="section-btn pulls-toggle"
-          role="treeitem"
-          aria-level={1}
-          aria-expanded={open}
-          data-ti={`section:${ISSUES_SECTION}`}
-          onClick={toggleOpen}
-          onContextMenu={(e) =>
-            openContextMenu(e, [
-              { label: t(open ? "sidebar.collapse" : "sidebar.expand"), onClick: toggleOpen },
-              { label: t("sidebar.hideSection"), onClick: () => setUi(path, { ...ui, hidden: [...ui.hidden, ISSUES_SECTION] }) },
-            ])
-          }
-        >
-          <Icon name="chevron" size={13} className={open ? "chev" : "chev closed"} />
-          <span className="section-icon">
-            <Icon name="comment" size={15} />
-          </span>
-          <span className="section-name">{name}</span>
-          <span className="section-count">{total}</span>
-        </button>
+        {head(total)}
         <button
           className={loading ? "icon-btn pulls-refresh running" : "icon-btn pulls-refresh"}
           aria-label={t("issues.refresh")}
@@ -111,17 +131,27 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
       {open && (
         <ResizableBlock layoutKey={sectionKey(ISSUES_SECTION)} label={t("layout.section", { name })} className="side-content">
           <div className="pull-filters" role="group" aria-label={t("issues.filter")}>
-            {FILTERS.map((f) => (
-              <button
-                key={f}
-                className={filter === f ? "on" : undefined}
-                aria-pressed={filter === f}
-                title={f === "mentioned" ? t("issues.mentionedHint") : undefined}
-                onClick={() => setFilter(f)}
-              >
-                {t(`issues.filters.${f}`)}
-              </button>
-            ))}
+            {/* Choix exclusif : un seul arrêt de tabulation, flèches pour changer. */}
+            <span className="pull-filter-radios" role="radiogroup" aria-label={t("issues.filterWho")} onKeyDown={onRadioGroupKeyDown}>
+              {FILTERS.map((f) => {
+                // GitLab n'a pas de filtre de mention : la réserve est dite, pas seulement survolée.
+                const hint = f === "mentioned" && gitlab ? t("issues.mentionedHint") : undefined;
+                return (
+                  <button
+                    key={f}
+                    className={filter === f ? "on" : undefined}
+                    role="radio"
+                    aria-checked={filter === f}
+                    tabIndex={radioTabIndex(filter === f, false, true)}
+                    title={hint}
+                    aria-description={hint}
+                    onClick={() => setFilter(f)}
+                  >
+                    {t(`issues.filters.${f}`)}
+                  </button>
+                );
+              })}
+            </span>
             {labels.length > 0 && (
               <button
                 className={label ? "on pull-filter-pick" : "pull-filter-pick"}
@@ -136,7 +166,7 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
                   ])
                 }
               >
-                {label ?? t("issues.labelFilter")}
+                <span className="pull-filter-text">{label ? t("issues.labelChosen", { label }) : t("issues.labelFilter")}</span>
                 <Icon name="chevron" size={10} />
               </button>
             )}
@@ -154,7 +184,7 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
                   ])
                 }
               >
-                {milestone ?? t("issues.milestoneFilter")}
+                <span className="pull-filter-text">{milestone ? t("issues.milestoneChosen", { milestone }) : t("issues.milestoneFilter")}</span>
                 <Icon name="chevron" size={10} />
               </button>
             )}
@@ -164,18 +194,23 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
               {withAccount.length > 1 && <div className="pull-group-h">{ctx.remote}</div>}
               {entry?.error && !entry.list ? (
                 <p className="side-empty" role="alert">
-                  {errorMessage(t, entry.error)}
+                  {errorMessage(t, entry.error)}{" "}
+                  <button className="link" onClick={() => void ensure(ctx, filter, true)}>
+                    {t("prv.retry")}
+                  </button>
                 </p>
               ) : !entry?.list ? (
                 <p className="side-empty">{t("issues.loading")}</p>
               ) : issues.length === 0 ? (
-                <p className="side-empty">{label || milestone ? t("issues.emptyFiltered") : t(`issues.empty.${filter}`)}</p>
+                <p className="side-empty">
+                  {label || milestone ? t("issues.emptyFiltered") : filter === "mentioned" && ctx.kind === "gitlab" ? t("issues.empty.mentionedGitlab") : t(`issues.empty.${filter}`)}
+                </p>
               ) : (
                 <ul role="group">
                   {issues.map((i) => {
                     const sel = opened?.number === i.number && pullCtxKey(opened.ctx) === pullCtxKey(ctx);
                     return (
-                      <li key={i.number}>
+                      <li key={i.number} role="none">
                         <button
                           className={sel ? "side-item pull-item sel" : "side-item pull-item"}
                           role="treeitem"
@@ -191,8 +226,9 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
                           <span className="pull-num mono">#{i.number}</span>
                           <span className="side-label">{i.title}</span>
                           {i.comments > 0 && (
-                            <span className="side-meta" aria-label={t("issues.comments", { count: i.comments })}>
-                              {i.comments}
+                            <span className="side-meta">
+                              <span aria-hidden="true">{i.comments}</span>
+                              <span className="visually-hidden">{t("issues.comments", { count: i.comments })}</span>
                             </span>
                           )}
                         </button>
