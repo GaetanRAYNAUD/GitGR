@@ -6,6 +6,7 @@ notes de la release GitHub (et celles que l'app affiche à la mise à jour).
 
 ## Non publié
 
+- Exécutions de CI : Entrée (ou double-clic) ouvre une exécution sous la liste — ses jobs, et pour le job choisi ses étapes et son journal en couleurs, avec recherche (Ctrl+F, F3). Le job en échec est choisi d'office. Une exécution en cours est relue toutes les 10 s (sur GitHub, le journal d'un job arrive à sa fin). Relancer un job, annuler une exécution en cours.
 - Issues : filtre par jalon.
 - Issues : filtre « Mentionné » (sur GitLab, la mention est cherchée dans le titre et la description) et filtre par étiquette.
 - Créer une release : les notes proposées commencent par les PR / MR fusionnées depuis le tag précédent, avec leur numéro (lien sur la forge).
