@@ -186,18 +186,14 @@ fn injected(cwd: Option<&Path>, network: bool) -> (Vec<String>, Vec<(&'static st
     if network {
         // Remotes HTTPS : token du compte du profil de chaque remote (cf. `credential`).
         args.extend(crate::credential::config_args(&crate::remotes::https_accounts(dir)));
-        let user = UserNetConfig::read(dir);
-        if let Some(ssh) = crate::remotes::ssh_setup(dir, id.as_ref().and_then(|i| i.ssh_key.as_deref())) {
-            env.push(("GIT_SSH_COMMAND", format!("{} {SSH_STALL_OPTIONS}", ssh.command)));
-            for key in ssh.keys {
-                if !keys.contains(&key) {
-                    keys.push(key);
-                }
+        let ssh = crate::remotes::ssh_setup(dir, id.as_ref().and_then(|i| i.ssh_key.as_deref()));
+        let command = ssh.as_ref().map(|s| s.command.clone());
+        for key in ssh.into_iter().flat_map(|s| s.keys) {
+            if !keys.contains(&key) {
+                keys.push(key);
             }
-        } else if !user.ssh_command {
-            env.push(("GIT_SSH_COMMAND", format!("ssh {SSH_STALL_OPTIONS}")));
         }
-        env.extend(http_stall_env(&user));
+        env.extend(stall_env(dir, command));
     }
     if !keys.is_empty() {
         env.extend(askpass_env(&keys));
@@ -239,6 +235,21 @@ impl UserNetConfig {
             http_low_speed: http_env || keys.iter().any(|k| k.starts_with("http.lowspeed")),
         }
     }
+}
+
+/// Délais d'inactivité d'une commande réseau lancée dans `dir` (un dépôt, ou le dossier d'un
+/// clone) : `GIT_SSH_COMMAND` (la commande `ssh` de GitGR s'il y en a une, avec sa clé ; sinon
+/// `ssh` seul, sauf client réglé par l'utilisateur) et le délai HTTP.
+pub(crate) fn stall_env(dir: &Path, ssh_command: Option<String>) -> Vec<(&'static str, String)> {
+    let user = UserNetConfig::read(dir);
+    let mut env = Vec::new();
+    match ssh_command {
+        Some(command) => env.push(("GIT_SSH_COMMAND", format!("{command} {SSH_STALL_OPTIONS}"))),
+        None if !user.ssh_command => env.push(("GIT_SSH_COMMAND", format!("ssh {SSH_STALL_OPTIONS}"))),
+        None => {}
+    }
+    env.extend(http_stall_env(&user));
+    env
 }
 
 /// Variables du délai d'inactivité HTTP, sauf si l'utilisateur en a réglé un.
@@ -761,6 +772,14 @@ pub(crate) mod tests {
         run(Some(p), &["config", "http.lowSpeedTime", "300"]).unwrap();
         let (_, env) = injected(Some(p), true);
         assert!(!env.iter().any(|(n, _)| *n == "GIT_SSH_COMMAND" || n.starts_with("GIT_HTTP")));
+    }
+
+    #[test]
+    fn stall_env_keeps_the_ssh_command_of_gitgr() {
+        // Hors dépôt (dossier d'un clone) : la commande ssh de GitGR prend les délais en plus.
+        let dir = tempfile::tempdir().unwrap();
+        let env = stall_env(dir.path(), Some("ssh -F '/c/x'".to_string()));
+        assert_eq!(env[0], ("GIT_SSH_COMMAND", format!("ssh -F '/c/x' {SSH_STALL_OPTIONS}")));
     }
 
     #[test]

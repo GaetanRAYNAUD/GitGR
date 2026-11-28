@@ -6,6 +6,7 @@ notes de la release GitHub (et celles que l'app affiche à la mise à jour).
 
 ## Non publié
 
+- Clone : un serveur qui ne répond plus pendant une minute fait échouer le clone au lieu de le laisser bloqué.
 - Fetch, pull et push : une commande qui dure affiche depuis combien de temps elle tourne, avec « Annuler » (aussi dans la palette). Un serveur qui ne répond plus pendant une minute fait échouer la commande au lieu de la laisser bloquée (sauf si vous avez réglé vous-même `core.sshCommand` ou `http.lowSpeedTime`).
 - Résolution de conflits : légende des couleurs (un seul côté, pareil des deux côtés, conflit) dans l'en-tête.
 - Palette de commandes : un stash sélectionné propose ses actions (pop, appliquer, supprimer), et non plus celles d'un commit. Sélection de plusieurs commits : le blame d'un fichier s'ouvre à la version du dernier commit.
