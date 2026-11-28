@@ -1,6 +1,6 @@
 # GitGR — consignes pour Claude
 
-Client Git de bureau, Tauri 2 (Rust) + React / TypeScript. Le README décrit la stack, les commandes et la structure du code. `docs/NOTES.md` tient la feuille de route (décisions, fait, reste à faire) ; `PRODUCT.md` le produit ; `DESIGN.md` le système visuel.
+Client Git de bureau, Tauri 2 (Rust) + React / TypeScript. Le README décrit la stack, les commandes et la structure du code. `docs/NOTES.md` tient la feuille de route (décisions, reste à faire) et `docs/FAIT.md` ce qui est fait ; `PRODUCT.md` le produit ; `DESIGN.md` le système visuel.
 
 ## Langue
 
@@ -25,6 +25,11 @@ Client Git de bureau, Tauri 2 (Rust) + React / TypeScript. Le README décrit la 
 6. **Jetons modifiés** (nouvelle couleur, nouveau composant récurrent dans `styles.css`) : `/impeccable document` pour remettre `DESIGN.md` et `.impeccable/design.json` à jour.
 
 Le hook de design Impeccable tourne après chaque modification d'un fichier d'interface : corriger ce qu'il signale, ou poser l'exception la plus étroite avec `impeccable hooks ignore-value` en disant pourquoi.
+
+## Feuille de route
+
+- `docs/NOTES.md` ne garde que les décisions et ce qui reste à faire : pas de ligne cochée `[x]` ni de récit de ce qui est fait.
+- Dès qu'un élément est fait, son détail (et ses limites connues) part dans `docs/FAIT.md` ; si une partie reste à faire, NOTES.md n'en garde que le reste, avec « fait, cf. FAIT.md ».
 
 ## Git
 

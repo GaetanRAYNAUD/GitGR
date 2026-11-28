@@ -138,6 +138,8 @@ pub fn run() {
             commands::issue_detail,
             commands::issue_action,
             commands::issue_branch_name,
+            commands::create_issue,
+            commands::issue_templates,
             commands::ci_runs,
             commands::ci_retry,
             commands::ci_jobs,

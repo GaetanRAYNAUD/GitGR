@@ -133,8 +133,9 @@ export function MultiPicker({
     } else if (e.key === "Backspace" && !query && selected.length) {
       onChange(selected.slice(0, -1));
     } else if (e.key === "Escape" && open) {
-      // Ferme la liste, pas la fenêtre.
+      // Ferme la liste, pas la fenêtre (ni le formulaire qui l'entoure : `defaultPrevented`).
       e.nativeEvent.stopPropagation();
+      e.preventDefault();
       setOpen(false);
     }
   };

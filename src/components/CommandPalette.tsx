@@ -23,6 +23,7 @@ import { isNetworkOp, useOps } from "../store/ops";
 import { useProfiles } from "../store/profiles";
 import { usePublishDialog } from "../store/publish";
 import { usePullDialog } from "../store/pulls";
+import { useIssueDialog } from "../store/issues";
 import { useBlameView, useCiView, useConflictView, useFileHistoryView, useReflogView, useSearchView } from "../store/range";
 import { api } from "../lib/api";
 import { useWork } from "../store/worktree";
@@ -173,6 +174,7 @@ export function buildCommands(t: TFunction): Command[] {
       cmd("reflog", t("palette.reflog"), r, () => useReflogView.getState().show(path, "HEAD")),
       cmd("ci", t("ci.title"), r, () => useCiView.getState().show(path, null), noRemote ? t("palette.noRemote") : null),
       cmd("createPull", t("palette.createPull"), r, () => usePullDialog.getState().show(path), noRemote ? t("palette.noRemote") : null),
+      cmd("createIssue", t("palette.createIssue"), r, () => useIssueDialog.getState().show(path), noRemote ? t("palette.noRemote") : null),
     );
     if (useBisect.getState().states[path]) list.push(cmd("bisectStop", t("palette.bisectStop"), r, () => void ops.bisectReset(path), busy));
     if (running && isNetworkOp(running)) list.push(cmd("cancelNetwork", t("repo.netCancelOp", { op: t(`repo.${running}`) }), r, () => void api.cancelNetwork(path)));
