@@ -97,6 +97,8 @@ const CI_TTL = 60_000;
 /** Attente avant de demander la CI d'un commit : parcourir le graphe au clavier ne lance pas
  *  une requête par commit. */
 const CI_DELAY = 400;
+const CI_REFRESH = 30_000;
+const isActive = (r: CiRun) => r.state === "running" || r.state === "pending";
 
 /** CI du commit sur la forge du remote (origin d'abord) : une pastille par exécution, qui
  *  ouvre son détail dans le navigateur. Rien sans compte, sans exécution, ou en cas d'erreur
@@ -105,8 +107,9 @@ function CiLine({ path, sha }: { path: string; sha: string }) {
   const { t } = useTranslation();
   const contexts = usePullContexts(path);
   const ctx = contexts.find((c) => c.remote === "origin" && c.account) ?? contexts.find((c) => c.account);
-  const key = ctx ? `${ctx.kind}|${ctx.url}|${ctx.repo}|${sha}` : null;
+  const key = ctx ? `${ctx.kind}|${ctx.url}|${ctx.repo}|${ctx.account}|${sha}` : null;
   const [runs, setRuns] = useState<{ key: string; list: CiRun[] } | null>(null);
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!ctx || !key) return;
     const cached = ciCache.get(key);
@@ -115,23 +118,34 @@ function CiLine({ path, sha }: { path: string; sha: string }) {
       return;
     }
     let live = true;
-    const id = setTimeout(() => {
-      api.ciRuns(ctx.kind, ctx.url, ctx.account, ctx.repo, null, sha).then(
-        (list) => {
-          ciCache.set(key, { at: Date.now(), runs: list });
-          if (live) setRuns({ key, list });
-        },
-        () => {},
-      );
-    }, CI_DELAY);
+    const id = setTimeout(
+      () => {
+        api.ciRuns(ctx.kind, ctx.url, ctx.account, ctx.repo, null, sha).then(
+          (list) => {
+            // Une exécution en cours : pas gardée, elle va changer.
+            if (!list.some(isActive)) ciCache.set(key, { at: Date.now(), runs: list });
+            if (live) setRuns({ key, list });
+          },
+          () => {},
+        );
+      },
+      tick ? 0 : CI_DELAY,
+    );
     return () => {
       live = false;
       clearTimeout(id);
     };
-    // `key` résume le contexte et le commit.
+    // `key` résume le contexte et le commit ; `tick` : relecture d'une exécution en cours.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, tick]);
   const list = runs?.key === key ? runs.list : [];
+  // Exécution en cours : relue toutes les 30 s tant que la ligne est affichée.
+  const active = list.some(isActive);
+  useEffect(() => {
+    if (!active) return;
+    const id = setInterval(() => setTick((n) => n + 1), CI_REFRESH);
+    return () => clearInterval(id);
+  }, [active]);
   if (!list.length) return null;
   return (
     <div className="ci-line" role="group" aria-label={t("ci.commitLabel")}>
