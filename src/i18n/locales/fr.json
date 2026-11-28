@@ -341,7 +341,9 @@
     "run": "Automatique…",
     "runHint": "Lance une commande de test sur chaque commit à tester, jusqu’au premier mauvais.",
     "runTitle": "Bisect automatique",
-    "runBody": "La commande est lancée par le shell de Git sur chaque commit à tester. Code de sortie 0 : bon ; 125 : à passer ; de 1 à 127 : mauvais.",
+    "runBody": "La commande est lancée par le shell de Git, à la racine du dépôt, sur chaque commit à tester. Code de sortie 0 : bon ; 125 : à passer ; tout autre code de 1 à 127 : mauvais.",
+    "goodHint": "Marquer {{sha}} comme bon",
+    "badHint": "Marquer {{sha}} comme mauvais",
     "runCommand": "Commande de test",
     "runSubmit": "Lancer",
     "runEmpty": "Indiquez une commande.",
@@ -413,7 +415,7 @@
     "removeAnyway": "Supprimer quand même",
     "removed": "Worktree {{name}} supprimé.",
     "removeCurrent": "C’est le dossier ouvert dans cet onglet.",
-    "lockedWhy": "Worktree verrouillé (git worktree unlock pour le libérer).",
+    "lockedWhy": "Worktree verrouillé : déverrouillez-le d’abord.",
     "prune": "Nettoyer les worktrees disparus",
     "pruneHint": "Oublie les worktrees dont le dossier a été effacé à la main.",
     "pruned": "Worktrees disparus nettoyés.",
@@ -2380,6 +2382,7 @@
     "space": "Espace"
   },
   "dialog": {
+    "output": "Sortie de la commande",
     "fill": "Remplissez « {{label}} ».",
     "pickOne": "Cochez au moins un élément."
   }

@@ -62,9 +62,10 @@ function BisectBanner({ path }: { path: string }) {
         ? t(state.bad ? "bisect.needGood" : "bisect.needBad")
         : t("bisect.testing", { sha: short(state.current), count: Math.max(1, state.steps ?? 1) });
   return (
-    <div className="autostash-banner bisect-banner" role="status">
-      <Icon name="search" size={16} />
-      <span>{text}</span>
+    <div className="autostash-banner bisect-banner">
+      <Icon name="bisect" size={16} />
+      {/* Seul le texte est annoncé (pas les libellés des boutons à chaque étape). */}
+      <span role="status">{text}</span>
       {state.firstBad ? (
         <button className="mini" onClick={() => void useGraph.getState().reveal(path, state.firstBad!)}>
           {t("bisect.show")}
@@ -73,22 +74,33 @@ function BisectBanner({ path }: { path: string }) {
         state.remaining !== null &&
         !done && (
           <>
-            <button className="mini" disabled={running} title={busy} onClick={() => void ops.bisect(path, "good", null)}>
+            {/* Pendant une commande : focalisables, la raison lue ; le focus reste au même bouton. */}
+            <button className="mini" aria-disabled={running || undefined} aria-description={busy} title={busy ?? t("bisect.goodHint", { sha: short(state.current) })} onClick={() => !running && void ops.bisect(path, "good", null)}>
               {t("bisect.good")}
             </button>
-            <button className="mini" disabled={running} title={busy} onClick={() => void ops.bisect(path, "bad", null)}>
+            <button className="mini" aria-disabled={running || undefined} aria-description={busy} title={busy ?? t("bisect.badHint", { sha: short(state.current) })} onClick={() => !running && void ops.bisect(path, "bad", null)}>
               {t("bisect.bad")}
             </button>
-            <button className="mini" disabled={running} title={busy ?? t("bisect.skipHint")} onClick={() => void ops.bisect(path, "skip", null)}>
+            <button className="mini" aria-disabled={running || undefined} aria-description={busy} title={busy ?? t("bisect.skipHint")} onClick={() => !running && void ops.bisect(path, "skip", null)}>
               {t("bisect.skip")}
             </button>
-            <button className="mini" disabled={running} title={busy ?? t("bisect.runHint")} onClick={() => void ops.bisectRun(path)}>
+            <button className="mini" aria-disabled={running || undefined} aria-description={busy} title={busy ?? t("bisect.runHint")} onClick={() => !running && void ops.bisectRun(path)}>
               {t("bisect.run")}
             </button>
           </>
         )
       )}
-      <button className={done ? "mini primary" : "mini"} disabled={running} title={busy ?? t("bisect.stopHint")} onClick={() => void ops.bisectReset(path)}>
+      <button
+        className={done ? "mini primary" : "mini"}
+        aria-disabled={running || undefined}
+        aria-description={busy}
+        title={busy ?? t("bisect.stopHint")}
+        onClick={() => {
+          if (running) return;
+          // Le bandeau s'en va : le focus revient au graphe, pas au corps de la page.
+          void ops.bisectReset(path).then(() => document.querySelector<HTMLElement>(".graph-scroll")?.focus());
+        }}
+      >
         {t(done ? "bisect.finish" : "bisect.stop")}
       </button>
     </div>

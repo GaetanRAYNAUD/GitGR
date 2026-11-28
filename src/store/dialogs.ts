@@ -43,6 +43,8 @@ export interface InputRequest {
   label: string;
   initial: string;
   submit: string;
+  /** Premier champ facultatif (raison d'un verrou…) : vide accepté. */
+  optional?: boolean;
   /** Champ masqué (phrase de passe) : ni valeur initiale affichée, ni correction. */
   secret?: boolean;
   /** Nom Git (branche, tag, remote, URL) : champs en police à chasse fixe. */
