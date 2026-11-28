@@ -72,7 +72,7 @@ import { mockAddConflict, mockConflictSides, mockConflictVersions, mockResolveCo
 import { joinPath, validFolderName } from "./clone";
 import { instance, withAccount } from "./providers";
 import { validRepoName } from "./publish";
-import type {
+import type { CiJob, CiLog,
   DiffOpts,
   Account,
   ReflogEntry,
@@ -388,6 +388,13 @@ export interface Api {
   ciRuns(kind: ProviderKind, url: string, account: string | null, repo: string, branch: string | null, sha?: string): Promise<CiRun[]>;
   /** Relance les jobs en échec d'une exécution. */
   ciRetry(kind: ProviderKind, url: string, account: string | null, repo: string, id: number): Promise<void>;
+  /** Jobs d'une exécution (dernière tentative), dans l'ordre d'exécution. */
+  ciJobs(kind: ProviderKind, url: string, account: string | null, repo: string, run: number): Promise<CiJob[]>;
+  /** Journal d'un job ; `ci_log_pending` tant qu'un job GitHub n'est pas fini. */
+  ciJobLog(kind: ProviderKind, url: string, account: string | null, repo: string, job: number): Promise<CiLog>;
+  ciRetryJob(kind: ProviderKind, url: string, account: string | null, repo: string, job: number): Promise<void>;
+  /** Annule une exécution en cours (`ci_not_running` si elle est finie). */
+  ciCancel(kind: ProviderKind, url: string, account: string | null, repo: string, id: number): Promise<void>;
   /** Commits de la release d'un tag (depuis le tag précédent). */
   releaseDraft(path: string, tag: string): Promise<ReleaseDraft>;
   /** Crée la release d'un tag déjà poussé, avec le compte donné. */
@@ -644,6 +651,10 @@ const tauriApi: Api = {
   issueBranchName: (number, title, prefix) => invoke("issue_branch_name", { number, title, prefix }),
   ciRuns: (kind, url, account, repo, branch, sha) => invoke("ci_runs", { kind, url, account, repo, branch, sha: sha ?? null }),
   ciRetry: (kind, url, account, repo, id) => invoke("ci_retry", { kind, url, account, repo, id }),
+  ciJobs: (kind, url, account, repo, run) => invoke("ci_jobs", { kind, url, account, repo, run }),
+  ciJobLog: (kind, url, account, repo, job) => invoke("ci_job_log", { kind, url, account, repo, job }),
+  ciRetryJob: (kind, url, account, repo, job) => invoke("ci_retry_job", { kind, url, account, repo, job }),
+  ciCancel: (kind, url, account, repo, id) => invoke("ci_cancel", { kind, url, account, repo, id }),
   releaseDraft: (path, tag) => invoke("release_draft", { path, tag }),
   createRelease: (kind, url, account, request) => invoke("create_release", { kind, url, account, request }),
   cachedPullOptions: (kind, url, repo) => invoke("cached_pull_options", { kind, url, repo }),
@@ -851,6 +862,58 @@ function mockAccountRepos(account: Account): ProviderRepo[] {
 
 /** Petite latence simulée, pour voir les états de chargement. */
 const mockDelay = () => new Promise((r) => setTimeout(r, 30));
+
+/** Exécutions annulées pendant la session simulée. */
+const mockCanceled = new Set<number>();
+
+/** Jobs simulés : l'exécution 300 (en échec) a un job réussi et un job en échec avec trois
+ *  étapes ; les autres, un job à l'image de l'exécution. */
+function mockCiJobs(run: number): CiJob[] {
+  const t0 = Math.floor(Date.parse("2026-11-28T08:00:00Z") / 1000);
+  if (run === 300)
+    return [
+      { id: 3001, name: "lint", stage: null, state: "success", started: t0, finished: t0 + 40, url: "https://ci.exemple/300/1", steps: [{ number: 1, name: "Lint", state: "success", started: t0, finished: t0 + 40 }] },
+      {
+        id: 3002,
+        name: "test",
+        stage: null,
+        state: "failure",
+        started: t0,
+        finished: t0 + 95,
+        url: "https://ci.exemple/300/2",
+        steps: [
+          { number: 1, name: "Set up job", state: "success", started: t0, finished: t0 + 5 },
+          { number: 2, name: "Install", state: "success", started: t0 + 5, finished: t0 + 60 },
+          { number: 3, name: "Test", state: "failure", started: t0 + 60, finished: t0 + 95 },
+        ],
+      },
+    ];
+  const state = run === 301 && !mockCanceled.has(301) ? "running" : run === 301 ? "canceled" : "success";
+  return [{ id: run * 10 + 1, name: "build", stage: null, state, started: t0, finished: state === "running" ? 0 : t0 + 30, url: `https://ci.exemple/${run}/1`, steps: [] }];
+}
+
+function mockCiLog(job: number): CiLog {
+  // Journaux au format GitLab (le dépôt simulé est sur gitlab.exemple.fr) : sections
+  // `section_start` / `section_end`, couleurs ANSI.
+  const section = (start: number, end: number | null, name: string, header: string, lines: string[]) =>
+    [`section_start:${start}:${name}\r\x1b[0K\x1b[36;1m${header}\x1b[0;m`, ...lines, ...(end === null ? [] : [`section_end:${end}:${name}\r\x1b[0K`])].join("\n");
+  const t0 = Math.floor(Date.parse("2026-11-28T08:00:00Z") / 1000);
+  if (job === 3002)
+    return {
+      truncated: false,
+      text:
+        [
+          "Running with gitlab-runner 17.5.0",
+          section(t0, t0 + 5, "prepare_executor", "Preparing the docker executor", ["Using docker image node:22"]),
+          section(t0 + 5, t0 + 60, "install", "Install", ["$ npm ci", "added 812 packages"]),
+          section(t0 + 60, t0 + 95, "step_script", "Executing step_script", ["$ npm test", "\x1b[32m✓\x1b[0m graph.test.ts (12)", "\x1b[31m✗\x1b[0m ops.test.ts (1 en échec)"]),
+          "\x1b[31;1mERROR: Job failed: exit code 1\x1b[0;m",
+        ].join("\n") + "\n",
+    };
+  if (job === 3011)
+    return { truncated: false, text: section(t0, null, "step_script", "Executing step_script", ["$ npm run build", "Compilation…"]) + "\n" };
+  return { truncated: false, text: "build ok\n" };
+}
 
 /** Commandes réseau simulées en cours, par dépôt : de quoi les arrêter. */
 const mockNetworkRuns = new Map<string, () => void>();
@@ -1526,6 +1589,23 @@ const mockApi: Api = {
   },
   async ciRetry() {
     await mockDelay();
+  },
+  async ciJobs(_kind, _url, account, _repo, run) {
+    await mockDelay();
+    if (!account) throw "account_missing";
+    return mockCiJobs(run);
+  },
+  async ciJobLog(_kind, _url, account, _repo, job) {
+    await mockDelay();
+    if (!account) throw "account_missing";
+    return mockCiLog(job);
+  },
+  async ciRetryJob() {
+    await mockDelay();
+  },
+  async ciCancel(_kind, _url, _account, _repo, id) {
+    await mockDelay();
+    mockCanceled.add(id);
   },
   async listIssues(_kind, _url, account, _repo, assignee, mentioned) {
     await mockDelay();

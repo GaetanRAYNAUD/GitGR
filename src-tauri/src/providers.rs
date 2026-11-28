@@ -847,11 +847,21 @@ pub(crate) mod tests {
     /// Faux provider : répond aux requêtes, dans l'ordre, par ces (code, corps) ; renvoie son
     /// adresse (`http://127.0.0.1:port`) et les requêtes reçues (ligne de requête et en-têtes).
     pub(crate) fn serve(responses: Vec<(u16, &'static str)>) -> (String, Receiver<String>) {
+        serve_raw(
+            responses
+                .into_iter()
+                .map(|(status, body)| format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()))
+                .collect(),
+        )
+    }
+
+    /// Comme [`serve`], avec des réponses HTTP écrites telles quelles (en-têtes compris).
+    pub(crate) fn serve_raw(responses: Vec<String>) -> (String, Receiver<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let (tx, rx) = channel();
         std::thread::spawn(move || {
-            for (status, body) in responses {
+            for response in responses {
                 let Ok((mut stream, _)) = listener.accept() else { return };
                 let mut request = Vec::new();
                 let mut buf = [0u8; 1024];
@@ -875,9 +885,7 @@ pub(crate) mod tests {
                     }
                 }
                 let _ = tx.send(String::from_utf8_lossy(&request).to_string());
-                let head = format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
-                let _ = stream.write_all(head.as_bytes());
-                let _ = stream.write_all(body.as_bytes());
+                let _ = stream.write_all(response.as_bytes());
             }
         });
         (url, rx)
