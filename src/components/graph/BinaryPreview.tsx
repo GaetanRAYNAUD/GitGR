@@ -30,8 +30,10 @@ type Loaded = { old: BlobPreview | null; new: BlobPreview | null };
 export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: [string, string] }) {
   const { t, i18n } = useTranslation();
   const [state, setState] = useState<{ key: string; data?: Loaded; error?: string } | null>(null);
-  const [mode, setMode] = useState<"side" | "fade">("side");
+  const [mode, setMode] = useState<"side" | "fade" | "curtain">("side");
   const [fade, setFade] = useState(50);
+  /** Rideau : part de la largeur (en %) où l'on voit encore l'image d'avant, à gauche. */
+  const [curtain, setCurtain] = useState(50);
   const [dims, setDims] = useState<{ old?: [number, number]; new?: [number, number] }>({});
   // Images que la WebView n'a pas su décoder (fichier abîmé, format non pris en charge).
   const [broken, setBroken] = useState<{ old?: boolean; new?: boolean }>({});
@@ -135,7 +137,7 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
         {sizes}
         {canFade && (
           <div className="view-toggle" role="group" aria-label={t("binary.mode")}>
-            {(["side", "fade"] as const).map((m) => (
+            {(["side", "fade", "curtain"] as const).map((m) => (
               <button key={m} className={mode === m ? "on" : undefined} aria-pressed={mode === m} onClick={() => setMode(m)}>
                 {t(`binary.${m}`)}
               </button>
@@ -157,6 +159,37 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
           <div className="bin-frame bin-stack">
             <img src={before!.data!} alt={t("binary.beforeAlt")} />
             <img src={after!.data!} alt={t("binary.afterAlt")} style={{ opacity: fade / 100 }} />
+          </div>
+        </figure>
+      ) : canFade && mode === "curtain" ? (
+        <figure className="bin-side bin-fade">
+          <figcaption>
+            <span className="bin-label" aria-hidden="true">
+              {t("binary.before")}
+            </span>
+            <input
+              aria-label={t("binary.curtainLabel")}
+              type="range"
+              min={0}
+              max={100}
+              value={curtain}
+              onChange={(e) => setCurtain(Number(e.target.value))}
+              aria-valuetext={t("binary.curtainValue", { value: 100 - curtain })}
+            />
+            <span className="bin-label" aria-hidden="true">
+              {t("binary.after")}
+            </span>
+          </figcaption>
+          {/* Une boîte à la taille de la plus grande image : l'image d'après (dans un calque de
+              la taille de la boîte) découpée à gauche du rideau, le trait au même endroit. */}
+          <div className="bin-frame">
+            <div className="bin-curtain" style={{ "--curtain": `${curtain}%` } as React.CSSProperties}>
+              <img src={before!.data!} alt={t("binary.beforeAlt")} />
+              <div className="bin-curtain-after">
+                <img src={after!.data!} alt={t("binary.afterAlt")} />
+              </div>
+              <span className="bin-curtain-line" aria-hidden="true" />
+            </div>
           </div>
         </figure>
       ) : (

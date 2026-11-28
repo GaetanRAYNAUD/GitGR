@@ -92,6 +92,20 @@ test("image modifiée : avant / après côte à côte, tailles, puis en fondu", 
   await slider.focus();
   await page.keyboard.press("End");
   await expect(slider).toHaveValue("100");
+
+  // Rideau : l'image d'après découpée à gauche du curseur (au clavier, flèches / Début).
+  await diff.getByRole("button", { name: "Rideau" }).click();
+  const curtain = diff.getByRole("slider", { name: /^Rideau entre/ });
+  await curtain.focus();
+  await page.keyboard.press("Home");
+  await expect(curtain).toHaveValue("0");
+  await expect(curtain).toHaveAttribute("aria-valuetext", "100 % de la nouvelle image visible");
+  await expect(diff.locator(".bin-curtain-after")).toHaveCSS("clip-path", "inset(0px 0px 0px 0%)");
+  await page.keyboard.press("End");
+  // Le trait est au bord droit de la boîte des images, là où s'arrête la découpe.
+  const box = await diff.locator(".bin-curtain").boundingBox();
+  const line = await diff.locator(".bin-curtain-line").boundingBox();
+  expect(Math.abs(line!.x + line!.width / 2 - (box!.x + box!.width))).toBeLessThan(2);
 });
 
 test("clic droit sur un fichier d'un commit : ouvrir, montrer dans le dossier, copier le chemin", async ({ page }) => {
