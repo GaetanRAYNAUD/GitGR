@@ -695,17 +695,25 @@
     }
   },
   "issues": {
+    "mentionedHint": "Issues that mention you. GitLab: the mention is looked for in the title and description only (not in comments).",
+    "labelFilter": "Label",
+    "labelChosen": "Label: {{label}}",
+    "labelHint": "Only show issues with a given label",
+    "labelAll": "All labels",
+    "emptyLabel": "No issue with the “{{label}}” label.",
     "section": "Issues",
     "refresh": "Reload issues",
     "filter": "Issue filter",
     "filters": {
       "all": "Open",
-      "mine": "Mine"
+      "mine": "Mine",
+      "mentioned": "Mentioned"
     },
     "loading": "Reading issues…",
     "empty": {
       "all": "No open issue.",
-      "mine": "No open issue is assigned to you."
+      "mine": "No open issue is assigned to you.",
+      "mentioned": "No open issue mentions you."
     },
     "comments_one": "{{count}} comment",
     "comments_other": "{{count}} comments",
