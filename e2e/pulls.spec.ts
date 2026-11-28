@@ -47,7 +47,11 @@ test("clic droit sur une autre branche : MR de la branche courante vers celle-ci
 
   const d = dialog(page);
   await expect(d.locator(".pull-route")).toHaveText(/feature\/profils.*origin\/main/);
-  await expect(d.getByLabel("Branche cible")).toHaveValue("main");
+  await expect(d.getByRole("combobox", { name: "Branche cible" })).toHaveValue("main");
+  // Cible déjà choisie (clic droit sur origin/main) : la branche par défaut reste marquée.
+  await d.getByRole("combobox", { name: "Branche cible" }).click();
+  await expect(d.getByRole("listbox", { name: "Branche cible" }).getByRole("option").first()).toHaveText(/main\s*par défaut/);
+  await d.getByRole("combobox", { name: "Branche cible" }).press("Escape");
   // Deux commits : titre tiré de la branche, description = liste des commits.
   await expect(d.getByLabel("Titre")).toHaveValue("Feature/profils");
   await expect(d.getByLabel("Description")).toHaveValue("- Début de feature/profils\n- Fin de feature/profils");
@@ -103,6 +107,10 @@ test("sur la branche courante : cible par défaut du dépôt, et refus d'une MR 
   await menu(page).getByRole("menuitem", { name: "Créer une merge request…" }).click();
   const d = dialog(page);
   await expect(d.getByLabel("Branche cible")).toHaveValue("main");
+  // Liste des cibles : la branche par défaut en tête, marquée.
+  await d.getByLabel("Branche cible").click();
+  await expect(d.getByRole("listbox", { name: "Branche cible" }).getByRole("option").first()).toHaveText(/main\s*par défaut/);
+  await d.getByRole("combobox", { name: "Branche cible" }).press("Escape");
   await expect(d.getByText("La branche cible est celle que suit la branche courante.")).toBeVisible();
   await expect(d.getByRole("button", { name: "Créer la merge request" })).toBeDisabled();
   await d.getByLabel("Branche cible").fill("fix/ssh-agent");

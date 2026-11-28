@@ -1960,6 +1960,10 @@
     "custom": "Couleur personnalisée…"
   },
   "pr": {
+    "targetKind": {
+      "default": "par défaut",
+      "recent": "récente"
+    },
     "team": "Équipe",
     "template": "Modèle",
     "templateNone": "Aucun",
