@@ -16,9 +16,47 @@ export interface PlanRow {
   action: RebaseAction;
   /** Nouveau message (`reword`). */
   message: string;
+  /** Message choisi pour le commit réuni (avec les commits qui s'y fondent) ; absent : celui
+   *  proposé (`proposedMessage`). */
+  groupMessage?: string | null;
   pushed: boolean;
   /** Date du commit (secondes Unix). */
   time: number;
+}
+
+/** Commits qui se fondent dans la ligne `i` : les `squash` / `fixup` qui la suivent (les
+ *  retirés entre eux ne comptent pas). Vide pour une ligne elle-même réunie ou retirée. */
+export function followers(rows: PlanRow[], i: number): number[] {
+  const out: number[] = [];
+  if (["squash", "fixup", "drop"].includes(rows[i].action)) return out;
+  for (let k = i + 1; k < rows.length; k++) {
+    const a = rows[k].action;
+    if (a === "drop") continue;
+    if (a !== "squash" && a !== "fixup") break;
+    out.push(k);
+  }
+  return out;
+}
+
+/** Message proposé pour le commit réuni de la ligne `i` (comme git) : le sien (ou son nouveau
+ *  message), puis ceux des commits réunis avec leur message (`squash`, pas `fixup`). */
+export function proposedMessage(rows: PlanRow[], i: number): string {
+  const own = rows[i].action === "reword" ? rows[i].message : rows[i].original;
+  const squashed = followers(rows, i)
+    .filter((k) => rows[k].action === "squash")
+    .map((k) => rows[k].original);
+  return [own, ...squashed]
+    .map((m) => m.trim())
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** Message envoyé pour la ligne `i` : `null` laisse git faire (commit gardé, ou réuni sans
+ *  message choisi). */
+export function stepMessage(rows: PlanRow[], i: number): string | null {
+  const r = rows[i];
+  if (followers(rows, i).length) return r.groupMessage ?? (r.action === "reword" ? proposedMessage(rows, i) : null);
+  return r.action === "reword" ? r.message : null;
 }
 
 /** Déplace la ligne `from` en position `to`. */
@@ -36,7 +74,7 @@ export function planProblem(rows: PlanRow[], original: string[], onto = false): 
   if (!rows.some((r) => r.action !== "drop")) return "rebase.why.allDropped";
   const first = rows.findIndex((r) => r.action !== "drop");
   if (rows[first].action === "squash" || rows[first].action === "fixup") return "rebase.why.squashFirst";
-  if (rows.some((r) => r.action === "reword" && !r.message.trim())) return "rebase.why.emptyMessage";
+  if (rows.some((r, i) => (r.action === "reword" || followers(rows, i).length > 0) && stepMessage(rows, i) !== null && !stepMessage(rows, i)!.trim())) return "rebase.why.emptyMessage";
   if (!onto && !changed(rows, original)) return "rebase.why.nothing";
   return null;
 }

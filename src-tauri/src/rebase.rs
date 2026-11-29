@@ -40,7 +40,8 @@ pub struct Step {
     pub sha: String,
     /// `pick`, `reword`, `edit`, `squash`, `fixup`, `drop`.
     pub action: String,
-    /// Nouveau message (`reword`).
+    /// Nouveau message : exigé pour `reword` ; pour `pick` / `edit`, celui du commit réuni
+    /// (avec les `squash` / `fixup` qui le suivent). Appliqué une fois ces commits réunis.
     pub message: Option<String>,
 }
 
@@ -114,13 +115,26 @@ fn sh_path(p: &Path) -> String {
     format!("'{}'", p.to_string_lossy().replace('\\', "/").replace('\'', r"'\''"))
 }
 
-/// Liste `git-rebase-todo` des étapes ; messages des `reword` écrits dans `dir`.
+/// Liste `git-rebase-todo` des étapes ; messages des `reword` (et des commits réunis) écrits
+/// dans `dir`. Un nouveau message est posé par `exec git commit --amend` après le commit et
+/// tous ceux qui s'y fondent (`squash` / `fixup`, les retirés entre eux ne comptant pas).
 fn todo(steps: &[Step], dir: &Path) -> Result<String, String> {
     let mut out = String::new();
+    // Message en attente : posé à la fin du groupe en cours.
+    let mut pending: Option<PathBuf> = None;
+    let flush = |out: &mut String, pending: &mut Option<PathBuf>| {
+        if let Some(file) = pending.take() {
+            out.push_str(&format!("exec git commit --amend -q --allow-empty --no-verify -F {}\n", sh_path(&file)));
+        }
+    };
     for (i, s) in steps.iter().enumerate() {
         check_sha(&s.sha)?;
+        if !matches!(s.action.as_str(), "squash" | "fixup" | "drop") {
+            flush(&mut out, &mut pending);
+        }
+        let message = s.message.as_deref().map(str::trim).filter(|m| !m.is_empty());
         match s.action.as_str() {
-            "pick" | "drop" | "edit" => out.push_str(&format!("{} {}\n", s.action, s.sha)),
+            "drop" => out.push_str(&format!("drop {}\n", s.sha)),
             "squash" | "fixup" => {
                 // Rien avant à quoi le réunir (premier, ou seulement des commits retirés avant).
                 if !steps[..i].iter().any(|p| p.action != "drop") {
@@ -128,16 +142,21 @@ fn todo(steps: &[Step], dir: &Path) -> Result<String, String> {
                 }
                 out.push_str(&format!("{} {}\n", s.action, s.sha));
             }
-            "reword" => {
-                let msg = s.message.as_deref().map(str::trim).filter(|m| !m.is_empty()).ok_or("empty_message")?;
-                let file = dir.join(format!("msg-{i}"));
-                std::fs::write(&file, format!("{msg}\n")).map_err(|e| e.to_string())?;
-                out.push_str(&format!("pick {}\n", s.sha));
-                out.push_str(&format!("exec git commit --amend -q --allow-empty --no-verify -F {}\n", sh_path(&file)));
+            "pick" | "reword" | "edit" => {
+                if s.action == "reword" && message.is_none() {
+                    return Err("empty_message".into());
+                }
+                out.push_str(&format!("{} {}\n", if s.action == "edit" { "edit" } else { "pick" }, s.sha));
+                if let Some(msg) = message {
+                    let file = dir.join(format!("msg-{i}"));
+                    std::fs::write(&file, format!("{msg}\n")).map_err(|e| e.to_string())?;
+                    pending = Some(file);
+                }
             }
             _ => return Err("invalid_action".into()),
         }
     }
+    flush(&mut out, &mut pending);
     if !steps.iter().any(|s| s.action != "drop") {
         return Err("rebase_all_dropped".into());
     }
@@ -244,6 +263,26 @@ mod tests {
         assert_eq!(subjects(p, 3), ["A renommé", "d", "test"]);
         assert!(p.join("b.txt").exists() && !p.join("c.txt").exists());
         assert_eq!(operation(p), None);
+    }
+
+    #[test]
+    fn a_squashed_commit_gets_the_chosen_message() {
+        let (repo, shas) = setup();
+        let p = repo.path();
+        let base = format!("{}^", shas[0]);
+        // a + b (réuni) + c (sans son message), avec un message choisi ; d gardé.
+        let steps = [step(&shas[0], "pick", Some("A, B et C ensemble")), step(&shas[1], "squash", None), step(&shas[2], "fixup", None), step(&shas[3], "pick", None)];
+        run_rebase(p, Some(&base), false, &steps, true).unwrap();
+        assert_eq!(subjects(p, 3), ["d", "A, B et C ensemble", "test"]);
+        assert!(p.join("b.txt").exists() && p.join("c.txt").exists());
+        // Renommé puis réuni : le message donné est celui du commit final (pas suivi de celui de b).
+        let (repo, shas) = setup();
+        let p = repo.path();
+        let base = format!("{}^", shas[0]);
+        let steps = [step(&shas[0], "reword", Some("Tout")), step(&shas[2], "drop", None), step(&shas[1], "squash", None), step(&shas[3], "pick", None)];
+        run_rebase(p, Some(&base), false, &steps, true).unwrap();
+        assert_eq!(run(Some(p), &["log", "-1", "--format=%B", "HEAD~1"]).unwrap(), "Tout");
+        assert!(!p.join("c.txt").exists());
     }
 
     #[test]

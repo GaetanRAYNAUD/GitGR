@@ -56,7 +56,7 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 
 ### Étape 8 — historique avancé
 
-- [ ] **Bisect visuel** (fait, cf. [FAIT.md](FAIT.md)) ; commande de test (`git bisect run`) : faite, sortie montrée seulement à la fin ou en cas d'arrêt ; reste : suivre la sortie en direct et pouvoir arrêter une commande qui ne rend pas la main ; termes personnalisés (`--term-old/new`) ; marques de bisect sur les commits hors des pages chargées.
+- [ ] **Bisect visuel** (fait, cf. [FAIT.md](FAIT.md)) ; commande de test (`git bisect run`) : faite, sortie en direct et interruption : faites, cf. [FAIT.md](FAIT.md) ; reste : termes personnalisés (`--term-old/new`) ; marques de bisect sur les commits hors des pages chargées.
 - [ ] **Recherche dans le graphe** (message, auteur, SHA parmi les commits chargés, par auteur et par fichier au-delà des commits chargés : fait, cf. [FAIT.md](FAIT.md)) : filtre qui masque les autres lignes (recalcul des voies du graphe) ; masquer / solo des branches.
 - [ ] **Filtrer le graphe par auteur** (fait en « estompés », cf. [FAIT.md](FAIT.md)) ; reste : masquer les autres commits (il faudrait recalculer les lignes du graphe sur un historique filtré).
 - [ ] **Palette de commandes** (faite sur Ctrl+P, cf. [FAIT.md](FAIT.md)) ; **à décider** : Ctrl+Maj+P aussi (comme VS Code), ce qui demande de déplacer Pop sur un autre raccourci. Les commandes du commit sélectionné, du fichier ouvert (diff, blame, historique : son menu clic droit) et les dernières lancées en tête sont faites (cf. [FAIT.md](FAIT.md)).
@@ -80,7 +80,7 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 ### Étape 10 — conflits et v2
 
 - [ ] **Résolution de conflits** (vue 3 panneaux, baguette, fichier suivant, fichiers binaires et supprimés d'un côté, ouverture d'office : fait, cf. [FAIT.md](FAIT.md)) ; reste : déplacer une ligne du résultat par glisser-déposer d'une ligne entière (aujourd'hui : le glisser-déposer de texte du navigateur, et Alt+↑ / Alt+↓). Légende des couleurs : faite (à droite de l'en-tête, passe à la ligne quand il manque de place).
-- [ ] Rebase interactif visuel (fait, cf. [FAIT.md](FAIT.md)) ; action « edit » : faite, cf. [FAIT.md](FAIT.md) ; reste : réunir plusieurs commits avec un nouveau message commun, plage contenant des merges (`--rebase-merges`).
+- [ ] Rebase interactif visuel (fait, cf. [FAIT.md](FAIT.md)) ; action « edit » : faite, cf. [FAIT.md](FAIT.md) ; message commun des commits réunis : fait, cf. [FAIT.md](FAIT.md) ; reste : plage contenant des merges (`--rebase-merges`).
 - [ ] Submodules, Git LFS.
 
 ### Étape 11 — agents
@@ -98,7 +98,7 @@ Passer chaque écran par `/impeccable critique` puis `/impeccable polish` (cf. C
 
 Tous les écrans sont passés (cf. [FAIT.md](FAIT.md)). Reste :
 
-- [ ] Petits ajouts dans des écrans déjà passés : menu des branches récentes (`RepoView`, Ctrl+Maj+O), menu « Modèle » et équipes dans `PullDialog`, fils de relecture dans le diff (`DiffBody notes`), « Afficher quand même » des gros diffs, choix de la version suivante dans « Nouveau tag » (`input-suggest` de `DialogHost`), ligne « Éditeur des fichiers » des réglages (Git), bouton « Copier » et légende des couleurs de la résolution de conflits (`ConflictView`), pastille « Fetch depuis N s · Annuler » de la barre du dépôt (`NetworkPill`), précisions « par défaut » / « récente » de la liste des branches cibles (`ComboField`, `PullDialog`), mode « Rideau » de l'aperçu d'images (`BinaryPreview`), pastilles de CI dans les détails d'un commit (`CiLine`), filtres « Mentionné », « Étiquette » et « Jalon » des issues (`IssuesSection`), détail d'une exécution de CI (`CiRunDetail` : jobs, étapes, journal), fenêtre « Nouvelle issue » (`IssueDialog`), modification / suppression et travail lié dans `IssueView`, bascule « Fermées » des issues, préfixe des branches d'issue (Réglages › Git).
+- [ ] Petits ajouts dans des écrans déjà passés : menu des branches récentes (`RepoView`, Ctrl+Maj+O), menu « Modèle » et équipes dans `PullDialog`, fils de relecture dans le diff (`DiffBody notes`), « Afficher quand même » des gros diffs, choix de la version suivante dans « Nouveau tag » (`input-suggest` de `DialogHost`), ligne « Éditeur des fichiers » des réglages (Git), bouton « Copier » et légende des couleurs de la résolution de conflits (`ConflictView`), pastille « Fetch depuis N s · Annuler » de la barre du dépôt (`NetworkPill`), précisions « par défaut » / « récente » de la liste des branches cibles (`ComboField`, `PullDialog`), mode « Rideau » de l'aperçu d'images (`BinaryPreview`), pastilles de CI dans les détails d'un commit (`CiLine`), filtres « Mentionné », « Étiquette » et « Jalon » des issues (`IssuesSection`), détail d'une exécution de CI (`CiRunDetail` : jobs, étapes, journal), fenêtre « Nouvelle issue » (`IssueDialog`), modification / suppression et travail lié dans `IssueView`, bascule « Fermées » des issues, préfixe des branches d'issue (Réglages › Git), saisie d'un fil sur une ligne et Répondre / Résoudre dans le diff d'une PR / MR (`LineComposer`, `ThreadActions`), bandeau « Rebase arrêté sur … pour le modifier » (`CommitBox`) et action « Modifier » du rebase interactif, sortie en direct et « Interrompre » du bisect automatique (`BisectRunBanner`).
 
 ---
 

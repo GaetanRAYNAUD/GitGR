@@ -53,3 +53,31 @@ test("rebase interactif de la branche courante sur une autre, depuis le menu de 
   await page.keyboard.press("Escape");
   await expect(page.getByRole("region", { name: "Rebase interactif" })).toHaveCount(0);
 });
+
+test("rebase interactif : le message du commit réuni se voit et se modifie", async ({ page }) => {
+  await page.goto("/");
+  await openNextRepo(page, "GitGR");
+  await graph(page).getByRole("option").nth(4).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Rebase interactif à partir d’ici…" }).click();
+  const view = page.getByRole("region", { name: "Rebase interactif" });
+  const list = view.getByRole("listbox");
+  await expect(list).toBeFocused();
+  // Le deuxième réuni dans le premier : le message proposé est celui des deux.
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("s");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Enter");
+  const msg = view.getByRole("textbox", { name: /^Message du commit réuni/ });
+  await expect(msg).toBeFocused();
+  const proposed = await msg.inputValue();
+  expect(proposed.split("\n\n").length).toBeGreaterThanOrEqual(2);
+  await msg.fill("Les deux ensemble");
+  await view.getByRole("button", { name: "Reprendre le message proposé" }).click();
+  await expect(msg).toHaveValue(proposed);
+  await msg.fill("Les deux ensemble");
+  await page.keyboard.press("Control+Enter");
+  await expect(page.getByText("Rebase de main terminé.")).toBeVisible();
+  const steps = await page.evaluate(() => (window as unknown as { __mockRebases: { steps: { action: string; message: string | null }[] }[] }).__mockRebases.at(-1)!.steps);
+  expect(steps[0]).toMatchObject({ action: "pick", message: "Les deux ensemble" });
+  expect(steps[1]).toMatchObject({ action: "squash", message: null });
+});

@@ -6,6 +6,10 @@ notes de la release GitHub (et celles que l'app affiche à la mise à jour).
 
 ## Non publié
 
+- Rebase interactif : quand des commits sont réunis, le message du commit final s'affiche et se modifie avant de lancer le rebase.
+
+- Bisect automatique : la sortie de la commande de test s'affiche pendant qu'elle tourne (bouton « Sortie »), et « Interrompre » arrête une commande qui ne rend pas la main.
+
 - Rebase interactif : « Modifier » (touche E) s'arrête sur un commit pour changer ses fichiers ; indexez vos changements puis « Continuer » les ajoute à ce commit.
 
 - Pull requests / merge requests : commentez une ligne du diff (clic droit sur son numéro, ou Maj+F10), et répondez à un fil ou résolvez-le sans quitter l'onglet Fichiers.

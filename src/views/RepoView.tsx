@@ -17,7 +17,7 @@ import { clamp, LAYOUT, LIMITS } from "../lib/layout";
 import { repoName, useApp } from "../store/app";
 import { useGraph, WIP } from "../store/graph";
 import { isNetworkOp, useOps, type OpName } from "../store/ops";
-import { useBisect } from "../store/bisect";
+import { useBisect, type BisectRun } from "../store/bisect";
 import { changedCount, useWork } from "../store/worktree";
 import type { PullStrategy, ReflogEntry } from "../lib/types";
 import { recentBranches } from "../lib/refs";
@@ -47,7 +47,9 @@ const STRATEGIES: PullStrategy[] = ["ff-only", "merge", "rebase"];
 function BisectBanner({ path }: { path: string }) {
   const { t } = useTranslation();
   const state = useBisect((s) => s.states[path]);
+  const run = useBisect((s) => s.runs[path]);
   const running = useOps((s) => !!s.running[path]);
+  if (run) return <BisectRunBanner path={path} run={run} />;
   if (!state) return null;
   const ops = useOps.getState();
   const busy = running ? t("repo.busy") : undefined;
@@ -104,6 +106,64 @@ function BisectBanner({ path }: { path: string }) {
         {t(done ? "bisect.finish" : "bisect.stop")}
       </button>
     </div>
+  );
+}
+
+/** Sortie du bisect automatique dépliée (gardé d'un lancement à l'autre). */
+let bisectOutputOpen = false;
+
+/** Bisect automatique en cours : la commande, sa dernière ligne, la sortie en direct (dépliable)
+ *  et « Interrompre ». */
+function BisectRunBanner({ path, run }: { path: string; run: BisectRun }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(bisectOutputOpen);
+  const out = useRef<HTMLPreElement>(null);
+  const stick = useRef(true);
+  const last = run.lines[run.lines.length - 1] ?? "";
+  // Suit la fin de la sortie, sauf si l'utilisateur est remonté la lire.
+  useEffect(() => {
+    const el = out.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [run.lines, open]);
+  const toggle = () => {
+    bisectOutputOpen = !open;
+    setOpen(!open);
+  };
+  return (
+    <>
+      <div className="autostash-banner bisect-banner bisect-run">
+        <Icon name="bisect" size={16} />
+        <span role="status">{t(run.stopping ? "bisect.runStopping" : "bisect.runRunning", { command: run.command })}</span>
+        {!open && last && (
+          <code className="bisect-last" title={last}>
+            {last}
+          </code>
+        )}
+        <button className="mini" aria-expanded={open} aria-controls={`bisect-output-${path}`} onClick={toggle}>
+          <Icon name="chevron" size={11} className={open ? "chev" : "chev closed"} />
+          {t("bisect.output")}
+        </button>
+        <button className="mini" aria-disabled={run.stopping || undefined} title={t("bisect.interruptHint")} onClick={() => void useBisect.getState().stopRun(path)}>
+          {t(run.stopping ? "bisect.interrupting" : "bisect.interrupt")}
+        </button>
+      </div>
+      {open && (
+        <pre
+          ref={out}
+          id={`bisect-output-${path}`}
+          className="dialog-output bisect-output"
+          role="log"
+          tabIndex={0}
+          aria-label={t("bisect.outputLabel", { command: run.command })}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+          }}
+        >
+          {run.lines.length ? run.lines.join("\n") : t("bisect.outputEmpty")}
+        </pre>
+      )}
+    </>
   );
 }
 

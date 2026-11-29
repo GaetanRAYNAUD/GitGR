@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, errorCode } from "../../lib/api";
-import { ACTION_KEYS, ACTIONS, moveRow, planProblem, type PlanRow, type RebaseAction, rewritesPushed, summary } from "../../lib/rebasePlan";
+import { ACTION_KEYS, ACTIONS, followers, moveRow, planProblem, type PlanRow, proposedMessage, type RebaseAction, rewritesPushed, stepMessage, summary } from "../../lib/rebasePlan";
 import { useGraph } from "../../store/graph";
 import { useOps } from "../../store/ops";
 import { useRebaseView } from "../../store/range";
@@ -146,7 +146,7 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
     else if (e.key === "End") go(list.length - 1);
     else if (!e.ctrlKey && !e.altKey && !e.metaKey && ACTION_KEYS[e.key.toLowerCase()]) setAction(cur, ACTION_KEYS[e.key.toLowerCase()]);
     else if (e.key === "Delete") setAction(cur, list[cur].action === "drop" ? "pick" : "drop");
-    else if (e.key === "Enter" && list[cur].action === "reword") document.getElementById(`rb-msg-${cur}`)?.focus();
+    else if (e.key === "Enter") document.getElementById(`rb-msg-${cur}`)?.focus();
     else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
       const el = document.getElementById(`rb-act-${cur}`);
       if (el) actionMenu(cur, el);
@@ -156,7 +156,7 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
 
   const start = async () => {
     if (!rows || problem || running) return;
-    const steps = rows.map((r) => ({ sha: r.sha, action: r.action, message: r.action === "reword" ? r.message : null }));
+    const steps = rows.map((r, i) => ({ sha: r.sha, action: r.action, message: stepMessage(rows, i) }));
     const ok = await useOps.getState().interactiveRebase(path, base, onto, steps, pushed);
     if (ok) close(path);
   };
@@ -186,6 +186,9 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
           >
             {rows.map((r, i) => {
               const into = r.action === "squash" || r.action === "fixup" ? squashTarget(rows, i) : null;
+              // Commits qui s'y fondent : le message du commit réuni se voit et se modifie ici.
+              const group = followers(rows, i);
+              const text = r.action === "reword" || group.length > 0;
               return (
               <li
                 key={r.sha}
@@ -238,17 +241,18 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
                   <Icon name="chevron" size={10} />
                 </button>
                 <span className="rebase-main">
-                  {r.action === "reword" ? (
+                  {text ? (
+                    <>
                     <textarea
                       id={`rb-msg-${i}`}
                       className="pf-input rebase-message"
                       tabIndex={-1}
-                      rows={Math.min(6, Math.max(1, r.message.split("\n").length))}
-                      value={r.message}
-                      aria-label={t("rebase.newMessage", { subject: r.subject })}
+                      rows={Math.min(6, Math.max(1, (group.length ? (r.groupMessage ?? proposedMessage(rows, i)) : r.message).split("\n").length))}
+                      value={group.length ? (r.groupMessage ?? proposedMessage(rows, i)) : r.message}
+                      aria-label={group.length ? t("rebase.groupMessage", { subject: r.subject, count: group.length }) : t("rebase.newMessage", { subject: r.subject })}
                       onChange={(e) => {
                         const v = e.target.value;
-                        setRows((rs) => rs && rs.map((x, k) => (k === i ? { ...x, message: v } : x)));
+                        setRows((rs) => rs && rs.map((x, k) => (k === i ? (group.length ? { ...x, groupMessage: v } : { ...x, message: v }) : x)));
                       }}
                       onKeyDown={(e) => {
                         if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
@@ -261,6 +265,26 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
                         }
                       }}
                     />
+                    {group.length > 0 && (
+                      <span className="muted rebase-into">
+                        {t("rebase.groupHint", { count: group.length })}
+                        {r.groupMessage != null && r.groupMessage !== proposedMessage(rows, i) && (
+                          <>
+                            {" · "}
+                            <button
+                              type="button"
+                              className="link"
+                              tabIndex={-1}
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => setRows((rs) => rs && rs.map((x, k) => (k === i ? { ...x, groupMessage: null } : x)))}
+                            >
+                              {t("rebase.groupReset")}
+                            </button>
+                          </>
+                        )}
+                      </span>
+                    )}
+                    </>
                   ) : (
                     <span className="rebase-subject" title={r.original}>
                       {r.subject}

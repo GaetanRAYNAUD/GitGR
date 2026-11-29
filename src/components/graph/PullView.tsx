@@ -473,13 +473,10 @@ function LineComposer({
 }) {
   const { t } = useTranslation();
   const busy = usePullList((s) => detailEntry(s, ctx, d.number)?.busy ?? null);
-  const error = usePullList((s) => detailEntry(s, ctx, d.number)?.actionError ?? null);
   const [text, setText] = useDraft(draft);
-  const [sent, setSent] = useState(false);
   const login = ctx.account?.split("|").pop();
   const send = async () => {
     if (busy || !text.trim()) return;
-    setSent(true);
     if (await onSend(text)) {
       setText("");
       onClose(false);
@@ -507,11 +504,6 @@ function LineComposer({
           ctrlEnter(() => void send())(e);
         }}
       />
-      {sent && error && (
-        <p className="input-error" role="alert">
-          {errorMessage(t, error)}
-        </p>
-      )}
       <div className="pull-compose-actions">
         {login && <span className="muted pull-as">{t("prv.as", { login })}</span>}
         <span className="status-spacer" />
@@ -682,6 +674,8 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
   const target = `${ctx.remote}/${d.targetBranch}`;
   const head = d.headSha;
   const act = usePullList((s) => s.act);
+  // Erreur d'une action lancée depuis le diff (nouveau fil, réponse, résolution).
+  const actionError = usePullList((s) => detailEntry(s, ctx, d.number)?.actionError ?? null);
   /** Ligne (nouvelle version) où l'on écrit un nouveau fil. */
   const [composing, setComposing] = useState<number | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -825,6 +819,11 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
               {diff?.data && <DiffStats diff={diff.data} />}
               <DiffViewToggle />
             </header>
+            {actionError && (
+              <p className="input-error pull-pad" role="alert">
+                {errorMessage(t, actionError)}
+              </p>
+            )}
             <div className="diff-body" ref={bodyRef}>
               <DiffBody
                 data={diff?.data ?? undefined}

@@ -14,6 +14,7 @@ import {
   mockBisectMark,
   mockRebasePlan,
   mockInteractiveRebase,
+  mockRebases,
   mockListWorktrees,
   mockSuggestWorktreeDir,
   mockAddWorktree,
@@ -270,6 +271,10 @@ export interface Api {
   /** Bisect automatique : `command` sur chaque commit à tester ; l'état final et la fin de la
    *  sortie. Erreur `bisect_run_failed:<sortie>` si git s'arrête en route. */
   bisectRun(path: string, command: string, autoStash: boolean): Promise<[OpResult, BisectState, string]>;
+  /** Interrompt le bisect automatique en cours (échoue avec `cancelled`). */
+  bisectCancel(path: string): Promise<boolean>;
+  /** Sortie d'un bisect automatique, ligne à ligne. */
+  onBisectOutput(cb: (p: { path: string; lines: string[] }) => void): Promise<() => void>;
   /** `start` : SHA ou nom de ref (`null` : HEAD). */
   createBranch(path: string, name: string, start: string | null, checkout: boolean, autoStash: boolean): Promise<OpResult>;
   renameBranch(path: string, oldName: string, newName: string): Promise<void>;
@@ -593,6 +598,11 @@ const tauriApi: Api = {
   bisectMark: (path, verdict, sha, autoStash) => invoke("bisect_mark", { path, verdict, sha, autoStash }),
   bisectReset: (path, autoStash) => invoke("bisect_reset", { path, autoStash }),
   bisectRun: (path, command, autoStash) => invoke("bisect_run", { path, command, autoStash }),
+  bisectCancel: (path) => invoke("bisect_cancel", { path }),
+  async onBisectOutput(cb) {
+    const { listen } = await import("@tauri-apps/api/event");
+    return listen<{ path: string; lines: string[] }>("bisect-output", (e) => cb(e.payload));
+  },
   createBranch: (path, name, start, checkout, autoStash) => invoke("create_branch", { path, name, start, checkout, autoStash }),
   renameBranch: (path, oldName, newName) => invoke("rename_branch", { path, old: oldName, new: newName }),
   deleteBranch: (path, branch, force) => invoke("delete_branch", { path, branch, force }),
@@ -836,10 +846,13 @@ const mockOptionsCache = new Map<string, PullOptions>();
 /** Lectures des personnes / étiquettes sur le « provider » simulé (lues par les tests e2e). */
 const mockOptionFetches = { count: 0, delay: 600 };
 if (!inTauri && typeof window !== "undefined") {
-  Object.assign(window, { __mockReleases: mockReleases, __mockPulls: mockPulls, __mockOptionFetches: mockOptionFetches, __mockPullActions: mockPullActions, __mockConflict: mockAddConflict });
+  Object.assign(window, { __mockRebases: mockRebases, __mockReleases: mockReleases, __mockPulls: mockPulls, __mockOptionFetches: mockOptionFetches, __mockPullActions: mockPullActions, __mockConflict: mockAddConflict });
 }
 
 /** Backend simulé : abonnés à l'avancement du clone, et annulation demandée. */
+/** Écouteurs de la sortie d'un bisect automatique simulé, et bisects interrompus. */
+const mockBisectListeners = new Set<(p: { path: string; lines: string[] }) => void>();
+const mockBisectCancelled = new Set<string>();
 const mockCloneListeners = new Set<(p: CloneProgress) => void>();
 let mockCloneCancel: (() => void) | null = null;
 
@@ -1256,7 +1269,26 @@ const mockApi: Api = {
   bisectState: async (path) => mockBisectState(path),
   bisectMark: async (path, verdict, sha, autoStash) => mockBisectMark(path, verdict, sha, autoStash),
   bisectReset: async (path, autoStash) => mockBisectReset(path, autoStash),
-  bisectRun: async (path, command, autoStash) => mockBisectRun(path, command, autoStash),
+  async bisectRun(path, command, autoStash) {
+    // « sleep » : une commande longue qui écrit une ligne toutes les 100 ms, jusqu'à l'interruption.
+    if (command.includes("sleep")) {
+      mockBisectCancelled.delete(path);
+      for (let i = 1; i <= 600 && !mockBisectCancelled.has(path); i++) {
+        for (const cb of mockBisectListeners) cb({ path, lines: [`essai ${i}`] });
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      if (mockBisectCancelled.has(path)) throw "cancelled";
+    } else for (const cb of mockBisectListeners) cb({ path, lines: [`running '${command}'`] });
+    return mockBisectRun(path, command, autoStash);
+  },
+  async bisectCancel(path) {
+    mockBisectCancelled.add(path);
+    return true;
+  },
+  async onBisectOutput(cb) {
+    mockBisectListeners.add(cb);
+    return () => mockBisectListeners.delete(cb);
+  },
   createBranch: async (path, name, start, checkout, autoStash) => mockCreateBranch(path, name, start, checkout, autoStash),
   renameBranch: async (path, oldName, newName) => mockRenameBranch(path, oldName, newName),
   deleteBranch: async (path, branch, force) => mockDeleteBranch(path, branch, force),
