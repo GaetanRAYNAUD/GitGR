@@ -47,26 +47,26 @@ export const useCiRuns = create<CiRunsState>((set, get) => ({
 
 let dispatchSeq = 0;
 
-/** Fenêtre « Lancer un workflow / un pipeline » ; `stamp` change à chaque lancement (l'écran
- *  des exécutions se relit). */
+/** Fenêtre « Lancer un workflow / un pipeline » ; `stamps[dépôt]` change à chaque lancement
+ *  (l'écran des exécutions de ce dépôt se relit). */
 interface CiDispatchState {
   open: { id: number; path: string; remote: string | null; branch: string | null } | null;
-  stamp: number;
+  stamps: Record<string, number>;
   show(path: string, remote?: string | null, branch?: string | null): void;
   close(): void;
   /** Lancé : listes relues (tout de suite, puis quand la forge a créé l'exécution). */
-  launched(ctx: PullContext): void;
+  launched(path: string, ctx: PullContext): void;
 }
 
 export const useCiDispatch = create<CiDispatchState>((set) => ({
   open: null,
-  stamp: 0,
+  stamps: {},
   show: (path, remote = null, branch = null) => set({ open: { id: ++dispatchSeq, path, remote, branch } }),
   close: () => set({ open: null }),
-  launched(ctx) {
+  launched(path, ctx) {
     const again = () => {
       void useCiRuns.getState().ensure(ctx, true);
-      set((s) => ({ stamp: s.stamp + 1 }));
+      set((s) => ({ stamps: { ...s.stamps, [path]: (s.stamps[path] ?? 0) + 1 } }));
     };
     again();
     // GitHub ne renvoie pas l'exécution créée : elle apparaît un peu après.

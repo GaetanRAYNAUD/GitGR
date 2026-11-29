@@ -7,6 +7,7 @@ import { useGraph } from "../store/graph";
 import { useProfiles } from "../store/profiles";
 import { REPO_A } from "../test/utils";
 import { CiDispatchHost, parseVariables } from "./CiDispatchDialog";
+import { ContextMenuHost } from "./ContextMenu";
 
 /** Dépôt simulé avec un remote GitHub et un compte pour lui. */
 async function githubRepo() {
@@ -45,6 +46,33 @@ describe("<CiDispatchDialog /> (GitHub)", () => {
     await waitFor(() => expect(dispatch).toHaveBeenCalled());
     expect(dispatch.mock.calls[0].slice(4)).toEqual(["release.yml", "main", { level: "patch", dry: "true", note: "Correctifs" }]);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("un choix repris qui n'est plus parmi les options revient à la valeur par défaut", async () => {
+    await githubRepo();
+    const dispatch = vi.spyOn(api, "ciDispatch");
+    render(
+      <>
+        <CiDispatchHost />
+        <ContextMenuHost />
+      </>,
+    );
+    // Premier lancement : level = major (repris à la prochaine ouverture).
+    useCiDispatch.getState().show(REPO_A, "origin", "main");
+    await screen.findByText("Nouvelle version");
+    await userEvent.click(screen.getByRole("button", { name: /^level/ }));
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: "major" }));
+    await userEvent.click(screen.getByRole("button", { name: "Lancer" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // Le workflow n'a plus « major » : la valeur reprise est écartée.
+    const real = api.ciDispatchWorkflows;
+    vi.spyOn(api, "ciDispatchWorkflows").mockImplementation(async (...a) => (await real(...a)).map((w) => ({ ...w, inputs: w.inputs.map((i) => (i.name === "level" ? { ...i, options: ["patch", "minor"] } : i)) })));
+    useCiDispatch.getState().show(REPO_A, "origin", "main");
+    await screen.findByText("Nouvelle version");
+    expect(screen.getByRole("button", { name: /^level/ })).toHaveTextContent("patch");
+    await userEvent.click(screen.getByRole("button", { name: "Lancer" }));
+    await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(2));
+    expect(dispatch.mock.calls[1][6]).toMatchObject({ level: "patch" });
   });
 
   it("sans workflow lançable sur la branche : bouton désactivé et la raison", async () => {
