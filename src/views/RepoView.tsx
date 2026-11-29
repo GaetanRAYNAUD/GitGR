@@ -17,6 +17,7 @@ import { clamp, LAYOUT, LIMITS } from "../lib/layout";
 import { repoName, useApp } from "../store/app";
 import { useGraph, WIP } from "../store/graph";
 import { isNetworkOp, useOps, type OpName } from "../store/ops";
+import { RECENT_BRANCHES_EVENT } from "../components/CommandPalette";
 import { useBisect, type BisectRun } from "../store/bisect";
 import { changedCount, useWork } from "../store/worktree";
 import type { PullStrategy, ReflogEntry } from "../lib/types";
@@ -744,9 +745,17 @@ export function RepoView({ path }: { path: string }) {
       e.preventDefault();
       void recentKey.current();
     };
+    // Palette de commandes : « Branches récentes » de ce dépôt.
+    const onCommand = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === path) void recentKey.current();
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+    window.addEventListener(RECENT_BRANCHES_EVENT, onCommand);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener(RECENT_BRANCHES_EVENT, onCommand);
+    };
+  }, [path]);
 
   return (
     <div className="repo-view">

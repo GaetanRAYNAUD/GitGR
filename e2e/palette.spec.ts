@@ -95,3 +95,42 @@ test("palette : actions du fichier ouvert (blame depuis son diff)", async ({ pag
   await input.press("Enter");
   await expect(page.getByRole("region", { name: /^Historique/ })).toBeVisible();
 });
+
+test("palette : thème, branches récentes, commiter, revenir au graphe, fermer l'onglet", async ({ page }) => {
+  await page.goto("/");
+  await openNextRepo(page, "GitGR");
+  const palette = page.getByRole("dialog", { name: "Palette de commandes" });
+  const input = palette.getByRole("combobox");
+  const run = async (text: string, label: string | RegExp) => {
+    await page.keyboard.press("Control+p");
+    await input.fill(text);
+    await expect(palette.getByRole("option").first()).toContainText(label);
+    await input.press("Enter");
+    await expect(palette).toHaveCount(0);
+  };
+
+  // Thème : les deux autres que celui en cours.
+  await run("thème sombre", "Thème : Sombre");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+
+  await run("branches récentes", "Branches récentes");
+  await expect(page.getByRole("menu")).toContainText("Branches récentes");
+  await page.keyboard.press("Escape");
+
+  // Commiter : rien à commiter dans le dépôt simulé, la raison est dite.
+  await page.keyboard.press("Control+p");
+  await input.fill("commiter");
+  await expect(palette.getByRole("option").first()).toContainText("Aucune modification à commiter.");
+  await page.keyboard.press("Escape");
+
+  // Revenir au graphe ferme la vue du centre.
+  await page.keyboard.press("Control+p");
+  await input.fill("reflog");
+  await input.press("Enter");
+  await expect(page.locator(".reflog-view, [aria-label^='Reflog']").first()).toBeVisible();
+  await run("revenir au graphe", "Revenir au graphe");
+  await expect(page.locator(".graph-scroll")).toBeFocused();
+
+  await run("fermer l'onglet", "Fermer l’onglet");
+  await expect(page.getByRole("tab", { name: "GitGR" })).toHaveCount(0);
+});

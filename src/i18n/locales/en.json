@@ -549,6 +549,10 @@
     "checkout": "Check out: {{branch}}",
     "goTab": "Go to tab {{name}}",
     "noRemote": "The repository has no remote.",
+    "commit": "Commit…",
+    "nothingToCommit": "No changes to commit.",
+    "theme": "Theme: {{theme}}",
+    "useProfile": "Repository profile: {{name}}",
     "noStash": "No stash to reapply.",
     "groups": {
       "recent": "Recent",
