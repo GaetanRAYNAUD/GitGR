@@ -340,6 +340,32 @@
     "pick": "Pick one or more authors."
   },
   "bisect": {
+    "terms": {
+      "start": "Bisect with your own terms",
+      "startHint": "To look for a change that is not a bug (a fix, a behavior): name the before and the after.",
+      "markOld": "This commit is before the change…",
+      "markNew": "This commit is after the change…",
+      "title": "Bisect with your own terms",
+      "bodyOld": "Name the state before and after the change you are looking for: they replace “good” and “bad” until the bisect ends. {{sha}} will be marked “before”.",
+      "bodyNew": "Name the state before and after the change you are looking for: they replace “good” and “bad” until the bisect ends. {{sha}} will be marked “after”.",
+      "old": "Before the change",
+      "new": "After the change",
+      "oldDefault": "old",
+      "newDefault": "new",
+      "submit": "Start",
+      "invalid": "One word without spaces, not starting with “-”.",
+      "reserved": "“{{term}}” is reserved by Git: choose another word.",
+      "mark": "Bisect: mark as “{{term}}”",
+      "hint": "Mark {{sha}} as “{{term}}”",
+      "palette": "Bisect: mark {{sha}} as “{{term}}”",
+      "needOld": "Bisect: mark an “{{term}}” commit (older) to start.",
+      "needNew": "Bisect: mark a “{{term}}” commit to start.",
+      "found": "Bisect done: {{sha}} is the first “{{term}}” commit.",
+      "ambiguous": "Bisect done without certainty: only skipped commits are left. The first “{{term}}” commit is one of: {{list}}.",
+      "firstMark": "first “{{term}}”",
+      "runBody": "The command is run by Git’s shell, at the root of the repository, on each commit to test. Exit code 0: “{{old}}”; 125: skip; any other code from 1 to 127: “{{new}}”.",
+      "runHint": "Runs a test command on each commit to test, up to the first “{{term}}”."
+    },
     "run": "Automatic…",
     "runHint": "Runs a test command on each commit to test, up to the first bad one.",
     "runTitle": "Automatic bisect",
@@ -1888,6 +1914,8 @@
     "accountNone": "No {{provider}} account connected for this profile"
   },
   "errors": {
+    "bisect_invalid_terms": "Terms refused by Git: two different words, without spaces, no reserved names (“start”, “run”…), and not “good” and “bad” swapped.",
+    "bisect_same_terms": "The two terms must be different.",
     "editor_not_found": "Editor not found: check the command in the settings (Git, File editor).",
     "issue_not_found": "Issue not found.",
     "issue_title_missing": "The title is required.",

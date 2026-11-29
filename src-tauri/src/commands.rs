@@ -448,8 +448,8 @@ pub async fn bisect_state(path: String) -> Result<Option<crate::bisect::BisectSt
 
 /// Marque un commit (HEAD si absent) : `good`, `bad` ou `skip` ; renvoie le nouvel état.
 #[tauri::command]
-pub async fn bisect_mark(path: String, verdict: String, sha: Option<String>, auto_stash: bool) -> Result<(OpResult, crate::bisect::BisectState), String> {
-    crate::bisect::mark(Path::new(&path), &verdict, sha.as_deref(), auto_stash)
+pub async fn bisect_mark(path: String, verdict: String, sha: Option<String>, auto_stash: bool, terms: Option<(String, String)>) -> Result<(OpResult, crate::bisect::BisectState), String> {
+    crate::bisect::mark(Path::new(&path), &verdict, sha.as_deref(), auto_stash, terms.as_ref().map(|(o, n)| (o.as_str(), n.as_str())))
 }
 
 /// Lignes de la sortie d'un bisect automatique (événement `bisect-output`).

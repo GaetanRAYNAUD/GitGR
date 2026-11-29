@@ -552,6 +552,7 @@ export function resetMockBranches() {
 
 interface MockBisect {
   start: { head: string | null; branch: string | null };
+  terms: BisectState["terms"];
   bad: string | null;
   good: string[];
   skipped: string[];
@@ -560,7 +561,7 @@ const bisects = new Map<string, MockBisect>();
 
 function bisectView(path: string, b: MockBisect): BisectState {
   const commits = mockHistory(path).commits;
-  const base: BisectState = { bad: b.bad, good: b.good, skipped: b.skipped, current: mockHistory(path).refs.head, remaining: null, steps: null, firstBad: null, possible: [], candidates: [] };
+  const base: BisectState = { bad: b.bad, good: b.good, skipped: b.skipped, current: mockHistory(path).refs.head, remaining: null, steps: null, firstBad: null, possible: [], candidates: [], terms: b.terms };
   if (!b.bad || !b.good.length) return base;
   const reach = ancestors(path, b.bad);
   const out = new Set<string>();
@@ -576,12 +577,14 @@ export function mockBisectState(path: string): BisectState | null {
   return b ? bisectView(path, b) : null;
 }
 
-export function mockBisectMark(path: string, verdict: "good" | "bad" | "skip", sha: string | null, autoStash: boolean): [OpResult, BisectState] {
+export function mockBisectMark(path: string, verdict: "good" | "bad" | "skip", sha: string | null, autoStash: boolean, terms: [string, string] | null = null): [OpResult, BisectState] {
   const h = mockHistory(path);
   let b = bisects.get(path);
   if (!b) {
     if (verdict === "skip") throw "bisect_not_started";
-    b = { start: { head: h.refs.head, branch: h.refs.headBranch }, bad: null, good: [], skipped: [] };
+    const [old, neu] = (terms ?? []).map((x) => x.trim());
+    if (terms && (!old || !neu || old === neu || /\s/.test(old + neu))) throw "bisect_invalid_terms";
+    b = { start: { head: h.refs.head, branch: h.refs.headBranch }, terms: terms ? { old, new: neu } : null, bad: null, good: [], skipped: [] };
     bisects.set(path, b);
   }
   const target = sha ?? h.refs.head!;
