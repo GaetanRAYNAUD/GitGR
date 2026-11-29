@@ -6,6 +6,8 @@ notes de la release GitHub (et celles que l'app affiche à la mise à jour).
 
 ## Non publié
 
+- Pull requests GitHub : les équipes relectrices s'affichent, et s'ajoutent ou se retirent aussi en modifiant une PR.
+
 - Rebase interactif : quand des commits sont réunis, le message du commit final s'affiche et se modifie avant de lancer le rebase.
 
 - Bisect automatique : la sortie de la commande de test s'affiche pendant qu'elle tourne (bouton « Sortie »), et « Interrompre » arrête une commande qui ne rend pas la main.
