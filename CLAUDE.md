@@ -6,7 +6,7 @@ Client Git de bureau, Tauri 2 (Rust) + React / TypeScript. Le README décrit la 
 
 - Textes du dépôt en français : commits, PR, CHANGELOG, docs, commentaires.
 - Titre de commit : « Zone : ce qui change » (ex. « Conflits : lignes cochées dans l'ordre des clics »), sans préfixe `feat:` / `fix:`.
-- Chaque PR ajoute ses lignes sous « Non publié » dans `CHANGELOG.md`, écrites pour l'utilisateur : elles deviennent les notes de version affichées dans l'app.
+- Chaque PR ajoute ses lignes sous « Non publié » dans `CHANGELOG.md`, écrites pour l'utilisateur, dans « Nouveautés et améliorations » ou « Corrections » : « **Sujet** : ce qui change », court (ce qui change, pas comment). Elles deviennent les notes de version affichées dans l'app ; le skill `consolider-changelog` les regroupe avant de publier une release.
 
 ## Interface
 

@@ -26,6 +26,7 @@ dist-ssr
 # Claude Code (garder la config de lancement partagée)
 .claude/*
 !.claude/launch.json
+!.claude/skills/
 
 # Tests E2E
 /test-results/
