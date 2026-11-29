@@ -52,12 +52,12 @@ export function parseVariables(text: string): { vars: Record<string, string> } |
 /** Saisies gardées par dépôt le temps de la session : relancer avec les mêmes valeurs. */
 const remembered = new Map<string, { values: Record<string, string>; variables: string }>();
 
-/** Refus de la forge dit dans la langue de l'app quand on le reconnaît ; sinon un message
- *  général, le texte de la forge à part. */
+/** Refus de GitHub / GitLab dit dans la langue de l'app quand on le reconnaît ; sinon un
+ *  message général, leur texte à part. */
 function refusal(t: TFunction, raw: string, branch: string, ctx: PullContext): { text: string; detail: string | null } {
-  if (/reference not found|no ref found|ref.*(does not exist|not found)/i.test(raw)) return { text: t("ci.dispatch.refNotFound", { branch, remote: ctx.remote }), detail: raw };
+  if (/reference not found|no ref found|ref.*(does not exist|not found)/i.test(raw)) return { text: t("ci.dispatch.refNotFound", { branch, remote: ctx.remote, provider: PROVIDER_NAMES[ctx.kind] }), detail: raw };
   if (/workflow_dispatch/i.test(raw)) return { text: t("ci.dispatch.noTrigger", { branch }), detail: raw };
-  return { text: t("ci.dispatch.refusedGeneric"), detail: raw || null };
+  return { text: t("ci.dispatch.refusedGeneric", { provider: PROVIDER_NAMES[ctx.kind] }), detail: raw || null };
 }
 
 const isNumber = (v: string) => v.trim() === "" || Number.isFinite(Number(v.trim()));
@@ -218,7 +218,7 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
       useCiDispatch.getState().launched(path, ctx);
       const remoteName = ctx.remote;
       useApp.getState().notify(gitlab ? t("ci.dispatch.donePipeline", { branch }) : t("ci.dispatch.done", { name: workflow!.name, branch }), false, [
-        { label: t("ci.dispatch.show"), onClick: () => useCiView.getState().show(path, branch, { remote: remoteName }) },
+        { label: t("ci.dispatch.show"), onClick: () => useCiView.getState().show(path, null, { remote: remoteName }) },
       ]);
     } catch (e) {
       const code = errorCode(e);
@@ -301,7 +301,7 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
             {unpushed > 0 && (
               <p className="ci-dispatch-note" role="status">
                 <Icon name="push" size={13} />
-                <span>{t("ci.dispatch.unpushed", { count: unpushed, branch, remote: ctx.remote })}</span>
+                <span>{t("ci.dispatch.unpushed", { count: unpushed, branch, remote: ctx.remote, provider: PROVIDER_NAMES[ctx.kind] })}</span>
                 {branch === head && (
                   <button type="button" className="link" disabled={busy || repoBusy} onClick={() => void pushFirst()}>
                     {t(pushing ? "ci.dispatch.pushing" : "ci.dispatch.pushFirst")}

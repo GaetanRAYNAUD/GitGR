@@ -17,7 +17,7 @@ import { accountLogin, type PullContext, usePullContexts } from "../../store/pul
 import { useProfiles } from "../../store/profiles";
 import { onRadioGroupKeyDown, radioTabIndex } from "../../lib/radioKeys";
 import { useCiView } from "../../store/range";
-import { ciSignature, useCiDispatch } from "../../store/ciRuns";
+import { ciSignature, runTitle, useCiDispatch } from "../../store/ciRuns";
 import { useLivePoll } from "../../lib/activity";
 import { type MenuItem, openContextMenu, useContextMenu } from "../ContextMenu";
 import { Icon, type IconName } from "../Icon";
@@ -105,8 +105,10 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
   const workflows = useMemo(() => [...new Set((runs?.key === key ? runs.list : []).map((r) => r.name).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [runs, key]);
   const list = useMemo(() => {
     const all = (runs?.key === key ? runs.list : []).filter((r) => workflow === null || r.name === workflow);
-    return filter === "all" ? all : all.filter((r) => (filter === "failure" ? r.state === "failure" : r.state === "running" || r.state === "pending"));
-  }, [runs, key, filter, workflow]);
+    // L'exécution ouverte reste dans la liste même si elle ne passe plus le filtre d'état (finie
+    // pendant qu'on lit son journal) : son détail ne se ferme pas tout seul.
+    return filter === "all" ? all : all.filter((r) => r.id === opened || (filter === "failure" ? r.state === "failure" : r.state === "running" || r.state === "pending"));
+  }, [runs, key, filter, workflow, opened]);
   const at = Math.min(row, Math.max(0, list.length - 1));
   const openedRun = opened === null ? null : (list.find((r) => r.id === opened) ?? null);
 
@@ -128,9 +130,9 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
     }
   }, [list.length]);
 
-  const name = (r: CiRun) => r.name || t("ci.pipeline", { id: r.id });
-  /** Nom qui distingue deux exécutions du même workflow (menu, confirmation). */
-  const longName = (r: CiRun) => (r.name ? t("ci.runName", { name: r.name, id: r.id }) : name(r));
+  /** Nom qui distingue deux exécutions du même workflow : « Nouvelle version #8 ». */
+  const name = (r: CiRun) => runTitle(t, r);
+  const longName = name;
   const runState = (s: string) => t(`ci.state.${s}`, { defaultValue: s });
   const gitlab = ctx?.kind === "gitlab";
   const me = accountLogin(ctx?.account ?? null);
@@ -265,6 +267,16 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
           ) : (
             <>
               <ResizableBlock layoutKey="h:ci-runs" label={t("ci.runsHeight")} className={openedRun ? "ci-runs open" : "ci-runs"}>
+              {/* Noms des colonnes (les lecteurs d'écran ont déjà chaque ligne en entier). */}
+              <div className="ci-row ci-head" aria-hidden="true">
+                <span>{t("ci.col.state")}</span>
+                <span>{t(gitlab ? "ci.col.pipeline" : "ci.col.workflow")}</span>
+                <span>{t("ci.col.title")}</span>
+                <span>{t("ci.col.branch")}</span>
+                <span>{t("ci.col.commit")}</span>
+                <span>{t("ci.col.event")}</span>
+                <span className="ci-col-time">{t("ci.col.started")}</span>
+              </div>
               <ul ref={listRef} className="reflog-list ci-list" role="listbox" tabIndex={0} aria-label={t("ci.list")} aria-activedescendant={`ci-${at}`} onKeyDown={onKeyDown}>
                 {list.map((r, i) => (
                   <li
@@ -276,8 +288,10 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
                     aria-description={[r.title, r.branch, r.sha.slice(0, 7), r.event && t(`ci.events.${r.event}`, { defaultValue: r.event }), when(r.created)].filter(Boolean).join(", ")}
                     aria-current={r.id === opened || undefined}
                     className={["reflog-row ci-row", i === at && "on active", r.id === opened && "opened"].filter(Boolean).join(" ")}
-                    onClick={() => setRow(i)}
-                    onDoubleClick={() => showJobs(r)}
+                    onClick={() => {
+                      setRow(i);
+                      showJobs(r);
+                    }}
                     onContextMenu={(ev) => {
                       setRow(i);
                       openContextMenu(ev, items(r));
@@ -293,13 +307,11 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
                     <span className={r.title ? "reflog-message" : "reflog-message faint"} title={r.title ?? ""}>
                       {r.title || "—"}
                     </span>
-                    {r.branch && (
-                      <span className="mono muted ci-branch" title={r.branch}>
-                        {r.branch}
-                      </span>
-                    )}
+                    <span className="mono muted ci-branch" title={r.branch ?? ""}>
+                      {r.branch}
+                    </span>
                     <span className="mono muted reflog-sha">{r.sha.slice(0, 7)}</span>
-                    {r.event && <span className="muted ci-event">{t(`ci.events.${r.event}`, { defaultValue: r.event })}</span>}
+                    <span className="muted ci-event">{r.event && t(`ci.events.${r.event}`, { defaultValue: r.event })}</span>
                     <span className="muted reflog-time" title={full(r.created)}>
                       {when(r.created)}
                     </span>

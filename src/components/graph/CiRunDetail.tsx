@@ -10,6 +10,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PROVIDER_NAMES } from "../../lib/providers";
 import type { TFunction } from "i18next";
 import { api, errorCode } from "../../lib/api";
 import { ansiSegments, findInLog, formatDuration, githubSections, gitlabSections, isErrorLine, type LogSection, plainText, sectionFailed } from "../../lib/ciLog";
@@ -94,6 +95,29 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
       live = false;
     };
   }, [ctx.kind, ctx.url, ctx.account, ctx.repo, run.id, tick]);
+
+  // La liste suit le détail : un job qui change d'état (ou une exécution vue « en cours » dont
+  // tous les jobs sont finis) fait relire la liste, pour que sa ligne change aussi.
+  const jobsSeen = useRef<string | null>(null);
+  useEffect(() => {
+    if (!jobs) return;
+    const sig = jobs.map((j) => `${j.id}:${j.state}`).join(",");
+    const prev = jobsSeen.current;
+    jobsSeen.current = sig;
+    const finished = isActiveState(run.state) && jobs.length > 0 && !jobs.some((j) => isActiveState(j.state));
+    if ((prev !== null && prev !== sig) || (prev === null && finished)) onChanged();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobs]);
+  // Tous les jobs finis mais la liste dit encore « en cours » (l'API de la liste peut être en
+  // retard sur celle des jobs) : relue encore, toutes les 5 s, jusqu'à ce qu'elle suive.
+  const lagging = isActiveState(run.state) && !!jobs?.length && !jobs.some((j) => isActiveState(j.state));
+  useEffect(() => {
+    if (!lagging) return;
+    const id = setTimeout(onChanged, 5000);
+    return () => clearTimeout(id);
+    // `run` change à chaque relecture de la liste : un nouvel essai par relecture.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lagging, run]);
 
   const job = jobs?.find((j) => j.id === jobId) ?? null;
   const jobActive = !!job && isActiveState(job.state);
@@ -210,7 +234,7 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
   const jobMenu = (j: CiJob): MenuItem[] => [
     { header: j.name },
     { label: t("ci.job.retry"), disabled: isActiveState(j.state), title: isActiveState(j.state) ? t("ci.job.retryRunning") : undefined, onClick: () => retryJob(j) },
-    { label: t("ci.open"), disabled: !j.url, onClick: () => j.url && void api.openUrl(j.url) },
+    { label: t("ci.open", { provider: PROVIDER_NAMES[ctx.kind] }), disabled: !j.url, onClick: () => j.url && void api.openUrl(j.url) },
   ];
 
   const list = jobs ?? [];
@@ -327,7 +351,7 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
               {query.trim() ? (hits.length ? t("ci.log.hits", { at: Math.min(hit, hits.length - 1) + 1, count: hits.length }) : t("ci.log.noHit")) : ""}
             </span>
             {log && "truncated" in log && log.truncated && (
-              <span className="ci-trunc" title={t(log.cut ? "ci.log.cut" : "ci.log.truncated")} aria-label={t(log.cut ? "ci.log.cut" : "ci.log.truncated")} role="img">
+              <span className="ci-trunc" title={t(log.cut ? "ci.log.cut" : "ci.log.truncated", { provider: PROVIDER_NAMES[ctx.kind] })} aria-label={t(log.cut ? "ci.log.cut" : "ci.log.truncated", { provider: PROVIDER_NAMES[ctx.kind] })} role="img">
                 <Icon name="alert" size={13} />
               </span>
             )}
@@ -344,7 +368,7 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
             <button className="icon-btn" aria-label={t("ci.log.copy")} title={t("ci.log.copy")} disabled={!log || !("text" in log)} onClick={copyLog}>
               <Icon name="copy" size={14} />
             </button>
-            <button className="icon-btn" aria-label={t("ci.open")} title={t("ci.open")} disabled={!job.url} onClick={() => job.url && void api.openUrl(job.url)}>
+            <button className="icon-btn" aria-label={t("ci.open", { provider: PROVIDER_NAMES[ctx.kind] })} title={t("ci.open", { provider: PROVIDER_NAMES[ctx.kind] })} disabled={!job.url} onClick={() => job.url && void api.openUrl(job.url)}>
               <Icon name="external" size={14} />
             </button>
           </div>
@@ -366,7 +390,7 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
                   {t("ci.log.pending")}{" "}
                   {job.url && (
                     <button className="link" onClick={() => void api.openUrl(job.url!)}>
-                      {t("ci.open")}
+                      {t("ci.open", { provider: PROVIDER_NAMES[ctx.kind] })}
                     </button>
                   )}
                 </p>
@@ -379,7 +403,7 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
               <p className="muted pull-pad">{t("ci.log.loading")}</p>
             ) : (
               <>
-                {log && "truncated" in log && log.truncated && <p className="muted ci-log-note">{t(log.cut ? "ci.log.cut" : "ci.log.truncated")}</p>}
+                {log && "truncated" in log && log.truncated && <p className="muted ci-log-note">{t(log.cut ? "ci.log.cut" : "ci.log.truncated", { provider: PROVIDER_NAMES[ctx.kind] })}</p>}
                 {sections.map((s, si) => {
                   const isOpen = opened.has(si);
                   const lines = more.has(si) ? s.lines : s.lines.slice(-SHOWN_LINES);
