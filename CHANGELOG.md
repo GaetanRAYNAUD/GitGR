@@ -6,6 +6,8 @@ notes de la release GitHub (et celles que l'app affiche à la mise à jour).
 
 ## Non publié
 
+- GitHub / GitLab : les lectures déjà faites sont redemandées « seulement si quelque chose a changé », ce qui ménage la limite de requêtes des comptes.
+
 - Accueil : les dépôts récents qui ne sont pas ouverts sont récupérés de temps en temps (fetch) tant que l'accueil est affiché, pour que leur retard soit à jour.
 
 - Barre d'outils : un bouton « PR » (GitHub) ou « MR » (GitLab) crée la pull / merge request de la branche courante.
