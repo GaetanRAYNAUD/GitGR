@@ -11,7 +11,7 @@ import { errorMessage } from "../../lib/errors";
 import { sectionKey } from "../../lib/layout";
 import type { CiRun, RepoUi } from "../../lib/types";
 import { useApp } from "../../store/app";
-import { useCiDispatch, useCiRuns } from "../../store/ciRuns";
+import { runTitle, useCiDispatch, useCiRuns } from "../../store/ciRuns";
 import { useGraph } from "../../store/graph";
 import { pullCtxKey, type PullContext } from "../../store/pullList";
 import { useCiView } from "../../store/range";
@@ -27,11 +27,11 @@ const OPEN_MARK = "ci:open";
 /** Exécutions montrées par remote (les autres : « Toutes les exécutions »). */
 const SHOWN = 8;
 
-const runName = (t: TFunction, r: CiRun) => r.name || t("ci.pipeline", { id: r.id });
+const runName = (t: TFunction, r: CiRun) => runTitle(t, r);
 
 function runMenu(t: TFunction, path: string, ctx: PullContext, r: CiRun): MenuItem[] {
   return [
-    { header: r.name ? t("ci.runName", { name: r.name, id: r.id }) : runName(t, r) },
+    { header: runName(t, r) },
     { label: t("ci.jobs"), onClick: () => useCiView.getState().show(path, null, { remote: ctx.remote, run: r.id }) },
     { label: t("ci.open"), disabled: !r.url, onClick: () => r.url && void api.openUrl(r.url).catch(() => {}) },
     {

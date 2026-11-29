@@ -459,6 +459,8 @@ export interface IssueTemplate {
 /** Une exécution de CI (src-tauri/src/ci.rs). */
 export interface CiRun {
   id: number;
+  /** Numéro dans son workflow (GitHub `run_number`) ; absent chez GitLab. */
+  number?: number | null;
   name: string;
   title: string | null;
   state: "success" | "failure" | "running" | "pending" | "canceled" | "skipped" | "manual" | "neutral";

@@ -13,6 +13,9 @@ const PER_PAGE: u32 = 50;
 #[serde(rename_all = "camelCase")]
 pub struct CiRun {
     pub id: u64,
+    /// Numéro de l'exécution dans son workflow (GitHub `run_number`, « CI #437 ») ; GitLab : aucun
+    /// (le pipeline se nomme par son identifiant).
+    pub number: Option<u64>,
     /// Workflow (GitHub) ; « Pipeline #id » côté interface pour GitLab (vide ici).
     pub name: String,
     /// Titre de l'exécution (message du commit, de la PR) quand le provider le donne.
@@ -70,6 +73,7 @@ fn parse_github(v: &Value) -> Vec<CiRun> {
                 .filter_map(|r| {
                     Some(CiRun {
                         id: r["id"].as_u64()?,
+                        number: r["run_number"].as_u64(),
                         name: r["name"].as_str().unwrap_or("").to_string(),
                         title: r["display_title"].as_str().map(str::to_string),
                         state: gh_state(r["status"].as_str().unwrap_or(""), r["conclusion"].as_str()).into(),
@@ -93,6 +97,7 @@ fn parse_gitlab(v: &Value) -> Vec<CiRun> {
                 .filter_map(|r| {
                     Some(CiRun {
                         id: r["id"].as_u64()?,
+                        number: None,
                         name: String::new(),
                         title: None,
                         state: gl_state(r["status"].as_str().unwrap_or("")).into(),
@@ -600,7 +605,7 @@ mod tests {
         let (url, requests) = serve(vec![(
             200,
             r#"{"workflow_runs":[
-              {"id":11,"name":"CI","display_title":"Ajoute b","status":"completed","conclusion":"failure","head_branch":"main","head_sha":"abc","event":"push","html_url":"https://g/r/11","created_at":"2026-11-28T08:00:00Z","updated_at":"2026-11-28T08:05:00Z"},
+              {"id":11,"run_number":437,"name":"CI","display_title":"Ajoute b","status":"completed","conclusion":"failure","head_branch":"main","head_sha":"abc","event":"push","html_url":"https://g/r/11","created_at":"2026-11-28T08:00:00Z","updated_at":"2026-11-28T08:05:00Z"},
               {"id":12,"name":"CI","status":"in_progress","conclusion":null,"head_branch":"feat","head_sha":"def","event":"pull_request","created_at":"2026-11-28T09:00:00Z"},
               {"id":13,"name":"Nuit","status":"queued","head_sha":"aaa","event":"schedule"}
             ]}"#,
@@ -609,6 +614,7 @@ mod tests {
         assert!(requests.recv().unwrap().starts_with("GET /repos/o/r/actions/runs?per_page=50&branch=main "));
         assert_eq!(list.iter().map(|r| r.state.as_str()).collect::<Vec<_>>(), ["failure", "running", "pending"]);
         assert_eq!(list[0].title.as_deref(), Some("Ajoute b"));
+        assert_eq!((list[0].number, list[1].number), (Some(437), None));
         assert!(list[0].created > 0 && list[0].updated > list[0].created);
     }
 

@@ -7,6 +7,11 @@ l'app affiche à la mise à jour).
 
 ## Non publié
 
+### Nouveautés et améliorations
+
+- **Exécutions de CI** : un clic ouvre les jobs et le journal, la liste suit l'état vu dans le détail, chaque exécution porte son numéro (« Nouvelle version #8 ») et les colonnes sont nommées. « Voir les exécutions » après un lancement montre toutes les branches, pour ne plus cacher celles d'un tag.
+- **Textes** : « la forge » devient « GitHub » ou « GitLab ».
+
 ## [0.4.0] — 2026-11-29
 
 ### Nouveautés et améliorations
