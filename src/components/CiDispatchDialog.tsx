@@ -1,23 +1,30 @@
 // Fenêtre « Lancer un workflow » (GitHub, `workflow_dispatch`) ou « Lancer un pipeline »
 // (GitLab) : sur quelle forge, quelle branche (telle que sur le remote : c'est elle que la forge
-// lance), quel workflow et ses paramètres (lus dans `.github/workflows` de cette branche), ou
-// les variables du pipeline. Ouverte depuis l'écran des exécutions, la section « CI » ou la
-// palette. Ctrl+Entrée lance ; Échap ferme ; Tab reste dans la fenêtre.
+// lance, d'où l'avertissement si la branche locale a des commits non poussés), quel workflow et
+// ses paramètres (lus dans `.github/workflows` de cette branche), ou les variables du pipeline.
+// Ouverte depuis l'écran des exécutions, la section « CI » ou la palette.
+//
+// Ctrl+Entrée lance ; Échap ferme, après confirmation si quelque chose a été saisi ; Tab reste
+// dans la fenêtre. Les valeurs saisies sont reprises à la prochaine ouverture (même dépôt, le
+// temps de la session).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { api, errorCode } from "../lib/api";
 import { errorMessage } from "../lib/errors";
 import { trapTab } from "../lib/focusTrap";
 import { PROVIDER_NAMES } from "../lib/providers";
-import type { DispatchWorkflow } from "../lib/types";
+import type { DispatchInput, DispatchWorkflow } from "../lib/types";
 import { useDismiss } from "../lib/useDismiss";
 import { useRestoreFocus } from "../lib/useRestoreFocus";
 import { useApp } from "../store/app";
 import { useCiDispatch } from "../store/ciRuns";
 import { useGraph } from "../store/graph";
+import { useOps } from "../store/ops";
 import { accountLogin, pullCtxKey, usePullContexts, type PullContext } from "../store/pullList";
 import { useProfiles } from "../store/profiles";
+import { useCiView } from "../store/range";
 import { Icon } from "./Icon";
 import { Picker } from "./Picker";
 
@@ -26,19 +33,34 @@ export function CiDispatchHost() {
   return open ? <CiDispatchDialog key={open.id} path={open.path} remote={open.remote} branch={open.branch} /> : null;
 }
 
-/** Variables d'un pipeline GitLab, une par ligne (`NOM=valeur`) ; `null` : une ligne invalide. */
-export function parseVariables(text: string): Record<string, string> | null {
-  const out: Record<string, string> = {};
-  for (const raw of text.split("\n")) {
-    const line = raw.trim();
+/** Variables d'un pipeline GitLab, une par ligne (`NOM=valeur`) ; `line` : numéro (à partir de
+ *  1) de la première ligne invalide. */
+export function parseVariables(text: string): { vars: Record<string, string> } | { line: number } {
+  const vars: Record<string, string> = {};
+  const lines = text.split("\n");
+  for (let n = 0; n < lines.length; n++) {
+    const line = lines[n].trim();
     if (!line) continue;
     const at = line.indexOf("=");
     const key = at < 0 ? "" : line.slice(0, at).trim();
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) return null;
-    out[key] = line.slice(at + 1);
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) return { line: n + 1 };
+    vars[key] = line.slice(at + 1);
   }
-  return out;
+  return { vars };
 }
+
+/** Saisies gardées par dépôt le temps de la session : relancer avec les mêmes valeurs. */
+const remembered = new Map<string, { values: Record<string, string>; variables: string }>();
+
+/** Refus de la forge dit dans la langue de l'app quand on le reconnaît ; sinon un message
+ *  général, le texte de la forge à part. */
+function refusal(t: TFunction, raw: string, branch: string, ctx: PullContext): { text: string; detail: string | null } {
+  if (/reference not found|no ref found|ref.*(does not exist|not found)/i.test(raw)) return { text: t("ci.dispatch.refNotFound", { branch, remote: ctx.remote }), detail: raw };
+  if (/workflow_dispatch/i.test(raw)) return { text: t("ci.dispatch.noTrigger", { branch }), detail: raw };
+  return { text: t("ci.dispatch.refusedGeneric"), detail: raw || null };
+}
+
+const isNumber = (v: string) => v.trim() === "" || Number.isFinite(Number(v.trim()));
 
 function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: string; remote: string | null; branch: string | null }) {
   const { t } = useTranslation();
@@ -61,6 +83,13 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
   const pick = (list: string[]) => [initialBranch, head, "main", "master"].find((b): b is string => !!b && list.includes(b)) ?? list[0] ?? null;
   const [branchChoice, setBranch] = useState<string | null>(null);
   const branch = branchChoice !== null && branches.includes(branchChoice) ? branchChoice : pick(branches);
+  // La branche locale du même nom, qui suit celle-ci, a des commits que la forge ne verra pas.
+  const unpushed = useMemo(() => {
+    if (!ctx || !branch) return 0;
+    const local = refs?.refs.find((r) => r.kind === "local" && r.short === branch && r.upstream === `${ctx.remote}/${branch}`);
+    return local?.ahead ?? 0;
+  }, [refs, ctx, branch]);
+  const pushing = useOps((s) => !!s.running[path]);
 
   // Workflows (GitHub) de la branche choisie.
   const [workflows, setWorkflows] = useState<DispatchWorkflow[] | null>(null);
@@ -80,16 +109,25 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
   }, [path, ctxRemote, branch, gitlab]);
   const workflow = workflows?.find((w) => w.file === file) ?? workflows?.[0] ?? null;
 
-  const [values, setValues] = useState<Record<string, string>>({});
-  const valueOf = (name: string, fallback: string | null) => values[`${workflow?.file}|${name}`] ?? fallback ?? "";
-  const setValue = (name: string, v: string) => setValues((cur) => ({ ...cur, [`${workflow?.file}|${name}`]: v }));
-  const [variables, setVariables] = useState("");
+  const [values, setValues] = useState<Record<string, string>>(() => remembered.get(path)?.values ?? {});
+  const fallbackOf = (i: DispatchInput) => i.default ?? (i.kind === "boolean" ? "false" : i.kind === "choice" ? (i.options[0] ?? null) : null);
+  const valueOf = (i: DispatchInput) => values[`${workflow?.file}|${i.name}`] ?? fallbackOf(i) ?? "";
+  const setValue = (i: DispatchInput, v: string) => setValues((cur) => ({ ...cur, [`${workflow?.file}|${i.name}`]: v }));
+  const [variables, setVariables] = useState(() => remembered.get(path)?.variables ?? "");
   const parsed = parseVariables(variables);
+  const badLine = "line" in parsed ? parsed.line : null;
 
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const touched = Object.keys(values).length > 0 || variables.trim() !== "";
-  const cancel = useCallback(() => !busy && close(), [busy, close]);
+  const [error, setError] = useState<{ text: string; detail: string | null } | null>(null);
+  // Saisi depuis l'ouverture (les valeurs reprises de la fois précédente ne comptent pas).
+  const initial = useRef(JSON.stringify([values, variables]));
+  const touched = JSON.stringify([values, variables]) !== initial.current;
+  const [leaving, setLeaving] = useState(false);
+  const cancel = useCallback(() => {
+    if (busy) return;
+    if (!touched) return close();
+    setLeaving((v) => !v);
+  }, [busy, touched, close]);
   const outside = useCallback(() => !busy && !touched && close(), [busy, touched, close]);
   useDismiss(ref, true, cancel, outside);
   useRestoreFocus();
@@ -97,8 +135,17 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>("button:not(:disabled), input, textarea")?.focus();
   }, []);
+  const leaveRef = useRef<HTMLButtonElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+  const wasLeaving = useRef(false);
+  useEffect(() => {
+    if (leaving) leaveRef.current?.focus();
+    else if (wasLeaving.current) backRef.current?.focus();
+    wasLeaving.current = leaving;
+  }, [leaving]);
 
-  const missing = workflow?.inputs.find((i) => i.required && i.kind !== "boolean" && !valueOf(i.name, i.default).trim());
+  const missing = workflow?.inputs.find((i) => i.required && i.kind !== "boolean" && !valueOf(i).trim());
+  const notNumber = workflow?.inputs.find((i) => i.kind === "number" && !isNumber(valueOf(i)));
   const blocker = !ctx
     ? t("ci.dispatch.noForge")
     : !ctx.account
@@ -114,36 +161,60 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
         ? t("ci.dispatch.noWorkflow")
         : missing
           ? t("ci.dispatch.required", { name: missing.name })
-          : gitlab && parsed === null
-            ? t("ci.dispatch.badVariables")
-            : null;
+          : notNumber
+            ? t("ci.dispatch.notNumber", { name: notNumber.name })
+            : badLine !== null
+              ? t("ci.dispatch.fixVariables")
+              : null;
   const ready = !blocker && !why && !busy;
+
+  /** Après un refus : l'élément qui avait le focus, une fois les champs réactivés. */
+  const refocus = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (busy || !refocus.current) return;
+    const back = refocus.current;
+    refocus.current = null;
+    (ref.current?.contains(back) && !(back as HTMLButtonElement).disabled ? back : ref.current?.querySelector<HTMLElement>("button:not(:disabled), input, textarea"))?.focus();
+  }, [busy]);
 
   const submit = async () => {
     if (!ready || !ctx || !branch) return;
+    // Rendu au même endroit si la forge refuse (les champs sont désactivés pendant l'envoi).
+    const back = document.activeElement as HTMLElement | null;
     setBusy(true);
     setError(null);
-    const inputs: Record<string, string> = gitlab ? (parsed ?? {}) : {};
+    const inputs: Record<string, string> = gitlab && "vars" in parsed ? parsed.vars : {};
     if (!gitlab && workflow)
       for (const i of workflow.inputs) {
-        // Comme affiché : la première option d'un choix sans valeur par défaut, une case décochée.
-        const v = valueOf(i.name, i.default ?? (i.kind === "boolean" ? "false" : i.kind === "choice" ? (i.options[0] ?? null) : null));
+        const v = valueOf(i);
         if (v !== "" || i.required) inputs[i.name] = v;
       }
     try {
       await api.ciDispatch(ctx.kind, ctx.url, ctx.account, ctx.repo, gitlab ? "" : workflow!.file, branch, inputs);
+      remembered.set(path, { values, variables });
       close();
       useCiDispatch.getState().launched(ctx);
-      useApp.getState().notify(gitlab ? t("ci.dispatch.donePipeline", { branch }) : t("ci.dispatch.done", { name: workflow!.name, branch }));
+      const remoteName = ctx.remote;
+      useApp.getState().notify(gitlab ? t("ci.dispatch.donePipeline", { branch }) : t("ci.dispatch.done", { name: workflow!.name, branch }), false, [
+        { label: t("ci.dispatch.show"), onClick: () => useCiView.getState().show(path, branch, { remote: remoteName }) },
+      ]);
     } catch (e) {
-      setError(errorCode(e));
+      const code = errorCode(e);
+      const raw = code.startsWith("ci_dispatch_refused:") ? code.slice("ci_dispatch_refused:".length) : code === "ci_dispatch_refused" ? "" : null;
+      setError(raw === null ? { text: errorMessage(t, code), detail: null } : refusal(t, raw, branch, ctx));
+      refocus.current = back;
       setBusy(false);
     }
   };
 
   const contextLabel = (c: PullContext) => [c.remote, PROVIDER_NAMES[c.kind], c.repo].join(" · ");
   const title = t(gitlab ? "ci.dispatch.titlePipeline" : "ci.dispatch.title");
-  const refused = error?.startsWith("ci_dispatch_refused:") ? error.slice("ci_dispatch_refused:".length) : null;
+  const required = (
+    <>
+      <span aria-hidden="true"> *</span>
+      <span className="visually-hidden"> ({t("ci.dispatch.requiredMark")})</span>
+    </>
+  );
 
   return (
     <div className="overlay">
@@ -191,21 +262,37 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
         )}
         {contexts.length > 1 && ctx && (
           <div className="input-field">
-            <span>{t("issues.forge")}</span>
-            <Picker label={t("issues.forge")} disabled={busy} items={() => contexts.map((c) => ({ label: contextLabel(c), checked: pullCtxKey(c) === pullCtxKey(ctx), onClick: () => setCtxKey(pullCtxKey(c)) }))}>
+            <span>{t("ci.dispatch.forge")}</span>
+            <Picker label={t("ci.dispatch.forge")} disabled={busy} items={() => contexts.map((c) => ({ label: contextLabel(c), checked: pullCtxKey(c) === pullCtxKey(ctx), onClick: () => setCtxKey(pullCtxKey(c)) }))}>
               <Icon name={ctx.kind} size={14} />
               <span className="picker-text">{contextLabel(ctx)}</span>
             </Picker>
           </div>
         )}
-        {branch && (
+        {branch && ctx && (
           <div className="input-field">
             <span>{t("ci.dispatch.branch")}</span>
             <Picker label={t("ci.dispatch.branch")} disabled={busy} items={() => branches.map((b) => ({ label: b, checked: b === branch, onClick: () => setBranch(b) }))}>
               <Icon name="branch" size={14} />
               <span className="picker-text mono">{branch}</span>
             </Picker>
+            {unpushed > 0 && (
+              <p className="ci-dispatch-note" role="status">
+                <Icon name="push" size={13} />
+                <span>{t("ci.dispatch.unpushed", { count: unpushed, branch, remote: ctx.remote })}</span>
+                {branch === head && (
+                  <button type="button" className="link" disabled={busy || pushing} onClick={() => void useOps.getState().push(path)}>
+                    {t(pushing ? "ci.dispatch.pushing" : "ci.dispatch.pushFirst")}
+                  </button>
+                )}
+              </p>
+            )}
           </div>
+        )}
+        {!gitlab && ctx?.account && branch && workflows === null && (
+          <p className="muted ci-dispatch-loading" role="status">
+            {t("ci.dispatch.loading")}
+          </p>
         )}
         {!gitlab && workflows && workflows.length > 0 && workflow && (
           <div className="input-field">
@@ -214,73 +301,130 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
               <Icon name="ci" size={14} />
               <span className="picker-text">{workflow.name}</span>
             </Picker>
+            <span className="ci-input-hint mono">.github/workflows/{workflow.file}</span>
           </div>
         )}
         {!gitlab && workflow && workflow.inputs.length > 0 && (
           <fieldset className="ci-dispatch-inputs" disabled={busy}>
-            <legend className="eyebrow">{t("ci.dispatch.inputs")}</legend>
+            <legend className="ci-dispatch-legend">{t("ci.dispatch.inputs")}</legend>
             {workflow.inputs.map((i) => {
               const id = `ci-input-${i.name}`;
+              const hintId = i.description ? `${id}-hint` : undefined;
               const label = (
                 <>
                   <span className="mono">{i.name}</span>
-                  {i.required && <span aria-label={t("ci.dispatch.requiredMark")}> *</span>}
+                  {i.required && required}
                 </>
               );
-              const hint = i.description ? <span className="ci-input-hint">{i.description}</span> : null;
+              const hint = i.description ? (
+                <span id={hintId} className="ci-input-hint">
+                  {i.description}
+                </span>
+              ) : null;
               if (i.kind === "boolean")
                 return (
-                  <label key={i.name} className="menu-check ci-input-check">
-                    <input type="checkbox" checked={valueOf(i.name, i.default) === "true"} onChange={(e) => setValue(i.name, String(e.target.checked))} />
-                    {label}
+                  <div key={i.name} className="ci-input-check">
+                    <label className="menu-check">
+                      <input type="checkbox" checked={valueOf(i) === "true"} aria-describedby={hintId} onChange={(e) => setValue(i, String(e.target.checked))} />
+                      {label}
+                    </label>
                     {hint}
-                  </label>
+                  </div>
                 );
               if (i.kind === "choice" && i.options.length)
                 return (
                   <div key={i.name} className="input-field">
                     <span>{label}</span>
-                    {hint}
-                    <Picker label={i.name} items={() => i.options.map((o) => ({ label: o, checked: o === valueOf(i.name, i.default ?? i.options[0]), onClick: () => setValue(i.name, o) }))}>
-                      <span className="picker-text">{valueOf(i.name, i.default ?? i.options[0])}</span>
+                    <Picker label={i.name} items={() => i.options.map((o) => ({ label: o, checked: o === valueOf(i), onClick: () => setValue(i, o) }))}>
+                      <span className="picker-text">{valueOf(i)}</span>
                     </Picker>
+                    {hint}
                   </div>
                 );
+              const invalid = i.kind === "number" && !isNumber(valueOf(i));
               return (
-                <label key={i.name} className="input-field" htmlFor={id}>
-                  <span>{label}</span>
+                <div key={i.name} className="input-field">
+                  <label htmlFor={id}>{label}</label>
+                  <input
+                    id={id}
+                    value={valueOf(i)}
+                    inputMode={i.kind === "number" ? "decimal" : undefined}
+                    autoComplete="off"
+                    aria-required={i.required || undefined}
+                    aria-invalid={invalid || undefined}
+                    aria-describedby={hintId}
+                    onChange={(e) => setValue(i, e.target.value)}
+                  />
                   {hint}
-                  <input id={id} value={valueOf(i.name, i.default)} inputMode={i.kind === "number" ? "decimal" : undefined} autoComplete="off" onChange={(e) => setValue(i.name, e.target.value)} />
-                </label>
+                </div>
               );
             })}
           </fieldset>
         )}
         {gitlab && ctx?.account && (
-          <label className="input-field">
-            <span>{t("ci.dispatch.variables")}</span>
-            <span className="ci-input-hint">{t("ci.dispatch.variablesHint")}</span>
-            <textarea className="pf-input mono ci-variables" rows={4} value={variables} disabled={busy} aria-invalid={parsed === null || undefined} placeholder="DEPLOY=staging" onChange={(e) => setVariables(e.target.value)} />
-          </label>
+          <div className="input-field">
+            <label htmlFor="ci-variables">{t("ci.dispatch.variables")}</label>
+            <textarea
+              id="ci-variables"
+              className="ci-variables mono"
+              rows={4}
+              value={variables}
+              disabled={busy}
+              spellCheck={false}
+              aria-invalid={badLine !== null || undefined}
+              aria-describedby={badLine !== null ? "ci-variables-error" : "ci-variables-hint"}
+              placeholder={t("ci.dispatch.variablesExample")}
+              onChange={(e) => setVariables(e.target.value)}
+            />
+            {badLine !== null ? (
+              <span id="ci-variables-error" className="ci-input-error">
+                {t("ci.dispatch.badLine", { line: badLine })}
+              </span>
+            ) : (
+              <span id="ci-variables-hint" className="ci-input-hint">
+                {t("ci.dispatch.variablesHint")}
+              </span>
+            )}
+          </div>
         )}
         {error && (
-          <p className="input-error" role="alert">
-            {refused ? t("ci.dispatch.refused", { message: refused }) : errorMessage(t, error)}
+          <div className="input-error ci-dispatch-error" role="alert">
+            <p>{error.text}</p>
+            {error.detail && <p className="mono ci-dispatch-raw">{error.detail}</p>}
+          </div>
+        )}
+        {busy && (
+          <p className="visually-hidden" role="status">
+            {t("ci.dispatch.running")}
           </p>
         )}
-        <div className="dialog-actions">
-          {why && (
-            <span id="ci-dispatch-why" className="dialog-why">
-              {why}
+        {leaving ? (
+          <div className="dialog-actions pull-leave" role="group" aria-labelledby="ci-dispatch-leave">
+            <span id="ci-dispatch-leave" className="dialog-why">
+              {t("ci.dispatch.leave")}
             </span>
-          )}
-          <button type="button" className="btn" onClick={cancel} disabled={busy}>
-            {t("confirm.cancel")}
-          </button>
-          <button type="submit" className="btn primary" disabled={!ready} aria-describedby={why ? "ci-dispatch-why" : undefined} aria-keyshortcuts="Control+Enter" title={t("pr.submitKeys")}>
-            {busy ? t("ci.dispatch.running") : t("ci.dispatch.submit")}
-          </button>
-        </div>
+            <button ref={leaveRef} type="button" className="btn" onClick={() => setLeaving(false)}>
+              {t("pr.keepEditing")}
+            </button>
+            <button type="button" className="btn danger" onClick={close}>
+              {t("pr.discard")}
+            </button>
+          </div>
+        ) : (
+          <div className="dialog-actions">
+            {why && (
+              <span id="ci-dispatch-why" className="dialog-why">
+                {why}
+              </span>
+            )}
+            <button ref={backRef} type="button" className="btn" onClick={cancel} disabled={busy}>
+              {t("confirm.cancel")}
+            </button>
+            <button type="submit" className="btn primary" disabled={!ready} aria-describedby={why ? "ci-dispatch-why" : undefined} aria-keyshortcuts="Control+Enter" title={t("pr.submitKeys")}>
+              {busy ? t("ci.dispatch.running") : t("ci.dispatch.submit")}
+            </button>
+          </div>
+        )}
       </form>
     </div>
   );
