@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CloneDialog } from "../components/CloneDialog";
 import { Icon, type IconName } from "../components/Icon";
 import { api } from "../lib/api";
+import { dueRecent } from "../lib/autoFetch";
 import { relativeTime } from "../lib/format";
 import type { RepoEntry, RepoSummary } from "../lib/types";
 import { repoColor, repoName, useApp } from "../store/app";
@@ -74,8 +75,49 @@ function useRepoStates(repos: RepoEntry[]): Record<string, RepoSummary | "error"
       live = false;
     };
   }, [key]);
+
+  // Tant que l'accueil est affiché : un fetch espacé des dépôts récents qui ne sont pas en onglet
+  // (ceux-là sont récupérés à part), un seul à la fois, pour que leur retard soit à jour. Même
+  // rythme que les onglets inactifs (deux fois le réglage du fetch automatique).
+  const minutes = useApp((s) => s.settings.autoFetchMinutes) ?? 10;
+  const statesRef = useRef(states);
+  statesRef.current = states;
+  useEffect(() => {
+    if (minutes <= 0) return;
+    let live = true;
+    let busy = false;
+    const tick = async () => {
+      if (busy || !live) return;
+      const due = dueRecent(statesRef.current, useApp.getState().tabs, (p) => recentTried.get(p) ?? 0, Date.now(), 2 * minutes * 60_000);
+      if (!due) return;
+      busy = true;
+      recentTried.set(due, Date.now());
+      try {
+        await api.fetch(due);
+        const state = await api.repoSummary(due);
+        if (live) setStates((s) => ({ ...s, [due]: state }));
+      } catch {
+        // Silencieux (réseau, identifiants) : réessayé au prochain intervalle.
+      } finally {
+        busy = false;
+      }
+    };
+    // Premier passage après un moment : l'accueil s'affiche d'abord.
+    const first = setTimeout(() => void tick(), RECENT_FETCH_FIRST_MS);
+    const id = setInterval(() => void tick(), RECENT_FETCH_TICK_MS);
+    return () => {
+      live = false;
+      clearTimeout(first);
+      clearInterval(id);
+    };
+  }, [minutes]);
   return states;
 }
+
+/** Dernier essai de fetch d'un dépôt récent depuis l'accueil (millisecondes), pour la session. */
+const recentTried = new Map<string, number>();
+const RECENT_FETCH_FIRST_MS = 5_000;
+const RECENT_FETCH_TICK_MS = 30_000;
 
 /** Branche, avance / retard et travail en attente d'un dépôt récent. */
 function RepoState({ state }: { state: RepoSummary | "error" | undefined }) {
