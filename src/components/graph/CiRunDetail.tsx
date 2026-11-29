@@ -15,6 +15,7 @@ import { api, errorCode } from "../../lib/api";
 import { ansiSegments, findInLog, formatDuration, githubSections, gitlabSections, isErrorLine, type LogSection, plainText, sectionFailed } from "../../lib/ciLog";
 import type { CiJob, CiRun } from "../../lib/types";
 import { useApp } from "../../store/app";
+import { useLivePoll } from "../../lib/activity";
 import type { PullContext } from "../../store/pullList";
 import { type MenuItem, openContextMenu, useContextMenu } from "../ContextMenu";
 import { Icon } from "../Icon";
@@ -105,14 +106,11 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
   }, [job?.id, job?.state]);
   const active = isActiveState(run.state) || !!jobs?.some((j) => isActiveState(j.state));
 
-  // Relecture toutes les 10 s tant que ça tourne et que la fenêtre est visible.
-  useEffect(() => {
-    if (!active) return;
-    const id = setInterval(() => {
-      if (document.visibilityState === "visible") setTick((n) => n + 1);
-    }, POLL_MS);
-    return () => clearInterval(id);
-  }, [active]);
+  // Relecture toutes les 10 s tant que ça tourne, de moins en moins souvent si rien ne bouge
+  // (états des jobs, et journal en cours chez GitLab), jamais fenêtre cachée ou inactive.
+  const logSize = log && "text" in log ? log.text.length : -1;
+  const pollSignature = `${run.state}|${(jobs ?? []).map((j) => `${j.id}:${j.state}`).join(",")}|${ctx.kind === "gitlab" && jobActive ? logSize : ""}`;
+  useLivePoll(active, POLL_MS, pollSignature, () => setTick((n) => n + 1));
 
   // Journal du job choisi : GitHub une fois le job fini ; GitLab aussi en cours (relu à chaque
   // relecture des jobs).

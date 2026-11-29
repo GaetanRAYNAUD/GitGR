@@ -7,7 +7,7 @@
 //! dit quel dépôt (`propriétaire/nom`) et quelles branches.
 
 use crate::git::run;
-use crate::providers::{Kind, agent, check_token, headers, send_api};
+use crate::providers::{Kind, agent, check_token, headers, send_api_in};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -75,16 +75,34 @@ fn last_page(link: &str) -> Option<usize> {
 }
 
 /// Réponse gardée d'une lecture (`GET`), pour la redemander sous condition : `ETag`, corps,
-/// pages annoncées.
-type Validated = (String, String, Option<usize>, bool);
+/// pages annoncées, et rang de la dernière utilisation (la moins récente part la première).
+type Validated = (String, String, Option<usize>, bool, u64);
 
 /// Lectures gardées, par compte (empreinte du token, jamais le token lui-même) et adresse. Une
 /// réponse 304 (« rien de changé ») ne compte pas dans la limite de requêtes de GitHub.
 static VALIDATED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, Validated>>> = std::sync::LazyLock::new(Default::default);
-/// Au plus, lectures gardées (au-delà, tout est oublié : la mémoire reste bornée).
+/// Au plus, lectures gardées (au-delà, la moins récemment utilisée est oubliée : la mémoire
+/// reste bornée sans perdre d'un coup tous les `ETag`).
 const VALIDATED_MAX: usize = 500;
 /// Au plus, taille d'un corps gardé.
 const VALIDATED_BODY_MAX: usize = 2 * 1024 * 1024;
+
+/// Rang d'utilisation suivant (ordre des lectures gardées).
+fn next_use() -> u64 {
+    static USES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    USES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Garde une lecture ; plein : la moins récemment utilisée est oubliée d'abord.
+fn remember(m: &mut std::collections::HashMap<String, Validated>, key: String, value: Validated) {
+    if !m.contains_key(&key)
+        && m.len() >= VALIDATED_MAX
+        && let Some(oldest) = m.iter().min_by_key(|(_, v)| v.4).map(|(k, _)| k.clone())
+    {
+        m.remove(&oldest);
+    }
+    m.insert(key, value);
+}
 
 fn validated_key(token: &str, url: &str) -> String {
     use std::hash::{Hash, Hasher};
@@ -100,8 +118,17 @@ pub(crate) fn request(kind: Kind, api: &str, path: &str, token: &str, method: Me
     let url = format!("{api}{path}");
     let json_body = |b: &Value| b.to_string();
     let key = matches!(method, Method::Get).then(|| validated_key(token, &url));
-    let known = key.as_ref().and_then(|k| VALIDATED.lock().unwrap_or_else(|e| e.into_inner()).get(k).cloned());
-    let mut response = send_api(api, Some(token), || match method {
+    let known = key.as_ref().and_then(|k| {
+        let mut m = VALIDATED.lock().unwrap_or_else(|e| e.into_inner());
+        let next = next_use();
+        m.get_mut(k).map(|v| {
+            v.4 = next;
+            v.clone()
+        })
+    });
+    // GraphQL de GitHub : budget à part de celui de REST.
+    let bucket = if path == "/graphql" { "graphql" } else { "core" };
+    let mut response = send_api_in(api, bucket, Some(token), || match method {
         Method::Get => match &known {
             Some((etag, ..)) => headers(kind, agent().get(&url), token).header("If-None-Match", etag).call(),
             None => headers(kind, agent().get(&url), token).call(),
@@ -123,7 +150,7 @@ pub(crate) fn request(kind: Kind, api: &str, path: &str, token: &str, method: Me
         Kind::GitLab => header("x-next-page").is_some_and(|n| !n.trim().is_empty()),
     };
     // Rien de changé depuis la réponse gardée : elle sert telle quelle.
-    if let (304, Some((_, text, pages, more))) = (status, &known) {
+    if let (304, Some((_, text, pages, more, _))) = (status, &known) {
         let json = if text.trim().is_empty() { Value::Null } else { serde_json::from_str(text).map_err(|_| "provider_unexpected".to_string())? };
         return Ok(Reply { status: 200, json, pages: *pages, more: *more });
     }
@@ -133,10 +160,7 @@ pub(crate) fn request(kind: Kind, api: &str, path: &str, token: &str, method: Me
         && text.len() <= VALIDATED_BODY_MAX
     {
         let mut m = VALIDATED.lock().unwrap_or_else(|e| e.into_inner());
-        if m.len() >= VALIDATED_MAX {
-            m.clear();
-        }
-        m.insert(key, (etag, text.clone(), pages, more));
+        remember(&mut m, key, (etag, text.clone(), pages, more, next_use()));
     }
     match status {
         401 => Err("token_invalid".into()),
@@ -747,6 +771,23 @@ pub fn draft(path: &Path, source: &str, target: &str, kind: Option<Kind>) -> Res
 mod tests {
     use super::*;
     use crate::providers::tests::serve;
+
+    #[test]
+    fn etag_cache_forgets_the_least_recently_used_first() {
+        let mut m = std::collections::HashMap::new();
+        for i in 0..VALIDATED_MAX as u64 {
+            remember(&mut m, format!("k{i}"), ("e".into(), String::new(), None, false, i));
+        }
+        // k0 réutilisée : la plus ancienne devient k1.
+        m.get_mut("k0").unwrap().4 = VALIDATED_MAX as u64;
+        remember(&mut m, "nouvelle".into(), ("e".into(), String::new(), None, false, VALIDATED_MAX as u64 + 1));
+        assert_eq!(m.len(), VALIDATED_MAX);
+        assert!(m.contains_key("k0") && m.contains_key("nouvelle") && !m.contains_key("k1"));
+        // Une clé déjà gardée est remplacée sans rien oublier.
+        remember(&mut m, "k2".into(), ("f".into(), String::new(), None, false, VALIDATED_MAX as u64 + 2));
+        assert_eq!(m.len(), VALIDATED_MAX);
+        assert_eq!(m["k2"].0, "f");
+    }
 
     #[test]
     fn reads_are_asked_again_conditionally() {

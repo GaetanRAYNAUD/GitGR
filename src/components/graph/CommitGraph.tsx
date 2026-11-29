@@ -4,7 +4,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { commitMatches, findQuery, nextMatch } from "../../lib/graphFind";
 import { markLabel } from "../../lib/bisectWords";
-import { CI_LIVE_MS, ciByCommit, graphCiContext, isLive, useCiRuns } from "../../store/ciRuns";
+import { CI_LIVE_MS, ciByCommit, ciSignature, graphCiContext, isLive, useCiRuns } from "../../store/ciRuns";
+import { useLivePoll } from "../../lib/activity";
 import { CI_ICONS } from "./CiView";
 import { useGraphFind } from "../../store/graphFind";
 import { useBisect } from "../../store/bisect";
@@ -599,12 +600,9 @@ export function CommitGraph({ path, changes }: Props) {
     if (ciCtx) void useCiRuns.getState().ensure(ciCtx);
     // `ciKey` résume le contexte ; relue avec les refs (un push lance une exécution).
   }, [ciKey, graph?.refs]);
-  const ciLive = !!ciList?.some((r) => isLive(r.state));
-  useEffect(() => {
-    if (!ciLive || !ciCtx) return;
-    const id = setInterval(() => document.visibilityState === "visible" && void useCiRuns.getState().ensure(ciCtx, true), CI_LIVE_MS);
-    return () => clearInterval(id);
-  }, [ciLive, ciKey]);
+  const ciLive = !!ciCtx && !!ciList?.some((r) => isLive(r.state));
+  // Relue tant qu'une exécution tourne, de moins en moins souvent si rien ne bouge ; rien en pause.
+  useLivePoll(ciLive, CI_LIVE_MS, `${ciKey}|${ciSignature(ciList ?? [])}`, () => ciCtx && void useCiRuns.getState().ensure(ciCtx, true));
   const ciText = (sha: string) => {
     const m = ciMarks.get(sha);
     if (!m) return null;
