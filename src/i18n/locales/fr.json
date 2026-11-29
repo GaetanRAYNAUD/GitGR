@@ -626,6 +626,11 @@
       "drop": "Retirer"
     },
     "actionHint": "Que faire de ce commit (P, R, E, S, F, D)",
+    "groupMessage_one": "Message du commit réuni (« {{subject}} » et {{count}} autre)",
+    "groupMessage_other": "Message du commit réuni (« {{subject}} » et {{count}} autres)",
+    "groupHint_one": "Message du commit réuni avec le suivant : modifiable",
+    "groupHint_other": "Message du commit réuni avec les {{count}} suivants : modifiable",
+    "groupReset": "Reprendre le message proposé",
     "newMessage": "Nouveau message de « {{subject}} »",
     "pushed": "poussé",
     "pushedHint": "Déjà sur une branche distante : le réécrire demandera un push forcé.",
