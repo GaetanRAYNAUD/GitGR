@@ -299,8 +299,10 @@ export function TitleBar() {
   const tabMenu = (path: string): MenuItem[] => {
     const r = repoOf(path);
     const { rename } = useApp.getState();
-    const others = tabs.filter((p) => p !== path);
-    const right = tabs.slice(tabs.indexOf(path) + 1);
+    const flat = (list: TabUnit[]) => list.flatMap((u) => (u.kind === "repo" ? [u.path] : u.open));
+    const at = units.findIndex((u) => u.key === path);
+    const others = flat(units.filter((u) => u.key !== path));
+    const right = flat(units.slice(at + 1));
     return [
       { label: t("tabs.rename"), onClick: () => setEditing(path) },
       {

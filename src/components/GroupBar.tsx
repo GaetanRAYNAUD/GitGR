@@ -5,7 +5,7 @@
 // un clone au groupe. Clavier : une tabulation, ← / → / Début / Fin, Maj+F10 pour le menu ;
 // Alt+1…9 et Alt+Pg↑ / Pg↓ depuis tout le dépôt (App.tsx).
 
-import { type KeyboardEvent as ReactKeyboardEvent, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { groupOf } from "../lib/groups";
 import { repoColor, repoName, useApp } from "../store/app";
@@ -155,7 +155,9 @@ export function GroupBar() {
 
 /** Fenêtre « Cloner » dont le dépôt cloné entre dans le groupe `id`. */
 function CloneHost({ id, onClose }: { id: string; onClose: () => void }) {
-  useState(() => useApp.setState({ joinGroup: id }));
+  useEffect(() => {
+    useApp.setState({ joinGroup: id });
+  }, [id]);
   return (
     <CloneDialog
       onClose={() => {

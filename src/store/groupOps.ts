@@ -13,6 +13,18 @@ const t = (key: string, opts: Record<string, unknown> = {}) => i18n.t(key, opts)
 const running = new Set<string>();
 
 async function eachRepo(id: string, kind: "fetch" | "pull", run: (path: string) => Promise<unknown>) {
+  // Un dépôt ouvert passe par la file des opérations : indicateur « en cours », pas d'autre
+  // commande git lancée dessus en même temps, relu après. Un dépôt pas encore ouvert : la
+  // commande seule (son graphe n'est pas chargé pour autant).
+  const queued = (p: string) =>
+    useApp.getState().tabs.includes(p)
+      ? useOps
+          .getState()
+          .quiet(p, kind, () => run(p))
+          .then((out) => {
+            if (!out.ok) throw out.error;
+          })
+      : run(p);
   const app = useApp.getState();
   const g = app.groups.find((x) => x.id === id);
   if (!g || running.has(id)) return;
@@ -31,7 +43,7 @@ async function eachRepo(id: string, kind: "fetch" | "pull", run: (path: string) 
         continue;
       }
       try {
-        await run(p);
+        await queued(p);
       } catch (e) {
         failed.push(t("groups.failedRepo", { repo: nameOf(p), why: errorMessage(i18n.t.bind(i18n), errorCode(e)) }));
       }
@@ -40,8 +52,6 @@ async function eachRepo(id: string, kind: "fetch" | "pull", run: (path: string) 
   } finally {
     running.delete(id);
   }
-  const active = useApp.getState().active;
-  if (active && g.repos.includes(active)) void useApp.getState().refreshRepo(active);
   if (failed.length) useApp.getState().notify(t(`groups.${kind}Partial`, { name: g.name, count: failed.length, list: failed.join(" · ") }), true);
   else useApp.getState().notify(t(`groups.${kind}Done`, { name: g.name }));
 }

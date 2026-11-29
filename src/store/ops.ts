@@ -34,7 +34,7 @@ export const isNetworkOp = (op: OpName): op is "fetch" | "pull" | "push" => op =
 
 export { AUTOSTASH_PREFIX };
 
-type Outcome<T> = { ok: true; value: T } | { ok: false; error: string };
+export type Outcome<T> = { ok: true; value: T } | { ok: false; error: string };
 
 interface OpsStore {
   /** Commande en cours par dépôt. */
@@ -102,6 +102,9 @@ interface OpsStore {
   replay(path: string, dir: "undo" | "redo"): Promise<boolean>;
   /** `silent` (fetch automatique) : ni erreur ni message, et rien si une commande tourne déjà. */
   fetch(path: string, silent?: boolean): Promise<boolean>;
+  /** Lance `fn` comme une opération du dépôt (indicateur « en cours », relecture après), sans
+   *  message : le résultat est rendu à l'appelant (actions de groupe). */
+  quiet<T>(path: string, op: OpName, fn: () => Promise<T>): Promise<Outcome<T>>;
   /** `strategy` absente : celle des réglages. */
   pull(path: string, strategy?: PullStrategy): Promise<boolean>;
   /** Tire la branche courante depuis un autre remote (« Tirer depuis… ») : la branche du même
@@ -728,6 +731,8 @@ export const useOps = create<OpsStore>((set, get) => {
       if (currentBranch(path) !== branch) return false;
       return get().cherryPick(path, shas);
     },
+
+    quiet: (path, op, fn) => exec(path, op, fn),
 
     async fetch(path, silent = false) {
       if (silent && get().running[path]) return false;
