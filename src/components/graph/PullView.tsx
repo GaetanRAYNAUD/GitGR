@@ -360,20 +360,6 @@ function ThreadCard({
 }) {
   const { t } = useTranslation();
   const ago = useAgo();
-  const act = usePullList((s) => s.act);
-  const busy = usePullList((s) => detailEntry(s, ctx, d.number)?.busy ?? null);
-  // Réponse en cours (null = fermée) : le texte survit au changement d'onglet et à la fermeture.
-  const key = draftKey(path, ctx, d.number, `reply:${th.id}`);
-  const [reply, setReplyState] = useState<string | null>(() => drafts.get(key) ?? null);
-  const setReply = (v: string | null) => {
-    if (v) drafts.set(key, v);
-    else drafts.delete(key);
-    setReplyState(v);
-  };
-  const sendReply = async () => {
-    if (reply === null || !reply.trim() || busy) return;
-    if (await act(ctx, d.number, { type: "reply", thread: th.id, body: reply })) setReply(null);
-  };
   // Un fil général (sans fichier) n'a pas d'en-tête pour se déplier : jamais replié.
   const [folded, setFolded] = useState(th.resolved && !!th.path);
   return (
@@ -405,7 +391,30 @@ function ThreadCard({
             <Body path={path} text={c.body} />
           </div>
         ))}
-      {!folded && (th.replyable || th.resolvable) && (
+      {!folded && <ThreadActions path={path} ctx={ctx} d={d} th={th} />}
+    </div>
+  );
+}
+
+/** Répondre à un fil et le résoudre / rouvrir : sous un fil de la discussion et dans le diff. */
+function ThreadActions({ path, ctx, d, th }: { path: string; ctx: PullContext; d: PullDetail; th: PullThread }) {
+  const { t } = useTranslation();
+  const act = usePullList((s) => s.act);
+  const busy = usePullList((s) => detailEntry(s, ctx, d.number)?.busy ?? null);
+  // Réponse en cours (null = fermée) : le texte survit au changement d'onglet et à la fermeture.
+  const key = draftKey(path, ctx, d.number, `reply:${th.id}`);
+  const [reply, setReplyState] = useState<string | null>(() => drafts.get(key) ?? null);
+  const setReply = (v: string | null) => {
+    if (v) drafts.set(key, v);
+    else drafts.delete(key);
+    setReplyState(v);
+  };
+  const sendReply = async () => {
+    if (reply === null || !reply.trim() || busy) return;
+    if (await act(ctx, d.number, { type: "reply", thread: th.id, body: reply })) setReply(null);
+  };
+  if (!th.replyable && !th.resolvable) return null;
+  return (
         <div className="pull-thread-actions">
           {reply === null ? (
             th.replyable && (
@@ -442,9 +451,93 @@ function ThreadCard({
             </button>
           )}
         </div>
+  );
+}
+
+/** Nouveau fil sur une ligne du diff : sous la ligne, Ctrl+Entrée envoie, Échap ferme (le texte
+ *  reste en brouillon pour cette ligne), « Annuler » l'oublie. */
+function LineComposer({
+  ctx,
+  d,
+  draft,
+  line,
+  onSend,
+  onClose,
+}: {
+  ctx: PullContext;
+  d: PullDetail;
+  draft: string;
+  line: number;
+  onSend: (body: string) => Promise<boolean>;
+  onClose: (keep: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const busy = usePullList((s) => detailEntry(s, ctx, d.number)?.busy ?? null);
+  const error = usePullList((s) => detailEntry(s, ctx, d.number)?.actionError ?? null);
+  const [text, setText] = useDraft(draft);
+  const [sent, setSent] = useState(false);
+  const login = ctx.account?.split("|").pop();
+  const send = async () => {
+    if (busy || !text.trim()) return;
+    setSent(true);
+    if (await onSend(text)) {
+      setText("");
+      onClose(false);
+    }
+  };
+  return (
+    <div className="diff-thread diff-compose">
+      <textarea
+        className="pf-input"
+        rows={3}
+        autoFocus
+        value={text}
+        placeholder={t("prv.lineCommentPlaceholder", { line })}
+        aria-label={t("prv.lineComment", { line })}
+        title={t("prv.commentHint")}
+        disabled={!!busy}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            onClose(true);
+            return;
+          }
+          ctrlEnter(() => void send())(e);
+        }}
+      />
+      {sent && error && (
+        <p className="input-error" role="alert">
+          {errorMessage(t, error)}
+        </p>
       )}
+      <div className="pull-compose-actions">
+        {login && <span className="muted pull-as">{t("prv.as", { login })}</span>}
+        <span className="status-spacer" />
+        <button
+          className="btn"
+          disabled={!!busy}
+          onClick={() => {
+            setText("");
+            onClose(false);
+          }}
+        >
+          {t("confirm.cancel")}
+        </button>
+        <button className="btn primary" disabled={!!busy || !text.trim()} onClick={() => void send()}>
+          {busy === "lineComment" ? t("prv.sending") : t("prv.comment")}
+        </button>
+      </div>
     </div>
   );
+}
+
+/** Numéro de la ligne `n` (nouvelle version) dans l'ancienne : seulement pour une ligne de
+ *  contexte, présente des deux côtés. */
+function oldLineOf(diff: FileDiff | null | undefined, n: number): number | undefined {
+  for (const h of diff?.hunks ?? []) for (const l of h.lines) if (l.new === n) return l.kind === " " ? (l.old ?? undefined) : undefined;
+  return undefined;
 }
 
 /** Brouillon : « marquez-la comme prête » seulement pour qui peut le faire. */
@@ -588,6 +681,15 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
   const full = useApp((s) => !!s.settings.diffFull);
   const target = `${ctx.remote}/${d.targetBranch}`;
   const head = d.headSha;
+  const act = usePullList((s) => s.act);
+  /** Ligne (nouvelle version) où l'on écrit un nouveau fil. */
+  const [composing, setComposing] = useState<number | null>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  /** Après l'envoi ou la fermeture de la saisie : retour à la grille du diff. */
+  const backToGrid = () => requestAnimationFrame(() => bodyRef.current?.querySelector<HTMLElement>("[role=grid]")?.focus());
+  useEffect(() => setComposing(null), [file]);
+  /** Commenter une ligne : la nouvelle version d'un fichier non supprimé, à la tête affichée. */
+  const canComment = !!head && !!file && file.status !== "D" && !!diff?.data && !diff.data.binary;
 
   useEffect(() => {
     let live = true;
@@ -644,11 +746,13 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
     if (!file) return m;
     const byLine = new Map<number, PullThread[]>();
     for (const th of d.threads) if (th.path === file.path && th.line) byLine.set(th.line, [...(byLine.get(th.line) ?? []), th]);
-    for (const [line, threads] of byLine)
+    const lines = new Set(byLine.keys());
+    if (composing != null) lines.add(composing);
+    for (const line of lines)
       m.set(
         line,
         <div className="diff-threads">
-          {threads.map((th) => (
+          {(byLine.get(line) ?? []).map((th) => (
             <div key={th.id} className={th.resolved ? "diff-thread resolved" : "diff-thread"}>
               {th.resolved && <span className="muted diff-thread-state">{t("prv.resolved")}</span>}
               {th.comments.map((c) => (
@@ -657,12 +761,29 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
                   <Markdown text={c.body} className="pull-text" />
                 </div>
               ))}
+              <ThreadActions path={path} ctx={ctx} d={d} th={th} />
             </div>
           ))}
+          {composing === line && head && (
+            <LineComposer
+              key={`${file.path}:${line}`}
+              ctx={ctx}
+              d={d}
+              line={line}
+              draft={draftKey(path, ctx, d.number, `line:${file.path}:${line}`)}
+              onSend={(body) =>
+                act(ctx, d.number, { type: "lineComment", path: file.path, oldPath: file.oldPath ?? null, line, oldLine: oldLineOf(diff?.data, line) ?? null, sha: head, body })
+              }
+              onClose={() => {
+                setComposing(null);
+                backToGrid();
+              }}
+            />
+          )}
         </div>,
       );
     return m;
-  }, [d.threads, file, t]);
+  }, [d, file, t, composing, head, path, ctx, act, diff]);
 
   if (error) return <p className="notice error">{errorMessage(t, error)}</p>;
   if (!files) return <p className="muted pull-pad">{t("prv.loading")}</p>;
@@ -704,13 +825,14 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
               {diff?.data && <DiffStats diff={diff.data} />}
               <DiffViewToggle />
             </header>
-            <div className="diff-body">
+            <div className="diff-body" ref={bodyRef}>
               <DiffBody
                 data={diff?.data ?? undefined}
                 error={diff?.error ?? undefined}
                 resetKey={file.path}
                 copyAs={file}
                 notes={notes}
+                lineMenu={canComment ? (line) => [{ label: t("prv.lineComment", { line }), onClick: () => setComposing(line) }] : undefined}
                 blame={file.status === "D" || !head ? undefined : { path, file: file.path, rev: head, beforeReveal: () => usePullList.getState().close(path) }}
               />
             </div>

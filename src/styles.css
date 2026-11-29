@@ -8748,6 +8748,28 @@ kbd {
   font-size: 11.5px;
 }
 
+/* Répondre / résoudre sous un fil du diff, et nouveau fil sur une ligne : même saisie que la
+   discussion, en plus serré. */
+.diff-thread .pull-thread-actions {
+  margin-top: 4px;
+}
+
+.diff-compose {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.diff-compose textarea {
+  width: 100%;
+  resize: vertical;
+  font-size: 12.5px;
+}
+
+.diff-compose .pull-compose-actions {
+  margin-top: 0;
+}
+
 /* Détail d'une exécution (CiRunDetail) : la liste des exécutions garde une hauteur réglable, le
    détail prend le reste ; jobs à gauche, job choisi à droite. */
 .ci-runs {

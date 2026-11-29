@@ -138,6 +138,19 @@ pub struct PullDetail {
 pub enum PullAction {
     Comment { body: String },
     Reply { thread: String, body: String },
+    /// Nouveau fil sur la ligne `line` de la nouvelle version de `path`, au commit `sha`
+    /// (la tête de la PR / MR affichée). `old_line` : son numéro dans l'ancienne version
+    /// (ligne de contexte, exigé par GitLab) ; `old_path` : ancien nom d'un fichier renommé.
+    LineComment {
+        path: String,
+        #[serde(rename = "oldPath")]
+        old_path: Option<String>,
+        line: u32,
+        #[serde(rename = "oldLine")]
+        old_line: Option<u32>,
+        sha: String,
+        body: String,
+    },
     Resolve { thread: String, resolved: bool },
     /// `event` : "approve", "changes" (GitHub seulement) ou "comment".
     Review { event: String, body: String },
@@ -781,6 +794,14 @@ fn check_body(body: &str) -> Result<&str, String> {
     Ok(b)
 }
 
+/// Ligne à commenter : un fichier, une ligne (à partir de 1), un SHA complet.
+fn check_line(path: &str, line: u32, sha: &str) -> Result<(), String> {
+    if path.is_empty() || line == 0 || sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("comment_line_invalid".into());
+    }
+    Ok(())
+}
+
 /// Erreur d'une action refusée : merge impossible, branche changée entre-temps…
 fn action_refused(status: u16, merging: bool) -> String {
     match status {
@@ -823,6 +844,22 @@ fn github_action(api: &str, token: &str, repo: &str, number: u64, action: &PullA
             "mutation($input: AddPullRequestReviewThreadReplyInput!) { addPullRequestReviewThreadReply(input: $input) { clientMutationId } }",
             json!({ "pullRequestReviewThreadId": thread, "body": check_body(body)? }),
         ),
+        PullAction::LineComment { path, line, sha, body, .. } => {
+            let body = check_body(body)?;
+            check_line(path, *line, sha)?;
+            let r = request(
+                kind,
+                api,
+                &format!("{base}/pulls/{number}/comments"),
+                token,
+                Method::Post(&json!({ "body": body, "commit_id": sha, "path": path, "line": line, "side": "RIGHT" })),
+            )?;
+            match r.status {
+                200..=299 => Ok(()),
+                422 => Err("comment_line_refused".into()),
+                s => Err(action_refused(s, false)),
+            }
+        }
         PullAction::Resolve { thread, resolved } => {
             let q = if *resolved {
                 "mutation($input: ResolveReviewThreadInput!) { resolveReviewThread(input: $input) { clientMutationId } }"
@@ -931,6 +968,34 @@ fn gitlab_action(api: &str, token: &str, repo: &str, number: u64, action: &PullA
     match action {
         PullAction::Comment { body } => post(format!("{base}/notes"), json!({ "body": check_body(body)? })),
         PullAction::Reply { thread, body } => post(format!("{base}/discussions/{}/notes", thread_id(thread)?), json!({ "body": check_body(body)? })),
+        PullAction::LineComment { path, old_path, line, old_line, sha, body } => {
+            let body = check_body(body)?;
+            check_line(path, *line, sha)?;
+            // Les trois SHA du diff de la MR : la tête doit être celle qu'on a affichée.
+            let mr = get_ok(kind, api, &base, token)?;
+            let refs = &mr["diff_refs"];
+            if refs["head_sha"].as_str() != Some(sha.as_str()) {
+                return Err("pull_head_changed".into());
+            }
+            let mut position = json!({
+                "position_type": "text",
+                "base_sha": refs["base_sha"],
+                "start_sha": refs["start_sha"],
+                "head_sha": sha,
+                "new_path": path,
+                "old_path": old_path.as_deref().unwrap_or(path),
+                "new_line": line,
+            });
+            if let Some(o) = old_line {
+                position["old_line"] = json!(o);
+            }
+            let r = request(kind, api, &format!("{base}/discussions"), token, Method::Post(&json!({ "body": body, "position": position })))?;
+            match r.status {
+                200..=299 => Ok(()),
+                400 | 422 => Err("comment_line_refused".into()),
+                s => Err(action_refused(s, false)),
+            }
+        }
         PullAction::Resolve { thread, resolved } => {
             send(kind, api, token, &format!("{base}/discussions/{}?resolved={resolved}", thread_id(thread)?), Method::Put(&json!({ "resolved": resolved })), false).map(|_| ())
         }
@@ -1261,6 +1326,34 @@ mod tests {
         // Rien n'est envoyé pour un commentaire vide ou un mode inconnu.
         assert_eq!(act(Kind::GitHub, "http://127.0.0.1:9", "ghp", "o/r", 1, &PullAction::Comment { body: "  ".into() }).unwrap_err(), "comment_empty");
         assert_eq!(act(Kind::GitHub, "http://127.0.0.1:9", "ghp", "o/r", 1, &PullAction::Review { event: "changes".into(), body: "".into() }).unwrap_err(), "comment_empty");
+    }
+
+    #[test]
+    fn line_comments_target_the_new_version() {
+        let sha = "a".repeat(40);
+        let (url, requests) = serve(vec![(201, "{}"), (422, r#"{"message":"line must be part of the diff"}"#)]);
+        let action = PullAction::LineComment { path: "src/a.rs".into(), old_path: None, line: 7, old_line: Some(5), sha: sha.clone(), body: " Ici ".into() };
+        act(Kind::GitHub, &url, "ghp", "o/r", 12, &action).unwrap();
+        let r = requests.recv().unwrap();
+        assert!(r.starts_with("POST /repos/o/r/pulls/12/comments "), "{r}");
+        assert!(r.contains(r#""line":7"#) && r.contains(r#""side":"RIGHT""#) && r.contains(&format!(r#""commit_id":"{sha}""#)) && r.contains(r#""body":"Ici""#), "{r}");
+        assert_eq!(act(Kind::GitHub, &url, "ghp", "o/r", 12, &action).unwrap_err(), "comment_line_refused");
+
+        let refs = format!(r#"{{"diff_refs":{{"base_sha":"b","start_sha":"s","head_sha":"{sha}"}}}}"#);
+        let (url, requests) = serve(vec![(200, Box::leak(refs.into_boxed_str())), (201, "{}"), (200, r#"{"diff_refs":{"head_sha":"autre"}}"#)]);
+        let action = PullAction::LineComment { path: "b.rs".into(), old_path: Some("a.rs".into()), line: 3, old_line: Some(2), sha: sha.clone(), body: "Là".into() };
+        act(Kind::GitLab, &url, "glpat", "g/p", 4, &action).unwrap();
+        requests.recv().unwrap();
+        let r = requests.recv().unwrap();
+        assert!(r.starts_with("POST /projects/g%2Fp/merge_requests/4/discussions "), "{r}");
+        for part in [r#""new_line":3"#, r#""old_line":2"#, r#""old_path":"a.rs""#, r#""new_path":"b.rs""#, r#""base_sha":"b""#, r#""start_sha":"s""#, r#""position_type":"text""#] {
+            assert!(r.contains(part), "{part} absent de {r}");
+        }
+        // La MR a changé de tête depuis l'affichage : rien n'est envoyé.
+        assert_eq!(act(Kind::GitLab, &url, "glpat", "g/p", 4, &action).unwrap_err(), "pull_head_changed");
+        // Ligne ou SHA invalides : refusés avant toute requête.
+        let bad = PullAction::LineComment { path: "a".into(), old_path: None, line: 0, old_line: None, sha, body: "x".into() };
+        assert_eq!(act(Kind::GitHub, "http://127.0.0.1:9", "ghp", "o/r", 1, &bad).unwrap_err(), "comment_line_invalid");
     }
 
     #[test]
