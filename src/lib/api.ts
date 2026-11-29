@@ -103,6 +103,7 @@ import type { CiJob, CiLog,
   ProviderKind,
   Pull,
   PullAction,
+  ReleaseSummary,
   PullDetail,
   PullDraft,
   PullList,
@@ -410,6 +411,8 @@ export interface Api {
   releaseDraft(path: string, tag: string): Promise<ReleaseDraft>;
   /** Crée la release d'un tag déjà poussé, avec le compte donné. */
   createRelease(kind: ProviderKind, url: string, account: string | null, request: NewRelease): Promise<CreatedRelease>;
+  /** Releases du dépôt, les plus récentes d'abord (30 au plus). */
+  listReleases(kind: ProviderKind, url: string, account: string | null, repo: string): Promise<ReleaseSummary[]>;
   /** Personnes et étiquettes du dépôt en cache (sinon celles des autres dépôts du même
    *  propriétaire, `fromOwner`) ; `null` : rien de connu. Ne demande rien au provider. */
   cachedPullOptions(kind: ProviderKind, url: string, repo: string): Promise<PullOptions | null>;
@@ -676,6 +679,7 @@ const tauriApi: Api = {
   ciCancel: (kind, url, account, repo, id) => invoke("ci_cancel", { kind, url, account, repo, id }),
   releaseDraft: (path, tag) => invoke("release_draft", { path, tag }),
   createRelease: (kind, url, account, request) => invoke("create_release", { kind, url, account, request }),
+  listReleases: (kind, url, account, repo) => invoke("list_releases", { kind, url, account, repo }),
   cachedPullOptions: (kind, url, repo) => invoke("cached_pull_options", { kind, url, repo }),
   refreshPullOptions: (kind, url, repo, account) => invoke("refresh_pull_options", { kind, url, repo, account }),
   listPulls: (kind, url, repo, account) => invoke("list_pulls", { kind, url, repo, account }),
@@ -1606,6 +1610,20 @@ const mockApi: Api = {
     mockReleases.push({ kind, ...request });
     const url = kind === "github" ? `https://github.com/${request.repo}/releases/tag/${request.tag}` : `https://gitlab.com/${request.repo}/-/releases/${request.tag}`;
     return { url, warnings: kind === "gitlab" && request.draft ? ["release_draft_unsupported"] : [] };
+  },
+  async listReleases(kind, _url, account, repo) {
+    await mockDelay();
+    if (!account) throw "account_missing";
+    const day = 86_400;
+    const now = Math.floor(Date.now() / 1000);
+    const link = (tag: string) => (kind === "github" ? `https://github.com/${repo}/releases/tag/${tag}` : `https://gitlab.com/${repo}/-/releases/${tag}`);
+    const created = mockReleases.filter((r) => r.repo === repo).map((r) => ({ name: r.name.trim() || r.tag, tag: r.tag, url: link(r.tag), state: r.draft ? ("draft" as const) : ("published" as const), at: now, author: null }));
+    return [
+      ...created.reverse(),
+      { name: "v0.9.0-rc.1", tag: "v0.9.0-rc.1", url: link("v0.9.0-rc.1"), state: "prerelease" as const, at: now - 2 * day, author: "sam.leroy" },
+      { name: "GitGR 0.8.0", tag: "v0.8.0", url: link("v0.8.0"), state: "published" as const, at: now - 12 * day, author: "camille.dupont" },
+      { name: "v0.7.0", tag: "v0.7.0", url: link("v0.7.0"), state: "published" as const, at: now - 40 * day, author: "camille.dupont" },
+    ];
   },
   async ciRuns(_kind, _url, account, _repo, branch, sha) {
     await mockDelay();
