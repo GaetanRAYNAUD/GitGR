@@ -501,7 +501,7 @@ export interface RebasePlan {
 
 export interface RebaseStep {
   sha: string;
-  action: "pick" | "reword" | "squash" | "fixup" | "drop";
+  action: "pick" | "reword" | "edit" | "squash" | "fixup" | "drop";
   message: string | null;
 }
 
@@ -610,6 +610,8 @@ export interface WorkStatus {
   operation: Operation | null;
   /** Message préparé par git pour terminer un merge. */
   mergeMessage: string | null;
+  /** Rebase interactif arrêté pour modifier ce commit (SHA d'origine). */
+  rebaseEdit?: string | null;
 }
 
 export type Operation = "merge" | "rebase" | "cherry-pick" | "revert";
@@ -623,6 +625,8 @@ export interface OpResult {
   stashKept: boolean;
   /** L'opération s'est arrêtée sur des conflits (merge / rebase en cours). */
   conflicts: boolean;
+  /** Rebase interactif arrêté sur un commit à modifier (`edit`), sans conflit. */
+  stopped?: boolean;
 }
 
 /** Côté d'un diff de la copie de travail. */
