@@ -1812,6 +1812,8 @@
     "deleted": "Branch {{branch}} deleted."
   },
   "menu": {
+    "filter": "Filter",
+    "noMatch": "No match",
     "openInEditorLine": "Open in editor at line {{line}}",
     "openInEditor": "Open in editor",
     "checkout": "Checkout",
