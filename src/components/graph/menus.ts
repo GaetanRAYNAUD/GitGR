@@ -15,6 +15,7 @@ import { closeCenterViews, useCiView, useBlameView, useConflictView, useFileHist
 import { useGraphFind } from "../../store/graphFind";
 import { defaultRemote, useOps } from "../../store/ops";
 import { useBisect } from "../../store/bisect";
+import { verdictMenu } from "../../lib/bisectWords";
 import { useWorktrees } from "../../store/worktrees";
 import { useReleaseDialog } from "../ReleaseDialog";
 import { useProfiles } from "../../store/profiles";
@@ -609,11 +610,22 @@ export function commitMenu(t: TFunction, path: string, sha: string, refs: RefsIn
 function bisectItems(t: TFunction, path: string, sha: string): MenuItem[] {
   const state = useBisect.getState().states[path];
   const ops = useOps.getState();
+  const terms = state?.terms ?? null;
   const items: MenuItem[] = [
-    { label: t("bisect.markBad"), title: t("bisect.markHint"), onClick: () => void ops.bisect(path, "bad", sha) },
-    { label: t("bisect.markGood"), title: t("bisect.markHint"), onClick: () => void ops.bisect(path, "good", sha) },
+    { label: verdictMenu(t, terms, "bad"), title: t("bisect.markHint"), onClick: () => void ops.bisect(path, "bad", sha) },
+    { label: verdictMenu(t, terms, "good"), title: t("bisect.markHint"), onClick: () => void ops.bisect(path, "good", sha) },
   ];
   if (state) items.push({ label: t("bisect.markSkip"), title: t("bisect.skipHint"), onClick: () => void ops.bisect(path, "skip", sha) });
+  // Pas encore de bisect : le commencer avec d'autres termes que bon / mauvais.
+  else
+    items.push({
+      label: t("bisect.terms.start"),
+      title: t("bisect.terms.startHint"),
+      items: [
+        { label: t("bisect.terms.markNew"), onClick: () => void ops.bisectWithTerms(path, "bad", sha) },
+        { label: t("bisect.terms.markOld"), onClick: () => void ops.bisectWithTerms(path, "good", sha) },
+      ],
+    });
   return items;
 }
 

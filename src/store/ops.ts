@@ -12,6 +12,7 @@ import { create } from "zustand";
 import i18n from "../i18n";
 import { api, type BisectVerdict, errorCode } from "../lib/api";
 import { useBisect } from "./bisect";
+import { BISECT_RESERVED, bisectAmbiguous, bisectFound, bisectRunBody } from "../lib/bisectWords";
 import { nextTagName } from "../lib/releases";
 import { useConflictView } from "./range";
 import { AUTOSTASH_PREFIX, validBranchName, validRemoteName } from "../lib/branchName";
@@ -57,7 +58,9 @@ interface OpsStore {
   interactiveRebase(path: string, base: string | null, onto: boolean, steps: RebaseStep[], pushed: boolean): Promise<boolean>;
   /** Bisect : marque `sha` (le commit extrait si `null`) bon, mauvais ou à passer ; extrait le
    *  suivant à tester (auto-stash). Trouvé : le premier mauvais commit est sélectionné. */
-  bisect(path: string, verdict: BisectVerdict, sha: string | null): Promise<boolean>;
+  bisect(path: string, verdict: BisectVerdict, sha: string | null, terms?: [string, string]): Promise<boolean>;
+  /** Commence un bisect avec des termes choisis (fenêtre), en marquant `sha` ancien ou nouveau. */
+  bisectWithTerms(path: string, verdict: "good" | "bad", sha: string): Promise<boolean>;
   /** Arrête le bisect : retour à la branche de départ. */
   bisectReset(path: string): Promise<boolean>;
   /** Bisect automatique : demande une commande de test, la lance sur chaque commit à tester. */
@@ -323,8 +326,8 @@ export const useOps = create<OpsStore>((set, get) => {
 
     checkoutDetached: (path, sha) => switchTo(path, (stash) => api.checkoutDetached(path, sha, stash)),
 
-    async bisect(path, verdict, sha) {
-      const out = await exec(path, "checkout", () => api.bisectMark(path, verdict, sha, autoStash(path)));
+    async bisect(path, verdict, sha, terms) {
+      const out = await exec(path, "checkout", () => api.bisectMark(path, verdict, sha, autoStash(path), terms ?? null));
       if (!out.ok) {
         void useBisect.getState().load(path);
         return fail(out.error);
@@ -333,17 +336,40 @@ export const useOps = create<OpsStore>((set, get) => {
       useBisect.getState().set(path, state);
       report(res, "bisect");
       if (state.firstBad) {
-        notify(t("bisect.found", { sha: state.firstBad.slice(0, 7) }), true);
+        notify(bisectFound(i18n.t, state.terms, state.firstBad), true);
         await useGraph.getState().reveal(path, state.firstBad);
-      } else if (state.possible.length) notify(t("bisect.ambiguous", { list: state.possible.map((x) => x.slice(0, 7)).join(", ") }), true);
+      } else if (state.possible.length) notify(bisectAmbiguous(i18n.t, state.terms, state.possible), true);
       else await selectHead(path);
       return true;
+    },
+
+    async bisectWithTerms(path, verdict, sha) {
+      const check = (reserved: string[]) => (v: string) => {
+        const x = v.trim();
+        if (!x || /\s/.test(x) || x.startsWith("-")) return t("bisect.terms.invalid");
+        if (reserved.includes(x)) return t("bisect.terms.reserved", { term: x });
+        return null;
+      };
+      const answer = await useDialogs.getState().input({
+        title: t("bisect.terms.title"),
+        subtitle: t(verdict === "good" ? "bisect.terms.bodyOld" : "bisect.terms.bodyNew", { sha: sha.slice(0, 7) }),
+        label: t("bisect.terms.old"),
+        initial: t("bisect.terms.oldDefault"),
+        mono: true,
+        submit: t("bisect.terms.submit"),
+        validate: check([...BISECT_RESERVED, "bad", "new"]),
+        second: { label: t("bisect.terms.new"), initial: t("bisect.terms.newDefault"), validate: check([...BISECT_RESERVED, "good", "old"]) },
+      });
+      if (!answer) return false;
+      const terms: [string, string] = [answer.value.trim(), (answer.second ?? "").trim()];
+      if (terms[0] === terms[1]) return fail("bisect_same_terms");
+      return get().bisect(path, verdict, sha, terms);
     },
 
     async bisectRun(path) {
       const answer = await useDialogs.getState().input({
         title: t("bisect.runTitle"),
-        subtitle: t("bisect.runBody"),
+        subtitle: bisectRunBody(i18n.t, useBisect.getState().states[path]?.terms ?? null),
         label: t("bisect.runCommand"),
         mono: true,
         initial: lastBisectCommand.get(path) ?? "",
@@ -380,9 +406,9 @@ export const useOps = create<OpsStore>((set, get) => {
       useBisect.getState().set(path, state);
       report(res, "bisect");
       if (state.firstBad) {
-        notify(t("bisect.found", { sha: state.firstBad.slice(0, 7) }), true);
+        notify(bisectFound(i18n.t, state.terms, state.firstBad), true);
         await useGraph.getState().reveal(path, state.firstBad);
-      } else if (state.possible.length) notify(t("bisect.ambiguous", { list: state.possible.map((x) => x.slice(0, 7)).join(", ") }), true);
+      } else if (state.possible.length) notify(bisectAmbiguous(i18n.t, state.terms, state.possible), true);
       return true;
     },
 
