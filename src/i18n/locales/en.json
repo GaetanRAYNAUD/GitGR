@@ -570,6 +570,24 @@
       "tabs": "Tabs"
     }
   },
+  "releases": {
+    "section": "Releases",
+    "open": "Open the release",
+    "openHint": "Click: open the release page",
+    "showTag": "Show tag {{tag}} in the graph",
+    "tagMissing": "Tag {{tag}} isn’t in this repository (not fetched yet?).",
+    "refresh": "Refresh",
+    "loading": "Reading releases…",
+    "none": "No releases.",
+    "latest": "latest",
+    "by": "By {{author}}",
+    "state": {
+      "draft": "draft",
+      "prerelease": "pre-release",
+      "upcoming": "upcoming",
+      "published": "published"
+    }
+  },
   "release": {
     "menu": "Create release…",
     "menuHint": "The GitHub / GitLab release of this tag, with its notes",
