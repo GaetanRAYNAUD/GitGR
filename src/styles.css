@@ -9205,6 +9205,27 @@ kbd {
   --state: var(--faint);
 }
 
+/* Pastille de CI d'un commit dans le graphe, avant son message (comme les marques de bisect). */
+.ci-dot.graph-ci {
+  margin-right: 5px;
+  vertical-align: -2px;
+}
+
+/* Section « CI » de la barre latérale : l'état en pastille, le nom, la branche en retrait. */
+.ci-item .ci-dot {
+  margin-right: 6px;
+}
+
+.ci-item-branch {
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ci-item.ci-more .side-label {
+  color: var(--muted);
+}
+
 .ci-job-view {
   flex: 1;
   min-width: 0;

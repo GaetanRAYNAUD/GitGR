@@ -179,18 +179,19 @@ export const useRebaseView = create<RebaseViewState>((set) => ({
   close: (path) => set((s) => (s.open[path] === undefined ? s : { open: { ...s.open, [path]: undefined } })),
 }));
 
-/** Exécutions de CI du dépôt ouvertes à la place du graphe (`branch` : filtre de départ). */
+/** Exécutions de CI du dépôt ouvertes à la place du graphe (`branch` : filtre de départ ;
+ *  `remote` : forge choisie ; `run` : exécution ouverte d'office, ses jobs et le journal). */
 interface CiViewState {
-  open: Record<string, { branch: string | null } | undefined>;
-  show(path: string, branch?: string | null): void;
+  open: Record<string, { branch: string | null; remote?: string; run?: number } | undefined>;
+  show(path: string, branch?: string | null, at?: { remote?: string; run?: number }): void;
   close(path: string): void;
 }
 
 export const useCiView = create<CiViewState>((set) => ({
   open: {},
-  show: (path, branch = null) => {
+  show: (path, branch = null, at) => {
     closeCenterViews(path);
-    set((s) => ({ open: { ...s.open, [path]: { branch } } }));
+    set((s) => ({ open: { ...s.open, [path]: { branch, ...at } } }));
   },
   close: (path) => set((s) => (s.open[path] === undefined ? s : { open: { ...s.open, [path]: undefined } })),
 }));
