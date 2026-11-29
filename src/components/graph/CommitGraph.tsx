@@ -4,6 +4,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { commitMatches, findQuery, nextMatch } from "../../lib/graphFind";
 import { markLabel } from "../../lib/bisectWords";
+import { CI_LIVE_MS, ciByCommit, graphCiContext, isLive, useCiRuns } from "../../store/ciRuns";
+import { CI_ICONS } from "./CiView";
 import { useGraphFind } from "../../store/graphFind";
 import { useBisect } from "../../store/bisect";
 import { AuthorFilter } from "./AuthorFilter";
@@ -33,7 +35,7 @@ import { startCommitDrag } from "./commitDrag";
 import { orderPicked } from "../../lib/multiSelect";
 import { Splitter } from "../Splitter";
 import { errorMessage } from "../../lib/errors";
-import { pullOfRef, usePullContexts, usePullList, type PullContext } from "../../store/pullList";
+import { pullCtxKey, pullOfRef, usePullContexts, usePullList, type PullContext } from "../../store/pullList";
 import { pullRef } from "../../lib/pulls";
 import type { PullSummary, Worktree } from "../../lib/types";
 import { useWorktrees } from "../../store/worktrees";
@@ -587,6 +589,28 @@ export function CommitGraph({ path, changes }: Props) {
   }, [commits, query, findSet]);
   const matchSet = useMemo(() => new Set(matches), [matches]);
   const bisect = useBisect((s) => s.states[path]);
+  // CI : les dernières exécutions du remote (une requête, relue avec les refs) ; un commit qui en
+  // a porte une pastille de leur état le plus important.
+  const ciCtx = graphCiContext(usePullContexts(path));
+  const ciKey = ciCtx ? pullCtxKey(ciCtx) : null;
+  const ciList = useCiRuns((s) => (ciKey ? s.lists[ciKey]?.list : null));
+  const ciMarks = useMemo(() => ciByCommit(ciList ?? []), [ciList]);
+  useEffect(() => {
+    if (ciCtx) void useCiRuns.getState().ensure(ciCtx);
+    // `ciKey` résume le contexte ; relue avec les refs (un push lance une exécution).
+  }, [ciKey, graph?.refs]);
+  const ciLive = !!ciList?.some((r) => isLive(r.state));
+  useEffect(() => {
+    if (!ciLive || !ciCtx) return;
+    const id = setInterval(() => document.visibilityState === "visible" && void useCiRuns.getState().ensure(ciCtx, true), CI_LIVE_MS);
+    return () => clearInterval(id);
+  }, [ciLive, ciKey]);
+  const ciText = (sha: string) => {
+    const m = ciMarks.get(sha);
+    if (!m) return null;
+    const names = [...new Set(m.runs.map((r) => r.name).filter(Boolean))];
+    return t("ci.graphMark", { state: t(`ci.state.${m.state}`, { defaultValue: m.state }), names: names.join(", ") || t("ci.pipelineWord") });
+  };
   const bisectSet = useMemo(() => (bisect?.candidates.length && !bisect.firstBad ? new Set(bisect.possible.length ? bisect.possible : bisect.candidates) : null), [bisect]);
   /** Marque de bisect d'un commit : à tester, bon, mauvais, passé, premier mauvais. */
   const bisectMark = (sha: string): string | null => {
@@ -902,6 +926,11 @@ export function CommitGraph({ path, changes }: Props) {
               </span>
             )}
             {!isWip && !isStash && bisectMark(c.sha) && <span className={`bisect-mark ${bisectMark(c.sha)}`}>{markLabel(t, bisect?.terms ?? null, bisectMark(c.sha)!)}</span>}
+            {!isWip && !isStash && ciMarks.has(c.sha) && (
+              <span className={`ci-dot graph-ci ci-${ciMarks.get(c.sha)!.state}`} title={ciText(c.sha) ?? undefined}>
+                <Icon name={CI_ICONS[ciMarks.get(c.sha)!.state] ?? "commit"} size={12} />
+              </span>
+            )}
             {isWip ? t("graph.wip", { count: changes }) : c.subject}
           </span>
         );
@@ -1016,6 +1045,7 @@ export function CommitGraph({ path, changes }: Props) {
       c.subject,
       c.sha === head && t("graph.rowHead"),
       bisectMark(c.sha) && markLabel(t, bisect?.terms ?? null, bisectMark(c.sha)!),
+      ciText(c.sha),
       c.parents.length > 1 && t("graph.rowMerge"),
       refs.length > 0 && refs.join(", "),
       c.author,

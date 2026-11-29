@@ -1638,9 +1638,10 @@ const mockApi: Api = {
     await mockDelay();
     if (!account) throw "account_missing";
     const now = Math.floor(Date.now() / 1000);
+    const demo = mockHistory("C:/Users/demo/Projects/GitGR").commits;
     const all: CiRun[] = [
-      { id: 301, name: "CI", title: "fix: correctif local pas encore poussé", state: "running", branch: "main", sha: "8a3c45c0000000000000000000000000000000aa", event: "push", url: "https://ci.exemple/301", created: now - 120, updated: now - 30 },
-      { id: 300, name: "CI", title: "feat(graph): rendu canvas virtualisé", state: "failure", branch: "feature/graph-rendering", sha: "238d75b0000000000000000000000000000000bb", event: "pull_request", url: "https://ci.exemple/300", created: now - 3600, updated: now - 3500 },
+      { id: 301, name: "CI", title: "fix: correctif local pas encore poussé", state: "running", branch: "main", sha: demo[0]?.sha ?? "8a3c45c0000000000000000000000000000000aa", event: "push", url: "https://ci.exemple/301", created: now - 120, updated: now - 30 },
+      { id: 300, name: "CI", title: "feat(graph): rendu canvas virtualisé", state: "failure", branch: "feature/graph-rendering", sha: demo[2]?.sha ?? "238d75b0000000000000000000000000000000bb", event: "pull_request", url: "https://ci.exemple/300", created: now - 3600, updated: now - 3500 },
       { id: 299, name: "Nuit", title: null, state: "success", branch: "main", sha: "0e79b4f0000000000000000000000000000000cc", event: "schedule", url: "https://ci.exemple/299", created: now - 86400, updated: now - 86000 },
     ];
     if (sha) {

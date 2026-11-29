@@ -31,14 +31,14 @@ const REFRESH_MS = 20_000;
 
 export const CI_ICONS: Record<string, IconName> = { success: "check", failure: "alert", running: "clock", pending: "clock", canceled: "close", skipped: "close", manual: "user", neutral: "commit" };
 
-export function CiView({ path, branch: initialBranch }: { path: string; branch: string | null }) {
+export function CiView({ path, branch: initialBranch, remote: initialRemote, run: initialRun }: { path: string; branch: string | null; remote?: string; run?: number }) {
   const { t } = useTranslation();
   const sectionRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const returnFocus = useReturnFocus(sectionRef);
   const close = useCiView((s) => s.close);
   /** Exécution ouverte sous la liste (ses jobs, le journal du job choisi). */
-  const [opened, setOpened] = useState<number | null>(null);
+  const [opened, setOpened] = useState<number | null>(initialRun ?? null);
   /** Change à chaque ouverture au clavier : le journal prend le focus. */
   const [focusLog, setFocusLog] = useState(0);
   const back = useCallback(() => {
@@ -56,7 +56,7 @@ export function CiView({ path, branch: initialBranch }: { path: string; branch: 
   }, [back]);
   useEscape(escape);
   const contexts = usePullContexts(path);
-  const [remote, setRemote] = useState<string | null>(null);
+  const [remote, setRemote] = useState<string | null>(initialRemote ?? null);
   const ctx: PullContext | undefined = contexts.find((c) => c.remote === remote) ?? contexts.find((c) => c.remote === "origin") ?? contexts[0];
   const allRefs = useGraph((s) => s.graphs[path]?.refs?.refs);
   const locals = useMemo(() => (allRefs ?? []).filter((r) => r.kind === "local").map((r) => r.short), [allRefs]);
@@ -112,12 +112,21 @@ export function CiView({ path, branch: initialBranch }: { path: string; branch: 
   const at = Math.min(row, Math.max(0, list.length - 1));
   const openedRun = opened === null ? null : (list.find((r) => r.id === opened) ?? null);
 
-  // Focus sur la liste dès qu'elle a des lignes (une fois).
+  // Focus sur la liste dès qu'elle a des lignes (une fois) ; ouverte sur une exécution (barre
+  // latérale) : sa ligne choisie, et le journal prend le focus.
   const focused = useRef(false);
   useEffect(() => {
     if (list.length && !focused.current) {
       focused.current = true;
-      listRef.current?.focus({ preventScroll: true });
+      const i = initialRun === undefined ? -1 : list.findIndex((r) => r.id === initialRun);
+      if (i >= 0) {
+        setRow(i);
+        scrollRow(`ci-${i}`);
+        setFocusLog((n) => n + 1);
+      } else {
+        if (initialRun !== undefined) setOpened(null);
+        listRef.current?.focus({ preventScroll: true });
+      }
     }
   }, [list.length]);
 
