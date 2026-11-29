@@ -545,10 +545,20 @@
     "reflog": "Reflog (past positions of HEAD)",
     "createIssue": "Create an issue…",
     "createPull": "Create a PR / MR…",
+    "bisectGood": "Bisect: mark {{sha}} as good",
+    "bisectBad": "Bisect: mark {{sha}} as bad",
+    "bisectSkip": "Bisect: skip {{sha}}",
+    "bisectRun": "Automatic bisect…",
+    "bisectInterrupt": "Interrupt the automatic bisect",
+    "newWorktree": "New worktree from {{from}}…",
     "bisectStop": "Stop the bisect",
     "checkout": "Check out: {{branch}}",
     "goTab": "Go to tab {{name}}",
     "noRemote": "The repository has no remote.",
+    "commit": "Commit…",
+    "nothingToCommit": "No changes to commit.",
+    "theme": "Theme: {{theme}}",
+    "useProfile": "Repository profile: {{name}}",
     "noStash": "No stash to reapply.",
     "groups": {
       "recent": "Recent",
@@ -558,6 +568,24 @@
       "repo": "Repository",
       "branches": "Branches",
       "tabs": "Tabs"
+    }
+  },
+  "releases": {
+    "section": "Releases",
+    "open": "Open the release",
+    "openHint": "Click: open the release page",
+    "showTag": "Show tag {{tag}} in the graph",
+    "tagMissing": "Tag {{tag}} isn’t in this repository (not fetched yet?).",
+    "refresh": "Refresh",
+    "loading": "Reading releases…",
+    "none": "No releases.",
+    "latest": "latest",
+    "by": "By {{author}}",
+    "state": {
+      "draft": "draft",
+      "prerelease": "pre-release",
+      "upcoming": "upcoming",
+      "published": "published"
     }
   },
   "release": {
@@ -2148,6 +2176,8 @@
     "templateReplace": "Replace",
     "title_pr": "Create pull request",
     "title_mr": "Create merge request",
+    "toolbar_pr": "PR",
+    "toolbar_mr": "MR",
     "menuCreate_pr": "Create pull request…",
     "menuCreate_mr": "Create merge request…",
     "menuTo_pr": "Create pull request from {{source}} to {{target}}…",

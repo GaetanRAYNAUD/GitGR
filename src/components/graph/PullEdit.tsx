@@ -8,6 +8,7 @@ import type { Label, Person, PullDetail } from "../../lib/types";
 import { optionsKey, usePullOptions } from "../../store/pullOptions";
 import { detailEntry, usePullList, type PullContext } from "../../store/pullList";
 import { MultiPicker, type PickOption } from "../MultiPicker";
+import { Icon } from "../Icon";
 import { PersonAvatar } from "../PersonAvatar";
 
 const key = (x: Person) => x.login.toLowerCase();
@@ -41,18 +42,24 @@ export function PullEdit({ ctx, d, onDone, onDirty }: { ctx: PullContext; d: Pul
   /** Personnes connues : la liste du dépôt, plus celles déjà sur la PR / MR. */
   const people = useMemo(() => {
     const m = new Map<string, Person>();
-    // Les équipes (`@org/équipe`) ne sont proposées qu'à la création.
-    for (const x of [...d.reviewers, ...d.assignees, ...(options?.people ?? [])]) if (!m.has(key(x)) && !isTeam(x.login)) m.set(key(x), x);
+    for (const x of [...d.reviewers, ...d.assignees, ...(options?.people ?? [])]) if (!m.has(key(x))) m.set(key(x), x);
     return m;
   }, [d.reviewers, d.assignees, options]);
   const avatarCtx = { kind: ctx.kind, url: ctx.url, account: ctx.account };
-  const personOptions = useMemo(
+  /** Relecteurs : personnes et équipes (`@org/équipe`, GitHub) ; assignés : personnes seulement. */
+  const reviewerOptions = useMemo(
     (): PickOption[] =>
-      [...people.values()].map((x) => ({ id: key(x), label: x.login, detail: x.name && x.name !== x.login ? x.name : null, icon: <PersonAvatar ctx={avatarCtx} person={x} size={18} /> })),
+      [...people.values()].map((x) => ({
+        id: key(x),
+        label: x.login,
+        detail: isTeam(x.login) ? [t("pr.team"), x.name].filter(Boolean).join(" · ") : x.name && x.name !== x.login ? x.name : null,
+        icon: isTeam(x.login) ? <Icon name="user" size={16} /> : <PersonAvatar ctx={avatarCtx} person={x} size={18} />,
+      })),
     // `avatarCtx` est rendu par ses champs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [people, ctx.kind, ctx.url, ctx.account],
+    [people, ctx.kind, ctx.url, ctx.account, t],
   );
+  const personOptions = useMemo(() => reviewerOptions.filter((o) => !isTeam(o.label)), [reviewerOptions]);
   const labelOptions = useMemo((): PickOption[] => {
     const m = new Map<string, Label>();
     for (const l of [...d.labels, ...(options?.labels ?? [])]) if (!m.has(l.name)) m.set(l.name, l);
@@ -105,7 +112,7 @@ export function PullEdit({ ctx, d, onDone, onDirty }: { ctx: PullContext; d: Pul
         <span>{t("pr.body")}</span>
         <textarea ref={bodyRef} className="pf-input" rows={8} value={body} onChange={(e) => setBody(e.target.value)} disabled={!!busy} />
       </label>
-      <MultiPicker label={t("pr.reviewers")} options={personOptions} selected={reviewers} onChange={setReviewers} disabled={!!busy} placeholder={t("pr.searchPeople")} />
+      <MultiPicker label={t("pr.reviewers")} options={reviewerOptions} selected={reviewers} onChange={setReviewers} disabled={!!busy} placeholder={t("pr.searchPeople")} />
       <MultiPicker label={t("pr.assignees")} options={personOptions} selected={assignees} onChange={setAssignees} disabled={!!busy} placeholder={t("pr.searchPeople")} />
       <MultiPicker label={t("pr.labels")} options={labelOptions} selected={labels} onChange={setLabels} disabled={!!busy} placeholder={t("pr.searchLabels")} />
       <div className="pull-compose-actions">

@@ -1163,6 +1163,13 @@ pub async fn create_release(kind: String, url: String, account: Option<String>, 
     blocking(move || crate::releases::create(k, &api, &token, &request)).await
 }
 
+/// Releases du dépôt (section « Releases »), les plus récentes d'abord.
+#[tauri::command]
+pub async fn list_releases(kind: String, url: String, account: Option<String>, repo: String, store: StoreState<'_>) -> Result<Vec<crate::releases::ReleaseSummary>, String> {
+    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    blocking(move || crate::releases::list(k, &api, &token, &repo)).await
+}
+
 /// Dernières exécutions de CI du dépôt (`branch` : seulement celle-là).
 #[tauri::command]
 pub async fn ci_runs(kind: String, url: String, account: Option<String>, repo: String, branch: Option<String>, sha: Option<String>, store: StoreState<'_>) -> Result<Vec<crate::ci::CiRun>, String> {

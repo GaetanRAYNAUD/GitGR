@@ -545,10 +545,20 @@
     "reflog": "Reflog (positions passées de HEAD)",
     "createIssue": "Créer une issue…",
     "createPull": "Créer une PR / MR…",
+    "bisectGood": "Bisect : marquer {{sha}} comme bon",
+    "bisectBad": "Bisect : marquer {{sha}} comme mauvais",
+    "bisectSkip": "Bisect : passer {{sha}}",
+    "bisectRun": "Bisect automatique…",
+    "bisectInterrupt": "Interrompre le bisect automatique",
+    "newWorktree": "Nouveau worktree depuis {{from}}…",
     "bisectStop": "Arrêter le bisect",
     "checkout": "Checkout : {{branch}}",
     "goTab": "Aller à l’onglet {{name}}",
     "noRemote": "Le dépôt n’a pas de remote.",
+    "commit": "Commiter…",
+    "nothingToCommit": "Aucune modification à commiter.",
+    "theme": "Thème : {{theme}}",
+    "useProfile": "Profil du dépôt : {{name}}",
     "noStash": "Aucun stash à réappliquer.",
     "groups": {
       "recent": "Récentes",
@@ -558,6 +568,24 @@
       "repo": "Dépôt",
       "branches": "Branches",
       "tabs": "Onglets"
+    }
+  },
+  "releases": {
+    "section": "Releases",
+    "open": "Ouvrir la release",
+    "openHint": "Clic : ouvrir la page de la release",
+    "showTag": "Montrer le tag {{tag}} dans le graphe",
+    "tagMissing": "Le tag {{tag}} n’est pas dans ce dépôt (pas encore récupéré ?).",
+    "refresh": "Actualiser",
+    "loading": "Lecture des releases…",
+    "none": "Aucune release.",
+    "latest": "dernière",
+    "by": "Par {{author}}",
+    "state": {
+      "draft": "brouillon",
+      "prerelease": "pré-version",
+      "upcoming": "à venir",
+      "published": "publiée"
     }
   },
   "release": {
@@ -2148,6 +2176,8 @@
     "templateReplace": "Remplacer",
     "title_pr": "Créer une pull request",
     "title_mr": "Créer une merge request",
+    "toolbar_pr": "PR",
+    "toolbar_mr": "MR",
     "menuCreate_pr": "Créer une pull request…",
     "menuCreate_mr": "Créer une merge request…",
     "menuTo_pr": "Créer une pull request de {{source}} vers {{target}}…",

@@ -4,7 +4,7 @@
 use crate::git::run;
 use crate::history::check_dir;
 use crate::providers::Kind;
-use crate::pulls::{check_repo, message, project, refused};
+use crate::pulls::{check_repo, message, project, refused, request, text, Method};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -157,6 +157,68 @@ pub fn create(kind: Kind, api: &str, token: &str, r: &NewRelease) -> Result<Crea
     Err(refused(status))
 }
 
+/// Au plus, releases lues pour la section (les plus récentes).
+const LIST_LIMIT: u32 = 30;
+
+/// Une release du dépôt, pour la section « Releases ».
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseSummary {
+    pub name: String,
+    pub tag: String,
+    pub url: String,
+    /// "published", "draft" (GitHub), "prerelease" (GitHub), "upcoming" (GitLab : date de
+    /// sortie à venir).
+    pub state: String,
+    /// Publication (ou création d'un brouillon), secondes Unix.
+    pub at: Option<i64>,
+    pub author: Option<String>,
+}
+
+/// Releases du dépôt, les plus récentes d'abord (une page de `LIST_LIMIT`).
+pub fn list(kind: Kind, api: &str, token: &str, repo: &str) -> Result<Vec<ReleaseSummary>, String> {
+    check_repo(repo)?;
+    let r = request(kind, api, &format!("{}/releases?per_page={LIST_LIMIT}", project(kind, repo)), token, Method::Get)?;
+    if !(200..300).contains(&r.status) {
+        return Err(if r.status == 404 { "pull_repo_not_found".into() } else { refused(r.status) });
+    }
+    let time = |v: &Value| v.as_str().and_then(crate::pull_view::iso_time);
+    Ok(r.json
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| {
+            let tag = text(v, "tag_name")?;
+            let name = text(v, "name").filter(|n| !n.trim().is_empty()).unwrap_or_else(|| tag.clone());
+            Some(match kind {
+                Kind::GitHub => ReleaseSummary {
+                    state: if v["draft"].as_bool() == Some(true) {
+                        "draft"
+                    } else if v["prerelease"].as_bool() == Some(true) {
+                        "prerelease"
+                    } else {
+                        "published"
+                    }
+                    .into(),
+                    at: time(&v["published_at"]).or_else(|| time(&v["created_at"])),
+                    url: text(v, "html_url").unwrap_or_default(),
+                    author: text(&v["author"], "login"),
+                    name,
+                    tag,
+                },
+                Kind::GitLab => ReleaseSummary {
+                    state: if v["upcoming_release"].as_bool() == Some(true) { "upcoming" } else { "published" }.into(),
+                    at: time(&v["released_at"]).or_else(|| time(&v["created_at"])),
+                    url: text(&v["_links"], "self").unwrap_or_default(),
+                    author: text(&v["author"], "username"),
+                    name,
+                    tag,
+                },
+            })
+        })
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -185,6 +247,26 @@ mod tests {
         let r = requests.recv().unwrap();
         assert!(r.starts_with("POST /projects/o%2Fr/releases "), "{r}");
         assert!(r.contains(r#""description":"Notes""#), "{r}");
+    }
+
+    #[test]
+    fn lists_releases_on_github_and_gitlab() {
+        let (url, requests) = crate::providers::tests::serve(vec![
+            (
+                200,
+                r#"[{"tag_name":"v2.0.0","name":"","draft":true,"prerelease":false,"published_at":null,"created_at":"2026-11-17T09:30:00Z","html_url":"https://g/v2","author":{"login":"max"}},
+                    {"tag_name":"v1.1.0-rc1","name":"RC","draft":false,"prerelease":true,"published_at":"2026-11-10T00:00:00Z","html_url":"https://g/rc"},
+                    {"tag_name":"v1.0.0","name":"Première","draft":false,"prerelease":false,"published_at":"2026-11-01T00:00:00Z","html_url":"https://g/v1"}]"#,
+            ),
+            (200, r#"[{"tag_name":"v3","name":"Trois","released_at":"2030-01-01T00:00:00Z","upcoming_release":true,"_links":{"self":"https://gl/v3"},"author":{"username":"zoe"}}]"#),
+        ]);
+        let gh = list(Kind::GitHub, &url, "t", "o/r").unwrap();
+        assert!(requests.recv().unwrap().starts_with("GET /repos/o/r/releases?per_page=30 "));
+        assert_eq!(gh.iter().map(|r| (r.name.as_str(), r.state.as_str())).collect::<Vec<_>>(), [("v2.0.0", "draft"), ("RC", "prerelease"), ("Première", "published")]);
+        assert_eq!((gh[0].at, gh[0].author.as_deref(), gh[2].url.as_str()), (Some(1_794_907_800), Some("max"), "https://g/v1"));
+        let gl = list(Kind::GitLab, &url, "t", "o/r").unwrap();
+        assert!(requests.recv().unwrap().starts_with("GET /projects/o%2Fr/releases?per_page=30 "));
+        assert_eq!((gl[0].state.as_str(), gl[0].url.as_str(), gl[0].author.as_deref()), ("upcoming", "https://gl/v3", Some("zoe")));
     }
 
     #[test]

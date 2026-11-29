@@ -17,6 +17,7 @@ import { clamp, LAYOUT, LIMITS } from "../lib/layout";
 import { repoName, useApp } from "../store/app";
 import { useGraph, WIP } from "../store/graph";
 import { isNetworkOp, useOps, type OpName } from "../store/ops";
+import { RECENT_BRANCHES_EVENT } from "../components/CommandPalette";
 import { useBisect, type BisectRun } from "../store/bisect";
 import { changedCount, useWork } from "../store/worktree";
 import type { PullStrategy, ReflogEntry } from "../lib/types";
@@ -24,6 +25,9 @@ import { recentBranches } from "../lib/refs";
 import { remoteMarkOf } from "../components/RemoteMark";
 import { useProfiles } from "../store/profiles";
 import { usePublishDialog } from "../store/publish";
+import { usePullDialog } from "../store/pulls";
+import { pullSource } from "../lib/pulls";
+import { pullTermOf } from "../components/graph/menus";
 import { usePullOptions, type OptionsContext } from "../store/pullOptions";
 import { usePullContexts, usePullList } from "../store/pullList";
 import { PullView } from "../components/graph/PullView";
@@ -328,6 +332,12 @@ function Tools({ path, changes }: { path: string; changes: number }) {
   const stashWhy = opWhy ?? (changes === 0 ? t("repo.stashNothing") : null);
   const popWhy = opWhy ?? (stashes === 0 ? t("repo.popEmpty") : null);
   const branchWhy = opWhy;
+  // Forge du remote de la branche courante (sinon du premier) : « PR » ou « MR ».
+  const refsInfo = useGraph((s) => s.graphs[path]?.refs ?? null);
+  useProfiles((s) => s.repoProfiles[path]);
+  const pullRemote = refsInfo?.headBranch ? (pullSource(refsInfo, refsInfo.headBranch)?.remote ?? refsInfo.remotes[0]?.name ?? null) : (refsInfo?.remotes[0]?.name ?? null);
+  const pullTerm = refsInfo ? pullTermOf(path, refsInfo, pullRemote) : null;
+  const pullWhy2 = busyWhy ?? (detached ? t("errors.detached_head") : opWhy);
 
   const actions: Record<string, { run: () => void; why: string | null }> = {
     pull: { run: () => ops.pull(path), why: pullWhy },
@@ -474,6 +484,22 @@ function Tools({ path, changes }: { path: string; changes: number }) {
         pushButton
       )}
       {tool("fetch", "cloudDown", actions.fetch.run, { title: t("repo.fetchHint") })}
+      {/* PR / MR de la branche courante : seulement vers GitHub / GitLab. */}
+      {pullTerm && (
+        <button
+          className="tbtn"
+          aria-disabled={!!pullWhy2 || undefined}
+          aria-description={pullWhy2 ?? undefined}
+          title={pullWhy2 ?? t(`pr.menuCreate_${pullTerm}`)}
+          data-tool="createPull"
+          onClick={() => {
+            if (!pullWhy2) usePullDialog.getState().show(path);
+          }}
+        >
+          <Icon name="pr" />
+          <span className="tbtn-label">{t(`pr.toolbar_${pullTerm}`)}</span>
+        </button>
+      )}
       <span className="tool-sep" />
       {tool("branch", "branch", actions.branch.run, { why: branchWhy, title: t("repo.branchHint") })}
       {tool("stash", "stash", actions.stash.run, { why: stashWhy, title: t("repo.stashHint") })}
@@ -744,9 +770,17 @@ export function RepoView({ path }: { path: string }) {
       e.preventDefault();
       void recentKey.current();
     };
+    // Palette de commandes : « Branches récentes » de ce dépôt.
+    const onCommand = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === path) void recentKey.current();
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+    window.addEventListener(RECENT_BRANCHES_EVENT, onCommand);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener(RECENT_BRANCHES_EVENT, onCommand);
+    };
+  }, [path]);
 
   return (
     <div className="repo-view">

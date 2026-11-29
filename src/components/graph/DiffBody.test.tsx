@@ -251,6 +251,15 @@ describe("<DiffBody /> très long", () => {
     await userEvent.click(screen.getByRole("button", { name: "Afficher quand même" }));
     expect(screen.getByRole("grid")).toBeInTheDocument();
   });
+
+  it("propose d'ouvrir le fichier dans l'éditeur à côté de la limite", async () => {
+    const lines = Array.from({ length: 5001 }, (_, i) => ({ kind: "+" as const, old: null, new: i + 1, text: `l${i}` }));
+    const big: FileDiff = { binary: false, truncated: false, fingerprint: "b", hunks: [{ header: "@@ -0,0 +1,5001 @@", lines }] };
+    let opened = 0;
+    render(<DiffBody data={big} resetKey="g" onOpenEditor={() => opened++} />);
+    await userEvent.click(screen.getByRole("button", { name: "Ouvrir dans l’éditeur" }));
+    expect(opened).toBe(1);
+  });
 });
 
 describe("<DiffBody /> notes", () => {

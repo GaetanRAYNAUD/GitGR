@@ -153,6 +153,7 @@ pub fn run() {
             commands::interactive_rebase,
             commands::release_draft,
             commands::create_release,
+            commands::list_releases,
             commands::conflict_sides,
             commands::resolve_conflict_with,
             commands::list_worktrees,
