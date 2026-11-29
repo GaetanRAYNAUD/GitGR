@@ -1,12 +1,12 @@
 // Plan d'un rebase interactif (fonctions pures, testées dans rebasePlan.test.ts) : lignes
 // réordonnées, actions, ce qui empêche de lancer, résumé.
 
-export type RebaseAction = "pick" | "reword" | "squash" | "fixup" | "drop";
+export type RebaseAction = "pick" | "reword" | "edit" | "squash" | "fixup" | "drop";
 
-export const ACTIONS: RebaseAction[] = ["pick", "reword", "squash", "fixup", "drop"];
+export const ACTIONS: RebaseAction[] = ["pick", "reword", "edit", "squash", "fixup", "drop"];
 
 /** Touche de chaque action (comme dans la liste de `git rebase -i`). */
-export const ACTION_KEYS: Record<string, RebaseAction> = { p: "pick", r: "reword", s: "squash", f: "fixup", d: "drop" };
+export const ACTION_KEYS: Record<string, RebaseAction> = { p: "pick", r: "reword", e: "edit", s: "squash", f: "fixup", d: "drop" };
 
 export interface PlanRow {
   sha: string;
@@ -56,10 +56,11 @@ export function rewritesPushed(rows: PlanRow[], original: string[], onto = false
   return rows.some((r) => r.pushed && touched.has(r.sha));
 }
 
-/** Compteurs pour le résumé : renommés, réunis, retirés, déplacés. */
+/** Compteurs pour le résumé : renommés, à modifier, réunis, retirés, déplacés. */
 export function summary(rows: PlanRow[], original: string[]) {
   return {
     reword: rows.filter((r) => r.action === "reword").length,
+    edit: rows.filter((r) => r.action === "edit").length,
     squash: rows.filter((r) => r.action === "squash" || r.action === "fixup").length,
     drop: rows.filter((r) => r.action === "drop").length,
     moved: rows.filter((r, i) => r.sha !== original[i]).length,

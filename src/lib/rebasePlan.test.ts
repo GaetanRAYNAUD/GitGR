@@ -28,6 +28,7 @@ describe("plan de rebase", () => {
   });
 
   it("résumé", () => {
-    expect(summary([row("b"), row("a", { action: "squash" }), row("c", { action: "drop" })], orig)).toEqual({ reword: 0, squash: 1, drop: 1, moved: 2 });
+    expect(summary([row("b"), row("a", { action: "squash" }), row("c", { action: "drop" })], orig)).toEqual({ reword: 0, edit: 0, squash: 1, drop: 1, moved: 2 });
+    expect(summary([row("a", { action: "edit" }), row("b"), row("c")], orig).edit).toBe(1);
   });
 });

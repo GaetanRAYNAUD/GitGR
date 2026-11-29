@@ -27,6 +27,8 @@ pub struct OpResult {
     pub stash_kept: bool,
     /// L'opération elle-même s'est arrêtée sur des conflits (merge / rebase en cours).
     pub conflicts: bool,
+    /// Rebase interactif arrêté sur un commit à modifier (`edit`), sans conflit.
+    pub stopped: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -107,6 +109,17 @@ pub fn operation(path: &Path) -> Option<&'static str> {
     }
 }
 
+/// Rebase interactif arrêté pour modifier un commit (`edit`) : son SHA d'origine. Git note
+/// `amend` à cet arrêt seulement (pas sur un conflit).
+pub fn rebase_edit(path: &Path) -> Option<String> {
+    let dir = git_dir(path).ok()?.join("rebase-merge");
+    if !dir.join("amend").is_file() || has_conflicts(path) {
+        return None;
+    }
+    let sha = std::fs::read_to_string(dir.join("stopped-sha")).ok()?;
+    Some(sha.trim().to_string())
+}
+
 /// Message préparé par git pour terminer un merge (`MERGE_MSG`, sans les commentaires).
 pub fn merge_message(path: &Path) -> Option<String> {
     let text = std::fs::read_to_string(git_dir(path).ok()?.join("MERGE_MSG")).ok()?;
@@ -154,9 +167,16 @@ pub fn continue_operation(path: &Path) -> Result<OpResult, String> {
     if has_conflicts(path) {
         return Err("unresolved_conflicts".into());
     }
+    // Arrêt pour modifier un commit : `--continue` ajoute au commit ce qui est indexé, mais
+    // refuse des modifications non indexées avec un message de conflit trompeur.
+    if op == "rebase" && rebase_edit(path).is_some() && !run(Some(path), &["diff", "--name-only"]).unwrap_or_default().is_empty() {
+        return Err("rebase_edit_unstaged".into());
+    }
     // Pas d'éditeur : le message d'origine est repris tel quel.
     let res = run_signing(path, &[op, "--continue"], &[("GIT_EDITOR", "true")]);
     match res {
+        // Arrêté sur le commit suivant à modifier.
+        Ok(_) if op == "rebase" && rebase_edit(path).is_some() => Ok(OpResult { stopped: true, ..Default::default() }),
         Ok(_) => Ok(OpResult::default()),
         // Le commit suivant du rebase est lui aussi en conflit.
         Err(_) if operation(path).is_some() && has_conflicts(path) => Ok(OpResult { conflicts: true, ..Default::default() }),
@@ -230,11 +250,12 @@ pub(crate) fn with_autostash(
             pop_stash(path);
             Err(e)
         }
-        // L'opération attend la résolution de ses conflits : le stash attendra aussi.
-        Ok(r) if r.conflicts => Ok(OpResult { stashed: true, stash_kept: true, conflicts: true }),
+        // L'opération attend la résolution de ses conflits (ou la modification d'un commit) :
+        // le stash attendra aussi.
+        Ok(r) if r.conflicts || r.stopped => Ok(OpResult { stashed: true, stash_kept: true, ..r }),
         Ok(_) => {
             let clean = pop_stash(path);
-            Ok(OpResult { stashed: true, stash_kept: !clean, conflicts: false })
+            Ok(OpResult { stashed: true, stash_kept: !clean, ..Default::default() })
         }
     }
 }
@@ -1446,7 +1467,7 @@ mod tests {
         git(p, &["add", "b.txt"]);
 
         let r = checkout(p, "feature", true).unwrap();
-        assert_eq!(r, OpResult { stashed: true, stash_kept: false, conflicts: false });
+        assert_eq!(r, OpResult { stashed: true, stash_kept: false, conflicts: false, stopped: false });
         assert_eq!(current_branch(p).as_deref(), Some("feature"));
         assert_eq!(read(p, "a.txt"), "un\n2\n3\n4\ncinq\n");
         // L'index est restauré lui aussi.
@@ -1469,7 +1490,7 @@ mod tests {
         assert_eq!(current_branch(p).as_deref(), Some("main"));
 
         let r = checkout(p, "feature", true).unwrap();
-        assert_eq!(r, OpResult { stashed: true, stash_kept: true, conflicts: false });
+        assert_eq!(r, OpResult { stashed: true, stash_kept: true, conflicts: false, stopped: false });
         assert_eq!(current_branch(p).as_deref(), Some("feature"));
         assert!(stash_list(p).contains(&format!("{AUTOSTASH_PREFIX}main")));
         assert_eq!(stash_info(p).1.unwrap().message, format!("{AUTOSTASH_PREFIX}main"));
@@ -1634,7 +1655,7 @@ mod tests {
         // Modification locale non commitée : auto-stash autour du pull.
         std::fs::write(a.path().join("f.txt"), "local\n").unwrap();
         let r = pull(a.path(), "rebase", true).unwrap();
-        assert_eq!(r, OpResult { stashed: true, stash_kept: false, conflicts: false });
+        assert_eq!(r, OpResult { stashed: true, stash_kept: false, conflicts: false, stopped: false });
         assert_eq!(read(a.path(), "f.txt"), "local\n");
         assert_eq!(git(a.path(), &["rev-list", "--count", "--merges", "HEAD"]), "0");
         assert_eq!(git(a.path(), &["rev-parse", "HEAD~1"]), git(b.path(), &["rev-parse", "HEAD"]));
@@ -1646,7 +1667,7 @@ mod tests {
 ");
         git(b.path(), &["push", "-q"]);
         let r = pull(a.path(), "rebase", true).unwrap();
-        assert_eq!(r, OpResult { stashed: true, stash_kept: false, conflicts: false });
+        assert_eq!(r, OpResult { stashed: true, stash_kept: false, conflicts: false, stopped: false });
         assert_eq!(read(a.path(), "b3.txt"), "b3
 ");
         assert_eq!(read(a.path(), "f.txt"), "local
@@ -1811,7 +1832,7 @@ mod tests {
         assert_eq!(pull_from(p, "client", "main", "ff-only", true).unwrap_err(), "not_fast_forward");
         std::fs::write(p.join("f.txt"), "local\n").unwrap();
         let r = pull_from(p, "client", "main", "rebase", true).unwrap();
-        assert_eq!(r, OpResult { stashed: true, stash_kept: false, conflicts: false });
+        assert_eq!(r, OpResult { stashed: true, stash_kept: false, conflicts: false, stopped: false });
         assert_eq!(git(p, &["rev-parse", "HEAD~1"]), git(b.path(), &["rev-parse", "HEAD"]));
         assert_eq!(read(p, "f.txt"), "local\n");
 
@@ -2236,7 +2257,7 @@ mod tests {
         // Copie sale : git refuse le rebase, l'auto-stash la met de côté puis la réapplique.
         std::fs::write(p.join("a.txt"), "local\n").unwrap();
         let r = rebase_onto(p, "refs/heads/main", true).unwrap();
-        assert_eq!(r, OpResult { stashed: true, stash_kept: false, conflicts: false });
+        assert_eq!(r, OpResult { stashed: true, stash_kept: false, conflicts: false, stopped: false });
         assert_eq!(git(p, &["rev-parse", "HEAD~1"]), git(p, &["rev-parse", "main"]));
         assert_eq!(read(p, "a.txt"), "local\n");
         // Déjà à jour : rien à faire, même avec la copie sale.

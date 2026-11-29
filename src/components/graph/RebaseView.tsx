@@ -283,6 +283,7 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
                 t("rebase.count", { count: rows.length }),
                 sum.moved ? t("rebase.moved", { count: sum.moved }) : null,
                 sum.reword ? t("rebase.reworded", { count: sum.reword }) : null,
+                sum.edit ? t("rebase.edited", { count: sum.edit }) : null,
                 sum.squash ? t("rebase.squashed", { count: sum.squash }) : null,
                 sum.drop ? t("rebase.dropped", { count: sum.drop }) : null,
               ]
