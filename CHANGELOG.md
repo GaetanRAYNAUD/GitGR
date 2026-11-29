@@ -7,6 +7,7 @@ notes de la release GitHub (et celles que l'app affiche à la mise à jour).
 ## Non publié
 
 - CI : si la lecture des workflows d'une branche échoue, « Lancer un workflow » dit pourquoi au lieu d'annoncer qu'aucun workflow ne se lance à la main.
+- Sélecteurs à longue liste (branches…) : un champ « Filtrer » en tête du menu ; tapez pour ne garder que les choix qui contiennent le texte, Entrée prend le premier.
 
 - CI : « Lancer… » (écran des exécutions, section « CI », palette) lance un workflow GitHub à la main (ceux qui ont le déclencheur `workflow_dispatch`, avec leurs paramètres) ou un pipeline GitLab (avec des variables), sur la branche choisie.
 
