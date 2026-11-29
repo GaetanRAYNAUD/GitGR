@@ -436,10 +436,42 @@ pub async fn bisect_mark(path: String, verdict: String, sha: Option<String>, aut
     crate::bisect::mark(Path::new(&path), &verdict, sha.as_deref(), auto_stash)
 }
 
-/// Bisect automatique : une commande de test sur chaque commit (`git bisect run`).
+/// Lignes de la sortie d'un bisect automatique (événement `bisect-output`).
+#[derive(Clone, serde::Serialize)]
+pub struct BisectLines {
+    path: String,
+    lines: Vec<String>,
+}
+
+/// Bisect automatique : une commande de test sur chaque commit (`git bisect run`). La sortie
+/// arrive au fil de l'eau par l'événement `bisect-output` ; `bisect_cancel` l'interrompt.
 #[tauri::command]
-pub async fn bisect_run(path: String, command: String, auto_stash: bool) -> Result<(OpResult, crate::bisect::BisectState, String), String> {
-    crate::bisect::run_command(Path::new(&path), &command, auto_stash)
+pub async fn bisect_run(path: String, command: String, auto_stash: bool, app: AppHandle) -> Result<(OpResult, crate::bisect::BisectState, String), String> {
+    // Peut durer des minutes (une compilation par commit) : sur un fil à part.
+    tauri::async_runtime::spawn_blocking(move || {
+        // Par paquets (au plus tous les 100 ms) : une commande bavarde n'inonde pas l'interface.
+        let mut batch: Vec<String> = Vec::new();
+        let mut sent = std::time::Instant::now();
+        let res = crate::bisect::run_command(Path::new(&path), &command, auto_stash, |line| {
+            batch.push(line.to_string());
+            if sent.elapsed() >= std::time::Duration::from_millis(100) {
+                let _ = app.emit("bisect-output", BisectLines { path: path.clone(), lines: std::mem::take(&mut batch) });
+                sent = std::time::Instant::now();
+            }
+        });
+        if !batch.is_empty() {
+            let _ = app.emit("bisect-output", BisectLines { path: path.clone(), lines: batch });
+        }
+        res
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Interrompt le bisect automatique en cours (la commande de test et git).
+#[tauri::command]
+pub fn bisect_cancel(path: String) -> bool {
+    crate::bisect::cancel_run(Path::new(&path))
 }
 
 /// Arrête le bisect (retour à la branche de départ).

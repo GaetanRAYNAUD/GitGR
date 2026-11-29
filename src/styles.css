@@ -8191,6 +8191,29 @@ body.commit-dragging * {
   min-width: 0;
 }
 
+/* Bisect automatique : dernière ligne de la sortie (repliée), puis la sortie dépliée sous le
+   bandeau, à la largeur du dépôt. */
+.bisect-run > span {
+  flex: 0 1 auto;
+}
+
+.bisect-banner .bisect-last {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font: 12px "JetBrains Mono", ui-monospace, monospace;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bisect-output {
+  max-height: 200px;
+  padding: 8px 14px;
+  border-width: 0 0 1px;
+  border-radius: 0;
+}
+
 /* Liste des raccourcis clavier (réglages) : recherche, tableaux par zone, touches en <kbd>. */
 .shortcuts {
   display: flex;

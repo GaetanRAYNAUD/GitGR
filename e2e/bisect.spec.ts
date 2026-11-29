@@ -57,10 +57,27 @@ test("bisect automatique : commande de test, arrêt avec la sortie, puis premier
   await expect(stopped.locator(".dialog-output")).toContainText("command not found");
   await stopped.getByRole("button", { name: "Fermer" }).click();
 
+  // Une commande longue : sa sortie arrive en direct (dépliable), « Interrompre » l'arrête et
+  // le bisect reprend à la main.
+  await banner(page).getByRole("button", { name: "Automatique…" }).click();
+  dialog = page.getByRole("dialog", { name: "Bisect automatique" });
+  await dialog.getByLabel("Commande de test").fill("sleep 60");
+  await dialog.getByRole("button", { name: "Lancer" }).click();
+  await expect(banner(page)).toContainText("« sleep 60 » en cours");
+  await expect(banner(page).locator(".bisect-last")).toHaveText(/essai \d+/);
+  await banner(page).getByRole("button", { name: "Sortie" }).click();
+  await expect(banner(page).getByRole("button", { name: "Sortie" })).toHaveAttribute("aria-expanded", "true");
+  const log = page.getByRole("log", { name: "Sortie de « sleep 60 »" });
+  await expect(log).toContainText("essai 3");
+  await banner(page).getByRole("button", { name: "Interrompre" }).click();
+  await expect(page.getByText("Bisect automatique interrompu.", { exact: false })).toBeVisible();
+  await expect(log).toHaveCount(0);
+  await expect(banner(page)).toContainText(/testez [0-9a-f]{7}/);
+
   // La commande précédente est reprise ; une qui marche va jusqu'au bout.
   await banner(page).getByRole("button", { name: "Automatique…" }).click();
   dialog = page.getByRole("dialog", { name: "Bisect automatique" });
-  await expect(dialog.getByLabel("Commande de test")).toHaveValue("introuvable --test");
+  await expect(dialog.getByLabel("Commande de test")).toHaveValue("sleep 60");
   await dialog.getByLabel("Commande de test").fill("npm test");
   await dialog.getByRole("button", { name: "Lancer" }).click();
   await expect(banner(page)).toContainText("est le premier mauvais commit");

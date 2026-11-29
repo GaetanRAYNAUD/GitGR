@@ -350,8 +350,18 @@ export const useOps = create<OpsStore>((set, get) => {
       if (!answer) return false;
       const command = answer.value.trim();
       lastBisectCommand.set(path, command);
-      const out = await exec(path, "checkout", () => api.bisectRun(path, command, autoStash(path)));
+      const bisect = useBisect.getState();
+      bisect.startRun(path, command);
+      const unlisten = await api.onBisectOutput((p) => p.path === path && useBisect.getState().addLines(path, p.lines));
+      const out = await exec(path, "checkout", () => api.bisectRun(path, command, autoStash(path))).finally(() => {
+        unlisten();
+        useBisect.getState().endRun(path);
+      });
       void useBisect.getState().load(path);
+      if (!out.ok && out.error === "cancelled") {
+        notify(t("bisect.runCancelled"));
+        return false;
+      }
       if (!out.ok) {
         const failed = /^bisect_run_failed:([\s\S]*)$/.exec(out.error);
         if (!failed) return fail(out.error);
