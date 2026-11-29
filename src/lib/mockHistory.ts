@@ -123,6 +123,8 @@ export function mockHistory(path: string): MockHistory {
   ];
   const name = path.split("/").pop() ?? "repo";
   const remotes: RemoteInfo[] = [{ name: "origin", url: `git@gitlab.exemple.fr:demo/${name}.git`, pushUrl: null }];
+  // « site-web » est sur GitHub (les autres dépôts simulés sur GitLab).
+  if (name === "site-web") remotes[0] = { name: "origin", url: `git@github.com:demo/${name}.git`, pushUrl: null };
   // « dotfiles » a un second remote (celui d'un client), en retard d'un commit sur origin.
   if (name === "dotfiles") {
     remotes.unshift({ name: "client", url: `git@gitlab.client.fr:projet/${name}.git`, pushUrl: null });
