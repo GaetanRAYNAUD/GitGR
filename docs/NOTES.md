@@ -64,15 +64,23 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 
 ### Étape 9 — organisation multi-dépôt
 
-- [ ] **Groupes de dépôts** : rassembler des dépôts d'un même projet (ex. front + back), pour les voir ensemble à l'accueil et les distinguer dans les onglets (onglets groupés ou couleur / icône commune, cf. personnalisation des onglets). Rejoint « groupes / workspaces » du §5 ; à articuler avec les profils (étape 5 : un groupe pourrait porter le profil par défaut de ses dépôts).
+- [ ] **Groupes de dépôts** : rassembler des dépôts d'un même projet (ex. front + back), pour les voir ensemble à l'accueil et les distinguer dans les onglets. Rejoint « groupes / workspaces » du §5. **Décidé le 29/11** (questions à l'utilisateur) :
   - **Contrainte : ne pas prendre plus de place dans la barre d'onglets**, le but est de la décharger. Pas de dossier qui, déplié, remet tous ses dépôts dans la barre principale.
-  - Piste retenue : **un seul onglet par groupe** dans la barre principale (nom + couleur au choix, comme les onglets de dépôt). Il affiche aussi le dépôt actif du groupe (« Client X · front ») pour savoir où on est sans ouvrir quoi que ce soit.
-  - **Deuxième niveau de barre**, sous la principale, visible seulement quand le groupe est l'onglet actif : les dépôts du groupe y sont listés. Quitter le groupe la fait disparaître ; revenir dessus rouvre le dernier dépôt consulté du groupe.
-  - Raccourcis : Ctrl+Tab / Ctrl+1..9 parcourent la barre principale ; un autre raccourci (ex. Alt+1..9 ou Ctrl+Shift+Tab) parcourt les dépôts du groupe.
-  - Les badges (commits à tirer / pousser, conflits) des dépôts d'un groupe remontent, agrégés, sur l'onglet du groupe.
+  - **Un seul onglet par groupe** dans la barre principale : nom + couleur du groupe (renommer, couleur au clic droit, comme un onglet de dépôt) et une **icône de dossier** qui le distingue d'un onglet de dépôt. Pas de « Client X · front » dans l'onglet (non retenu).
+  - **Un dépôt appartient à un seul groupe** au plus.
+  - **Créer / ranger** : clic droit sur un onglet (« Ajouter au groupe › Nouveau groupe… / <groupe> », « Retirer du groupe ») ; glisser un onglet de dépôt sur un autre crée un groupe, sur un onglet de groupe l'y ajoute ; depuis l'accueil, clic droit sur un dépôt récent (« Ajouter au groupe… »).
+  - **Deuxième barre**, sous la principale, visible seulement quand le groupe est l'onglet actif : **tous les dépôts du groupe** (ouverts ou non), chacun avec **sa pastille de couleur**. Un clic ouvre un dépôt pas encore chargé. Ouvrir le groupe ne charge que **le dernier dépôt consulté** ; les autres sont chargés au premier clic (leur état ↑ / ↓ lu en arrière-plan, comme à l'accueil).
+  - **Fermeture** : la croix de l'onglet du groupe ferme tous ses dépôts (le groupe reste défini, rouvrable depuis l'accueil). Pas de croix par dépôt dans la deuxième barre : on retire un dépôt du groupe par son menu.
+  - **Raccourcis** : Ctrl+Tab / Ctrl+1…9 pour la barre principale ; **Alt+1…9** pour le Ne dépôt du groupe, et dépôt précédent / suivant par **Alt+PageUp / Alt+PageDown** (Alt+← sert déjà à « Retour » dans le graphe).
+  - **Profil** : un groupe a un profil par défaut, **proposé à l'ajout** : un dépôt ajouté sans profil le prend ; un dépôt qui en a déjà un garde le sien, et on propose de l'aligner.
+  - **État sur l'onglet du groupe** : un point (comme les onglets de dépôt) s'il y a du travail en attente ou des commits à tirer / pousser dans un de ses dépôts ; l'infobulle liste les dépôts concernés.
+  - **Actions de groupe** (clic droit sur l'onglet du groupe, palette) : **Fetch du groupe** ; **Pull du groupe** (branche courante de chaque dépôt, avance rapide seulement ; ceux qui ne peuvent pas sont signalés).
+  - **Stockage** : dans l'état de GitGR, avec les dépôts récents (pas de fichier à partager). Un dossier déplacé ou supprimé reste listé, marqué introuvable.
+  - **Accueil** : les groupes sont **mêlés aux dépôts récents par date** (un groupe prend la place de son dépôt le plus récemment ouvert), repliables, avec un résumé de l'état de leurs dépôts (« 2 en retard · 1 avec du travail en attente »).
+  - Avant le code : `/impeccable shape` de la barre d'onglets avec la deuxième barre et de l'accueil (états vides, longueurs FR, clavier).
 - [ ] **Indicateur de travail en attente dans la barre d'onglets** (fait pour les onglets de dépôt, cf. [FAIT.md](FAIT.md) ; reste : l'indicateur agrégé d'un groupe ; le fetch en arrière-plan des onglets inactifs est fait) : savoir d'un coup d'œil qu'un onglet a des modifications non commitées ou des commits à tirer / pousser, **sans charger la barre** (à voir au rendu : un point ou un liseré sur la pastille de l'onglet plutôt que des compteurs, le détail en infobulle). Le même indicateur, agrégé, sur l'onglet d'un groupe.
 - [ ] **Refonte de l'accueil** (`Welcome`, sortie de l'étape 13 : la page sera de toute façon retravaillée pour les groupes) : la passer par `/impeccable shape` puis critique / polish en même temps que les groupes — actions, dépôts récents avec leur état, recherche, état vide, clavier (liste à une tabulation), clair / sombre.
-- [ ] **Groupes à l'accueil** : les dossiers (groupes de dépôts) prévus pour la barre d'onglets repris dans la liste de l'accueil, **repliables**, avec un **résumé** des indicateurs de leurs dépôts sur la ligne du groupe (ex. « 2 en retard · 1 avec du travail en attente »).
+- [ ] **Groupes à l'accueil** : cf. « Groupes de dépôts » ci-dessus (mêlés aux récents par date, repliables, résumé de l'état de leurs dépôts).
 - [ ] **Image / icône d'onglet** (fichier local, avatar du dépôt).
 
 ### Étape 10 — conflits et v2
