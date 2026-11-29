@@ -3,7 +3,9 @@
 import { create } from "zustand";
 import { api, errorCode } from "../lib/api";
 import { colorCss } from "../lib/colors";
-import type { ColorValue, DiffOpts, GitInfo, RepoEntry, RepoSummary, RepoUi, Settings } from "../lib/types";
+import type { ColorValue, DiffOpts, GitInfo, RepoEntry, RepoGroup, RepoSummary, RepoUi, Settings } from "../lib/types";
+import { addToGroup, groupOf, groupTarget, insertTab, moveUnit, newGroupId, normalizeTabs, removeFromGroup, tabUnits, unitKeyOf } from "../lib/groups";
+import i18n from "../i18n";
 import { useGraph } from "./graph";
 import { useProfiles } from "./profiles";
 import { useWork } from "./worktree";
@@ -18,8 +20,12 @@ interface AppStore {
   ready: boolean;
   git: GitInfo | null;
   repos: RepoEntry[];
-  /** Chemins des dépôts ouverts en onglets. */
+  /** Chemins des dépôts ouverts en onglets (ceux d'un groupe côte à côte, cf. lib/groups). */
   tabs: string[];
+  /** Groupes de dépôts. */
+  groups: RepoGroup[];
+  /** Groupe où entre le prochain dépôt ouvert (« + » de la deuxième barre). */
+  joinGroup: string | null;
   /** Onglet actif ; `null` = écran d'accueil. */
   active: string | null;
   /** Page des paramètres affichée (par-dessus l'onglet actif). */
@@ -49,6 +55,21 @@ interface AppStore {
   cycleTab(delta: number): void;
   /** Déplace l'onglet `path` à la position `index` (bornée). */
   moveTab(path: string, index: number): void;
+  /** Déplace l'unité `key` (dépôt, ou `group:<id>`) de la barre principale à la position `index`. */
+  moveUnit(key: string, index: number): void;
+  /** Crée un groupe avec ces dépôts ; renvoie son identifiant. */
+  createGroup(name: string, paths: string[]): string;
+  addToGroup(id: string, path: string): void;
+  removeFromGroup(path: string): void;
+  renameGroup(id: string, name: string): void;
+  setGroupColor(id: string, color: ColorValue | null): void;
+  setGroupProfile(id: string, profile: string | null): void;
+  /** Supprime le groupe ; ses dépôts restent (en onglets séparés s'ils sont ouverts). */
+  ungroup(id: string): void;
+  /** Montre le groupe : son dernier dépôt consulté (ouvert s'il ne l'est pas). */
+  activateGroup(id: string): void;
+  /** Ferme tous les dépôts ouverts du groupe (le groupe reste défini). */
+  closeGroup(id: string): void;
   forget(path: string): Promise<void>;
   /** Nom affiché d'un dépôt (vide / `null` = nom du dossier). */
   rename(path: string, alias: string | null): void;
@@ -94,6 +115,8 @@ export const useApp = create<AppStore>((set, get) => ({
   git: null,
   repos: [],
   tabs: [],
+  groups: [],
+  joinGroup: null,
   settingsOpen: false,
   active: null,
   settings: { theme: "system", language: "system" },
@@ -113,10 +136,14 @@ export const useApp = create<AppStore>((set, get) => ({
       return;
     }
     const known = new Set(state.repos.map((r) => r.path));
-    const tabs = state.session.openTabs.filter((p) => known.has(p));
+    const groups = state.groups ?? [];
+    const tabs = normalizeTabs(
+      state.session.openTabs.filter((p) => known.has(p)),
+      groups,
+    );
     const active = state.session.active && tabs.includes(state.session.active) ? state.session.active : null;
     useProfiles.getState().load(state, home);
-    set({ ready: true, git, repos: state.repos, tabs, active, settings: state.settings, repoUi: state.repoUi ?? {} });
+    set({ ready: true, git, repos: state.repos, tabs, groups, active, settings: state.settings, repoUi: state.repoUi ?? {} });
     // Tous les onglets : leur indicateur de travail en attente (barre d'onglets) en dépend.
     for (const p of tabs) get().refreshSummary(p);
   },
@@ -128,8 +155,14 @@ export const useApp = create<AppStore>((set, get) => ({
   async openPath(path) {
     try {
       const entry = await api.openRepo(path);
-      const { repos, tabs } = get();
-      const nextTabs = tabs.includes(entry.path) ? tabs : [...tabs, entry.path];
+      // « + » de la deuxième barre : le dépôt ouvert entre dans ce groupe.
+      const join = get().joinGroup;
+      if (join) {
+        set({ joinGroup: null });
+        if (get().groups.some((g) => g.id === join)) get().addToGroup(join, entry.path);
+      }
+      const { repos, tabs, groups } = get();
+      const nextTabs = insertTab(tabs, entry.path, groups);
       set({
         repos: [entry, ...repos.filter((r) => r.path !== entry.path)],
         tabs: nextTabs,
@@ -140,6 +173,9 @@ export const useApp = create<AppStore>((set, get) => ({
       useProfiles.getState().closePage();
       persistSession(nextTabs, entry.path);
       get().refreshSummary(entry.path);
+      // Dernier dépôt consulté de son groupe, comme par `activate`.
+      const g = groupOf(get().groups, entry.path);
+      if (g && g.last !== entry.path) saveGroups(set, get, get().groups.map((x) => (x.id === g.id ? { ...x, last: entry.path } : x)));
     } catch (e) {
       set({ error: errorCode(e) });
     }
@@ -170,6 +206,9 @@ export const useApp = create<AppStore>((set, get) => ({
     useProfiles.getState().closePage();
     persistSession(get().tabs, path);
     if (path) get().refreshSummary(path);
+    // Dernier dépôt consulté du groupe : celui que rouvre le groupe.
+    const g = groupOf(get().groups, path);
+    if (g && path && g.last !== path) saveGroups(set, get, get().groups.map((x) => (x.id === g.id ? { ...x, last: path } : x)));
   },
 
   closeTab(path) {
@@ -186,11 +225,97 @@ export const useApp = create<AppStore>((set, get) => ({
   },
 
   cycleTab(delta) {
-    // L'accueil (null) fait partie du cycle, en dernière position.
+    // L'accueil (null) fait partie du cycle, en dernière position ; un groupe compte une fois.
+    const { tabs, groups, active } = get();
+    const units = tabUnits(tabs, groups);
+    const ring: (string | null)[] = [...units.map((u) => u.key), null];
+    const i = ring.indexOf(unitKeyOf(groups, active));
+    const next = ring[(i + delta + ring.length) % ring.length];
+    const unit = units.find((u) => u.key === next);
+    if (unit?.kind === "group") get().activateGroup(unit.group.id);
+    else get().activate(next);
+  },
+
+  moveUnit(key, index) {
+    const { tabs, groups, active } = get();
+    const next = moveUnit(tabs, groups, key, index);
+    if (next === tabs) return;
+    set({ tabs: next });
+    persistSession(next, active);
+  },
+
+  createGroup(name, paths) {
+    const id = newGroupId();
+    let groups: RepoGroup[] = [...get().groups, { id, name, repos: [] }];
+    for (const p of paths) groups = addToGroup(groups, id, p);
+    saveGroups(set, get, groups);
+    return id;
+  },
+
+  addToGroup(id, path) {
+    saveGroups(set, get, addToGroup(get().groups, id, path));
+    // Profil du groupe proposé au dépôt qui arrive : pris s'il n'en a pas, sinon proposé.
+    const g = get().groups.find((x) => x.id === id);
+    const profiles = useProfiles.getState();
+    const own = profiles.repoProfiles[path]?.active ?? null;
+    const wanted = g?.profile ? profiles.profiles.find((p) => p.id === g.profile) : undefined;
+    if (!g || !wanted || own === wanted.id) return;
+    if (!own) void profiles.setActive(path, wanted.id);
+    else
+      get().notify(i18n.t("groups.profileOther", { group: g.name, profile: wanted.name }), true, [
+        { label: i18n.t("groups.profileAlign", { profile: wanted.name }), onClick: () => void profiles.setActive(path, wanted.id) },
+      ]);
+  },
+
+  removeFromGroup(path) {
+    saveGroups(set, get, removeFromGroup(get().groups, path));
+  },
+
+  renameGroup(id, name) {
+    const n = name.trim();
+    if (n) saveGroups(set, get, get().groups.map((g) => (g.id === id ? { ...g, name: n } : g)));
+  },
+
+  setGroupColor(id, color) {
+    saveGroups(set, get, get().groups.map((g) => (g.id === id ? { ...g, color: color ?? undefined } : g)));
+  },
+
+  setGroupProfile(id, profile) {
+    saveGroups(set, get, get().groups.map((g) => (g.id === id ? { ...g, profile } : g)));
+  },
+
+  ungroup(id) {
+    saveGroups(set, get, get().groups.filter((g) => g.id !== id));
+  },
+
+  activateGroup(id) {
+    const g = get().groups.find((x) => x.id === id);
+    const target = g && groupTarget(g);
+    if (!target) return;
+    // Les autres dépôts du groupe : leur état pour la deuxième barre, sans les charger.
+    for (const p of g.repos) if (p !== target && !get().summaries[p]) void get().refreshSummary(p);
+    if (get().tabs.includes(target)) get().activate(target);
+    else void get().openPath(target);
+  },
+
+  closeGroup(id) {
+    const g = get().groups.find((x) => x.id === id);
+    if (!g) return;
     const { tabs, active } = get();
-    const ring: (string | null)[] = [...tabs, null];
-    const i = ring.indexOf(active);
-    get().activate(ring[(i + delta + ring.length) % ring.length]);
+    const open = tabs.filter((p) => g.repos.includes(p));
+    if (!open.length) return;
+    // L'onglet qui prend la place : l'unité suivante, sinon la précédente, sinon l'accueil.
+    const units = tabUnits(tabs, get().groups);
+    const at = units.findIndex((u) => u.kind === "group" && u.group.id === id);
+    const near = units[at + 1] ?? units[at - 1];
+    const nextActive = active && g.repos.includes(active) ? (near ? (near.kind === "repo" ? near.path : near.open[0]) : null) : active;
+    const nextTabs = tabs.filter((p) => !g.repos.includes(p));
+    set({ tabs: nextTabs, active: nextActive });
+    persistSession(nextTabs, nextActive);
+    for (const p of open) {
+      useGraph.getState().drop(p);
+      useWork.getState().drop(p);
+    }
   },
 
   moveTab(path, index) {
@@ -212,8 +337,10 @@ export const useApp = create<AppStore>((set, get) => ({
       set({ error: errorCode(e) });
       return;
     }
-    const { repos, tabs, active, repoUi } = get();
+    const { repos, tabs, active, repoUi, groups } = get();
     const nextTabs = tabs.filter((p) => p !== path);
+    // Retiré de son groupe (le backend l'a déjà fait dans l'état enregistré).
+    set({ groups: removeFromGroup(groups, path) });
     const nextUi = { ...repoUi };
     delete nextUi[path];
     set({
@@ -322,6 +449,15 @@ export const useApp = create<AppStore>((set, get) => ({
 useApp.subscribe((s, prev) => {
   if (s.error !== prev.error && s.errorActions && s.errorActions === prev.errorActions) useApp.setState({ errorActions: null });
 });
+
+/** Groupes changés : remis dans l'état (onglets d'un groupe côte à côte) et enregistrés. */
+function saveGroups(set: (p: Partial<AppStore>) => void, get: () => AppStore, groups: RepoGroup[]) {
+  const { tabs, active } = get();
+  const nextTabs = normalizeTabs(tabs, groups);
+  set({ groups, tabs: nextTabs });
+  api.setGroups(groups).catch((e) => set({ error: errorCode(e) }));
+  if (nextTabs.join("\n") !== tabs.join("\n")) persistSession(nextTabs, active);
+}
 
 /** Change une entrée de dépôt tout de suite, l'enregistre, et revient en arrière si
  *  l'enregistrement échoue (l'interface ne montre pas un nom ou une couleur perdus). */

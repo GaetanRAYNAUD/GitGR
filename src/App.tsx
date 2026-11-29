@@ -5,6 +5,8 @@ import { ContextMenuHost } from "./components/ContextMenu";
 import { BranchColorPopoverHost } from "./components/BranchColorPopover";
 import { DialogHost } from "./components/DialogHost";
 import { QuickOpenHost, useQuickOpen } from "./components/QuickOpen";
+import { GroupBar, showGroupRepo } from "./components/GroupBar";
+import { groupOf, tabUnits, unitKeyOf } from "./lib/groups";
 import { matches } from "./lib/shortcuts";
 import { CommandPaletteHost, usePalette } from "./components/CommandPalette";
 import { ReleaseDialogHost } from "./components/ReleaseDialog";
@@ -83,14 +85,31 @@ function useShortcuts() {
       if (modal && (tabKeys || is("refresh"))) return;
       // Changer d'onglet ferme le sélecteur rapide (ses repères « onglet actif » seraient faux).
       if (tabKeys) useQuickOpen.getState().hide();
+      // Dépôts du groupe de l'onglet actif : Alt+1…9 (le Ne ; touche du chiffre, quelle que soit
+      // la disposition du clavier), Alt+Pg↑ / Pg↓ (précédent / suivant).
+      const group = !modal && e.altKey && !ctrl && !e.shiftKey ? groupOf(s.groups, s.active) : undefined;
+      const digit = /^Digit([1-9])$/.exec(e.code)?.[1] ?? (/^[1-9]$/.test(e.key) ? e.key : null);
+      if (group && (digit || e.key === "PageUp" || e.key === "PageDown")) {
+        const i = group.repos.indexOf(s.active!);
+        const n = group.repos.length;
+        const to = digit ? (digit === "9" ? group.repos[n - 1] : group.repos[Number(digit) - 1]) : group.repos[(i + (e.key === "PageUp" ? -1 : 1) + n) % n];
+        e.preventDefault();
+        if (to && to !== s.active) showGroupRepo(to);
+        return;
+      }
       if (ctrl && e.shiftKey && (e.key === "PageUp" || e.key === "PageDown")) {
-        if (s.active) s.moveTab(s.active, s.tabs.indexOf(s.active) + (e.key === "PageUp" ? -1 : 1));
+        // L'onglet actif, ou son groupe entier.
+        const key = unitKeyOf(s.groups, s.active);
+        const units = tabUnits(s.tabs, s.groups);
+        if (key) s.moveUnit(key, units.findIndex((u) => u.key === key) + (e.key === "PageUp" ? -1 : 1));
       } else if (ctrl && e.key === "Tab") {
         s.cycleTab(e.shiftKey ? -1 : 1);
       } else if (ctrl && !e.altKey && !e.shiftKey && /^[1-9]$/.test(e.key)) {
-        // Ctrl+9 : le dernier onglet, comme dans les navigateurs.
-        const path = e.key === "9" ? s.tabs[s.tabs.length - 1] : s.tabs[Number(e.key) - 1];
-        if (path) s.activate(path);
+        // Ctrl+9 : le dernier onglet, comme dans les navigateurs ; un groupe compte pour un.
+        const units = tabUnits(s.tabs, s.groups);
+        const unit = e.key === "9" ? units[units.length - 1] : units[Number(e.key) - 1];
+        if (unit?.kind === "group") s.activateGroup(unit.group.id);
+        else if (unit) s.activate(unit.path);
       } else if (is("closeTab")) {
         if (s.active) s.closeTab(s.active);
       } else if (is("home")) {
@@ -355,6 +374,7 @@ export default function App() {
   return (
     <div className="app">
       <TitleBar />
+      <GroupBar />
       <main className="content">
         {ready && (settingsOpen ? <SettingsPage /> : profilesOpen ? <ProfilesPage /> : active ? <RepoView key={active} path={active} /> : <Welcome />)}
       </main>

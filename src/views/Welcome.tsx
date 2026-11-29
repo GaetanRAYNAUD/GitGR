@@ -4,8 +4,10 @@ import { CloneDialog } from "../components/CloneDialog";
 import { Icon, type IconName } from "../components/Icon";
 import { api } from "../lib/api";
 import { dueRecent } from "../lib/autoFetch";
+import { groupKey, groupOf, nextGroupName } from "../lib/groups";
+import { openContextMenu, type MenuItem } from "../components/ContextMenu";
 import { relativeTime } from "../lib/format";
-import type { RepoEntry, RepoSummary } from "../lib/types";
+import type { RepoEntry, RepoGroup, RepoSummary } from "../lib/types";
 import { repoColor, repoName, useApp } from "../store/app";
 
 function useRelativeTime() {
@@ -149,16 +151,116 @@ export function Welcome() {
   const openPath = useApp((s) => s.openPath);
   const pickAndOpen = useApp((s) => s.pickAndOpen);
   const forget = useApp((s) => s.forget);
+  const groups = useApp((s) => s.groups);
   const [q, setQ] = useState("");
+  /** Groupes dépliés (leurs dépôts listés dessous). */
+  const [unfolded, setUnfolded] = useState<Set<string>>(() => new Set());
   const [cloning, setCloning] = useState(false);
   const ago = useRelativeTime();
   const states = useRepoStates(repos);
 
+  const needle = q.trim().toLowerCase();
   const filtered = useMemo(() => {
-    const needle = q.trim().toLowerCase();
     if (!needle) return repos;
-    return repos.filter((r) => repoName(r).toLowerCase().includes(needle) || r.path.toLowerCase().includes(needle));
-  }, [repos, q]);
+    return repos.filter((r) => repoName(r).toLowerCase().includes(needle) || r.path.toLowerCase().includes(needle) || !!groupOf(groups, r.path)?.name.toLowerCase().includes(needle));
+  }, [repos, needle, groups]);
+  /** Liste mêlée par date : un groupe prend la place de son dépôt le plus récemment ouvert. */
+  const entries = useMemo(() => {
+    const out: ({ kind: "repo"; repo: RepoEntry } | { kind: "group"; group: RepoGroup; members: RepoEntry[] })[] = [];
+    const seen = new Set<string>();
+    for (const r of filtered) {
+      const g = groupOf(groups, r.path);
+      if (!g) out.push({ kind: "repo", repo: r });
+      else if (!seen.has(g.id)) {
+        seen.add(g.id);
+        const members = g.repos.map((p) => repos.find((x) => x.path === p)).filter((x): x is RepoEntry => !!x && filtered.includes(x));
+        out.push({ kind: "group", group: g, members });
+      }
+    }
+    return out;
+  }, [filtered, groups, repos]);
+
+  /** Clic droit sur un dépôt récent : l'ajouter à un groupe (ou l'en retirer). */
+  const repoMenu = (r: RepoEntry): MenuItem[] => {
+    const app = useApp.getState();
+    const own = groupOf(app.groups, r.path);
+    return [
+      { header: repoName(r) },
+      {
+        label: t("groups.addTo"),
+        items: [
+          { label: t("groups.new"), onClick: () => app.createGroup(nextGroupName(app.groups, t("groups.defaultName")), [r.path]) },
+          ...(app.groups.length ? (["sep"] as MenuItem[]) : []),
+          ...app.groups.map((g): MenuItem => ({ label: g.name, checked: g.id === own?.id, swatch: repoColor(groupKey(g.id), g.color), onClick: () => app.addToGroup(g.id, r.path) })),
+        ],
+      },
+      ...(own ? [{ label: t("groups.removeRepo", { group: own.name }), onClick: () => app.removeFromGroup(r.path) }] : []),
+    ];
+  };
+
+  const repoRow = (r: RepoEntry, inGroup = false) => (
+    <div key={r.path} className={inGroup ? "repo-row in-group" : "repo-row"} onContextMenu={(e) => openContextMenu(e, repoMenu(r))}>
+      <button className="repo-open" onClick={() => openPath(r.path)} title={r.path}>
+        <span className="dot lg" style={{ background: repoColor(r.path, r.color) }} />
+        <span className="repo-text">
+          <span className="repo-name">{repoName(r)}</span>
+          <span className="repo-path mono">{r.path}</span>
+          <RepoState state={states[r.path]} />
+        </span>
+        <span className="repo-when">{t("welcome.openedAt", { when: ago(r.lastOpened) })}</span>
+      </button>
+      <button className="icon-btn" aria-label={t("welcome.forget", { name: repoName(r) })} title={t("welcome.forget", { name: repoName(r) })} onClick={() => forget(r.path)}>
+        <Icon name="close" size={14} />
+      </button>
+    </div>
+  );
+
+  /** Ligne d'un groupe : son nom, un résumé de l'état de ses dépôts ; dépliée, ses dépôts dessous. */
+  const groupRow = (g: RepoGroup, members: RepoEntry[]) => {
+    const open = !!needle || unfolded.has(g.id);
+    const all = g.repos.map((p) => states[p]);
+    const behind = all.filter((st) => st && st !== "error" && st.behind > 0).length;
+    const pending = all.filter((st) => st && st !== "error" && st.changes > 0).length;
+    const missing = g.repos.filter((p) => !repos.some((r) => r.path === p) || states[p] === "error").length;
+    const summary = [
+      t("groups.count", { count: g.repos.length }),
+      behind ? t("groups.behind", { count: behind }) : null,
+      pending ? t("groups.pending", { count: pending }) : null,
+      missing ? t("groups.missingCount", { count: missing }) : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const last = Math.max(0, ...g.repos.map((p) => repos.find((r) => r.path === p)?.lastOpened ?? 0));
+    const toggle = () =>
+      setUnfolded((u) => {
+        const n = new Set(u);
+        if (n.has(g.id)) n.delete(g.id);
+        else n.add(g.id);
+        return n;
+      });
+    return (
+      <div key={groupKey(g.id)} className="repo-group">
+        <div className="repo-row group-row">
+          <button className="repo-open" onClick={() => useApp.getState().activateGroup(g.id)} title={t("groups.openGroup", { name: g.name })}>
+            <span className="dot lg" style={{ background: repoColor(groupKey(g.id), g.color) }} />
+            <span className="repo-text">
+              <span className="repo-name">
+                <Icon name="folder" size={14} className="group-icon" />
+                {g.name}
+              </span>
+              <span className="repo-state">{summary}</span>
+            </span>
+            {last > 0 && <span className="repo-when">{t("welcome.openedAt", { when: ago(last) })}</span>}
+          </button>
+          {/* À la place du « Retirer de la liste » des dépôts : déplier / replier le groupe. */}
+          <button className="icon-btn group-fold" aria-expanded={open} aria-label={t(open ? "groups.fold" : "groups.unfold", { name: g.name })} title={t(open ? "groups.fold" : "groups.unfold", { name: g.name })} onClick={toggle} disabled={!!needle}>
+            <Icon name="chevron" size={14} className={open ? "chev" : "chev closed"} />
+          </button>
+        </div>
+        {open && members.map((r) => repoRow(r, true))}
+      </div>
+    );
+  };
 
   return (
     <div className="welcome">
@@ -198,27 +300,7 @@ export function Welcome() {
           <div className="card repo-list">
             {repos.length === 0 && <p className="empty">{t("welcome.empty")}</p>}
             {repos.length > 0 && filtered.length === 0 && <p className="empty">{t("welcome.noMatch", { q })}</p>}
-            {filtered.map((r) => (
-              <div key={r.path} className="repo-row">
-                <button className="repo-open" onClick={() => openPath(r.path)} title={r.path}>
-                  <span className="dot lg" style={{ background: repoColor(r.path, r.color) }} />
-                  <span className="repo-text">
-                    <span className="repo-name">{repoName(r)}</span>
-                    <span className="repo-path mono">{r.path}</span>
-                    <RepoState state={states[r.path]} />
-                  </span>
-                  <span className="repo-when">{t("welcome.openedAt", { when: ago(r.lastOpened) })}</span>
-                </button>
-                <button
-                  className="icon-btn"
-                  aria-label={t("welcome.forget", { name: repoName(r) })}
-                  title={t("welcome.forget", { name: repoName(r) })}
-                  onClick={() => forget(r.path)}
-                >
-                  <Icon name="close" size={14} />
-                </button>
-              </div>
-            ))}
+            {entries.map((e) => (e.kind === "repo" ? repoRow(e.repo) : groupRow(e.group, e.members)))}
           </div>
         </section>
 

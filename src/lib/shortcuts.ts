@@ -37,6 +37,8 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "closeTab", zone: "tabs", keys: ["Ctrl+W"] },
   { id: "moveTab", zone: "tabs", keys: ["Ctrl+Shift+PageUp", "Ctrl+Shift+PageDown"] },
   { id: "renameTab", zone: "tabs", keys: ["F2"] },
+  { id: "groupRepoN", zone: "tabs", keys: ["Alt+1…9"] },
+  { id: "groupPrevNext", zone: "tabs", keys: ["Alt+PageUp", "Alt+PageDown"] },
 
   { id: "pull", zone: "toolbar", keys: ["Ctrl+Shift+L"] },
   { id: "push", zone: "toolbar", keys: ["Ctrl+Shift+K"] },
@@ -134,7 +136,16 @@ export function matches(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "
 
 /** Combinaisons prises par l'app partout et qui ne se changent pas : onglets (Ctrl+Tab,
  *  Ctrl+1…9, déplacer l'onglet). */
-const RESERVED = ["Ctrl+Tab", "Ctrl+Shift+Tab", "Ctrl+Shift+PageUp", "Ctrl+Shift+PageDown", ...Array.from({ length: 9 }, (_, i) => `Ctrl+${i + 1}`)];
+const RESERVED = [
+  "Ctrl+Tab",
+  "Ctrl+Shift+Tab",
+  "Ctrl+Shift+PageUp",
+  "Ctrl+Shift+PageDown",
+  "Alt+PageUp",
+  "Alt+PageDown",
+  ...Array.from({ length: 9 }, (_, i) => `Ctrl+${i + 1}`),
+  ...Array.from({ length: 9 }, (_, i) => `Alt+${i + 1}`),
+];
 /** Zones dont les raccourcis marchent depuis tout le dépôt (les autres : dans leur zone). */
 const WIDE: ShortcutZone[] = ["global", "tabs", "toolbar"];
 
