@@ -436,10 +436,31 @@ pub async fn bisect_mark(path: String, verdict: String, sha: Option<String>, aut
     crate::bisect::mark(Path::new(&path), &verdict, sha.as_deref(), auto_stash)
 }
 
-/// Bisect automatique : une commande de test sur chaque commit (`git bisect run`).
+/// Ligne de la sortie d'un bisect automatique (événement `bisect-output`).
+#[derive(Clone, serde::Serialize)]
+pub struct BisectLine {
+    path: String,
+    line: String,
+}
+
+/// Bisect automatique : une commande de test sur chaque commit (`git bisect run`). La sortie
+/// arrive au fil de l'eau par l'événement `bisect-output` ; `bisect_cancel` l'interrompt.
 #[tauri::command]
-pub async fn bisect_run(path: String, command: String, auto_stash: bool) -> Result<(OpResult, crate::bisect::BisectState, String), String> {
-    crate::bisect::run_command(Path::new(&path), &command, auto_stash)
+pub async fn bisect_run(path: String, command: String, auto_stash: bool, app: AppHandle) -> Result<(OpResult, crate::bisect::BisectState, String), String> {
+    // Peut durer des minutes (une compilation par commit) : sur un fil à part.
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::bisect::run_command(Path::new(&path), &command, auto_stash, |line| {
+            let _ = app.emit("bisect-output", BisectLine { path: path.clone(), line: line.to_string() });
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Interrompt le bisect automatique en cours (la commande de test et git).
+#[tauri::command]
+pub fn bisect_cancel(path: String) -> bool {
+    crate::bisect::cancel_run(Path::new(&path))
 }
 
 /// Arrête le bisect (retour à la branche de départ).

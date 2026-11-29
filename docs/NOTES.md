@@ -56,7 +56,7 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 
 ### Étape 8 — historique avancé
 
-- [ ] **Bisect visuel** (fait, cf. [FAIT.md](FAIT.md)) ; commande de test (`git bisect run`) : faite, sortie montrée seulement à la fin ou en cas d'arrêt ; reste : suivre la sortie en direct et pouvoir arrêter une commande qui ne rend pas la main ; termes personnalisés (`--term-old/new`) ; marques de bisect sur les commits hors des pages chargées.
+- [ ] **Bisect visuel** (fait, cf. [FAIT.md](FAIT.md)) ; commande de test (`git bisect run`) : faite, sortie en direct et interruption : faites, cf. [FAIT.md](FAIT.md) ; reste : termes personnalisés (`--term-old/new`) ; marques de bisect sur les commits hors des pages chargées.
 - [ ] **Recherche dans le graphe** (message, auteur, SHA parmi les commits chargés, par auteur et par fichier au-delà des commits chargés : fait, cf. [FAIT.md](FAIT.md)) : filtre qui masque les autres lignes (recalcul des voies du graphe) ; masquer / solo des branches.
 - [ ] **Filtrer le graphe par auteur** (fait en « estompés », cf. [FAIT.md](FAIT.md)) ; reste : masquer les autres commits (il faudrait recalculer les lignes du graphe sur un historique filtré).
 - [ ] **Palette de commandes** (faite sur Ctrl+P, cf. [FAIT.md](FAIT.md)) ; **à décider** : Ctrl+Maj+P aussi (comme VS Code), ce qui demande de déplacer Pop sur un autre raccourci. Les commandes du commit sélectionné, du fichier ouvert (diff, blame, historique : son menu clic droit) et les dernières lancées en tête sont faites (cf. [FAIT.md](FAIT.md)).

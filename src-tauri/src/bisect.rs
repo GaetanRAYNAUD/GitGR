@@ -7,7 +7,25 @@ use crate::branches::{classify, with_autostash, OpResult};
 use crate::git::run;
 use crate::history::{check_dir, check_sha};
 use serde::Serialize;
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
+
+/// Bisects automatiques en cours, par dépôt : de quoi les interrompre.
+static RUNS: LazyLock<Mutex<HashMap<PathBuf, Arc<AtomicBool>>>> = LazyLock::new(Default::default);
+
+/// Interrompt le bisect automatique en cours dans `path` (la commande de test et git) ; il
+/// échoue avec `cancelled`. Les commits déjà marqués le restent. Faux s'il n'y en avait pas.
+pub fn cancel_run(path: &Path) -> bool {
+    match RUNS.lock().ok().and_then(|m| m.get(path).cloned()) {
+        Some(flag) => {
+            flag.store(true, Ordering::Relaxed);
+            true
+        }
+        None => false,
+    }
+}
 
 /// Au plus, commits de la plage restante renvoyés (pour la mise en évidence du graphe).
 const CANDIDATES_LIMIT: usize = 20_000;
@@ -147,8 +165,9 @@ const RUN_OUTPUT_LINES: usize = 60;
 /// Bisect automatique : `command` (lancée par `sh -c`, le shell de Git) est lancée sur chaque commit à
 /// tester — code 0 : bon, 125 : à passer, 1 à 127 : mauvais. Il faut déjà un bon et un mauvais
 /// (`bisect_needs_marks`). Renvoie l'état final et la fin de la sortie ; `bisect_run_failed`
-/// (avec la sortie) si git s'arrête en route (commande introuvable, code ≥ 128…).
-pub fn run_command(path: &Path, command: &str, auto_stash: bool) -> Result<(OpResult, BisectState, String), String> {
+/// (avec la sortie) si git s'arrête en route (commande introuvable, code ≥ 128…) ; `cancelled`
+/// si l'utilisateur l'interrompt (`cancel_run`). `on_line` reçoit la sortie au fil de l'eau.
+pub fn run_command(path: &Path, command: &str, auto_stash: bool, on_line: impl FnMut(&str)) -> Result<(OpResult, BisectState, String), String> {
     check_dir(path)?;
     let command = command.trim();
     if command.is_empty() {
@@ -158,8 +177,26 @@ pub fn run_command(path: &Path, command: &str, auto_stash: bool) -> Result<(OpRe
     if st.remaining.is_none() {
         return Err("bisect_needs_marks".into());
     }
+    let cancel = Arc::new(AtomicBool::new(false));
+    if let Ok(mut m) = RUNS.lock() {
+        if m.contains_key(path) {
+            return Err("operation_running".into());
+        }
+        m.insert(path.to_path_buf(), cancel.clone());
+    }
+    // Retiré des bisects en cours en sortant, quoi qu'il arrive.
+    struct Registered<'a>(&'a Path);
+    impl Drop for Registered<'_> {
+        fn drop(&mut self) {
+            if let Ok(mut m) = RUNS.lock() {
+                m.remove(self.0);
+            }
+        }
+    }
+    let _registered = Registered(path);
     let output = std::cell::RefCell::new(String::new());
-    let res = with_autostash(path, auto_stash, "bisect", || match run(Some(path), &["bisect", "run", "sh", "-c", command]) {
+    let on_line = std::cell::RefCell::new(on_line);
+    let res = with_autostash(path, auto_stash, "bisect", || match crate::git::run_lines(path, &["bisect", "run", "sh", "-c", command], &cancel, |l| (on_line.borrow_mut())(l)) {
         Ok(out) => {
             *output.borrow_mut() = out;
             Ok(OpResult::default())
@@ -167,7 +204,9 @@ pub fn run_command(path: &Path, command: &str, auto_stash: bool) -> Result<(OpRe
         Err(e) => {
             *output.borrow_mut() = e.clone();
             // Seulement des commits passés à la fin : un arrêt normal, l'état le dit.
-            if e.contains("only 'skip'ped commits left") {
+            if e == "cancelled" {
+                Err(e)
+            } else if e.contains("only 'skip'ped commits left") {
                 Ok(OpResult::default())
             } else if e.contains("local changes") || e.contains("would be overwritten") {
                 Err(classify(&e))
@@ -213,16 +252,46 @@ mod tests {
             commit_file(p, "a.txt", &format!("{i}\n"));
             shas.push(head(p));
         }
-        assert_eq!(run_command(p, "true", true).err().as_deref(), Some("bisect_not_started"));
+        assert_eq!(run_command(p, "true", true, |_| {}).err().as_deref(), Some("bisect_not_started"));
         mark(p, "bad", Some(&shas[7]), true).unwrap();
-        assert_eq!(run_command(p, "true", true).err().as_deref(), Some("bisect_needs_marks"));
+        assert_eq!(run_command(p, "true", true, |_| {}).err().as_deref(), Some("bisect_needs_marks"));
         mark(p, "good", Some(&shas[0]), true).unwrap();
         // Mauvais dès que a.txt vaut 5 ou plus.
-        let (_, st, out) = run_command(p, "test \"$(cat a.txt)\" -lt 5", true).unwrap();
+        let mut lines = Vec::new();
+        let (_, st, out) = run_command(p, "echo \"essai de $(cat a.txt)\"; test \"$(cat a.txt)\" -lt 5", true, |l| lines.push(l.to_string())).unwrap();
         assert_eq!(st.first_bad.as_deref(), Some(shas[5].as_str()));
+        // La sortie de la commande arrive ligne à ligne pendant le bisect.
+        assert!(lines.iter().any(|l| l.starts_with("essai de ")), "{lines:?}");
         // « first bad commit », ou « first 'bad' commit » selon la version de git.
         assert!(out.contains("is the first"), "{out}");
         reset(p, true).unwrap();
+    }
+
+    #[test]
+    fn a_running_test_command_can_be_interrupted() {
+        let repo = temp_repo();
+        let p = repo.path().to_path_buf();
+        let mut shas = vec![];
+        for i in 0..4 {
+            commit_file(&p, "a.txt", &format!("{i}
+"));
+            shas.push(head(&p));
+        }
+        mark(&p, "bad", Some(&shas[3]), true).unwrap();
+        mark(&p, "good", Some(&shas[0]), true).unwrap();
+        let started = std::time::Instant::now();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let dir = p.clone();
+        let worker = std::thread::spawn(move || run_command(&dir, "echo départ; sleep 30", true, |l| { let _ = tx.send(l.to_string()); }));
+        // Interrompu dès que la commande a écrit sa première ligne.
+        while rx.recv().unwrap() != "départ" {}
+        assert!(cancel_run(&p));
+        assert_eq!(worker.join().unwrap().unwrap_err(), "cancelled");
+        assert!(started.elapsed() < std::time::Duration::from_secs(20));
+        // Le bisect reste en cours (les verdicts déjà donnés aussi), et rien d'autre ne tourne.
+        assert!(in_progress(&p));
+        assert!(!cancel_run(&p));
+        reset(&p, true).unwrap();
     }
 
     #[test]
@@ -237,7 +306,7 @@ mod tests {
         mark(p, "bad", Some(&shas[3]), true).unwrap();
         mark(p, "good", Some(&shas[0]), true).unwrap();
         // Code 200 : git abandonne le bisect run.
-        let err = run_command(p, "exit 200", true).unwrap_err();
+        let err = run_command(p, "exit 200", true, |_| {}).unwrap_err();
         assert!(err.starts_with("bisect_run_failed:"), "{err}");
         reset(p, true).unwrap();
     }
