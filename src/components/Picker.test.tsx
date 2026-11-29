@@ -54,6 +54,13 @@ describe("<Picker /> à longue liste", () => {
     expect(screen.getByText("Aucun résultat")).toBeInTheDocument();
   });
 
+  it("Espace sur un choix l'active (ne va pas au filtre)", async () => {
+    const onPick = vi.fn();
+    await userEvent.click(setup(onPick));
+    await userEvent.keyboard("{ArrowDown}{ArrowDown} ");
+    expect(onPick).toHaveBeenCalledWith("develop");
+  });
+
   it("liste courte : pas de champ, la lettre va à l'élément", async () => {
     await userEvent.click(setup(() => {}, ["main", "develop"]));
     expect(screen.queryByRole("searchbox")).toBeNull();
