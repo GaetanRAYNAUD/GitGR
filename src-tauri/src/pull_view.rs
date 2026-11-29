@@ -259,6 +259,22 @@ fn gh_person(v: &Value) -> Option<Person> {
     Some(Person { id: v["databaseId"].as_u64().unwrap_or(0), login, name: text(v, "name"), avatar: text(v, "avatarUrl") })
 }
 
+/// Équipes demandées en relecture d'une PR GitHub (`@org/équipe`, comme dans les choix). Par
+/// l'API REST : en GraphQL, les champs d'une équipe exigent le droit `read:org`, et leur refus
+/// ferait échouer toute la requête. Vide si la lecture échoue.
+fn github_requested_teams(api: &str, token: &str, repo: &str, number: u64) -> Vec<Person> {
+    let owner = repo.split('/').next().unwrap_or("");
+    match request(Kind::GitHub, api, &format!("{}/pulls/{number}/requested_reviewers", project(Kind::GitHub, repo)), token, Method::Get) {
+        Ok(r) if (200..300).contains(&r.status) => r.json["teams"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|t| Some(Person { id: t["id"].as_u64().unwrap_or(0), login: format!("@{owner}/{}", text(t, "slug")?), name: text(t, "name"), avatar: None }))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 fn gh_people(v: &Value) -> Vec<Person> {
     v["nodes"].as_array().map(|n| n.iter().filter_map(gh_person).collect()).unwrap_or_default()
 }
@@ -378,7 +394,8 @@ fn github_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
     if v.is_null() {
         return Err("pull_not_found".into());
     }
-    let pull = gh_summary(v).ok_or("provider_unexpected")?;
+    let mut pull = gh_summary(v).ok_or("provider_unexpected")?;
+    pull.reviewers.extend(github_requested_teams(api, token, repo, number));
 
     // Relectures : la dernière qui compte par personne (un simple commentaire ne remplace pas
     // une approbation ou une demande de changements), puis celles encore attendues.
@@ -919,28 +936,27 @@ fn github_action(api: &str, token: &str, repo: &str, number: u64, action: &PullA
             if title.is_empty() {
                 return Err("pull_title_missing".into());
             }
-            let logins = |people: &[Person]| people.iter().map(|x| x.login.clone()).collect::<Vec<_>>();
+            let logins = |people: &[Person]| people.iter().map(|x| x.login.clone()).filter(|l| !crate::pulls::is_team(l)).collect::<Vec<_>>();
             send(kind, api, token, &format!("{base}/pulls/{number}"), Method::Patch(&json!({ "title": title, "body": body })), false)?;
             send(kind, api, token, &format!("{base}/issues/{number}"), Method::Patch(&json!({ "assignees": logins(assignees), "labels": labels })), false)?;
-            // Relecteurs : ceux à ajouter et ceux à retirer par rapport aux demandes en cours.
+            // Relecteurs, personnes et équipes (`@org/équipe`, demandées par leur nom court) :
+            // ceux à ajouter et ceux à retirer par rapport aux demandes en cours.
             let current = send(kind, api, token, &format!("{base}/pulls/{number}"), Method::Get, false)?;
-            let now: Vec<String> = current["requested_reviewers"].as_array().into_iter().flatten().filter_map(|r| r["login"].as_str().map(str::to_lowercase)).collect();
-            let wanted: Vec<String> = reviewers.iter().map(|r| r.login.to_lowercase()).collect();
-            let add: Vec<String> = reviewers.iter().filter(|r| !now.contains(&r.login.to_lowercase())).map(|r| r.login.clone()).collect();
-            let remove: Vec<String> = current["requested_reviewers"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|r| r["login"].as_str())
-                .filter(|l| !wanted.contains(&l.to_lowercase()))
-                .map(str::to_string)
-                .collect();
+            let names = |key: &str, field: &str| -> Vec<String> { current[key].as_array().into_iter().flatten().filter_map(|r| r[field].as_str().map(str::to_string)).collect() };
+            let (now_users, now_teams) = (names("requested_reviewers", "login"), names("requested_teams", "slug"));
+            let (teams, users): (Vec<&Person>, Vec<&Person>) = reviewers.iter().partition(|r| crate::pulls::is_team(&r.login));
+            let want_users: Vec<String> = users.iter().map(|r| r.login.clone()).collect();
+            let want_teams: Vec<String> = teams.iter().map(|r| r.login.rsplit('/').next().unwrap_or("").to_string()).collect();
+            let diff = |want: &[String], now: &[String]| -> Vec<String> { want.iter().filter(|w| !now.iter().any(|n| n.eq_ignore_ascii_case(w))).cloned().collect() };
+            let (add_users, remove_users) = (diff(&want_users, &now_users), diff(&now_users, &want_users));
+            let (add_teams, remove_teams) = (diff(&want_teams, &now_teams), diff(&now_teams, &want_teams));
             let path = format!("{base}/pulls/{number}/requested_reviewers");
-            if !add.is_empty() {
-                send(kind, api, token, &path, Method::Post(&json!({ "reviewers": add })), false).map_err(|_| "pull_edit_reviewers_failed".to_string())?;
+            if !add_users.is_empty() || !add_teams.is_empty() {
+                send(kind, api, token, &path, Method::Post(&json!({ "reviewers": add_users, "team_reviewers": add_teams })), false).map_err(|_| "pull_edit_reviewers_failed".to_string())?;
             }
-            if !remove.is_empty() {
-                send(kind, api, token, &path, Method::DeleteWith(&json!({ "reviewers": remove })), false).map_err(|_| "pull_edit_reviewers_failed".to_string())?;
+            if !remove_users.is_empty() || !remove_teams.is_empty() {
+                send(kind, api, token, &path, Method::DeleteWith(&json!({ "reviewers": remove_users, "team_reviewers": remove_teams })), false)
+                    .map_err(|_| "pull_edit_reviewers_failed".to_string())?;
             }
             Ok(())
         }
@@ -1222,11 +1238,15 @@ mod tests {
             )
             .into_boxed_str(),
         );
-        let (url, _r) = serve(vec![(200, body)]);
+        let (url, requests) = serve(vec![(200, body), (200, r#"{"users":[],"teams":[{"id":3,"slug":"devs","name":"Développeurs"}]}"#)]);
         let d = detail(Kind::GitHub, &url, "ghp_x", "o/r", 12).unwrap();
         assert_eq!(d.body, "Corps");
-        // max : la demande de changements reste (un commentaire ne la remplace pas) ; zoe : approuvé.
-        assert_eq!(d.reviews.iter().map(|r| (r.author.login.as_str(), r.state.as_str())).collect::<Vec<_>>(), [("max", "changes"), ("zoe", "approved")]);
+        // Équipes demandées : lues par l'API REST (pas en GraphQL, qui exigerait `read:org`).
+        requests.recv().unwrap();
+        assert!(requests.recv().unwrap().starts_with("GET /repos/o/r/pulls/12/requested_reviewers "));
+        assert_eq!(d.pull.reviewers.iter().map(|x| x.login.as_str()).collect::<Vec<_>>(), ["@o/devs"]);
+        // max : la demande de changements reste (un commentaire ne la remplace pas) ; zoe : approuvé ; l'équipe attendue.
+        assert_eq!(d.reviews.iter().map(|r| (r.author.login.as_str(), r.state.as_str())).collect::<Vec<_>>(), [("max", "changes"), ("zoe", "approved"), ("@o/devs", "pending")]);
         // Fils triés par date : commentaire, fil sur le code, corps de la relecture.
         assert_eq!(d.threads.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["C1", "T1", "R1"]);
         assert_eq!((d.threads[1].path.as_deref(), d.threads[1].line, d.threads[1].resolvable), (Some("src/a.rs"), Some(4), true));
@@ -1354,6 +1374,22 @@ mod tests {
         // Ligne ou SHA invalides : refusés avant toute requête.
         let bad = PullAction::LineComment { path: "a".into(), old_path: None, line: 0, old_line: None, sha, body: "x".into() };
         assert_eq!(act(Kind::GitHub, "http://127.0.0.1:9", "ghp", "o/r", 1, &bad).unwrap_err(), "comment_line_invalid");
+    }
+
+    #[test]
+    fn github_team_reviewers_are_edited() {
+        let current = r#"{"requested_reviewers":[{"login":"max"}],"requested_teams":[{"slug":"devs"}]}"#;
+        let (url, requests) = serve(vec![(200, "{}"), (200, "{}"), (200, current), (201, "{}"), (200, "{}")]);
+        let person = |login: &str| Person { id: 0, login: login.into(), name: None, avatar: None };
+        let edit = PullAction::Edit { title: "T".into(), body: String::new(), reviewers: vec![person("max"), person("@org/ops")], assignees: vec![], labels: vec![] };
+        act(Kind::GitHub, &url, "ghp", "org/r", 12, &edit).unwrap();
+        for _ in 0..3 {
+            requests.recv().unwrap();
+        }
+        let add = requests.recv().unwrap();
+        assert!(add.starts_with("POST /repos/org/r/pulls/12/requested_reviewers ") && add.contains(r#""team_reviewers":["ops"]"#) && add.contains(r#""reviewers":[]"#), "{add}");
+        let remove = requests.recv().unwrap();
+        assert!(remove.starts_with("DELETE ") && remove.contains(r#""team_reviewers":["devs"]"#), "{remove}");
     }
 
     #[test]

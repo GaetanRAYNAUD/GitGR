@@ -6,6 +6,18 @@ notes de la release GitHub (et celles que l'app affiche à la mise à jour).
 
 ## Non publié
 
+- Barre d'outils : un bouton « PR » (GitHub) ou « MR » (GitLab) crée la pull / merge request de la branche courante.
+
+- Barre latérale : une section « Releases » liste les releases GitHub / GitLab du dépôt (brouillon, pré-version, la dernière), avec un lien vers chacune. Elle est repliée d'office et ne lit rien tant qu'on ne la déplie pas.
+
+- Palette de commandes : marquer le commit à tester bon, mauvais ou à passer, lancer ou interrompre le bisect automatique, créer un worktree.
+
+- Palette de commandes : revenir au graphe, branches récentes, fermer l'onglet, commiter, changer de thème ou de profil du dépôt. La recherche ignore les accents et accepte l'apostrophe droite (« fermer l'onglet »), aussi dans le sélecteur rapide.
+
+- Modifications en cours : un très gros diff propose aussi « Ouvrir dans l'éditeur ».
+
+- Pull requests GitHub : les équipes relectrices s'affichent, et s'ajoutent ou se retirent aussi en modifiant une PR.
+
 - Rebase interactif : quand des commits sont réunis, le message du commit final s'affiche et se modifie avant de lancer le rebase.
 
 - Bisect automatique : la sortie de la commande de test s'affiche pendant qu'elle tourne (bouton « Sortie »), et « Interrompre » arrête une commande qui ne rend pas la main.

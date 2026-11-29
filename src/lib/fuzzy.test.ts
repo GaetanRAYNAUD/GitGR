@@ -28,3 +28,11 @@ describe("recherche floue", () => {
     expect(names("zzz")).toEqual([]);
   });
 });
+
+describe("fuzzyScore : accents et apostrophes", () => {
+  it("trouve sans les accents ni l'apostrophe typographique", () => {
+    expect(fuzzyScore("theme", "Thème : Sombre")).not.toBeNull();
+    expect(fuzzyScore("fermer l'onglet", "Fermer l’onglet")).not.toBeNull();
+    expect(fuzzyScore("thème", "Theme")).not.toBeNull();
+  });
+});

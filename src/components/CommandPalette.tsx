@@ -24,9 +24,11 @@ import { useProfiles } from "../store/profiles";
 import { usePublishDialog } from "../store/publish";
 import { usePullDialog } from "../store/pulls";
 import { useIssueDialog } from "../store/issues";
-import { useBlameView, useCiView, useConflictView, useFileHistoryView, useReflogView, useSearchView } from "../store/range";
+import { closeCenterViews, useBlameView, useCiView, useConflictView, useFileHistoryView, useReflogView, useSearchView } from "../store/range";
+import { usePullList } from "../store/pullList";
 import { api } from "../lib/api";
 import { useWork } from "../store/worktree";
+import { useWorktrees } from "../store/worktrees";
 import { commitMenu, fileMenu } from "./graph/menus";
 import { stashMenu } from "./graph/StashesSection";
 import { useStashes } from "../store/stashes";
@@ -54,6 +56,9 @@ export interface Command {
 }
 
 const keysOf = (id: string) => SHORTCUTS.find((s) => s.id === id)?.keys[0];
+
+/** Ouvre le menu des branches récentes du dépôt (`detail` : son chemin), comme Ctrl+Maj+O. */
+export const RECENT_BRANCHES_EVENT = "gitgr:recent-branches";
 
 const RECENT_KEY = "gitgr.palette.recent";
 const RECENT_MAX = 5;
@@ -144,6 +149,10 @@ export function buildCommands(t: TFunction): Command[] {
       requestAnimationFrame(() => useApp.getState().openSettings());
     }),
     cmd("notifications", t("shortcuts.items.notifications"), g, () => useNotifications.getState().setPanel(true)),
+    // Thème : les deux autres que celui en cours.
+    ...(["system", "light", "dark"] as const)
+      .filter((theme) => theme !== app.settings.theme)
+      .map((theme) => cmd(`theme:${theme}`, t("palette.theme", { theme: t(`settings.theme${theme[0].toUpperCase()}${theme.slice(1)}`) }), g, () => app.updateSettings({ theme }))),
   ];
   // Dépôt ouvert : ses commandes d'abord (le plus utile sans rien taper), puis celles de l'app.
   const list: Command[] = [];
@@ -156,7 +165,25 @@ export function buildCommands(t: TFunction): Command[] {
     const blocked = busy ?? (operation ? t("repo.blockedBy", { op: t(`op.${operation}`) }) : null);
     const detached = !!refs && !refs.headBranch;
     const noRemote = !!refs && refs.remotes.length === 0;
+    const changes = useWork.getState().repos[path]?.status;
+    // Statut pas encore lu (panneau jamais ouvert) : le résumé du dépôt.
+    const dirty = changes ? changes.staged.length + changes.unstaged.length + changes.conflicted.length > 0 : (app.summaries[path]?.data?.changes ?? 0) > 0;
     list.push(
+      cmd("toGraph", t("shortcuts.items.toGraph"), r, () => {
+        // Une résolution de conflit a sa propre sortie (confirmation) : on ne la ferme pas.
+        if (!useConflictView.getState().open[path]) {
+          useGraph.getState().closeDiff(path);
+          usePullList.getState().close(path);
+          closeCenterViews(path);
+        }
+        requestAnimationFrame(() => document.querySelector<HTMLElement>(".graph-scroll")?.focus());
+      }),
+      cmd("commit", t("palette.commit"), r, () => {
+        useGraph.getState().select(path, WIP);
+        requestAnimationFrame(() => document.getElementById(`summary-${path}`)?.focus());
+      }, dirty ? null : t("palette.nothingToCommit")),
+      cmd("recentBranches", t("shortcuts.items.recentBranches"), r, () => window.dispatchEvent(new CustomEvent(RECENT_BRANCHES_EVENT, { detail: path }))),
+      cmd("closeTab", t("shortcuts.items.closeTab"), r, () => app.closeTab(path)),
       cmd("refresh", t("shortcuts.items.refresh"), r, () => app.refreshRepo(path)),
       cmd("undo", t("shortcuts.items.undo"), r, () => void ops.replay(path, "undo"), busy),
       cmd("redo", t("shortcuts.items.redo"), r, () => void ops.replay(path, "redo"), busy),
@@ -176,7 +203,30 @@ export function buildCommands(t: TFunction): Command[] {
       cmd("createPull", t("palette.createPull"), r, () => usePullDialog.getState().show(path), noRemote ? t("palette.noRemote") : null),
       cmd("createIssue", t("palette.createIssue"), r, () => useIssueDialog.getState().show(path), noRemote ? t("palette.noRemote") : null),
     );
-    if (useBisect.getState().states[path]) list.push(cmd("bisectStop", t("palette.bisectStop"), r, () => void ops.bisectReset(path), busy));
+    // Profil du dépôt : les autres profils, un clic pour en changer.
+    const profiles = useProfiles.getState();
+    const current = profiles.repoProfiles[path]?.active ?? null;
+    for (const p of profiles.profiles)
+      if (p.id !== current) list.push(cmd(`profile:${p.id}`, t("palette.useProfile", { name: p.name }), r, () => void profiles.setActive(path, p.id), blocked));
+    // Bisect en cours : les verdicts sur le commit à tester, l'automatique, l'interruption.
+    const bisect = useBisect.getState();
+    const bs = bisect.states[path];
+    if (bisect.runs[path]) list.push(cmd("bisectInterrupt", t("palette.bisectInterrupt"), r, () => void bisect.stopRun(path)));
+    else if (bs && !bs.firstBad && !bs.possible.length && bs.remaining !== null && bs.current) {
+      const sha = bs.current.slice(0, 7);
+      list.push(
+        cmd("bisectGood", t("palette.bisectGood", { sha }), r, () => void ops.bisect(path, "good", null), busy),
+        cmd("bisectBad", t("palette.bisectBad", { sha }), r, () => void ops.bisect(path, "bad", null), busy),
+        cmd("bisectSkip", t("palette.bisectSkip", { sha }), r, () => void ops.bisect(path, "skip", null), busy),
+        cmd("bisectRun", t("palette.bisectRun"), r, () => void ops.bisectRun(path), busy),
+      );
+    }
+    if (bs && !bisect.runs[path]) list.push(cmd("bisectStop", t("palette.bisectStop"), r, () => void ops.bisectReset(path), busy));
+    // Nouveau worktree sur une nouvelle branche partant du commit courant.
+    if (refs?.head) {
+      const from = refs.headBranch ?? refs.head.slice(0, 7);
+      list.push(cmd("newWorktree", t("palette.newWorktree", { from }), r, () => void useWorktrees.getState().create(path, { start: refs.headBranch ?? refs.head!, startLabel: from })));
+    }
     if (running && isNetworkOp(running)) list.push(cmd("cancelNetwork", t("repo.netCancelOp", { op: t(`repo.${running}`) }), r, () => void api.cancelNetwork(path)));
     // Fichier ouvert au milieu : les actions de son clic droit, comme sur son titre.
     const open = openFileMenu(t, path);

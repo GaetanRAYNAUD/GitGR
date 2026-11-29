@@ -528,6 +528,18 @@ export interface CreatedRelease {
   warnings: string[];
 }
 
+/** Une release du dépôt (section « Releases »). */
+export interface ReleaseSummary {
+  name: string;
+  tag: string;
+  url: string;
+  /** `upcoming` : GitLab, date de sortie à venir. */
+  state: "published" | "draft" | "prerelease" | "upcoming";
+  /** Secondes Unix. */
+  at: number | null;
+  author: string | null;
+}
+
 /** Versions d'un fichier en conflit présentes dans l'index (tailles ; `null` : absente). */
 export interface ConflictSides {
   base: number | null;

@@ -5848,6 +5848,32 @@ p.pf-account-keys.bad,
   color: var(--faint);
 }
 
+/* Section « Releases » : état en petite pastille (comme « Brouillon » des PR), la dernière
+   publiée en accent ; un brouillon a son nom estompé. */
+.release-state {
+  flex: none;
+  font-size: 10px;
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  color: var(--muted);
+}
+
+.release-state.latest {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+  color: var(--link);
+}
+
+.release-item.draft .side-label {
+  color: var(--muted);
+}
+
+.side-subhead {
+  margin: 4px 14px 2px 34px;
+  font-size: 11px;
+  color: var(--faint);
+}
+
 .pull-review.approved {
   color: var(--add);
 }
