@@ -23,6 +23,7 @@ import { useOps } from "./store/ops";
 import { PublishDialogHost } from "./components/PublishDialog";
 import { PullDialogHost } from "./components/PullDialog";
 import { IssueDialogHost } from "./components/IssueDialog";
+import { CiDispatchHost } from "./components/CiDispatchDialog";
 import { useProfiles } from "./store/profiles";
 import { ProfilesPage } from "./views/ProfilesPage";
 import { SettingsPage } from "./views/SettingsPage";
@@ -412,6 +413,7 @@ export default function App() {
 
       <PullDialogHost />
       <IssueDialogHost />
+      <CiDispatchHost />
       <PublishDialogHost />
       <QuickOpenHost />
       <CommandPaletteHost />

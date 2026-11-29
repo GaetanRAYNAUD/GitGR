@@ -570,6 +570,7 @@
     }
   },
   "palette": {
+    "ciDispatch": "Run a workflow / pipeline…",
     "unavailableCommit": "Not possible on this commit.",
     "unavailableFile": "Not possible on this file.",
     "unavailableStash": "Not possible on this stash.",
@@ -832,6 +833,31 @@
     }
   },
   "ci": {
+    "dispatch": {
+      "open": "Run…",
+      "openPipeline": "Run…",
+      "openHint": "Run a workflow manually (workflow_dispatch)",
+      "openPipelineHint": "Run a pipeline manually",
+      "title": "Run a workflow",
+      "titlePipeline": "Run a pipeline",
+      "branch": "Branch (on the remote)",
+      "workflow": "Workflow",
+      "inputs": "Inputs",
+      "requiredMark": "required",
+      "variables": "Variables (optional)",
+      "variablesHint": "One per line: NAME=value.",
+      "badVariables": "A variable line is not of the form NAME=value.",
+      "noForge": "No GitHub / GitLab remote in this repository.",
+      "noBranch": "No branch of {{remote}} is known here: fetch first.",
+      "loading": "Reading the branch’s workflows…",
+      "noWorkflow": "No workflow of this branch can be run manually (workflow_dispatch trigger in .github/workflows).",
+      "required": "The input “{{name}}” is required.",
+      "submit": "Run",
+      "running": "Starting…",
+      "done": "“{{name}}” started on {{branch}}.",
+      "donePipeline": "Pipeline started on {{branch}}.",
+      "refused": "The forge refuses: {{message}}"
+    },
     "section": "CI",
     "showAll": "All runs",
     "loading": "Loading runs…",
@@ -1920,6 +1946,7 @@
     "accountNone": "No {{provider}} account connected for this profile"
   },
   "errors": {
+    "ci_dispatch_refused": "The forge refuses to start the run.",
     "bisect_invalid_terms": "Terms refused by Git: two different words, without spaces, no reserved names (“start”, “run”…), and not “good” and “bad” swapped.",
     "bisect_same_terms": "The two terms must be different.",
     "editor_not_found": "Editor not found: check the command in the settings (Git, File editor).",

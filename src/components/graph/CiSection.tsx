@@ -11,7 +11,7 @@ import { errorMessage } from "../../lib/errors";
 import { sectionKey } from "../../lib/layout";
 import type { CiRun, RepoUi } from "../../lib/types";
 import { useApp } from "../../store/app";
-import { useCiRuns } from "../../store/ciRuns";
+import { useCiDispatch, useCiRuns } from "../../store/ciRuns";
 import { useGraph } from "../../store/graph";
 import { pullCtxKey, type PullContext } from "../../store/pullList";
 import { useCiView } from "../../store/range";
@@ -87,6 +87,7 @@ export function CiSection({ path, contexts, query, ui }: { path: string; context
         onContextMenu={(e) =>
           openContextMenu(e, [
             { label: t("ci.showAll"), onClick: () => showAll() },
+            { label: t(withAccount[0].kind === "gitlab" ? "ci.dispatch.openPipeline" : "ci.dispatch.open"), onClick: () => useCiDispatch.getState().show(path, withAccount[0].remote) },
             { label: t("ci.refresh"), onClick: () => withAccount.forEach((c) => void ensure(c, true)) },
             "sep",
             { label: t(open ? "sidebar.collapse" : "sidebar.expand"), onClick: toggleOpen },

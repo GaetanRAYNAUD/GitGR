@@ -1,0 +1,58 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { api } from "../lib/api";
+import { useCiDispatch } from "../store/ciRuns";
+import { useGraph } from "../store/graph";
+import { useProfiles } from "../store/profiles";
+import { REPO_A } from "../test/utils";
+import { CiDispatchHost, parseVariables } from "./CiDispatchDialog";
+
+/** Dépôt simulé avec un remote GitHub et un compte pour lui. */
+async function githubRepo() {
+  await useGraph.getState().refresh(REPO_A);
+  const graph = useGraph.getState().graphs[REPO_A];
+  useGraph.setState({ graphs: { [REPO_A]: { ...graph, refs: { ...graph.refs!, remotes: [{ name: "origin", url: "git@github.com:demo/gitgr.git", pushUrl: null }] } } } });
+  useProfiles.setState({
+    profiles: [{ id: "p", name: "Perso", userName: "D", userEmail: "d@x.fr", sshKey: null, rules: ["github.com"], color: 1, accounts: [{ id: "github|https://github.com|demo", kind: "github", url: "https://github.com", login: "demo", name: null }] }],
+  } as never);
+}
+
+describe("variables d'un pipeline", () => {
+  it("une par ligne, NOM=valeur ; lignes vides ignorées", () => {
+    expect(parseVariables("A=1\n\n B_2 = x=y \n")).toEqual({ A: "1", B_2: " x=y" });
+    expect(parseVariables("")).toEqual({});
+    expect(parseVariables("sans égal")).toBeNull();
+    expect(parseVariables("1A=x")).toBeNull();
+  });
+});
+
+describe("<CiDispatchDialog /> (GitHub)", () => {
+  it("workflow de la branche, ses paramètres, puis le lancement avec leurs valeurs", async () => {
+    await githubRepo();
+    const dispatch = vi.spyOn(api, "ciDispatch");
+    render(<CiDispatchHost />);
+    useCiDispatch.getState().show(REPO_A, "origin", "main");
+    const dialog = await screen.findByRole("dialog", { name: "Lancer un workflow" });
+    expect(dialog).toHaveTextContent("main");
+    await screen.findByText("Nouvelle version");
+    expect(screen.getByText("Niveau de la version")).toBeInTheDocument();
+    // Le choix par défaut, la case, puis un texte libre.
+    expect(screen.getByRole("button", { name: /^level/ })).toHaveTextContent("patch");
+    await userEvent.click(screen.getByRole("checkbox", { name: /dry/ }));
+    await userEvent.type(screen.getByRole("textbox", { name: /note/ }), "Correctifs");
+    await userEvent.click(screen.getByRole("button", { name: "Lancer" }));
+    await waitFor(() => expect(dispatch).toHaveBeenCalled());
+    expect(dispatch.mock.calls[0].slice(4)).toEqual(["release.yml", "main", { level: "patch", dry: "true", note: "Correctifs" }]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("sans workflow lançable sur la branche : bouton désactivé et la raison", async () => {
+    await githubRepo();
+    render(<CiDispatchHost />);
+    useCiDispatch.getState().show(REPO_A, "origin", "feature/graph-rendering");
+    await screen.findByRole("dialog", { name: "Lancer un workflow" });
+    // Le workflow simulé ne se lance pas sur cette branche.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Lancer" })).toBeDisabled());
+  });
+});

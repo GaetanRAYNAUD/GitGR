@@ -16,6 +16,7 @@ import { useDismiss } from "../lib/useDismiss";
 import { useRestoreFocus } from "../lib/useRestoreFocus";
 import { repoName, useApp } from "../store/app";
 import { useBisect } from "../store/bisect";
+import { useCiDispatch } from "../store/ciRuns";
 import { verdictPalette } from "../lib/bisectWords";
 import { useGraph, WIP } from "../store/graph";
 import { useGraphFind } from "../store/graphFind";
@@ -203,6 +204,7 @@ export function buildCommands(t: TFunction): Command[] {
       cmd("searchChanges", t("palette.searchChanges"), r, () => useSearchView.getState().show(path)),
       cmd("reflog", t("palette.reflog"), r, () => useReflogView.getState().show(path, "HEAD")),
       cmd("ci", t("ci.title"), r, () => useCiView.getState().show(path, null), noRemote ? t("palette.noRemote") : null),
+      cmd("ciDispatch", t("palette.ciDispatch"), r, () => useCiDispatch.getState().show(path), noRemote ? t("palette.noRemote") : null),
       cmd("createPull", t("palette.createPull"), r, () => usePullDialog.getState().show(path), noRemote ? t("palette.noRemote") : null),
       cmd("createIssue", t("palette.createIssue"), r, () => useIssueDialog.getState().show(path), noRemote ? t("palette.noRemote") : null),
     );

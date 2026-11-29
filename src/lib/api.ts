@@ -148,6 +148,7 @@ import type { CiJob, CiLog,
   Author,
   BlobPreview,
   BlobSide,
+  DispatchWorkflow,
 } from "./types";
 
 /** Verdict d'un bisect. */
@@ -411,6 +412,11 @@ export interface Api {
   ciRetryJob(kind: ProviderKind, url: string, account: string | null, repo: string, job: number): Promise<void>;
   /** Annule une exécution en cours (`ci_not_running` si elle est finie). */
   ciCancel(kind: ProviderKind, url: string, account: string | null, repo: string, id: number): Promise<void>;
+  /** Workflows GitHub qui se lancent à la main, lus sur `branch` telle que sur `remote`. */
+  ciDispatchWorkflows(path: string, remote: string, branch: string): Promise<DispatchWorkflow[]>;
+  /** Lance un workflow (GitHub : `workflow` = son fichier) ou un pipeline (GitLab : `inputs` =
+   *  variables). Refusé par la forge : `ci_dispatch_refused:<message>`. */
+  ciDispatch(kind: ProviderKind, url: string, account: string | null, repo: string, workflow: string, gitRef: string, inputs: Record<string, string>): Promise<void>;
   /** Commits de la release d'un tag (depuis le tag précédent). */
   releaseDraft(path: string, tag: string): Promise<ReleaseDraft>;
   /** Crée la release d'un tag déjà poussé, avec le compte donné. */
@@ -682,6 +688,8 @@ const tauriApi: Api = {
   ciJobLog: (kind, url, account, repo, job) => invoke("ci_job_log", { kind, url, account, repo, job }),
   ciRetryJob: (kind, url, account, repo, job) => invoke("ci_retry_job", { kind, url, account, repo, job }),
   ciCancel: (kind, url, account, repo, id) => invoke("ci_cancel", { kind, url, account, repo, id }),
+  ciDispatchWorkflows: (path, remote, branch) => invoke("ci_dispatch_workflows", { path, remote, branch }),
+  ciDispatch: (kind, url, account, repo, workflow, gitRef, inputs) => invoke("ci_dispatch", { kind, url, account, repo, workflow, gitRef, inputs }),
   releaseDraft: (path, tag) => invoke("release_draft", { path, tag }),
   createRelease: (kind, url, account, request) => invoke("create_release", { kind, url, account, request }),
   listReleases: (kind, url, account, repo) => invoke("list_releases", { kind, url, account, repo }),
@@ -945,6 +953,9 @@ function mockCiLog(job: number): CiLog {
     return { truncated: false, text: section(t0, null, "step_script", "Executing step_script", ["$ npm run build", "Compilation…"]) + "\n" };
   return { truncated: false, text: "build ok\n" };
 }
+
+/** Exécutions lancées à la main (simulé), les plus récentes d'abord. */
+const mockDispatched: CiRun[] = [];
 
 /** Commandes réseau simulées en cours, par dépôt : de quoi les arrêter. */
 const mockNetworkRuns = new Map<string, () => void>();
@@ -1654,7 +1665,8 @@ const mockApi: Api = {
           ]
         : [];
     }
-    return branch ? all.filter((r) => r.branch === branch) : all;
+    const every = [...mockDispatched, ...all];
+    return branch ? every.filter((r) => r.branch === branch) : every;
   },
   async ciRetry() {
     await mockDelay();
@@ -1675,6 +1687,29 @@ const mockApi: Api = {
   async ciCancel(_kind, _url, _account, _repo, id) {
     await mockDelay();
     mockCanceled.add(id);
+  },
+  async ciDispatchWorkflows(_path, _remote, branch) {
+    await mockDelay();
+    return branch === "feature/graph-rendering"
+      ? []
+      : [
+          {
+            file: "release.yml",
+            name: "Nouvelle version",
+            inputs: [
+              { name: "level", description: "Niveau de la version", kind: "choice", required: true, default: "patch", options: ["patch", "minor", "major"] },
+              { name: "dry", description: "", kind: "boolean", required: false, default: "false", options: [] },
+              { name: "note", description: "Texte des notes", kind: "string", required: false, default: null, options: [] },
+            ],
+          },
+        ];
+  },
+  async ciDispatch(_kind, _url, account, _repo, workflow, gitRef, inputs) {
+    await mockDelay();
+    if (!account) throw "account_missing";
+    if (inputs.FAIL !== undefined) throw "ci_dispatch_refused:Reference not found";
+    const now = Math.floor(Date.now() / 1000);
+    mockDispatched.unshift({ id: 400 + mockDispatched.length, name: workflow === "release.yml" ? "Nouvelle version" : "", title: null, state: "pending", branch: gitRef, sha: "", event: workflow ? "workflow_dispatch" : "web", url: null, created: now, updated: now });
   },
   async listIssues(_kind, _url, account, _repo, assignee, mentioned, closed) {
     await mockDelay();

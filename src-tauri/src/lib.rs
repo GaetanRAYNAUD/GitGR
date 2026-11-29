@@ -147,6 +147,8 @@ pub fn run() {
             commands::ci_job_log,
             commands::ci_retry_job,
             commands::ci_cancel,
+            commands::ci_dispatch_workflows,
+            commands::ci_dispatch,
             commands::file_commits,
             commands::cherry_pick_to_branch,
             commands::commit_signature,
