@@ -449,19 +449,34 @@ pub struct BisectLines {
 pub async fn bisect_run(path: String, command: String, auto_stash: bool, app: AppHandle) -> Result<(OpResult, crate::bisect::BisectState, String), String> {
     // Peut durer des minutes (une compilation par commit) : sur un fil à part.
     tauri::async_runtime::spawn_blocking(move || {
-        // Par paquets (au plus tous les 100 ms) : une commande bavarde n'inonde pas l'interface.
-        let mut batch: Vec<String> = Vec::new();
-        let mut sent = std::time::Instant::now();
-        let res = crate::bisect::run_command(Path::new(&path), &command, auto_stash, |line| {
-            batch.push(line.to_string());
-            if sent.elapsed() >= std::time::Duration::from_millis(100) {
-                let _ = app.emit("bisect-output", BisectLines { path: path.clone(), lines: std::mem::take(&mut batch) });
-                sent = std::time::Instant::now();
+        // Par paquets, envoyés toutes les 100 ms par un fil à part : une commande bavarde
+        // n'inonde pas l'interface, et une dernière ligne suivie d'un long silence part quand même.
+        let batch = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flush = {
+            let (batch, done, app, path) = (batch.clone(), done.clone(), app.clone(), path.clone());
+            move || {
+                let lines = std::mem::take(&mut *batch.lock().unwrap_or_else(|e| e.into_inner()));
+                if !lines.is_empty() {
+                    let _ = app.emit("bisect-output", BisectLines { path: path.clone(), lines });
+                }
+                !done.load(std::sync::atomic::Ordering::Relaxed)
+            }
+        };
+        let flusher = std::thread::spawn({
+            let flush = flush.clone();
+            move || {
+                while flush() {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
             }
         });
-        if !batch.is_empty() {
-            let _ = app.emit("bisect-output", BisectLines { path: path.clone(), lines: batch });
-        }
+        let res = crate::bisect::run_command(Path::new(&path), &command, auto_stash, |line| {
+            batch.lock().unwrap_or_else(|e| e.into_inner()).push(line.to_string());
+        });
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        let _ = flusher.join();
+        flush();
         res
     })
     .await
