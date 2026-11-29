@@ -9,6 +9,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PROVIDER_NAMES } from "../../lib/providers";
 import type { TFunction } from "i18next";
 import { api, errorCode } from "../../lib/api";
 import { errorMessage } from "../../lib/errors";
@@ -52,7 +53,7 @@ async function reload(ctx: PullContext, number: number) {
 const issueEditing = { dirty: false };
 
 /** Fermer : visible des autres, confirmé d'abord. */
-const confirmClose = (t: TFunction, number: number) => confirmAction(t("issues.closeConfirmTitle", { number }), t("issues.closeConfirmBody"), t("issues.close"));
+const confirmClose = (t: TFunction, number: number, provider: string) => confirmAction(t("issues.closeConfirmTitle", { number }), t("issues.closeConfirmBody", { provider }), t("issues.close"));
 
 export function IssueView({ path, ctx, number }: { path: string; ctx: PullContext; number: number }) {
   const { t } = useTranslation();
@@ -88,8 +89,8 @@ export function IssueView({ path, ctx, number }: { path: string; ctx: PullContex
   const act = async (name: string, action: IssueAction) => {
     // Une action en cours : les boutons restent focalisables (aria-disabled), le clic est ignoré.
     if (busy) return;
-    if (action.type === "close" && !(await confirmClose(t, number))) return;
-    if (action.type === "delete" && !(await confirmAction(t("issues.deleteConfirmTitle", { number }), t("issues.deleteConfirmBody"), t("issues.delete"), true))) return;
+    if (action.type === "close" && !(await confirmClose(t, number, PROVIDER_NAMES[ctx.kind]))) return;
+    if (action.type === "delete" && !(await confirmAction(t("issues.deleteConfirmTitle", { number }), t("issues.deleteConfirmBody", { provider: PROVIDER_NAMES[ctx.kind] }), t("issues.delete"), true))) return;
     setBusy(name);
     setError(null);
     try {
@@ -139,7 +140,7 @@ export function IssueView({ path, ctx, number }: { path: string; ctx: PullContex
           </button>
         )}
         {d && (
-          <button className="icon-btn" aria-label={t("issues.openForge")} title={t("issues.openForge")} onClick={() => void api.openUrl(d.url).catch(() => {})}>
+          <button className="icon-btn" aria-label={t("issues.openForge", { provider: PROVIDER_NAMES[ctx.kind] })} title={t("issues.openForge", { provider: PROVIDER_NAMES[ctx.kind] })} onClick={() => void api.openUrl(d.url).catch(() => {})}>
             <Icon name="external" size={14} />
           </button>
         )}
@@ -198,7 +199,7 @@ export function IssueView({ path, ctx, number }: { path: string; ctx: PullContex
             <button className="btn sm" aria-disabled={!!busy || undefined} onClick={() => void act("state", { type: d.state === "open" ? "close" : "reopen" })}>
               {t(d.state === "open" ? "issues.close" : "issues.reopen")}
             </button>
-            <button className="btn sm danger-text issue-delete" aria-disabled={!!busy || undefined} title={t("issues.deleteHint")} onClick={() => void act("delete", { type: "delete" })}>
+            <button className="btn sm danger-text issue-delete" aria-disabled={!!busy || undefined} title={t("issues.deleteHint", { provider: PROVIDER_NAMES[ctx.kind] })} onClick={() => void act("delete", { type: "delete" })}>
               {busy === "delete" ? t("issues.deleting") : t("issues.deleteShort")}
             </button>
           </div>

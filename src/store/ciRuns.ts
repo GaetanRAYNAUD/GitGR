@@ -4,6 +4,7 @@
 // de moins en moins souvent si rien ne bouge, et jamais fenêtre cachée ou inactive
 // (lib/activity.ts).
 
+import type { TFunction } from "i18next";
 import { create } from "zustand";
 import { api, errorCode } from "../lib/api";
 import type { CiRun } from "../lib/types";
@@ -77,6 +78,13 @@ export const useCiDispatch = create<CiDispatchState>((set) => ({
 
 /** Du plus au moins important : l'état montré pour un commit qui a plusieurs exécutions. */
 const ORDER = ["failure", "running", "pending", "manual", "canceled", "success", "neutral", "skipped"];
+
+/** Nom d'une exécution : son workflow et son numéro (« Nouvelle version #8 ») chez GitHub,
+ *  « Pipeline #id » chez GitLab. */
+export function runTitle(t: TFunction, r: Pick<CiRun, "id" | "name" | "number">): string {
+  if (!r.name) return t("ci.pipeline", { id: r.id });
+  return r.number ? t("ci.runName", { name: r.name, id: r.number }) : r.name;
+}
 
 export const isLive = (state: string) => state === "running" || state === "pending";
 

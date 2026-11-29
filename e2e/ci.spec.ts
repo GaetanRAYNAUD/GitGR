@@ -136,7 +136,7 @@ test("détail d'une exécution : jobs, étape en échec dépliée, journal en co
   await list.getByRole("option").first().click({ button: "right" });
   await page.getByRole("menuitem", { name: "Annuler l’exécution…" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Annuler l’exécution" }).click();
-  await expect(page.getByText("CI #301 : annulation demandée.")).toBeVisible();
+  await expect(page.getByText("CI : annulation demandée.")).toBeVisible();
   // Focus rendu après la confirmation.
   await expect(page.locator("body")).not.toBeFocused();
 });
@@ -168,7 +168,7 @@ test("CI dans la barre latérale et le graphe : pastille sur les commits, sectio
   await expect(view.getByRole("listbox", { name: "Exécutions, la plus récente d’abord" }).getByRole("option")).toHaveCount(3);
 });
 
-test("lancer un pipeline à la main : variables, refus de la forge, puis l'exécution dans la liste", async ({ page }) => {
+test("lancer un pipeline à la main : variables, refus de GitLab, puis l'exécution dans la liste", async ({ page }) => {
   await seed(page);
   await page.keyboard.press("Control+p");
   await page.getByRole("combobox").fill("lancer un workflow");
@@ -181,10 +181,10 @@ test("lancer un pipeline à la main : variables, refus de la forge, puis l'exéc
   await variables.fill("pas une variable");
   await expect(dialog.getByRole("button", { name: "Lancer" })).toBeDisabled();
   await expect(variables).toHaveAccessibleDescription("Ligne 1 : pas de la forme NOM=valeur.");
-  // La forge refuse : le message reste dans la fenêtre.
+  // GitLab refuse : le message reste dans la fenêtre.
   await variables.fill("FAIL=1");
   await dialog.getByRole("button", { name: "Lancer" }).click();
-  await expect(dialog.getByRole("alert")).toContainText("La forge ne connaît pas la branche main : poussez-la sur origin, puis relancez.");
+  await expect(dialog.getByRole("alert")).toContainText("GitLab ne connaît pas la branche main : poussez-la sur origin, puis relancez.");
   await expect(dialog.getByRole("alert")).toContainText("Reference not found");
   // Le focus revient au bouton qui a lancé (pas au corps de la page).
   await expect(dialog.getByRole("button", { name: "Lancer" })).toBeFocused();
@@ -245,6 +245,12 @@ test("lancer un workflow GitHub (dépôt simulé sur GitHub) : workflow, paramè
   await dialog.getByRole("button", { name: "Lancer" }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText("« Nouvelle version » lancé sur main.")).toBeVisible();
+  // « Voir les exécutions » : toutes les branches (pas seulement main), numéro de chaque exécution.
+  await page.getByRole("button", { name: "Voir", exact: true }).click();
+  const runs = page.getByRole("region", { name: "Exécutions de CI" });
+  await expect(runs.getByRole("button", { name: /^Branche/ })).toContainText("Toutes les branches");
+  await expect(runs.getByRole("listbox").getByRole("option", { name: /^CI #42, / })).toBeVisible();
+  await page.keyboard.press("Escape");
 
   // Une branche où aucun workflow ne se lance à la main : la raison, bouton désactivé.
   await page.keyboard.press("Control+p");
@@ -254,4 +260,18 @@ test("lancer un workflow GitHub (dépôt simulé sur GitHub) : workflow, paramè
   await page.getByRole("menuitemradio", { name: "feature/graph-rendering" }).or(page.getByRole("menuitem", { name: "feature/graph-rendering" })).click();
   await expect(dialog).toContainText("Aucun workflow de cette branche ne se lance à la main");
   await expect(dialog.getByRole("button", { name: "Lancer" })).toBeDisabled();
+});
+
+test("exécutions de CI : un clic ouvre les jobs, colonnes nommées", async ({ page }) => {
+  await seed(page);
+  await page.keyboard.press("Control+p");
+  await page.getByRole("combobox").fill("exécutions");
+  await page.keyboard.press("Enter");
+  const view = page.getByRole("region", { name: "Exécutions de CI" });
+  await expect(view.locator(".ci-head")).toContainText("Pipeline");
+  await expect(view.locator(".ci-head")).toContainText("Déclencheur");
+  const list = view.getByRole("listbox", { name: "Exécutions, la plus récente d’abord" });
+  await list.getByRole("option", { name: "CI, En échec" }).click();
+  await expect(view.getByRole("listbox", { name: "Jobs de l’exécution" })).toBeVisible();
+  await expect(view.getByRole("button", { name: "Ouvrir sur GitLab" })).toBeVisible();
 });

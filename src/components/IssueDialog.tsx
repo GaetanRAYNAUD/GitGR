@@ -35,7 +35,7 @@ function announce(t: TFunction, path: string, ctx: PullContext, number: number, 
   refreshLists(ctx);
   useIssues.getState().show(path, ctx, number);
   useApp.getState().notify(t("issues.created", { number }), false, [
-    { label: t("issues.openForge"), onClick: () => void api.openUrl(url).catch(() => {}) },
+    { label: t("issues.openForge", { provider: PROVIDER_NAMES[ctx.kind] }), onClick: () => void api.openUrl(url).catch(() => {}) },
     { label: t("pr.copy"), keep: true, onClick: () => void navigator.clipboard?.writeText(url).catch(() => {}) },
   ]);
 }
