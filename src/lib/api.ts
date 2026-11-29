@@ -268,8 +268,9 @@ export interface Api {
   unlockWorktree(path: string, dir: string): Promise<void>;
   /** Bisect en cours (`null` : aucun). */
   bisectState(path: string): Promise<BisectState | null>;
-  /** Marque `sha` (HEAD si `null`) bon, mauvais ou à passer ; commence le bisect au besoin. */
-  bisectMark(path: string, verdict: BisectVerdict, sha: string | null, autoStash: boolean): Promise<[OpResult, BisectState]>;
+  /** Marque `sha` (HEAD si `null`) bon, mauvais ou à passer ; commence le bisect au besoin,
+   *  avec `terms` [ancien, nouveau] s'il y en a (ignorés si un bisect est déjà en cours). */
+  bisectMark(path: string, verdict: BisectVerdict, sha: string | null, autoStash: boolean, terms?: [string, string] | null): Promise<[OpResult, BisectState]>;
   /** Arrête le bisect (retour à la branche de départ). */
   bisectReset(path: string, autoStash: boolean): Promise<OpResult>;
   /** Bisect automatique : `command` sur chaque commit à tester ; l'état final et la fin de la
@@ -602,7 +603,7 @@ const tauriApi: Api = {
   lockWorktree: (path, dir, reason) => invoke("lock_worktree", { path, dir, reason }),
   unlockWorktree: (path, dir) => invoke("unlock_worktree", { path, dir }),
   bisectState: (path) => invoke("bisect_state", { path }),
-  bisectMark: (path, verdict, sha, autoStash) => invoke("bisect_mark", { path, verdict, sha, autoStash }),
+  bisectMark: (path, verdict, sha, autoStash, terms) => invoke("bisect_mark", { path, verdict, sha, autoStash, terms: terms ?? null }),
   bisectReset: (path, autoStash) => invoke("bisect_reset", { path, autoStash }),
   bisectRun: (path, command, autoStash) => invoke("bisect_run", { path, command, autoStash }),
   bisectCancel: (path) => invoke("bisect_cancel", { path }),
@@ -1279,7 +1280,7 @@ const mockApi: Api = {
   lockWorktree: async (path, dir, reason) => mockLockWorktree(path, dir, reason),
   unlockWorktree: async (path, dir) => mockLockWorktree(path, dir, null, true),
   bisectState: async (path) => mockBisectState(path),
-  bisectMark: async (path, verdict, sha, autoStash) => mockBisectMark(path, verdict, sha, autoStash),
+  bisectMark: async (path, verdict, sha, autoStash, terms) => mockBisectMark(path, verdict, sha, autoStash, terms ?? null),
   bisectReset: async (path, autoStash) => mockBisectReset(path, autoStash),
   async bisectRun(path, command, autoStash) {
     // « sleep » : une commande longue qui écrit une ligne toutes les 100 ms, jusqu'à l'interruption.

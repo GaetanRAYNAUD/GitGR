@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { commitMatches, findQuery, nextMatch } from "../../lib/graphFind";
+import { markLabel } from "../../lib/bisectWords";
 import { useGraphFind } from "../../store/graphFind";
 import { useBisect } from "../../store/bisect";
 import { AuthorFilter } from "./AuthorFilter";
@@ -900,7 +901,7 @@ export function CommitGraph({ path, changes }: Props) {
                 {t("graph.wipMark")}{" "}
               </span>
             )}
-            {!isWip && !isStash && bisectMark(c.sha) && <span className={`bisect-mark ${bisectMark(c.sha)}`}>{t(`bisect.mark.${bisectMark(c.sha)}`)}</span>}
+            {!isWip && !isStash && bisectMark(c.sha) && <span className={`bisect-mark ${bisectMark(c.sha)}`}>{markLabel(t, bisect?.terms ?? null, bisectMark(c.sha)!)}</span>}
             {isWip ? t("graph.wip", { count: changes }) : c.subject}
           </span>
         );
@@ -1014,7 +1015,7 @@ export function CommitGraph({ path, changes }: Props) {
     return [
       c.subject,
       c.sha === head && t("graph.rowHead"),
-      bisectMark(c.sha) && t(`bisect.mark.${bisectMark(c.sha)}`),
+      bisectMark(c.sha) && markLabel(t, bisect?.terms ?? null, bisectMark(c.sha)!),
       c.parents.length > 1 && t("graph.rowMerge"),
       refs.length > 0 && refs.join(", "),
       c.author,

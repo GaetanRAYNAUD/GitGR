@@ -340,6 +340,32 @@
     "pick": "Choisissez un ou plusieurs auteurs."
   },
   "bisect": {
+    "terms": {
+      "start": "Bisect avec vos termes",
+      "startHint": "Pour chercher un changement qui n’est pas un bug (une correction, un comportement) : nommez l’avant et l’après.",
+      "markOld": "Ce commit est avant le changement…",
+      "markNew": "Ce commit est après le changement…",
+      "title": "Bisect avec vos termes",
+      "bodyOld": "Nommez l’état d’avant et celui d’après le changement cherché : ils remplacent « bon » et « mauvais » jusqu’à la fin du bisect. {{sha}} sera marqué « avant ».",
+      "bodyNew": "Nommez l’état d’avant et celui d’après le changement cherché : ils remplacent « bon » et « mauvais » jusqu’à la fin du bisect. {{sha}} sera marqué « après ».",
+      "old": "Avant le changement",
+      "new": "Après le changement",
+      "oldDefault": "ancien",
+      "newDefault": "nouveau",
+      "submit": "Commencer",
+      "invalid": "Un mot sans espace, qui ne commence pas par « - ».",
+      "reserved": "« {{term}} » est réservé par Git : choisissez un autre mot.",
+      "mark": "Bisect : marquer comme « {{term}} »",
+      "hint": "Marquer {{sha}} comme « {{term}} »",
+      "palette": "Bisect : marquer {{sha}} comme « {{term}} »",
+      "needOld": "Bisect : marquez un commit « {{term}} » (plus ancien) pour commencer.",
+      "needNew": "Bisect : marquez un commit « {{term}} » pour commencer.",
+      "found": "Bisect terminé : {{sha}} est le premier commit « {{term}} ».",
+      "ambiguous": "Bisect terminé sans certitude : il ne reste que des commits passés. Le premier commit « {{term}} » est l’un de : {{list}}.",
+      "firstMark": "premier « {{term}} »",
+      "runBody": "La commande est lancée par le shell de Git, à la racine du dépôt, sur chaque commit à tester. Code de sortie 0 : « {{old}} » ; 125 : à passer ; tout autre code de 1 à 127 : « {{new}} ».",
+      "runHint": "Lance une commande de test sur chaque commit à tester, jusqu’au premier « {{term}} »."
+    },
     "run": "Automatique…",
     "runHint": "Lance une commande de test sur chaque commit à tester, jusqu’au premier mauvais.",
     "runTitle": "Bisect automatique",
@@ -1888,6 +1914,8 @@
     "accountNone": "Aucun compte {{provider}} connecté pour ce profil"
   },
   "errors": {
+    "bisect_invalid_terms": "Termes refusés par Git : deux mots différents, sans espace, ni noms réservés (« start », « run »…), ni « good » et « bad » inversés.",
+    "bisect_same_terms": "Les deux termes doivent être différents.",
     "editor_not_found": "Éditeur introuvable : vérifiez la commande dans les réglages (Git, Éditeur des fichiers).",
     "issue_not_found": "Issue introuvable.",
     "issue_title_missing": "Le titre est obligatoire.",
