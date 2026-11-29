@@ -8,6 +8,8 @@ notes de la release GitHub (et celles que l'app affiche à la mise à jour).
 
 - Sélecteurs à longue liste (branches…) : un champ « Filtrer » en tête du menu ; tapez pour ne garder que les choix qui contiennent le texte, Entrée prend le premier.
 
+- CI : si la lecture des workflows d'une branche échoue, « Lancer un workflow » dit pourquoi au lieu d'annoncer qu'aucun workflow ne se lance à la main.
+
 - CI : « Lancer… » (écran des exécutions, section « CI », palette) lance un workflow GitHub à la main (ceux qui ont le déclencheur `workflow_dispatch`, avec leurs paramètres) ou un pipeline GitLab (avec des variables), sur la branche choisie.
 
 - CI : les commits qui ont des exécutions récentes portent une pastille de leur état dans le graphe (réussie, en échec, en cours), et une section « CI » de la barre latérale liste les dernières exécutions : un clic ouvre ses jobs et son journal.

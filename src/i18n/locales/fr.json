@@ -849,6 +849,7 @@
       "noForge": "Pas de remote GitHub / GitLab dans ce dépôt.",
       "noBranch": "Aucune branche de {{remote}} n’est connue ici : faites un fetch.",
       "loading": "Lecture des workflows de la branche…",
+      "readError": "Lecture des workflows de la branche impossible : {{error}}",
       "noWorkflow": "Aucun workflow de cette branche ne se lance à la main (déclencheur workflow_dispatch dans .github/workflows).",
       "required": "Le paramètre « {{name}} » est obligatoire.",
       "submit": "Lancer",

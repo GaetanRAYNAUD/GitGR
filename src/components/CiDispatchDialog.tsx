@@ -93,15 +93,21 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
 
   // Workflows (GitHub) de la branche choisie.
   const [workflows, setWorkflows] = useState<DispatchWorkflow[] | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
   const [file, setFile] = useState<string | null>(null);
   const ctxRemote = ctx?.remote ?? null;
   useEffect(() => {
     setWorkflows(null);
+    setReadError(null);
     if (gitlab || !ctxRemote || !branch) return;
     let live = true;
     api.ciDispatchWorkflows(path, ctxRemote, branch).then(
       (list) => live && setWorkflows(list),
-      () => live && setWorkflows([]),
+      (e) => {
+        if (!live) return;
+        setWorkflows([]);
+        setReadError(errorCode(e));
+      },
     );
     return () => {
       live = false;
@@ -157,15 +163,17 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
     ? null
     : !gitlab && workflows === null
       ? t("ci.dispatch.loading")
-      : !gitlab && !workflow
-        ? t("ci.dispatch.noWorkflow")
-        : missing
-          ? t("ci.dispatch.required", { name: missing.name })
-          : notNumber
-            ? t("ci.dispatch.notNumber", { name: notNumber.name })
-            : badLine !== null
-              ? t("ci.dispatch.fixVariables")
-              : null;
+      : !gitlab && readError
+        ? t("ci.dispatch.readError", { error: errorMessage(t, readError) })
+        : !gitlab && !workflow
+          ? t("ci.dispatch.noWorkflow")
+          : missing
+            ? t("ci.dispatch.required", { name: missing.name })
+            : notNumber
+              ? t("ci.dispatch.notNumber", { name: notNumber.name })
+              : badLine !== null
+                ? t("ci.dispatch.fixVariables")
+                : null;
   const ready = !blocker && !why && !busy;
 
   /** Après un refus : l'élément qui avait le focus, une fois les champs réactivés. */
