@@ -211,3 +211,47 @@ test("lancer un pipeline à la main : variables, refus de la forge, puis l'exéc
   await dialog.getByRole("button", { name: "Abandonner" }).click();
   await expect(dialog).toHaveCount(0);
 });
+
+test("lancer un workflow GitHub (dépôt simulé sur GitHub) : workflow, paramètres, lancement", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    const path = "C:/Users/demo/Projects/site-web";
+    localStorage.setItem(
+      "gitgr.mock-state",
+      JSON.stringify({
+        repos: [{ path, name: "site-web", lastOpened: 1 }],
+        session: { openTabs: [path], active: path },
+        settings: { theme: "system", language: "system" },
+        profiles: [
+          { id: "p-perso", name: "Perso", userName: "Demo", userEmail: "demo@perso.fr", sshKey: null, rules: ["github.com"], color: 2, accounts: [{ id: "github|https://github.com|demo", kind: "github", url: "https://github.com", login: "demo", name: null }] },
+        ],
+      }),
+    );
+  });
+  await page.reload();
+  await page.keyboard.press("Control+p");
+  await page.getByRole("combobox").fill("lancer un workflow");
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Lancer un workflow" });
+  await expect(dialog).toContainText("Sur GitHub · demo/site-web");
+  await expect(dialog.getByRole("button", { name: /^Workflow/ })).toContainText("Nouvelle version");
+  await expect(dialog).toContainText(".github/workflows/release.yml");
+  // Paramètres : le choix (première option par défaut), la case, le texte libre.
+  await expect(dialog.getByRole("button", { name: /^level/ })).toContainText("patch");
+  await dialog.getByRole("button", { name: /^level/ }).click();
+  await page.getByRole("menuitemradio", { name: "minor" }).or(page.getByRole("menuitem", { name: "minor" })).click();
+  await dialog.getByRole("checkbox", { name: /dry/ }).check();
+  await dialog.getByRole("textbox", { name: /note/ }).fill("Correctifs");
+  await dialog.getByRole("button", { name: "Lancer" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("« Nouvelle version » lancé sur main.")).toBeVisible();
+
+  // Une branche où aucun workflow ne se lance à la main : la raison, bouton désactivé.
+  await page.keyboard.press("Control+p");
+  await page.getByRole("combobox").fill("lancer un workflow");
+  await page.keyboard.press("Enter");
+  await dialog.getByRole("button", { name: /^Branche/ }).click();
+  await page.getByRole("menuitemradio", { name: "feature/graph-rendering" }).or(page.getByRole("menuitem", { name: "feature/graph-rendering" })).click();
+  await expect(dialog).toContainText("Aucun workflow de cette branche ne se lance à la main");
+  await expect(dialog.getByRole("button", { name: "Lancer" })).toBeDisabled();
+});

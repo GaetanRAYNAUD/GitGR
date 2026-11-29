@@ -791,6 +791,8 @@ const MOCK_FOLDERS = [
   "C:/Users/demo/work/api-backend",
   "C:/Users/demo/dotfiles",
   "C:/Users/demo/Documents/pas-un-depot",
+  // Seul dépôt simulé sur GitHub (les autres sont sur GitLab) : workflows, relectures GitHub…
+  "C:/Users/demo/Projects/site-web",
 ];
 let mockPick = 0;
 

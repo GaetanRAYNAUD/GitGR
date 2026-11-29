@@ -62,3 +62,31 @@ test("exécutions de CI : pipelines lus sur GitLab, échec relancé", async ({ s
     server.close();
   }
 });
+
+test("lancer un workflow : ceux de la branche sur le remote, lus dans le dépôt", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  git(mine, "checkout", "-q", "-b", "wf");
+  sandbox.write(mine, "keep", "");
+  git(mine, "checkout", "-q", "main");
+  const dir = `${mine}/.github/workflows`;
+  await import("node:fs").then((fs) => fs.mkdirSync(dir, { recursive: true }));
+  sandbox.write(mine, ".github/workflows/ci.yml", "name: CI\non: [push]\njobs: {}\n");
+  sandbox.write(mine, ".github/workflows/version.yml", "name: Nouvelle version\non:\n  workflow_dispatch:\n    inputs:\n      niveau:\n        type: choice\n        default: patch\n        options: [patch, minor]\njobs: {}\n");
+  git(mine, "add", ".github");
+  git(mine, "commit", "-q", "-m", "workflows");
+  git(mine, "push", "-q", "origin", "main");
+  // Le remote se présente comme un dépôt GitHub (les refs distantes restent celles du clone).
+  git(mine, "remote", "set-url", "origin", "git@github.com:demo/projet.git");
+  const app = await launchApp(sandbox, [mine]);
+  const { page } = app;
+  try {
+    await page.keyboard.press("Control+p");
+    await page.getByRole("combobox").fill("lancer un workflow");
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Lancer un workflow" });
+    await expect(dialog.getByRole("button", { name: /^Workflow/ })).toContainText("Nouvelle version");
+    await expect(dialog.getByRole("button", { name: /^niveau/ })).toContainText("patch");
+  } finally {
+    await app.close();
+  }
+});
