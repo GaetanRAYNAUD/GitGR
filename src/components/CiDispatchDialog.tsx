@@ -272,7 +272,7 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
         {branch && ctx && (
           <div className="input-field">
             <span>{t("ci.dispatch.branch")}</span>
-            <Picker label={t("ci.dispatch.branch")} disabled={busy} items={() => branches.map((b) => ({ label: b, checked: b === branch, onClick: () => setBranch(b) }))}>
+            <Picker label={t("ci.dispatch.branch")} disabled={busy} mono items={() => branches.map((b) => ({ label: b, checked: b === branch, onClick: () => setBranch(b) }))}>
               <Icon name="branch" size={14} />
               <span className="picker-text mono">{branch}</span>
             </Picker>

@@ -210,6 +210,7 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
         )}
         <Picker
           label={t("ci.branch")}
+          mono
           items={() => [
             { label: t("ci.allBranches"), checked: branch === null, onClick: () => setBranch(null) },
             "sep",

@@ -3619,6 +3619,58 @@ body.resizing-y * {
   border: 1.5px dashed var(--faint);
 }
 
+/* Menu à filtre : il défile dans la fenêtre, le champ reste en haut. */
+.context-menu.filtered {
+  max-height: calc(100vh - 12px);
+  overflow-y: auto;
+  padding-top: 0;
+}
+
+.context-menu.filtered > .menu-filter {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin-top: 0;
+  box-shadow: 0 0 0 4px var(--panel);
+}
+
+/* Champ de filtre en tête d'un menu à longue liste (branches…). */
+.menu-filter {
+  display: block;
+  flex: none;
+  width: calc(100% - 8px);
+  height: 28px;
+  margin: 4px 4px 4px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.menu-filter:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.menu-filter::-webkit-search-cancel-button {
+  display: none;
+}
+
+.menu-empty {
+  padding: 6px 10px;
+  font-size: 12.5px;
+  color: var(--faint);
+}
+
+/* Libellés qui sont des identifiants Git (branches) : chasse fixe. */
+.menu-item.mono .menu-label {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 12px;
+}
+
 .menu-sep {
   height: 1px;
   margin: 4px 6px;
