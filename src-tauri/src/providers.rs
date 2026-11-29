@@ -178,9 +178,18 @@ const DEFAULT_WAIT: Duration = Duration::from_secs(60);
 /// Attente au plus, même si le provider annonce plus (horloge locale décalée…).
 const MAX_WAIT: Duration = Duration::from_secs(3600);
 
-/// Fin de la pause, par instance et par token : rien n'est envoyé avant (les limites sont
-/// comptées par token, et par adresse IP sans token).
+/// Fin de la pause, par instance, par token (les limites sont comptées par token, et par adresse
+/// IP sans token) et par budget (`core` : REST, `graphql` : GitHub les compte à part ; `*` : tous,
+/// pour la limite secondaire) : rien n'est envoyé avant.
 static COOLDOWN: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>> = std::sync::LazyLock::new(Default::default);
+
+/// Une requête à la fois par instance et par token : GitHub demande des requêtes en série pour
+/// un même compte (des requêtes simultanées déclenchent sa limite secondaire). Le verrou couvre
+/// l'envoi et la lecture des en-têtes, pas celle du corps.
+static IN_SERIES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<()>>>>> = std::sync::LazyLock::new(Default::default);
+
+/// Corps d'un 403 lu au plus pour y chercher la limite secondaire (un message d'erreur).
+const DENIED_BODY_MAX: u64 = 64 * 1024;
 
 fn limit_key(api: &str, token: Option<&str>) -> String {
     use std::hash::{Hash, Hasher};
@@ -189,46 +198,106 @@ fn limit_key(api: &str, token: Option<&str>) -> String {
     format!("{api}|{:016x}", hasher.finish())
 }
 
-/// La réponse dit-elle que la limite de requêtes est atteinte ? Renvoie alors l'attente.
-/// 429 (GitLab, GitHub) ; 403 de GitHub avec `x-ratelimit-remaining: 0` ou `retry-after`.
-/// Attente : `retry-after` (secondes), sinon `x-ratelimit-reset` (GitHub) ou `ratelimit-reset`
-/// (GitLab), en secondes Unix ; sinon une minute.
-fn rate_limit_wait(status: u16, header: impl Fn(&str) -> Option<String>, now_unix: u64) -> Option<Duration> {
+/// Attente jusqu'à la remise à zéro annoncée (`retry-after` en secondes, sinon
+/// `x-ratelimit-reset` de GitHub ou `ratelimit-reset` de GitLab en secondes Unix) ; sinon une
+/// minute.
+fn announced_wait(header: &impl Fn(&str) -> Option<String>, now_unix: u64) -> Duration {
     let number = |name: &str| header(name).and_then(|v| v.trim().parse::<u64>().ok());
-    let limited = status == 429 || (status == 403 && (number("x-ratelimit-remaining") == Some(0) || number("retry-after").is_some()));
-    if !limited {
-        return None;
-    }
     let wait = number("retry-after")
         .or_else(|| number("x-ratelimit-reset").or_else(|| number("ratelimit-reset")).map(|reset| reset.saturating_sub(now_unix)))
         .map_or(DEFAULT_WAIT, Duration::from_secs);
-    Some(wait.clamp(Duration::from_secs(1), MAX_WAIT))
+    wait.clamp(Duration::from_secs(1), MAX_WAIT)
+}
+
+/// La réponse dit-elle que la limite de requêtes est atteinte ? Renvoie alors l'attente.
+/// 429 (GitLab, GitHub) ; 403 de GitHub avec `x-ratelimit-remaining: 0` ou `retry-after`.
+fn rate_limit_wait(status: u16, header: impl Fn(&str) -> Option<String>, now_unix: u64) -> Option<Duration> {
+    let number = |name: &str| header(name).and_then(|v| v.trim().parse::<u64>().ok());
+    let limited = status == 429 || (status == 403 && (number("x-ratelimit-remaining") == Some(0) || number("retry-after").is_some()));
+    limited.then(|| announced_wait(&header, now_unix))
+}
+
+/// Réponse acceptée mais dernière requête permise (`x-ratelimit-remaining: 0` chez GitHub,
+/// `ratelimit-remaining: 0` chez GitLab) : attente jusqu'à la remise à zéro, pour ne pas
+/// envoyer la requête suivante qui serait refusée.
+fn spent_wait(status: u16, header: impl Fn(&str) -> Option<String>, now_unix: u64) -> Option<Duration> {
+    let number = |name: &str| header(name).and_then(|v| v.trim().parse::<u64>().ok());
+    let spent = (200..400).contains(&status) && (number("x-ratelimit-remaining") == Some(0) || number("ratelimit-remaining") == Some(0));
+    spent.then(|| announced_wait(&header, now_unix))
+}
+
+/// Message d'un 403 de GitHub qui annonce sa limite secondaire (ou l'ancienne « abuse
+/// detection ») quand aucun en-tête ne le dit.
+fn secondary_limit(body: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(body).to_lowercase();
+    text.contains("secondary rate limit") || text.contains("abuse detection") || text.contains("api rate limit exceeded")
 }
 
 /// Envoie une requête à l'API `api` (`send`), sauf pendant une pause due à la limite de
 /// requêtes : `rate_limited` sans rien envoyer. Une réponse qui annonce la limite pose la pause
-/// et donne `rate_limited`.
+/// et donne `rate_limited` ; une réponse qui dit avoir usé la dernière requête permise pose la
+/// pause et est rendue. Les requêtes d'un même token partent une à une.
 pub(crate) fn send_api(api: &str, token: Option<&str>, send: impl FnOnce() -> Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<ureq::http::Response<ureq::Body>, String> {
+    send_api_in(api, "core", token, send)
+}
+
+/// Comme [`send_api`], en comptant la requête dans le budget `bucket` (`graphql` : API GraphQL
+/// de GitHub, dont la limite est à part). La limite secondaire (sans `remaining: 0`) met en pause
+/// tous les budgets du compte ; la file reste commune.
+pub(crate) fn send_api_in(api: &str, bucket: &str, token: Option<&str>, send: impl FnOnce() -> Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<ureq::http::Response<ureq::Body>, String> {
     let key = limit_key(api, token);
+    let (in_bucket, everywhere) = (format!("{key}|{bucket}"), format!("{key}|*"));
+    let series = IN_SERIES.lock().unwrap_or_else(|e| e.into_inner()).entry(key.clone()).or_default().clone();
+    let _one_at_a_time = series.lock().unwrap_or_else(|e| e.into_inner());
+    // Vérifiée après l'attente du verrou : la requête d'avant a pu poser la pause.
     let now = std::time::Instant::now();
     {
         let mut cooldown = COOLDOWN.lock().unwrap_or_else(|e| e.into_inner());
-        match cooldown.get(&key) {
-            Some(until) if *until > now => return Err("rate_limited".into()),
-            Some(_) => {
-                cooldown.remove(&key);
+        for k in [&in_bucket, &everywhere] {
+            match cooldown.get(k) {
+                Some(until) if *until > now => return Err("rate_limited".into()),
+                Some(_) => {
+                    cooldown.remove(k);
+                }
+                None => {}
             }
-            None => {}
         }
     }
+    let pause = |k: &String, wait: Duration| {
+        COOLDOWN.lock().unwrap_or_else(|e| e.into_inner()).insert(k.clone(), std::time::Instant::now() + wait);
+    };
     let response = send().map_err(|_| "provider_unreachable".to_string())?;
+    let status = response.status().as_u16();
     let header = |name: &str| response.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_string);
     let now_unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    if let Some(wait) = rate_limit_wait(response.status().as_u16(), header, now_unix) {
-        COOLDOWN.lock().unwrap_or_else(|e| e.into_inner()).insert(key, std::time::Instant::now() + wait);
+    if let Some(wait) = rate_limit_wait(status, header, now_unix) {
+        // Budget épuisé : ce budget-là ; sinon (`retry-after`, 429 seul) limite secondaire : tous.
+        let spent = ["x-ratelimit-remaining", "ratelimit-remaining"].iter().any(|h| header(h).is_some_and(|v| v.trim() == "0"));
+        pause(if spent { &in_bucket } else { &everywhere }, wait);
         return Err("rate_limited".into());
     }
-    Ok(response)
+    if let Some(wait) = spent_wait(status, header, now_unix) {
+        pause(&in_bucket, wait);
+    }
+    if status != 403 {
+        return Ok(response);
+    }
+    // 403 sans en-tête de limite : le message dit si c'est la limite secondaire de GitHub
+    // (attendre au moins une minute) ou un vrai refus (rendu à l'appelant, corps compris).
+    let (parts, body) = response.into_parts();
+    // Début du corps seulement (un message d'erreur tient dans les premiers Ko) : gardé pour
+    // l'appelant même si le corps est plus long.
+    let mut bytes = Vec::new();
+    let _ = std::io::Read::read_to_end(&mut std::io::Read::take(body.into_reader(), DENIED_BODY_MAX), &mut bytes);
+    if secondary_limit(&bytes) {
+        pause(&everywhere, DEFAULT_WAIT);
+        return Err("rate_limited".into());
+    }
+    let mut rebuilt = ureq::Body::builder();
+    if let Some(mime) = parts.headers.get("content-type").and_then(|v| v.to_str().ok()) {
+        rebuilt = rebuilt.mime_type(mime.split(';').next().unwrap_or("").trim());
+    }
+    Ok(ureq::http::Response::from_parts(parts, rebuilt.data(bytes)))
 }
 
 fn get_limited(kind: Kind, api: &str, path: &str, token: &str, limit: u64) -> Result<serde_json::Value, String> {
@@ -984,6 +1053,116 @@ pub(crate) mod tests {
         assert!(requests.recv_timeout(Duration::from_millis(300)).is_err());
         // La pause est propre au token : un autre token passe.
         assert_eq!(verify(Kind::GitLab, &url, "glpat-autre").unwrap().login, "camille");
+    }
+
+    #[test]
+    fn last_allowed_request_pauses_the_next_ones() {
+        let secs = Duration::from_secs;
+        let at = |status: u16, headers: &[(&str, &str)]| spent_wait(status, |name| headers.iter().find(|(n, _)| *n == name).map(|(_, v)| v.to_string()), 1_000);
+        assert_eq!(at(200, &[("x-ratelimit-remaining", "0"), ("x-ratelimit-reset", "1090")]), Some(secs(90)));
+        assert_eq!(at(304, &[("x-ratelimit-remaining", "0"), ("x-ratelimit-reset", "1090")]), Some(secs(90)));
+        assert_eq!(at(200, &[("ratelimit-remaining", "0"), ("ratelimit-reset", "1005")]), Some(secs(5)));
+        assert_eq!(at(200, &[("x-ratelimit-remaining", "1")]), None);
+        assert_eq!(at(404, &[("x-ratelimit-remaining", "0")]), None);
+
+        // La réponse est rendue, la suivante n'est pas envoyée.
+        let reset = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() + 600;
+        let body = r#"{"username":"camille"}"#;
+        let (url, requests) = serve_raw(vec![
+            format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nRateLimit-Remaining: 0\r\nRateLimit-Reset: {reset}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()),
+            format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()),
+        ]);
+        assert_eq!(verify(Kind::GitLab, &url, "glpat-xyz").unwrap().login, "camille");
+        requests.recv().unwrap();
+        assert_eq!(verify(Kind::GitLab, &url, "glpat-xyz").unwrap_err(), "rate_limited");
+        assert!(requests.recv_timeout(Duration::from_millis(300)).is_err());
+    }
+
+    #[test]
+    fn github_secondary_limit_without_headers_pauses() {
+        assert!(secondary_limit(br#"{"message":"You have exceeded a secondary rate limit. Please wait a few minutes before you try again."}"#));
+        assert!(secondary_limit(br#"{"message":"You have triggered an abuse detection mechanism."}"#));
+        assert!(!secondary_limit(br#"{"message":"Resource not accessible by personal access token"}"#));
+
+        let (url, requests) = serve(vec![(403, r#"{"message":"You have exceeded a secondary rate limit."}"#), (200, r#"{"login":"camille"}"#)]);
+        assert_eq!(verify(Kind::GitHub, &url, "ghp_xyz").unwrap_err(), "rate_limited");
+        requests.recv().unwrap();
+        assert_eq!(verify(Kind::GitHub, &url, "ghp_xyz").unwrap_err(), "rate_limited");
+        assert!(requests.recv_timeout(Duration::from_millis(300)).is_err());
+    }
+
+    #[test]
+    fn graphql_budget_is_paused_apart_from_rest() {
+        let reset = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() + 600;
+        let fake = |status: u16, headers: Vec<(&'static str, String)>| {
+            move || {
+                let mut r = ureq::http::Response::builder().status(status);
+                for (n, v) in headers {
+                    r = r.header(n, v);
+                }
+                Ok(r.body(ureq::Body::builder().data(Vec::new())).unwrap())
+            }
+        };
+        let ok = || fake(200, Vec::new());
+        let api = format!("http://budgets-{:?}", std::thread::current().id());
+        // GraphQL épuisé : GraphQL en pause, REST continue.
+        assert!(send_api_in(&api, "graphql", Some("ghp_b"), fake(200, vec![("x-ratelimit-remaining", "0".into()), ("x-ratelimit-reset", reset.to_string())])).is_ok());
+        assert_eq!(send_api_in(&api, "graphql", Some("ghp_b"), ok()).unwrap_err(), "rate_limited");
+        assert!(send_api(&api, Some("ghp_b"), ok()).is_ok());
+        // Limite secondaire (`retry-after` sans budget épuisé) : tout le compte attend.
+        assert_eq!(send_api(&api, Some("ghp_c"), fake(403, vec![("retry-after", "60".into())])).unwrap_err(), "rate_limited");
+        assert_eq!(send_api_in(&api, "graphql", Some("ghp_c"), ok()).unwrap_err(), "rate_limited");
+        assert_eq!(send_api(&api, Some("ghp_c"), ok()).unwrap_err(), "rate_limited");
+    }
+
+    #[test]
+    fn long_refusal_keeps_the_start_of_its_body() {
+        let api = format!("http://long-{:?}", std::thread::current().id());
+        let body = format!("{{\"message\":\"Interdit\"}}{}", " ".repeat(200 * 1024));
+        let r = send_api(&api, Some("ghp_long"), || Ok(ureq::http::Response::builder().status(403).body(ureq::Body::builder().data(body.into_bytes())).unwrap())).unwrap();
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut r.into_body().into_reader(), &mut text).unwrap();
+        assert!(text.starts_with(r#"{"message":"Interdit"}"#));
+        assert_eq!(text.len(), DENIED_BODY_MAX as usize);
+    }
+
+    #[test]
+    fn plain_refusal_keeps_its_body() {
+        let (url, _requests) = serve(vec![(403, r#"{"message":"Must have admin rights to Repository."}"#), (200, r#"{"login":"camille"}"#)]);
+        let r = crate::pulls::request(Kind::GitHub, &url, "/repos/o/r/hooks", "ghp_refus", crate::pulls::Method::Get).unwrap();
+        assert_eq!(r.status, 403);
+        assert_eq!(r.json["message"], "Must have admin rights to Repository.");
+        // Pas de pause : la requête suivante part.
+        assert_eq!(verify(Kind::GitHub, &url, "ghp_refus").unwrap().login, "camille");
+    }
+
+    #[test]
+    fn requests_of_one_token_go_one_at_a_time() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let (now, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let api = format!("http://series-{:?}", std::thread::current().id());
+        let run = |token: &'static str| {
+            let (now, most, api) = (now.clone(), most.clone(), api.clone());
+            std::thread::spawn(move || {
+                send_api(&api, Some(token), || {
+                    let n = now.fetch_add(1, Ordering::SeqCst) + 1;
+                    most.fetch_max(n, Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_millis(40));
+                    now.fetch_sub(1, Ordering::SeqCst);
+                    Ok(ureq::http::Response::builder().status(200).body(ureq::Body::builder().data(Vec::new())).unwrap())
+                })
+                .unwrap();
+            })
+        };
+        let same: Vec<_> = (0..4).map(|_| run("ghp_serie")).collect();
+        same.into_iter().for_each(|t| t.join().unwrap());
+        assert_eq!(most.load(Ordering::SeqCst), 1);
+        // Deux tokens : chacun sa file.
+        most.store(0, Ordering::SeqCst);
+        let both = [run("ghp_un"), run("ghp_deux")];
+        both.into_iter().for_each(|t| t.join().unwrap());
+        assert_eq!(most.load(Ordering::SeqCst), 2);
     }
 
     #[test]

@@ -11,6 +11,7 @@
 
 import { create } from "zustand";
 import i18n from "../i18n";
+import { activity, type Activity, onWake, setLastInputForTests } from "../lib/activity";
 import { api, errorCode } from "../lib/api";
 import type { Account, Notification } from "../lib/types";
 import { useApp } from "./app";
@@ -20,8 +21,7 @@ export const SPEEDS = {
   standard: { active: 120, background: 600 },
   fast: { active: 60, background: 300 },
 } as const;
-/** Sans clavier ni souris depuis ce délai : pause. */
-export const IDLE_SECONDS = 15 * 60;
+export { activity, IDLE_SECONDS, setLastInputForTests } from "../lib/activity";
 /** Vérification de ce qui est dû (aucune requête si rien ne l'est). */
 const TICK_MS = 15_000;
 
@@ -55,14 +55,6 @@ export function connectedAccounts(): Account[] {
   const out = new Map<string, Account>();
   for (const p of useProfiles.getState().profiles) for (const a of p.accounts ?? []) out.set(a.id, a);
   return [...out.values()];
-}
-
-/** État de la fenêtre pour le rythme des lectures. */
-export type Activity = "active" | "background" | "paused";
-let lastInput = Date.now();
-export function activity(now = Date.now()): Activity {
-  if (typeof document === "undefined" || document.hidden || now - lastInput > IDLE_SECONDS * 1000) return "paused";
-  return document.hasFocus() ? "active" : "background";
 }
 
 /** Délai entre deux lectures d'un compte, en secondes ; `null` : en pause. */
@@ -165,12 +157,8 @@ export function startNotifications() {
     () => {},
   );
   const poll = (force = false) => void useNotifications.getState().pollDue(force);
-  const input = () => {
-    const wasPaused = activity() === "paused";
-    lastInput = Date.now();
-    if (wasPaused) poll(true);
-  };
-  for (const e of ["keydown", "pointerdown", "pointermove", "wheel"]) window.addEventListener(e, input, { passive: true });
+  // Retour après une pause (clavier, souris) : lu tout de suite.
+  onWake(() => poll(true));
   // Retour de la fenêtre : ce qui est dû au rythme actif est lu tout de suite.
   window.addEventListener("focus", () => poll());
   document.addEventListener("visibilitychange", () => {
@@ -196,10 +184,6 @@ export function startNotifications() {
 /** Pour les tests. */
 export function resetNotifications() {
   inflight.clear();
-  lastInput = Date.now();
+  setLastInputForTests(Date.now());
   useNotifications.setState({ accounts: {}, seen: new Set(), panelOpen: false });
-}
-
-export function setLastInputForTests(ms: number) {
-  lastInput = ms;
 }

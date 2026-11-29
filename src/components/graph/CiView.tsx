@@ -17,7 +17,8 @@ import { accountLogin, type PullContext, usePullContexts } from "../../store/pul
 import { useProfiles } from "../../store/profiles";
 import { onRadioGroupKeyDown, radioTabIndex } from "../../lib/radioKeys";
 import { useCiView } from "../../store/range";
-import { useCiDispatch } from "../../store/ciRuns";
+import { ciSignature, useCiDispatch } from "../../store/ciRuns";
+import { useLivePoll } from "../../lib/activity";
 import { type MenuItem, openContextMenu, useContextMenu } from "../ContextMenu";
 import { Icon, type IconName } from "../Icon";
 import { Picker } from "../Picker";
@@ -97,15 +98,9 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
     // `key` résume le contexte et la branche.
   }, [key, reload, ctx?.account, launched]);
 
-  // Une exécution tourne : relue régulièrement.
-  const active = runs?.list.some((r) => r.state === "running" || r.state === "pending");
-  useEffect(() => {
-    if (!active) return;
-    const id = setInterval(() => {
-      if (document.visibilityState === "visible") setReload((n) => n + 1);
-    }, REFRESH_MS);
-    return () => clearInterval(id);
-  }, [active]);
+  // Une exécution tourne : relue régulièrement, de moins en moins souvent si rien ne bouge.
+  const active = !!runs?.list.some((r) => r.state === "running" || r.state === "pending");
+  useLivePoll(active, REFRESH_MS, `${runs?.key}|${ciSignature(runs?.list ?? [])}`, () => setReload((n) => n + 1));
 
   const workflows = useMemo(() => [...new Set((runs?.key === key ? runs.list : []).map((r) => r.name).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [runs, key]);
   const list = useMemo(() => {
