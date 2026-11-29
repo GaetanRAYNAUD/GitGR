@@ -680,7 +680,7 @@ h2 {
   padding: 0 6px;
   border-radius: 9px;
   border: 1px solid var(--border);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 16px;
   color: var(--faint);
@@ -764,8 +764,11 @@ h2 {
 }
 
 .repo-name {
+  overflow: hidden;
   font-size: 13.5px;
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .repo-path {
@@ -7369,8 +7372,15 @@ body.commit-dragging * {
   color: var(--muted);
 }
 
+/* Glisser pour grouper : pendant l'arrêt qui arme le groupement, un contour discret ; armé,
+   le fond de sélection (distinct de l'anneau de focus) et le contour d'accent. */
+.tab.drop-arming {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
 .tab.drop-into {
-  box-shadow: inset 0 0 0 2px var(--accent);
+  background: var(--sel);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 /* Deuxième barre : sous la barre de titre, même fond, collée à l'onglet du groupe actif. */
@@ -7392,10 +7402,23 @@ body.commit-dragging * {
   margin-right: 6px;
   padding-right: 10px;
   border-right: 1px solid var(--border);
+  max-width: 200px;
+  min-width: 0;
+  flex: 0 1 auto;
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+}
+
+/* Nom long : coupé (complet en infobulle) plutôt que d'écraser la liste des dépôts. */
+.group-bar-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.group-bar-name > .ico {
+  flex: none;
 }
 
 .group-bar-repos {
@@ -7405,6 +7428,23 @@ body.commit-dragging * {
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
+}
+
+.group-bar-repos::-webkit-scrollbar {
+  display: none;
+}
+
+/* Dépôts cachés au bout : bord coupé en fondu, comme la barre d'onglets. */
+.group-bar-repos.cut-end {
+  mask-image: linear-gradient(to right, black calc(100% - 28px), transparent);
+}
+
+.group-bar-repos.cut-start {
+  mask-image: linear-gradient(to left, black calc(100% - 28px), transparent);
+}
+
+.group-bar-repos.cut-start.cut-end {
+  mask-image: linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent);
 }
 
 .group-repo {
@@ -7435,6 +7475,18 @@ body.commit-dragging * {
   border-radius: 5px 5px 0 0;
 }
 
+/* Dépôt glissé (réordonnancement) : comme un onglet glissé. */
+.group-bar-repos.dragging,
+.group-bar-repos.dragging * {
+  cursor: grabbing;
+}
+
+.group-repo.dragged {
+  background: var(--hover);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+
 .group-repo-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -7442,10 +7494,12 @@ body.commit-dragging * {
 
 .group-repo.missing .group-repo-name {
   color: var(--faint);
-  text-decoration: line-through;
 }
 
 .group-repo-missing {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   font-size: 11px;
   color: var(--faint);
 }
@@ -7474,12 +7528,35 @@ body.commit-dragging * {
 }
 
 /* Accueil : un groupe parmi les dépôts récents, repliable ; ses dépôts en retrait dessous. */
-/* Toujours visible (contrairement au « × » des dépôts, au survol) : il dit l'état du groupe. */
+/* Toujours visible (contrairement au « × » des dépôts, au survol) : il dit l'état du groupe.
+   À gauche, comme les arbres de la barre latérale. */
 .repo-row.group-row .group-fold {
   flex: none;
   align-self: center;
+  margin: 0 -8px 0 6px;
   opacity: 1;
   color: var(--muted);
+}
+
+/* Ligne du groupe : la date dans la colonne de celle des dépôts (qui ont un « × » à droite). */
+.repo-row.group-row {
+  padding-right: 44px;
+}
+
+/* Dépôt introuvable d'un groupe déplié : estompé, avec ses deux actions. */
+.repo-row.missing {
+  padding-right: 8px;
+  gap: 6px;
+}
+
+.repo-open.repo-missing {
+  cursor: default;
+  color: var(--faint);
+}
+
+.repo-open.repo-missing > .ico {
+  flex: none;
+  color: var(--mod);
 }
 
 .repo-name .group-icon {
@@ -7490,7 +7567,7 @@ body.commit-dragging * {
 
 /* Dépôts d'un groupe déplié : en retrait, la pastille sous le nom du groupe. */
 .repo-row.in-group {
-  padding-left: 22px;
+  padding-left: 44px;
 }
 
 /* Travail en attente sur la pastille d'un onglet (TitleBar) : fichiers pas encore commités

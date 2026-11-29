@@ -1,10 +1,9 @@
 import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { DEFAULT_REPO_UI } from "./graph/RefsSidebar";
 import { useTranslation } from "react-i18next";
 import { api, inTauri } from "../lib/api";
 import { repoColor, repoName, useApp } from "../store/app";
 import { groupKey, groupState, nextGroupName, tabUnits, type TabUnit, unitKeyOf } from "../lib/groups";
-import { fetchGroup, pullGroup } from "../store/groupOps";
+import { addToGroupSub, autoStashSub, groupActions, groupColor } from "./groupMenus";
 import { TabColorPopover } from "./TabColorPopover";
 import { type MenuItem, openContextMenu, openMenuBelow, useContextMenu } from "./ContextMenu";
 import { Icon } from "./Icon";
@@ -26,6 +25,8 @@ const JOIN_DELAY = 450;
 function useTabDrag(container: React.RefObject<HTMLDivElement | null>, onJoin: (source: string, target: string) => void) {
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  /** Onglet survolé en son milieu, pendant l'arrêt qui arme le groupement. */
+  const [arming, setArming] = useState<string | null>(null);
   /** Retire les écouteurs du glisser en cours (aussi appelé au démontage). */
   const stop = useRef<(() => void) | null>(null);
   useEffect(() => () => stop.current?.(), []);
@@ -55,6 +56,7 @@ function useTabDrag(container: React.RefObject<HTMLDivElement | null>, onJoin: (
     const disarm = () => {
       window.clearTimeout(timer);
       pending = null;
+      setArming(null);
       if (target) {
         target = null;
         setOver(null);
@@ -85,8 +87,10 @@ function useTabDrag(container: React.RefObject<HTMLDivElement | null>, onJoin: (
       if (key === pending || key === target) return;
       disarm();
       pending = key;
+      setArming(key);
       timer = window.setTimeout(() => {
         target = pending;
+        setArming(null);
         setOver(target);
       }, JOIN_DELAY);
     };
@@ -99,6 +103,7 @@ function useTabDrag(container: React.RefObject<HTMLDivElement | null>, onJoin: (
       stop.current = null;
       setDragging(null);
       setOver(null);
+      setArming(null);
       if (moved && target) onJoin(path, target);
       else if (moved && pending) reorder(lastX);
     };
@@ -109,7 +114,7 @@ function useTabDrag(container: React.RefObject<HTMLDivElement | null>, onJoin: (
     window.addEventListener("pointercancel", onUp);
   };
 
-  return { dragging, over, onPointerDown };
+  return { dragging, over, arming, onPointerDown };
 }
 
 /** macOS : le script de Tauri lance le déplacement natif dès l'appui sur la zone, et ce
@@ -237,7 +242,7 @@ export function TitleBar() {
     if (target.startsWith("group:")) app.addToGroup(target.slice(6), source);
     else app.createGroup(nextGroupName(app.groups, t("groups.defaultName")), [target, source]);
   };
-  const { dragging, over, onPointerDown } = useTabDrag(tabsRef, join);
+  const { dragging, over, arming, onPointerDown } = useTabDrag(tabsRef, join);
   const edges = useTabOverflow(tabsRef, activeKey, units.length);
   const maximized = useMaximized();
   useMacDragRegion();
@@ -273,23 +278,6 @@ export function TitleBar() {
     return r ? repoName(r) : path;
   };
 
-  /** Auto-stash propre au dépôt : comme les réglages, toujours, jamais. */
-  const autoStashSub = (path: string): MenuItem => {
-    const app = useApp.getState();
-    const ui = app.repoUi[path] ?? DEFAULT_REPO_UI;
-    const own = ui.autoStash ?? null;
-    const global = app.settings.autoStash ?? true;
-    const choose = (v: boolean | null) => app.setRepoUi(path, { ...ui, autoStash: v });
-    return {
-      label: t("tabs.autoStash"),
-      items: [
-        { label: t(global ? "tabs.autoStashDefaultOn" : "tabs.autoStashDefaultOff"), checked: own === null, onClick: () => choose(null) },
-        { label: t("tabs.autoStashOn"), checked: own === true, onClick: () => choose(true) },
-        { label: t("tabs.autoStashOff"), checked: own === false, onClick: () => choose(false) },
-      ],
-    };
-  };
-
   /** Ferme plusieurs onglets ; `keep` devient l'onglet actif si l'actif en fait partie. */
   const closeMany = (paths: string[], keep: string) => {
     if (paths.includes(useApp.getState().active ?? "")) activate(keep);
@@ -312,8 +300,8 @@ export function TitleBar() {
         onClick: () => rename(path, null),
       },
       { label: t("tabs.color"), onClick: () => setColoring(path) },
-      autoStashSub(path),
-      groupSub(path),
+      autoStashSub(t, path),
+      addToGroupSub(t, path),
       "sep",
       { label: t("tabs.closeTab"), onClick: () => closeTab(path) },
       { label: t("tabs.closeOthers"), disabled: others.length === 0, onClick: () => closeMany(others, path) },
@@ -321,51 +309,16 @@ export function TitleBar() {
     ];
   };
 
-  /** « Ajouter au groupe » d'un dépôt : un nouveau groupe, ou un groupe existant. */
-  const groupSub = (path: string): MenuItem => {
-    const app = useApp.getState();
-    return {
-      label: t("groups.addTo"),
-      items: [
-        { label: t("groups.new"), onClick: () => app.createGroup(nextGroupName(app.groups, t("groups.defaultName")), [path]) },
-        ...(app.groups.length ? (["sep"] as MenuItem[]) : []),
-        ...app.groups.map((g): MenuItem => ({ label: g.name, checked: g.repos.includes(path), swatch: repoColor(groupKey(g.id), g.color), onClick: () => app.addToGroup(g.id, path) })),
-      ],
-    };
-  };
-
   /** Menu d'un onglet de groupe. */
-  const groupMenu = (unit: TabUnit & { kind: "group" }): MenuItem[] => {
-    const app = useApp.getState();
-    const g = unit.group;
-    const profiles = useProfiles.getState().profiles;
-    return [
-      { header: g.name },
-      { label: t("groups.rename"), onClick: () => setEditing(unit.key) },
-      { label: t("tabs.color"), onClick: () => setColoring(unit.key) },
-      {
-        label: t("groups.profile"),
-        items: [
-          { label: t("groups.profileNone"), checked: !g.profile, onClick: () => app.setGroupProfile(g.id, null) },
-          ...(profiles.length ? (["sep"] as MenuItem[]) : []),
-          ...profiles.map((p): MenuItem => ({ label: p.name, checked: g.profile === p.id, onClick: () => app.setGroupProfile(g.id, p.id) })),
-        ],
-      },
-      "sep",
-      { label: t("groups.fetch"), onClick: () => void fetchGroup(g.id) },
-      { label: t("groups.pull"), title: t("groups.pullHint"), onClick: () => void pullGroup(g.id) },
-      "sep",
-      { label: t("groups.close"), onClick: () => app.closeGroup(g.id) },
-      { label: t("groups.ungroup"), title: t("groups.ungroupHint"), onClick: () => app.ungroup(g.id) },
-    ];
-  };
+  const groupMenu = (unit: TabUnit & { kind: "group" }): MenuItem[] =>
+    groupActions(t, unit.group, { rename: () => setEditing(unit.key), color: () => setColoring(unit.key) });
 
   /** Liste de tous les onglets (bouton au bout de la rangée quand elle déborde). */
   const allTabsMenu = (): MenuItem[] =>
     units.map((u) =>
       u.kind === "repo"
         ? { label: nameOf(u.path), checked: u.key === activeKey, swatch: repoColor(u.path, repoOf(u.path)?.color), onClick: () => activate(u.path) }
-        : { label: u.group.name, checked: u.key === activeKey, swatch: repoColor(u.key, u.group.color), onClick: () => useApp.getState().activateGroup(u.group.id) },
+        : { label: u.group.name, checked: u.key === activeKey, swatch: groupColor(u.group), onClick: () => useApp.getState().activateGroup(u.group.id) },
     );
 
   /** Clavier dans la rangée d'onglets : ← / → / Début / Fin déplacent le focus, Entrée / Espace
@@ -378,7 +331,13 @@ export function TitleBar() {
     else if (e.key === "ArrowLeft") to = keys[(i - 1 + keys.length) % keys.length];
     else if (e.key === "Home") to = keys[0];
     else if (e.key === "End") to = keys[keys.length - 1];
-    else if (e.key === "Delete") {
+    else if (e.key === "ArrowDown" && unit?.kind === "group") {
+      const bar = document.querySelector<HTMLElement>('.group-bar [role="tab"][tabindex="0"]');
+      if (!bar) return;
+      e.preventDefault();
+      bar.focus();
+      return;
+    } else if (e.key === "Delete") {
       e.preventDefault();
       refocus.current = keys[i + 1] ?? keys[i - 1] ?? "";
       setFocused(null);
@@ -458,7 +417,7 @@ export function TitleBar() {
             <div
               key={path}
               data-tab-path={path}
-              className={["tab", group && "tab-group", on && "on", dragging === path && "dragged", over === path && "drop-into"].filter(Boolean).join(" ")}
+              className={["tab", group && "tab-group", on && "on", dragging === path && "dragged", over === path && "drop-into", arming === path && "drop-arming"].filter(Boolean).join(" ")}
               title={group ? [t("groups.tabTitle", { count: group.repos.length }), state].filter(Boolean).join("\n") : [path, state, t("tabs.renameHint")].filter(Boolean).join("\n")}
               onAuxClick={(e) => e.button === 1 && close()}
               onContextMenu={(e) => openContextMenu(e, unit.kind === "group" ? groupMenu(unit) : tabMenu(path))}
@@ -480,7 +439,7 @@ export function TitleBar() {
               >
                 <span
                   className={["dot", "tab-dot", pending && "pending", sync && "sync"].filter(Boolean).join(" ")}
-                  style={{ background: group ? repoColor(path, group.color) : repoColor(path, repoOf(path)?.color) }}
+                  style={{ background: group ? groupColor(group) : repoColor(path, repoOf(path)?.color) }}
                 />
                 {group && <Icon name="folder" size={14} className="tab-group-icon" />}
                 {editing === path ? (

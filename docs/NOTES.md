@@ -64,7 +64,6 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 
 ### Étape 9 — organisation multi-dépôt
 
-- [ ] **Groupes de dépôts** (faits, cf. [FAIT.md](FAIT.md)) ; reste : passer la barre d'onglets avec la deuxième barre et l'accueil à `/impeccable critique` puis `polish` (avec la refonte de l'accueil ci-dessous).
 - [ ] **Refonte de l'accueil** (`Welcome`, sortie de l'étape 13 : la page sera de toute façon retravaillée pour les groupes) : la passer par `/impeccable shape` puis critique / polish en même temps que les groupes — actions, dépôts récents avec leur état, recherche, état vide, clavier (liste à une tabulation), clair / sombre.
 - [ ] **Image / icône d'onglet** (fichier local, avatar du dépôt).
 

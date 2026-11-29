@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { api, errorCode } from "../lib/api";
 import { colorCss } from "../lib/colors";
 import type { ColorValue, DiffOpts, GitInfo, RepoEntry, RepoGroup, RepoSummary, RepoUi, Settings } from "../lib/types";
-import { addToGroup, groupOf, groupTarget, insertTab, moveUnit, newGroupId, normalizeTabs, removeFromGroup, tabUnits, unitKeyOf } from "../lib/groups";
+import { addToGroup, groupOf, groupTarget, insertTab, moveInGroup, moveUnit, newGroupId, normalizeTabs, removeFromGroup, tabUnits, unitKeyOf } from "../lib/groups";
 import i18n from "../i18n";
 import { useGraph } from "./graph";
 import { useProfiles } from "./profiles";
@@ -61,6 +61,12 @@ interface AppStore {
   createGroup(name: string, paths: string[]): string;
   addToGroup(id: string, path: string): void;
   removeFromGroup(path: string): void;
+  /** Remet les groupes tels qu'ils étaient (« Annuler » d'un groupe défait, d'un retrait). */
+  restoreGroups(groups: RepoGroup[]): void;
+  /** Remplace un dépôt introuvable de son groupe par `next` (même place, dernier consulté). */
+  replaceInGroup(old: string, next: string): void;
+  /** Déplace `path` à la position `index` de son groupe (ordre de la deuxième barre). */
+  moveInGroup(path: string, index: number): void;
   renameGroup(id: string, name: string): void;
   setGroupColor(id: string, color: ColorValue | null): void;
   setGroupProfile(id: string, profile: string | null): void;
@@ -269,6 +275,21 @@ export const useApp = create<AppStore>((set, get) => ({
 
   removeFromGroup(path) {
     saveGroups(set, get, removeFromGroup(get().groups, path));
+  },
+
+  restoreGroups(groups) {
+    saveGroups(set, get, groups);
+  },
+
+  replaceInGroup(old, next) {
+    const without = removeFromGroup(get().groups, next).map((g) => (g.repos.includes(old) ? { ...g, repos: g.repos.map((p) => (p === old ? next : p)), last: g.last === old ? next : g.last } : g));
+    saveGroups(set, get, without);
+  },
+
+  moveInGroup(path, index) {
+    const groups = get().groups;
+    const next = moveInGroup(groups, path, index);
+    if (next.some((g, i) => g !== groups[i])) saveGroups(set, get, next);
   },
 
   renameGroup(id, name) {
