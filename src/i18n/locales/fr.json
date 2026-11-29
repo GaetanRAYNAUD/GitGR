@@ -570,6 +570,7 @@
     }
   },
   "palette": {
+    "ciDispatch": "Lancer un workflow / un pipeline…",
     "unavailableCommit": "Pas possible sur ce commit.",
     "unavailableFile": "Pas possible sur ce fichier.",
     "unavailableStash": "Pas possible sur ce stash.",
@@ -832,6 +833,31 @@
     }
   },
   "ci": {
+    "dispatch": {
+      "open": "Lancer…",
+      "openPipeline": "Lancer…",
+      "openHint": "Lancer un workflow à la main (workflow_dispatch)",
+      "openPipelineHint": "Lancer un pipeline à la main",
+      "title": "Lancer un workflow",
+      "titlePipeline": "Lancer un pipeline",
+      "branch": "Branche (sur le remote)",
+      "workflow": "Workflow",
+      "inputs": "Paramètres",
+      "requiredMark": "obligatoire",
+      "variables": "Variables (facultatif)",
+      "variablesHint": "Une par ligne : NOM=valeur.",
+      "badVariables": "Une ligne de variable n’a pas la forme NOM=valeur.",
+      "noForge": "Pas de remote GitHub / GitLab dans ce dépôt.",
+      "noBranch": "Aucune branche de {{remote}} n’est connue ici : faites un fetch.",
+      "loading": "Lecture des workflows de la branche…",
+      "noWorkflow": "Aucun workflow de cette branche ne se lance à la main (déclencheur workflow_dispatch dans .github/workflows).",
+      "required": "Le paramètre « {{name}} » est obligatoire.",
+      "submit": "Lancer",
+      "running": "Lancement…",
+      "done": "« {{name}} » lancé sur {{branch}}.",
+      "donePipeline": "Pipeline lancé sur {{branch}}.",
+      "refused": "La forge refuse : {{message}}"
+    },
     "section": "CI",
     "showAll": "Toutes les exécutions",
     "loading": "Lecture des exécutions…",
@@ -1920,6 +1946,7 @@
     "accountNone": "Aucun compte {{provider}} connecté pour ce profil"
   },
   "errors": {
+    "ci_dispatch_refused": "La forge refuse de lancer l’exécution.",
     "bisect_invalid_terms": "Termes refusés par Git : deux mots différents, sans espace, ni noms réservés (« start », « run »…), ni « good » et « bad » inversés.",
     "bisect_same_terms": "Les deux termes doivent être différents.",
     "editor_not_found": "Éditeur introuvable : vérifiez la commande dans les réglages (Git, Éditeur des fichiers).",

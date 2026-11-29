@@ -388,10 +388,212 @@ pub fn cancel(kind: Kind, api: &str, token: &str, repo: &str, run: u64) -> Resul
     }
 }
 
+// ---------------------------------------------------------------------------
+// Lancer à la main : workflow GitHub (`workflow_dispatch`), pipeline GitLab
+// ---------------------------------------------------------------------------
+
+/// Paramètre d'un workflow lancé à la main (`on.workflow_dispatch.inputs`).
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DispatchInput {
+    pub name: String,
+    pub description: String,
+    /// `string`, `choice`, `boolean`, `number` ou `environment`.
+    pub kind: String,
+    pub required: bool,
+    pub default: Option<String>,
+    /// Choix possibles (`choice`).
+    pub options: Vec<String>,
+}
+
+/// Workflow GitHub qui se lance à la main.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DispatchWorkflow {
+    /// Nom du fichier (`ci.yml`) : l'identifiant que prend l'API.
+    pub file: String,
+    pub name: String,
+    pub inputs: Vec<DispatchInput>,
+}
+
+const WORKFLOWS_DIR: &str = ".github/workflows/";
+
+fn yaml_text(v: &serde_norway::Value) -> Option<String> {
+    use serde_norway::Value as Y;
+    match v {
+        Y::String(s) => Some(s.clone()),
+        Y::Number(n) => Some(n.to_string()),
+        Y::Bool(b) => Some(b.to_string()),
+        _ => None,
+    }
+}
+
+/// Paramètres de `workflow_dispatch` si le workflow se lance à la main, `None` sinon. `on`
+/// peut être un nom, une liste de noms ou une table d'événements.
+fn dispatch_of(text: &str) -> Option<(String, Vec<DispatchInput>)> {
+    use serde_norway::Value as Y;
+    let doc: Y = serde_norway::from_str(text).ok()?;
+    let name = doc.get("name").and_then(yaml_text);
+    let on = doc.get("on").or_else(|| doc.get(Y::Bool(true)))?;
+    let trigger = match on {
+        Y::String(s) => (s == "workflow_dispatch").then_some(Y::Null),
+        Y::Sequence(list) => list.iter().any(|x| x.as_str() == Some("workflow_dispatch")).then_some(Y::Null),
+        Y::Mapping(m) => m.get("workflow_dispatch").cloned(),
+        _ => None,
+    }?;
+    let mut inputs = Vec::new();
+    if let Some(Y::Mapping(m)) = trigger.get("inputs") {
+        for (k, v) in m {
+            let Some(key) = yaml_text(k) else { continue };
+            let text = |f: &str| v.get(f).and_then(yaml_text);
+            inputs.push(DispatchInput {
+                description: text("description").unwrap_or_default().trim().to_string(),
+                kind: text("type").unwrap_or_else(|| "string".into()),
+                required: v.get("required").and_then(Y::as_bool).unwrap_or(false),
+                default: text("default"),
+                options: v.get("options").and_then(Y::as_sequence).map(|o| o.iter().filter_map(yaml_text).collect()).unwrap_or_default(),
+                name: key,
+            });
+        }
+    }
+    Some((name.unwrap_or_default(), inputs))
+}
+
+/// Révision où lire les workflows : la branche sur le remote, sinon sa branche par défaut,
+/// sinon HEAD.
+fn workflows_rev(path: &std::path::Path, remote: &str, branch: &str) -> String {
+    let ok = |r: &str| crate::git::run(Some(path), &["rev-parse", "--verify", "-q", &format!("{r}^{{commit}}")]).is_ok();
+    let safe = |x: &str| !x.is_empty() && !x.starts_with('-') && !x.contains("..");
+    if safe(remote) {
+        if safe(branch) {
+            let r = format!("refs/remotes/{remote}/{branch}");
+            if ok(&r) {
+                return r;
+            }
+        }
+        let r = format!("refs/remotes/{remote}/HEAD");
+        if ok(&r) {
+            return r;
+        }
+    }
+    "HEAD".into()
+}
+
+/// Workflows GitHub du dépôt qui se lancent à la main, lus dans `.github/workflows` de la
+/// branche choisie (telle que sur le remote : c'est cette version que GitHub lancera).
+pub fn dispatch_workflows(path: &std::path::Path, remote: &str, branch: &str) -> Vec<DispatchWorkflow> {
+    let rev = workflows_rev(path, remote, branch);
+    let Ok(names) = crate::git::run(Some(path), &["ls-tree", "-z", "--name-only", &rev, WORKFLOWS_DIR]) else { return Vec::new() };
+    let mut out: Vec<DispatchWorkflow> = names
+        .split('\0')
+        .filter(|f| {
+            let l = f.to_lowercase();
+            l.ends_with(".yml") || l.ends_with(".yaml")
+        })
+        .filter_map(|f| {
+            let text = crate::pulls::show(path, &rev, f)?;
+            let (name, inputs) = dispatch_of(&text)?;
+            let file = f.rsplit('/').next().unwrap_or(f).to_string();
+            Some(DispatchWorkflow { name: if name.is_empty() { file.clone() } else { name }, file, inputs })
+        })
+        .collect();
+    out.sort_by_key(|w| w.name.to_lowercase());
+    out
+}
+
+/// Lance un workflow (GitHub : `workflow` = son fichier, `inputs` ses paramètres) ou un
+/// pipeline (GitLab : `inputs` = variables) sur la branche `git_ref`.
+pub fn dispatch(kind: Kind, api: &str, token: &str, repo: &str, workflow: &str, git_ref: &str, inputs: &std::collections::BTreeMap<String, String>) -> Result<(), String> {
+    check_repo(repo)?;
+    check_ref(git_ref)?;
+    let (path, body) = match kind {
+        Kind::GitHub => {
+            let file_ok = !workflow.is_empty() && !workflow.contains(['/', '\\']) && !workflow.starts_with('.');
+            if !file_ok {
+                return Err("provider_unexpected".into());
+            }
+            (format!("{}/actions/workflows/{}/dispatches", project(kind, repo), enc(workflow)), json!({ "ref": git_ref, "inputs": inputs }))
+        }
+        Kind::GitLab => {
+            let variables: Vec<Value> = inputs.iter().map(|(k, v)| json!({ "key": k, "value": v })).collect();
+            (format!("{}/pipeline", project(kind, repo)), json!({ "ref": git_ref, "variables": variables }))
+        }
+    };
+    let r = request(kind, api, &path, token, Method::Post(&body))?;
+    match r.status {
+        200..=299 => Ok(()),
+        // GitHub : workflow sans `workflow_dispatch` sur cette branche, paramètre refusé ;
+        // GitLab : pas de `.gitlab-ci.yml`, configuration invalide, branche inconnue.
+        400 | 422 => {
+            let msg = r.json["message"].as_str().map(str::to_string).or_else(|| r.json["message"]["base"][0].as_str().map(str::to_string)).or_else(|| r.json["error"].as_str().map(str::to_string));
+            Err(match msg {
+                Some(m) if !m.is_empty() => format!("ci_dispatch_refused:{m}"),
+                _ => "ci_dispatch_refused".into(),
+            })
+        }
+        s => Err(refused(s)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::providers::tests::serve;
+
+    #[test]
+    fn reads_dispatch_triggers_and_inputs() {
+        assert_eq!(dispatch_of("on: push\njobs: {}"), None);
+        assert_eq!(dispatch_of("name: A\non: [push, workflow_dispatch]"), Some(("A".into(), vec![])));
+        assert_eq!(dispatch_of("on: workflow_dispatch"), Some((String::new(), vec![])));
+        let text = "name: Nouvelle version\non:\n  push:\n    branches: [main]\n  workflow_dispatch:\n    inputs:\n      level:\n        description: Niveau\n        type: choice\n        required: true\n        default: patch\n        options: [patch, minor, major]\n      dry:\n        type: boolean\n        default: false\n      note:\n        description: Texte libre\n";
+        let (name, inputs) = dispatch_of(text).unwrap();
+        assert_eq!(name, "Nouvelle version");
+        assert_eq!(inputs.len(), 3);
+        assert_eq!(inputs[0], DispatchInput { name: "level".into(), description: "Niveau".into(), kind: "choice".into(), required: true, default: Some("patch".into()), options: vec!["patch".into(), "minor".into(), "major".into()] });
+        assert_eq!((inputs[1].kind.as_str(), inputs[1].default.as_deref()), ("boolean", Some("false")));
+        assert_eq!((inputs[2].kind.as_str(), inputs[2].required), ("string", false));
+    }
+
+    #[test]
+    fn lists_workflows_of_the_branch_on_the_remote() {
+        use crate::git::tests::{commit_file, temp_repo};
+        let repo = temp_repo();
+        let p = repo.path();
+        std::fs::create_dir_all(p.join(".github/workflows")).unwrap();
+        commit_file(p, ".github/workflows/ci.yml", "name: CI\non: [push]\n");
+        commit_file(p, ".github/workflows/release.yml", "name: Release\non:\n  workflow_dispatch:\n    inputs:\n      level:\n        type: choice\n        options: [patch, minor]\n");
+        commit_file(p, ".github/workflows/notes.md", "on: workflow_dispatch");
+        let list = dispatch_workflows(p, "origin", "main");
+        assert_eq!(list.iter().map(|w| (w.file.as_str(), w.name.as_str())).collect::<Vec<_>>(), [("release.yml", "Release")]);
+        assert_eq!(list[0].inputs[0].options, ["patch", "minor"]);
+        // Une autre version sur le remote : c'est elle qui compte.
+        commit_file(p, ".github/workflows/ci.yml", "name: CI\non: [push, workflow_dispatch]\n");
+        crate::git::run(Some(p), &["update-ref", "refs/remotes/origin/main", "HEAD"]).unwrap();
+        commit_file(p, ".github/workflows/ci.yml", "name: CI\non: [push]\n");
+        assert_eq!(dispatch_workflows(p, "origin", "main").len(), 2);
+        assert_eq!(dispatch_workflows(p, "", "main").len(), 1);
+    }
+
+    #[test]
+    fn dispatches_a_workflow_or_a_pipeline() {
+        let (url, requests) = serve(vec![(204, ""), (422, r#"{"message":"Workflow does not have 'workflow_dispatch' trigger"}"#), (201, r#"{"id":5}"#)]);
+        let mut inputs = std::collections::BTreeMap::new();
+        inputs.insert("level".to_string(), "minor".to_string());
+        dispatch(Kind::GitHub, &url, "t", "o/r", "release.yml", "main", &inputs).unwrap();
+        let req = requests.recv().unwrap();
+        assert!(req.starts_with("POST /repos/o/r/actions/workflows/release.yml/dispatches "));
+        assert!(req.contains(r#""inputs":{"level":"minor"}"#) && req.contains(r#""ref":"main""#));
+        assert_eq!(
+            dispatch(Kind::GitHub, &url, "t", "o/r", "ci.yml", "main", &inputs),
+            Err("ci_dispatch_refused:Workflow does not have 'workflow_dispatch' trigger".to_string())
+        );
+        requests.recv().unwrap();
+        dispatch(Kind::GitLab, &url, "t", "g/p", "", "main", &inputs).unwrap();
+        let req = requests.recv().unwrap();
+        assert!(req.starts_with("POST /projects/g%2Fp/pipeline "));
+        assert!(req.contains(r#""variables":[{"key":"level","value":"minor"}]"#));
+        assert_eq!(dispatch(Kind::GitHub, &url, "t", "o/r", "../x.yml", "main", &inputs), Err("provider_unexpected".to_string()));
+    }
 
     #[test]
     fn reads_github_runs() {

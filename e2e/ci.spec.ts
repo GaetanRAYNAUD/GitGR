@@ -167,3 +167,37 @@ test("CI dans la barre latérale et le graphe : pastille sur les commits, sectio
   await tree.getByRole("treeitem", { name: "Toutes les exécutions" }).click();
   await expect(view.getByRole("listbox", { name: "Exécutions, la plus récente d’abord" }).getByRole("option")).toHaveCount(3);
 });
+
+test("lancer un pipeline à la main : variables, refus de la forge, puis l'exécution dans la liste", async ({ page }) => {
+  await seed(page);
+  await page.keyboard.press("Control+p");
+  await page.getByRole("combobox").fill("lancer un workflow");
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Lancer un pipeline" });
+  await expect(dialog).toContainText("main");
+  // Le premier champ a le focus : la branche.
+  await expect(dialog.getByRole("button", { name: /^Branche/ })).toBeFocused();
+  const variables = dialog.getByLabel(/Variables/);
+  await variables.fill("pas une variable");
+  await expect(dialog.getByRole("button", { name: "Lancer" })).toBeDisabled();
+  await expect(dialog).toContainText("n’a pas la forme NOM=valeur");
+  // La forge refuse : le message reste dans la fenêtre.
+  await variables.fill("FAIL=1");
+  await dialog.getByRole("button", { name: "Lancer" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("La forge refuse : Reference not found");
+  await variables.fill("DEPLOY=staging");
+  await page.keyboard.press("Control+Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("Pipeline lancé sur main.")).toBeVisible();
+
+  // L'écran des exécutions : la nouvelle exécution en tête, « Lancer… » rouvre la fenêtre.
+  await page.keyboard.press("Control+p");
+  await page.getByRole("combobox").fill("exécutions");
+  await page.keyboard.press("Enter");
+  const view = page.getByRole("region", { name: "Exécutions de CI" });
+  await expect(view.getByRole("listbox").getByRole("option").first()).toHaveAttribute("aria-label", "Pipeline #400, En attente");
+  await view.getByRole("button", { name: "Lancer…" }).click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+});
