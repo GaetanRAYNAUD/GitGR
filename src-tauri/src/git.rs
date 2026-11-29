@@ -584,8 +584,83 @@ pub fn run_streaming(
     })
 }
 
+/// Lance `git <args>` dans `cwd` en lisant ses deux sorties au fil de l'eau : `on_line` reçoit
+/// chaque ligne (stdout et stderr mêlées, dans l'ordre d'arrivée). `cancel` passé à vrai arrête
+/// git et tout ce qu'il a lancé (`cancelled`). Renvoie toute la sortie (`Ok` si git réussit,
+/// `Err` sinon), comme [`run`] mais sans distinguer les deux flux.
+pub(crate) fn run_lines(
+    cwd: &Path,
+    args: &[&str],
+    cancel: &std::sync::atomic::AtomicBool,
+    mut on_line: impl FnMut(&str),
+) -> Result<String, String> {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+    use std::sync::atomic::Ordering;
+    let mut cmd = git_command();
+    cmd.current_dir(cwd).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    let mut child = cmd.spawn().map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { "git_not_found".to_string() } else { e.to_string() })?;
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    let readers: Vec<_> = [child.stdout.take().map(|s| Box::new(s) as Box<dyn std::io::Read + Send>), child.stderr.take().map(|s| Box::new(s) as Box<dyn std::io::Read + Send>)]
+        .into_iter()
+        .flatten()
+        .map(|out| {
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                for line in BufReader::new(out).split(b'\n').map_while(Result::ok) {
+                    let line = String::from_utf8_lossy(&line).trim_end_matches('\r').to_string();
+                    if tx.send(line).is_err() {
+                        break;
+                    }
+                }
+            })
+        })
+        .collect();
+    drop(tx);
+    let mut all = String::new();
+    let mut take = |line: String, all: &mut String| {
+        on_line(&line);
+        all.push_str(&line);
+        all.push('\n');
+    };
+    let status = loop {
+        match rx.recv_timeout(std::time::Duration::from_millis(50)) {
+            Ok(line) => take(line, &mut all),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            // Les deux sorties sont fermées : git a fini (ou va finir).
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break child.wait().map_err(|e| e.to_string()),
+        }
+        if cancel.load(Ordering::Relaxed) {
+            kill_tree(child.id());
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("cancelled".to_string());
+        }
+        match child.try_wait() {
+            Ok(Some(_)) => {}
+            Ok(None) => continue,
+            Err(e) => break Err(e.to_string()),
+        }
+    };
+    // Fin de la sortie déjà écrite avant que git ne s'arrête.
+    for r in readers {
+        let _ = r.join();
+    }
+    while let Ok(line) = rx.try_recv() {
+        take(line, &mut all);
+    }
+    let all = all.trim_end().to_string();
+    match status? {
+        s if s.success() => Ok(all),
+        _ if cancel.load(Ordering::Relaxed) => Err("cancelled".to_string()),
+        _ => Err(all),
+    }
+}
+
 /// Arrête un processus et tous ceux qu'il a lancés (git → ssh, git-remote-https…).
-fn kill_tree(pid: u32) {
+pub(crate) fn kill_tree(pid: u32) {
     #[cfg(windows)]
     let _ = quiet_command("taskkill").args(["/T", "/F", "/PID", &pid.to_string()]).output();
     // Sous Unix, le processus est chef de son groupe (`process_group(0)`).

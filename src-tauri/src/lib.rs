@@ -166,6 +166,7 @@ pub fn run() {
             commands::bisect_mark,
             commands::bisect_reset,
             commands::bisect_run,
+            commands::bisect_cancel,
             commands::repo_authors,
             commands::author_commits,
             commands::blob_preview,

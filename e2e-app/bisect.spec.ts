@@ -71,3 +71,42 @@ test("bisect automatique : une commande de test trouve le premier mauvais commit
     await app.close();
   }
 });
+
+test("bisect automatique : sortie en direct, puis commande interrompue", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  for (let i = 0; i < 4; i++) sandbox.commit(mine, "v.txt", `v ${i}\n`, `c${i}`);
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    const graph = page.getByRole("listbox", { name: "Historique des commits" });
+    const banner = page.locator(".bisect-banner");
+    await graph.getByRole("option", { name: /^c3/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Bisect : marquer comme mauvais" }).click();
+    await graph.getByRole("option", { name: /^c0/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Bisect : marquer comme bon" }).click();
+    await expect(banner).toContainText(/testez [0-9a-f]{7} \(extrait\)/);
+
+    await banner.getByRole("button", { name: "Automatique…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Bisect automatique" });
+    await dialog.getByLabel("Commande de test").fill("echo test de $(cat v.txt); sleep 60");
+    await dialog.getByRole("button", { name: "Lancer" }).click();
+    // La ligne écrite par la commande arrive avant sa fin.
+    await expect(banner.locator(".bisect-last")).toContainText("test de v");
+    await banner.getByRole("button", { name: "Sortie" }).click();
+    await expect(page.getByRole("log")).toContainText("test de v");
+    const started = Date.now();
+    await banner.getByRole("button", { name: "Interrompre" }).click();
+    await expect(page.getByText("Bisect automatique interrompu.", { exact: false })).toBeVisible();
+    expect(Date.now() - started).toBeLessThan(20_000);
+    // Le bisect reste en cours, à continuer à la main.
+    await expect(banner).toContainText(/testez [0-9a-f]{7} \(extrait\)/);
+    expect(git(mine, "bisect", "log")).toContain("git bisect good");
+
+    await banner.getByRole("button", { name: "Arrêter" }).click();
+    await expect(banner).toHaveCount(0);
+    expect(git(mine, "branch", "--show-current")).toBe("main");
+  } finally {
+    await app.close();
+  }
+});
