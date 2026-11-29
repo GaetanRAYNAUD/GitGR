@@ -2,7 +2,8 @@
 // (F1) et la palette de commandes la lisent. Combinaisons écrites en forme canonique
 // (`Ctrl+Shift+K`), traduites à l'affichage (`Ctrl+Maj+K`) par `keyLabel`.
 //
-// À tenir à jour avec les écouteurs (App.tsx, RepoView, CommitGraph, DiffBody…).
+// À tenir à jour avec les écouteurs (App.tsx, RepoView, CommitGraph, DiffBody…). Ceux de
+// `EDITABLE` lisent la table (`matches`) : on peut les changer dans les réglages.
 
 export type ShortcutZone = "global" | "tabs" | "toolbar" | "graph" | "sidebar" | "changes" | "diff" | "conflicts";
 
@@ -77,6 +78,84 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "conflictMove", zone: "conflicts", keys: ["Alt+ArrowUp", "Alt+ArrowDown"] },
   { id: "conflictSave", zone: "conflicts", keys: ["Ctrl+S"] },
 ];
+
+/** Raccourcis qu'on peut changer (Réglages › Raccourcis clavier) : leurs écouteurs lisent la
+ *  combinaison choisie (`matches`). Les autres restent fixes (touches d'une liste, d'un diff…). */
+export const EDITABLE = new Set([
+  "palette",
+  "openRepo",
+  "quickOpen",
+  "home",
+  "refresh",
+  "undo",
+  "redo",
+  "toGraph",
+  "notifications",
+  "toast",
+  "shortcuts",
+  "closeTab",
+  "pull",
+  "push",
+  "fetch",
+  "branch",
+  "stash",
+  "pop",
+  "recentBranches",
+]);
+
+/** Combinaisons choisies, par raccourci (réglage `shortcuts`) ; absent : celles d'origine. */
+export type ShortcutOverrides = Record<string, string[]>;
+
+/** Combinaisons d'un raccourci, celles choisies d'abord. */
+export function shortcutKeys(id: string, overrides?: ShortcutOverrides | null): string[] {
+  const own = EDITABLE.has(id) ? overrides?.[id] : undefined;
+  return own && own.length ? own : (SHORTCUTS.find((s) => s.id === id)?.keys ?? []);
+}
+
+/** Touches nommées gardées telles quelles (les autres : un caractère, mis en capitale). */
+const NAMED = new Set(["Enter", "Escape", "Tab", "Delete", "Backspace", "Insert", "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+
+/** Combinaison d'une touche pressée, en forme canonique (`Ctrl+Shift+K`) ; `null` pour une
+ *  touche de modification seule ou une touche inconnue. Cmd compte comme Ctrl. */
+export function comboOf(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): string | null {
+  let key: string;
+  if (e.key === " ") key = "Space";
+  else if (/^F([1-9]|1[0-9]|2[0-4])$/.test(e.key) || NAMED.has(e.key)) key = e.key;
+  else if ([...e.key].length === 1) key = e.key.toUpperCase();
+  else return null;
+  return [e.ctrlKey || e.metaKey ? "Ctrl" : "", e.altKey ? "Alt" : "", e.shiftKey ? "Shift" : "", key].filter(Boolean).join("+");
+}
+
+/** La touche pressée est-elle une combinaison de ce raccourci ? */
+export function matches(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">, id: string, overrides?: ShortcutOverrides | null): boolean {
+  const combo = comboOf(e);
+  return !!combo && shortcutKeys(id, overrides).includes(combo);
+}
+
+/** Combinaisons prises par l'app partout et qui ne se changent pas : onglets (Ctrl+Tab,
+ *  Ctrl+1…9, déplacer l'onglet). */
+const RESERVED = ["Ctrl+Tab", "Ctrl+Shift+Tab", "Ctrl+Shift+PageUp", "Ctrl+Shift+PageDown", ...Array.from({ length: 9 }, (_, i) => `Ctrl+${i + 1}`)];
+/** Zones dont les raccourcis marchent depuis tout le dépôt (les autres : dans leur zone). */
+const WIDE: ShortcutZone[] = ["global", "tabs", "toolbar"];
+
+/** Pourquoi `combo` ne peut pas devenir un raccourci de `id` : `"plain"` (sans Ctrl ni Alt, elle
+ *  gênerait la saisie : seules les touches F le peuvent), `"reserved"` (prise par l'app), ou
+ *  le raccourci qui l'a déjà ; `null` si elle est libre. */
+export function shortcutConflict(id: string, combo: string, overrides?: ShortcutOverrides | null): { why: "plain" | "reserved" } | { taken: string } | null {
+  const parts = keyParts(combo);
+  const key = parts[parts.length - 1];
+  if (!parts.includes("Ctrl") && !parts.includes("Alt") && !/^F\d+$/.test(key)) return { why: "plain" };
+  if (RESERVED.includes(combo)) return { why: "reserved" };
+  const other = SHORTCUTS.find((s) => s.id !== id && WIDE.includes(s.zone) && shortcutKeys(s.id, overrides).includes(combo));
+  return other ? { taken: other.id } : null;
+}
+
+/** Combinaison au format de `aria-keyshortcuts` (`Ctrl+Shift+K` → `Control+Shift+K`). */
+export function ariaKeys(combo: string): string {
+  return keyParts(combo)
+    .map((k) => (k === "Ctrl" ? "Control" : k))
+    .join("+");
+}
 
 /** Touches d'une combinaison (`Ctrl+Shift+K` → `["Ctrl", "Shift", "K"]`). */
 export function keyParts(combo: string): string[] {
