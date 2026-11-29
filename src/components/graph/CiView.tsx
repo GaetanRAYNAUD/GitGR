@@ -70,7 +70,7 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   /** Change à chaque lancement à la main : la liste est relue. */
-  const launched = useCiDispatch((s) => s.stamp);
+  const launched = useCiDispatch((s) => s.stamps[path] ?? 0);
   const [loading, setLoading] = useState(false);
   const [row, setRow] = useState(0);
   const { when, full } = useCommitWhen();

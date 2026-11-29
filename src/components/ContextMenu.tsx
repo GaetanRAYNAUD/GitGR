@@ -228,8 +228,8 @@ function MenuList({ x, y, items, label, labelledBy, altX, onBack, focusFirst, on
       // Tab quitte le menu : il se ferme et rend le focus (cf. Menu).
       e.preventDefault();
       close();
-    } else if (e.key.length === 1 && filterRef.current && !e.ctrlKey && !e.altKey && !e.metaKey) {
-      // Menu à filtre : la lettre va au champ.
+    } else if (e.key.length === 1 && /\S/.test(e.key) && filterRef.current && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      // Menu à filtre : la lettre va au champ (Espace, elle, active le choix).
       e.preventDefault();
       setQuery((q) => q + e.key);
       filterRef.current.focus();
