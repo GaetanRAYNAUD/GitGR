@@ -3,7 +3,7 @@
 
 import { useId, useRef } from "react";
 import type { Profile } from "../lib/types";
-import { type MenuItem, openMenuBelow } from "./ContextMenu";
+import { FILTER_FROM, isHeader, type MenuItem, openMenuBelow } from "./ContextMenu";
 import { Icon } from "./Icon";
 import { ProfileAvatar } from "./ProfileAvatar";
 
@@ -13,7 +13,9 @@ export function ProfileMark({ profile }: { profile: Profile | null }) {
   return <ProfileAvatar profile={profile} className="picker-avatar" />;
 }
 
-export function Picker({ label, disabled, items, children }: { label: string; disabled?: boolean; items: () => MenuItem[]; children: React.ReactNode }) {
+/** `mono` : choix qui sont des identifiants Git (branches) ; `filter` : champ de filtre dans le
+ *  menu, d'office au-delà de `FILTER_FROM` choix. */
+export function Picker({ label, disabled, items, children, mono, filter }: { label: string; disabled?: boolean; items: () => MenuItem[]; children: React.ReactNode; mono?: boolean; filter?: boolean }) {
   const ref = useRef<HTMLButtonElement>(null);
   const id = useId();
   // Nom lu : le libellé puis la valeur choisie (« Profil, Travail »), pas le libellé seul.
@@ -25,7 +27,12 @@ export function Picker({ label, disabled, items, children }: { label: string; di
       aria-labelledby={`${id}-l ${id}-v`}
       aria-haspopup="menu"
       disabled={disabled}
-      onClick={() => ref.current && openMenuBelow(ref.current, items())}
+      onClick={() => {
+        if (!ref.current) return;
+        const list = items();
+        const count = list.filter((i) => i !== "sep" && !isHeader(i)).length;
+        openMenuBelow(ref.current, list, { mono, filter: filter ?? count > FILTER_FROM });
+      }}
     >
       <span id={`${id}-l`} className="visually-hidden">
         {label}

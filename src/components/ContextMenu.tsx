@@ -5,8 +5,14 @@
 // par elle ; → ouvre un sous-menu, ← ou Échap le referme ; Tab ferme le menu. Un élément grisé
 // reste atteignable aux flèches, sa raison lue avec lui (`aria-disabled`) ; un raccourci
 // éventuel est affiché à droite.
+//
+// Menu à filtre (`filter`, sélecteurs à longue liste : branches…) : un champ en tête prend le
+// focus, la frappe garde les éléments qui contiennent le texte (sans accents ni casse) ; ↓ passe
+// aux éléments, ↑ sur le premier revient au champ, Entrée choisit le premier ; une lettre tapée
+// sur un élément revient au champ.
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { create } from "zustand";
 import { useDismiss } from "../lib/useDismiss";
 import { Icon } from "./Icon";
@@ -58,13 +64,20 @@ export type MenuItem = MenuAction | MenuSub | MenuHeader | "sep";
 export const isSub = (item: MenuItem): item is MenuSub => item !== "sep" && "items" in item;
 export const isHeader = (item: MenuItem): item is MenuHeader => item !== "sep" && "header" in item;
 
+/** Options d'un menu : `filter` = champ de filtre en tête ; `mono` = libellés en chasse fixe
+ *  (noms de branches, identifiants Git). */
+export interface MenuOptions {
+  filter?: boolean;
+  mono?: boolean;
+}
+
 interface MenuState {
   /** `label` : nom du menu pour les lecteurs d'écran (celui du bouton qui l'ouvre). */
-  menu: { x: number; y: number; items: MenuItem[]; id: number; label?: string } | null;
+  menu: { x: number; y: number; items: MenuItem[]; id: number; label?: string; options?: MenuOptions } | null;
   /** Position du dernier menu ouvert, gardée après sa fermeture (fenêtre ouverte par un
    *  élément du menu, à sa place). */
   at: { x: number; y: number };
-  open(x: number, y: number, items: MenuItem[], label?: string): void;
+  open(x: number, y: number, items: MenuItem[], label?: string, options?: MenuOptions): void;
   close(): void;
 }
 
@@ -73,7 +86,7 @@ let seq = 0;
 export const useContextMenu = create<MenuState>((set) => ({
   menu: null,
   at: { x: 0, y: 0 },
-  open: (x, y, items, label) => set({ menu: { x, y, items, id: ++seq, label }, at: { x, y } }),
+  open: (x, y, items, label, options) => set({ menu: { x, y, items, id: ++seq, label, options }, at: { x, y } }),
   close: () => set({ menu: null }),
 }));
 
@@ -85,9 +98,21 @@ export function openContextMenu(e: React.MouseEvent, items: MenuItem[]) {
 }
 
 /** Ouvre le menu sous un bouton (menu déroulant), nommé comme lui. */
-export function openMenuBelow(el: HTMLElement, items: MenuItem[]) {
+export function openMenuBelow(el: HTMLElement, items: MenuItem[], options?: MenuOptions) {
   const r = el.getBoundingClientRect();
-  useContextMenu.getState().open(r.left, r.bottom + 4, items, el.getAttribute("aria-label") ?? undefined);
+  useContextMenu.getState().open(r.left, r.bottom + 4, items, el.getAttribute("aria-label") ?? undefined, options);
+}
+
+/** Au-delà, un sélecteur (`Picker`) a un champ de filtre. */
+export const FILTER_FROM = 10;
+
+/** Éléments qui contiennent `query` (sans accents ni casse) ; en-têtes et séparateurs retirés
+ *  pendant le filtrage. Garde l'indice d'origine de chaque élément (sous-menus). */
+export function filterMenu(items: MenuItem[], query: string): { item: MenuItem; index: number }[] {
+  const all = items.map((item, index) => ({ item, index }));
+  const q = fold(query.trim());
+  if (!q) return all;
+  return all.filter(({ item }) => item !== "sep" && !isHeader(item) && fold(item.label).includes(q));
 }
 
 const MARGIN = 6;
@@ -114,16 +139,21 @@ interface ListProps {
   focusFirst: boolean;
   /** Le pointeur entre dans ce sous-menu (annule sa fermeture différée). */
   onEnter?: () => void;
+  options?: MenuOptions;
 }
 
 /** Délai avant de fermer un sous-menu quand le pointeur passe sur un autre élément : le temps
  *  de le rejoindre en diagonale. */
 const SUB_CLOSE_MS = 250;
 
-function MenuList({ x, y, items, label, labelledBy, altX, onBack, focusFirst, onEnter }: ListProps) {
+function MenuList({ x, y, items, label, labelledBy, altX, onBack, focusFirst, onEnter, options }: ListProps) {
+  const { t } = useTranslation();
   const close = useContextMenu((s) => s.close);
   const uid = useId();
   const ref = useRef<HTMLDivElement>(null);
+  const filterRef = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState("");
+  const shown = options?.filter ? filterMenu(items, query) : items.map((item, index) => ({ item, index }));
   const [pos, setPos] = useState({ left: x, top: y });
   const [sub, setSub] = useState<{ index: number; x: number; y: number; altX: number; focus: boolean } | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -148,7 +178,7 @@ function MenuList({ x, y, items, label, labelledBy, altX, onBack, focusFirst, on
           ? Math.max(MARGIN, y - height)
           : y;
     setPos({ left, top });
-    if (focusFirst) (entries(el).find(enabled) ?? entries(el)[0])?.focus();
+    if (focusFirst) (filterRef.current ?? entries(el).find(enabled) ?? entries(el)[0])?.focus();
   }, [x, y, altX, focusFirst]);
 
   const openSub = (index: number, el: HTMLElement, focus: boolean) => {
@@ -161,10 +191,26 @@ function MenuList({ x, y, items, label, labelledBy, altX, onBack, focusFirst, on
     // Touche venue d'un sous-menu (imbriqué) : c'est à lui de la traiter.
     if ((e.target as HTMLElement).parentElement !== e.currentTarget) return;
     const buttons = entries(ref.current);
+    // Dans le champ de filtre : ↓ vers les éléments, Entrée choisit le premier, Tab ferme.
+    if (e.target === filterRef.current) {
+      if (e.key === "ArrowDown" || e.key === "Enter") {
+        e.preventDefault();
+        const first = buttons.find(enabled);
+        if (e.key === "Enter") first?.click();
+        else first?.focus();
+      } else if (e.key === "Tab") {
+        e.preventDefault();
+        close();
+      }
+      return;
+    }
     const current = document.activeElement as HTMLButtonElement;
     const i = buttons.indexOf(current);
     const go = (n: number) => buttons[(n + buttons.length) % buttons.length]?.focus();
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (e.key === "ArrowUp" && i === 0 && filterRef.current) {
+      e.preventDefault();
+      filterRef.current.focus();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       go(i + (e.key === "ArrowDown" ? 1 : -1));
     } else if (e.key === "Home" || e.key === "End") {
@@ -182,6 +228,15 @@ function MenuList({ x, y, items, label, labelledBy, altX, onBack, focusFirst, on
       // Tab quitte le menu : il se ferme et rend le focus (cf. Menu).
       e.preventDefault();
       close();
+    } else if (e.key.length === 1 && /\S/.test(e.key) && filterRef.current && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      // Menu à filtre : la lettre va au champ (Espace, elle, active le choix).
+      e.preventDefault();
+      setQuery((q) => q + e.key);
+      filterRef.current.focus();
+    } else if (e.key === "Backspace" && filterRef.current) {
+      e.preventDefault();
+      setQuery((q) => q.slice(0, -1));
+      filterRef.current.focus();
     } else if (e.key.length === 1 && /\S/.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey) {
       // Recherche à la frappe : l'élément suivant qui commence par cette lettre.
       const k = fold(e.key);
@@ -200,7 +255,7 @@ function MenuList({ x, y, items, label, labelledBy, altX, onBack, focusFirst, on
 
   return (
     <div
-      className={altX === undefined ? "context-menu" : "context-menu submenu"}
+      className={[altX === undefined ? "context-menu" : "context-menu submenu", options?.filter && "filtered"].filter(Boolean).join(" ")}
       role="menu"
       aria-label={labelledBy ? undefined : (label ?? items.find(isHeader)?.header)}
       aria-labelledby={labelledBy}
@@ -210,7 +265,25 @@ function MenuList({ x, y, items, label, labelledBy, altX, onBack, focusFirst, on
       onMouseEnter={onEnter}
       onContextMenu={(e) => e.preventDefault()}
     >
-      {items.map((item, i) => {
+      {options?.filter && (
+        <input
+          ref={filterRef}
+          className="menu-filter"
+          type="search"
+          value={query}
+          placeholder={t("menu.filter")}
+          aria-label={t("menu.filter")}
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      )}
+      {options?.filter && shown.length === 0 && (
+        <div className="menu-empty" role="none">
+          {t("menu.noMatch")}
+        </div>
+      )}
+      {shown.map(({ item, index: i }) => {
         if (item === "sep") return <div key={`sep${i}`} className="menu-sep" role="separator" />;
         if (isHeader(item))
           return (
@@ -253,7 +326,7 @@ function MenuList({ x, y, items, label, labelledBy, altX, onBack, focusFirst, on
             // La raison d'un élément grisé, lue avec lui (pas seulement en infobulle).
             aria-description={item.disabled ? item.title : undefined}
             aria-keyshortcuts={item.keys?.aria}
-            className={item.danger ? "menu-item danger" : "menu-item"}
+            className={[item.danger ? "menu-item danger" : "menu-item", options?.mono && "mono"].filter(Boolean).join(" ")}
             // Libellé complet en infobulle quand il est coupé (nom de branche long).
             title={item.title ?? item.label}
             onMouseEnter={(e) => {
@@ -309,7 +382,7 @@ function MenuList({ x, y, items, label, labelledBy, altX, onBack, focusFirst, on
   );
 }
 
-function Menu({ x, y, items, label }: { x: number; y: number; items: MenuItem[]; label?: string }) {
+function Menu({ x, y, items, label, options }: { x: number; y: number; items: MenuItem[]; label?: string; options?: MenuOptions }) {
   const close = useContextMenu((s) => s.close);
   const ref = useRef<HTMLDivElement>(null);
   const onClose = useCallback(() => close(), [close]);
@@ -328,12 +401,12 @@ function Menu({ x, y, items, label }: { x: number; y: number; items: MenuItem[];
   // `display: contents` : le conteneur ne compte pas dans la mise en page, il sert aux clics extérieurs.
   return (
     <div ref={ref} style={{ display: "contents" }}>
-      <MenuList x={x} y={y} items={items} label={label} focusFirst />
+      <MenuList x={x} y={y} items={items} label={label} options={options} focusFirst />
     </div>
   );
 }
 
 export function ContextMenuHost() {
   const menu = useContextMenu((s) => s.menu);
-  return menu ? <Menu key={menu.id} x={menu.x} y={menu.y} items={menu.items} label={menu.label} /> : null;
+  return menu ? <Menu key={menu.id} x={menu.x} y={menu.y} items={menu.items} label={menu.label} options={menu.options} /> : null;
 }
