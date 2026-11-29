@@ -14,6 +14,7 @@ import {
   mockBisectMark,
   mockRebasePlan,
   mockInteractiveRebase,
+  mockRebases,
   mockListWorktrees,
   mockSuggestWorktreeDir,
   mockAddWorktree,
@@ -845,7 +846,7 @@ const mockOptionsCache = new Map<string, PullOptions>();
 /** Lectures des personnes / étiquettes sur le « provider » simulé (lues par les tests e2e). */
 const mockOptionFetches = { count: 0, delay: 600 };
 if (!inTauri && typeof window !== "undefined") {
-  Object.assign(window, { __mockReleases: mockReleases, __mockPulls: mockPulls, __mockOptionFetches: mockOptionFetches, __mockPullActions: mockPullActions, __mockConflict: mockAddConflict });
+  Object.assign(window, { __mockRebases: mockRebases, __mockReleases: mockReleases, __mockPulls: mockPulls, __mockOptionFetches: mockOptionFetches, __mockPullActions: mockPullActions, __mockConflict: mockAddConflict });
 }
 
 /** Backend simulé : abonnés à l'avancement du clone, et annulation demandée. */
