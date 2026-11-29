@@ -47,13 +47,15 @@ export function ReleasesSection({ path, contexts, query, ui }: { path: string; c
   const lists = useReleases((s) => s.lists);
   const ensure = useReleases((s) => s.ensure);
   const withAccount = contexts.filter((c) => c.account);
-  const open = query !== "" || ui.collapsed.includes(OPEN_MARK);
+  const expanded = ui.collapsed.includes(OPEN_MARK);
+  // Un filtre montre ce qui a déjà été lu, sans rien lire de plus (dépliée seulement par l'utilisateur).
+  const open = query !== "" || expanded;
   const keys = withAccount.map(pullCtxKey).join("\n");
   const refs = useGraph((s) => s.graphs[path]?.refs);
   useEffect(() => {
-    if (open) for (const c of withAccount) void ensure(c);
+    if (expanded) for (const c of withAccount) void ensure(c);
     // `keys` résume les contextes ; relue avec les refs (un tag poussé, une release créée).
-  }, [keys, open, refs]);
+  }, [keys, expanded, refs]);
 
   if (!withAccount.length) return null;
   const q = query.toLowerCase();
@@ -68,7 +70,7 @@ export function ReleasesSection({ path, contexts, query, ui }: { path: string; c
   // Filtre : seulement si la section a déjà été lue et contient un résultat.
   if (q && total === 0) return null;
   const name = t("releases.section");
-  const toggleOpen = () => setUi(path, { ...ui, collapsed: open ? ui.collapsed.filter((k) => k !== OPEN_MARK) : [...ui.collapsed, OPEN_MARK] });
+  const toggleOpen = () => setUi(path, { ...ui, collapsed: expanded ? ui.collapsed.filter((k) => k !== OPEN_MARK) : [...ui.collapsed, OPEN_MARK] });
   const loaded = groups.every((g) => g.entry?.list);
   const loading = groups.some((g) => g.entry?.loading);
   const multi = withAccount.length > 1;

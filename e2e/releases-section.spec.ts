@@ -33,6 +33,10 @@ test("section Releases : repliée d'office, dépliée elle liste les releases et
   const sidebar = page.getByRole("navigation", { name: "Branches et tags" });
   const head = sidebar.getByRole("treeitem", { name: /^Releases/ });
   await expect(head).toHaveAttribute("aria-expanded", "false");
+  // Un filtre de la barre ne lit pas les releases d'une section jamais dépliée.
+  await sidebar.getByRole("textbox", { name: "Filtrer" }).fill("v0.8");
+  await expect(sidebar.getByRole("treeitem", { name: /^Releases/ })).toHaveCount(0);
+  await sidebar.getByRole("textbox", { name: "Filtrer" }).fill("");
   await head.click();
   await expect(head).toHaveAttribute("aria-expanded", "true");
   const items = sidebar.getByRole("group", { name: "Releases" }).getByRole("treeitem");
