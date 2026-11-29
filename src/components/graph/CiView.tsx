@@ -17,6 +17,7 @@ import { accountLogin, type PullContext, usePullContexts } from "../../store/pul
 import { useProfiles } from "../../store/profiles";
 import { onRadioGroupKeyDown, radioTabIndex } from "../../lib/radioKeys";
 import { useCiView } from "../../store/range";
+import { useCiDispatch } from "../../store/ciRuns";
 import { type MenuItem, openContextMenu, useContextMenu } from "../ContextMenu";
 import { Icon, type IconName } from "../Icon";
 import { Picker } from "../Picker";
@@ -68,6 +69,8 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
   const [runs, setRuns] = useState<{ key: string; list: CiRun[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  /** Change à chaque lancement à la main : la liste est relue. */
+  const launched = useCiDispatch((s) => s.stamp);
   const [loading, setLoading] = useState(false);
   const [row, setRow] = useState(0);
   const { when, full } = useCommitWhen();
@@ -92,7 +95,7 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
       live = false;
     };
     // `key` résume le contexte et la branche.
-  }, [key, reload, ctx?.account]);
+  }, [key, reload, ctx?.account, launched]);
 
   // Une exécution tourne : relue régulièrement.
   const active = runs?.list.some((r) => r.state === "running" || r.state === "pending");
@@ -236,6 +239,10 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
             </button>
           ))}
         </div>
+        <button className="btn sm ci-launch" disabled={!ctx?.account} title={t(gitlab ? "ci.dispatch.openPipelineHint" : "ci.dispatch.openHint")} onClick={() => ctx && useCiDispatch.getState().show(path, ctx.remote, branch)}>
+          <Icon name="ci" size={14} />
+          {t(gitlab ? "ci.dispatch.openPipeline" : "ci.dispatch.open")}
+        </button>
         <button className={loading ? "icon-btn running" : "icon-btn"} aria-label={t("ci.refresh")} title={t("ci.refresh")} onClick={() => setReload((n) => n + 1)}>
           <Icon name="fetch" size={14} />
         </button>

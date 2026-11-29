@@ -6,6 +6,8 @@ notes de la release GitHub (et celles que l'app affiche à la mise à jour).
 
 ## Non publié
 
+- CI : « Lancer… » (écran des exécutions, section « CI », palette) lance un workflow GitHub à la main (ceux qui ont le déclencheur `workflow_dispatch`, avec leurs paramètres) ou un pipeline GitLab (avec des variables), sur la branche choisie.
+
 - CI : les commits qui ont des exécutions récentes portent une pastille de leur état dans le graphe (réussie, en échec, en cours), et une section « CI » de la barre latérale liste les dernières exécutions : un clic ouvre ses jobs et son journal.
 
 - Bisect : pour chercher un changement qui n'est pas un bug (une correction, un comportement), clic droit sur un commit › « Bisect avec vos termes » : nommez l'avant et l'après (« ancien » / « nouveau » par défaut), ils remplacent « bon » et « mauvais » jusqu'à la fin, y compris pour le bisect automatique.

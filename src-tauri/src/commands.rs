@@ -1228,6 +1228,20 @@ pub async fn ci_cancel(kind: String, url: String, account: Option<String>, repo:
     blocking(move || crate::ci::cancel(k, &api, &token, &repo, id)).await
 }
 
+/// Workflows GitHub qui se lancent à la main, lus sur `branch` telle que sur `remote`.
+#[tauri::command]
+pub async fn ci_dispatch_workflows(path: String, remote: String, branch: String) -> Result<Vec<crate::ci::DispatchWorkflow>, String> {
+    blocking(move || Ok(crate::ci::dispatch_workflows(Path::new(&path), &remote, &branch))).await
+}
+
+/// Lance un workflow (GitHub) ou un pipeline (GitLab) sur une branche.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn ci_dispatch(kind: String, url: String, account: Option<String>, repo: String, workflow: String, git_ref: String, inputs: std::collections::BTreeMap<String, String>, store: StoreState<'_>) -> Result<(), String> {
+    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    blocking(move || crate::ci::dispatch(k, &api, &token, &repo, &workflow, &git_ref, &inputs)).await
+}
+
 /// Issues du dépôt, ouvertes ou fermées (`assignee` : seulement celles de ce login).
 #[tauri::command]
 pub async fn list_issues(

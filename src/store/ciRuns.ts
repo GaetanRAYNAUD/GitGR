@@ -45,6 +45,35 @@ export const useCiRuns = create<CiRunsState>((set, get) => ({
   },
 }));
 
+let dispatchSeq = 0;
+
+/** Fenêtre « Lancer un workflow / un pipeline » ; `stamp` change à chaque lancement (l'écran
+ *  des exécutions se relit). */
+interface CiDispatchState {
+  open: { id: number; path: string; remote: string | null; branch: string | null } | null;
+  stamp: number;
+  show(path: string, remote?: string | null, branch?: string | null): void;
+  close(): void;
+  /** Lancé : listes relues (tout de suite, puis quand la forge a créé l'exécution). */
+  launched(ctx: PullContext): void;
+}
+
+export const useCiDispatch = create<CiDispatchState>((set) => ({
+  open: null,
+  stamp: 0,
+  show: (path, remote = null, branch = null) => set({ open: { id: ++dispatchSeq, path, remote, branch } }),
+  close: () => set({ open: null }),
+  launched(ctx) {
+    const again = () => {
+      void useCiRuns.getState().ensure(ctx, true);
+      set((s) => ({ stamp: s.stamp + 1 }));
+    };
+    again();
+    // GitHub ne renvoie pas l'exécution créée : elle apparaît un peu après.
+    setTimeout(again, 3000);
+  },
+}));
+
 /** Du plus au moins important : l'état montré pour un commit qui a plusieurs exécutions. */
 const ORDER = ["failure", "running", "pending", "manual", "canceled", "success", "neutral", "skipped"];
 

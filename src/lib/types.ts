@@ -597,6 +597,24 @@ export interface BisectState {
   terms: BisectTerms | null;
 }
 
+/** Paramètre d'un workflow lancé à la main (src-tauri/src/ci.rs). */
+export interface DispatchInput {
+  name: string;
+  description: string;
+  kind: "string" | "choice" | "boolean" | "number" | "environment" | string;
+  required: boolean;
+  default: string | null;
+  options: string[];
+}
+
+/** Workflow GitHub qui se lance à la main (`workflow_dispatch`). */
+export interface DispatchWorkflow {
+  /** Nom du fichier, identifiant pour l'API. */
+  file: string;
+  name: string;
+  inputs: DispatchInput[];
+}
+
 export interface BisectTerms {
   old: string;
   new: string;
