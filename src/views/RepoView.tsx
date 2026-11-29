@@ -903,7 +903,7 @@ export function RepoView({ path }: { path: string }) {
           ) : openIssue ? (
             <IssueView key={`${openIssue.ctx.remote}#${openIssue.number}`} path={path} ctx={openIssue.ctx} number={openIssue.number} />
           ) : openCi ? (
-            <CiView key={`${openCi.branch}`} path={path} branch={openCi.branch} />
+            <CiView key={`${openCi.branch}|${openCi.remote}|${openCi.run}`} path={path} branch={openCi.branch} remote={openCi.remote} run={openCi.run} />
           ) : openRebase ? (
             <RebaseView key={`${openRebase.base}|${openRebase.onto}`} path={path} base={openRebase.base} label={openRebase.label} onto={openRebase.onto} />
           ) : openRange ? (

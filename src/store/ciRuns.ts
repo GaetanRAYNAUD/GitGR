@@ -1,0 +1,78 @@
+// Dernières exécutions de CI d'un remote (toutes branches, une page) : une seule requête par
+// dépôt, partagée par les marques du graphe et la section « CI » de la barre latérale. Relues au
+// plus toutes les minutes quand les refs changent ; toutes les 20 s tant qu'une exécution tourne
+// et que la fenêtre est visible.
+
+import { create } from "zustand";
+import { api, errorCode } from "../lib/api";
+import type { CiRun } from "../lib/types";
+import { pullCtxKey, type PullContext } from "./pullList";
+
+const STALE_MS = 60_000;
+export const CI_LIVE_MS = 20_000;
+
+interface Entry {
+  list: CiRun[] | null;
+  loading: boolean;
+  error: string | null;
+  at: number;
+}
+
+interface CiRunsState {
+  lists: Record<string, Entry | undefined>;
+  ensure(ctx: PullContext, force?: boolean): Promise<void>;
+}
+
+const inflight = new Set<string>();
+
+export const useCiRuns = create<CiRunsState>((set, get) => ({
+  lists: {},
+  async ensure(ctx, force = false) {
+    if (!ctx.account) return;
+    const key = pullCtxKey(ctx);
+    const cur = get().lists[key];
+    if (inflight.has(key) || (!force && cur && Date.now() - cur.at < STALE_MS)) return;
+    inflight.add(key);
+    set((s) => ({ lists: { ...s.lists, [key]: { list: cur?.list ?? null, loading: true, error: null, at: Date.now() } } }));
+    try {
+      const list = await api.ciRuns(ctx.kind, ctx.url, ctx.account, ctx.repo, null);
+      set((s) => ({ lists: { ...s.lists, [key]: { list, loading: false, error: null, at: Date.now() } } }));
+    } catch (e) {
+      set((s) => ({ lists: { ...s.lists, [key]: { list: cur?.list ?? null, loading: false, error: errorCode(e), at: Date.now() } } }));
+    } finally {
+      inflight.delete(key);
+    }
+  },
+}));
+
+/** Du plus au moins important : l'état montré pour un commit qui a plusieurs exécutions. */
+const ORDER = ["failure", "running", "pending", "manual", "canceled", "success", "neutral", "skipped"];
+
+export const isLive = (state: string) => state === "running" || state === "pending";
+
+/** État de CI de chaque commit qui a des exécutions dans la liste : le plus important, et les
+ *  exécutions (la plus récente d'abord). */
+export function ciByCommit(list: CiRun[]): Map<string, { state: string; runs: CiRun[] }> {
+  const out = new Map<string, { state: string; runs: CiRun[] }>();
+  for (const r of list) {
+    if (!r.sha) continue;
+    const cur = out.get(r.sha);
+    if (!cur) out.set(r.sha, { state: r.state, runs: [r] });
+    else {
+      cur.runs.push(r);
+      if (rank(r.state) < rank(cur.state)) cur.state = r.state;
+    }
+  }
+  return out;
+}
+
+function rank(state: string): number {
+  const i = ORDER.indexOf(state);
+  return i < 0 ? ORDER.length : i;
+}
+
+/** Remote dont le graphe montre la CI : `origin` s'il a un compte, sinon le premier qui en a un. */
+export function graphCiContext(contexts: PullContext[]): PullContext | null {
+  const withAccount = contexts.filter((c) => c.account);
+  return withAccount.find((c) => c.remote === "origin") ?? withAccount[0] ?? null;
+}
