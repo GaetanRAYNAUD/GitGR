@@ -89,7 +89,16 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
     const local = refs?.refs.find((r) => r.kind === "local" && r.short === branch && r.upstream === `${ctx.remote}/${branch}`);
     return local?.ahead ?? 0;
   }, [refs, ctx, branch]);
-  const pushing = useOps((s) => !!s.running[path]);
+  // Une opération tourne sur le dépôt : pas de push en plus ; `pushing` : celui lancé d'ici.
+  const repoBusy = useOps((s) => !!s.running[path]);
+  const [pushing, setPushing] = useState(false);
+  const pushFirst = async () => {
+    setPushing(true);
+    await useOps.getState().push(path);
+    setPushing(false);
+  };
+  // Cible de la branche sur le remote : les workflows sont relus quand elle bouge (après un push).
+  const remoteTarget = ctx && branch ? (refs?.refs.find((r) => r.kind === "remote" && r.short === `${ctx.remote}/${branch}`)?.target ?? null) : null;
 
   // Workflows (GitHub) de la branche choisie.
   const [workflows, setWorkflows] = useState<DispatchWorkflow[] | null>(null);
@@ -112,12 +121,17 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
     return () => {
       live = false;
     };
-  }, [path, ctxRemote, branch, gitlab]);
+  }, [path, ctxRemote, branch, gitlab, remoteTarget]);
   const workflow = workflows?.find((w) => w.file === file) ?? workflows?.[0] ?? null;
 
   const [values, setValues] = useState<Record<string, string>>(() => remembered.get(path)?.values ?? {});
   const fallbackOf = (i: DispatchInput) => i.default ?? (i.kind === "boolean" ? "false" : i.kind === "choice" ? (i.options[0] ?? null) : null);
-  const valueOf = (i: DispatchInput) => values[`${workflow?.file}|${i.name}`] ?? fallbackOf(i) ?? "";
+  const valueOf = (i: DispatchInput) => {
+    const v = values[`${workflow?.file}|${i.name}`];
+    // Un choix repris qui n'est plus parmi les options (workflow modifié) : la valeur par défaut.
+    const ok = v !== undefined && (i.kind !== "choice" || !i.options.length || i.options.includes(v));
+    return (ok ? v : fallbackOf(i)) ?? "";
+  };
   const setValue = (i: DispatchInput, v: string) => setValues((cur) => ({ ...cur, [`${workflow?.file}|${i.name}`]: v }));
   const [variables, setVariables] = useState(() => remembered.get(path)?.variables ?? "");
   const parsed = parseVariables(variables);
@@ -201,7 +215,7 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
       await api.ciDispatch(ctx.kind, ctx.url, ctx.account, ctx.repo, gitlab ? "" : workflow!.file, branch, inputs);
       remembered.set(path, { values, variables });
       close();
-      useCiDispatch.getState().launched(ctx);
+      useCiDispatch.getState().launched(path, ctx);
       const remoteName = ctx.remote;
       useApp.getState().notify(gitlab ? t("ci.dispatch.donePipeline", { branch }) : t("ci.dispatch.done", { name: workflow!.name, branch }), false, [
         { label: t("ci.dispatch.show"), onClick: () => useCiView.getState().show(path, branch, { remote: remoteName }) },
@@ -280,7 +294,7 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
         {branch && ctx && (
           <div className="input-field">
             <span>{t("ci.dispatch.branch")}</span>
-            <Picker label={t("ci.dispatch.branch")} disabled={busy} items={() => branches.map((b) => ({ label: b, checked: b === branch, onClick: () => setBranch(b) }))}>
+            <Picker label={t("ci.dispatch.branch")} disabled={busy} mono items={() => branches.map((b) => ({ label: b, checked: b === branch, onClick: () => setBranch(b) }))}>
               <Icon name="branch" size={14} />
               <span className="picker-text mono">{branch}</span>
             </Picker>
@@ -289,7 +303,7 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
                 <Icon name="push" size={13} />
                 <span>{t("ci.dispatch.unpushed", { count: unpushed, branch, remote: ctx.remote })}</span>
                 {branch === head && (
-                  <button type="button" className="link" disabled={busy || pushing} onClick={() => void useOps.getState().push(path)}>
+                  <button type="button" className="link" disabled={busy || repoBusy} onClick={() => void pushFirst()}>
                     {t(pushing ? "ci.dispatch.pushing" : "ci.dispatch.pushFirst")}
                   </button>
                 )}
