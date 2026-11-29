@@ -6,6 +6,7 @@
 
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PROVIDER_NAMES } from "../../lib/providers";
 import type { TFunction } from "i18next";
 import { api } from "../../lib/api";
 import { onRadioGroupKeyDown, radioTabIndex } from "../../lib/radioKeys";
@@ -32,7 +33,7 @@ export function issueMenu(t: TFunction, path: string, ctx: PullContext, issue: I
     { label: t("issues.view"), onClick: () => useIssues.getState().show(path, ctx, issue.number) },
     { label: t("issues.branch"), onClick: () => void createIssueBranch(path, issue.number, issue.title) },
     "sep",
-    { label: t("issues.openForge"), onClick: () => void api.openUrl(issue.url).catch(() => {}) },
+    { label: t("issues.openForge", { provider: PROVIDER_NAMES[ctx.kind] }), onClick: () => void api.openUrl(issue.url).catch(() => {}) },
     { label: t("pr.copy"), onClick: () => copyIssueLink(issue.url) },
   ];
 }
@@ -90,7 +91,7 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
         <div className="section-h pulls-head">{head(null)}</div>
         {open && (
           <p className="side-empty pulls-invite">
-            {t("issues.noAccount")}{" "}
+            {t("issues.noAccount", { provider: [...new Set(contexts.map((c) => PROVIDER_NAMES[c.kind]))].join(" / ") })}{" "}
             <button className="link" onClick={() => useProfiles.getState().openPage()}>
               {t("pr.manageAccounts")}
             </button>
@@ -254,8 +255,8 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
                   })}
                 </ul>
               )}
-              {/* Une seule page lue : la forge en a peut-être d'autres, plus anciennes. */}
-              {(entry?.list?.length ?? 0) >= LIST_LIMIT && <p className="side-empty">{t("issues.truncated", { count: LIST_LIMIT })}</p>}
+              {/* Une seule page lue : GitHub / GitLab en a peut-être d'autres, plus anciennes. */}
+              {(entry?.list?.length ?? 0) >= LIST_LIMIT && <p className="side-empty">{t("issues.truncated", { count: LIST_LIMIT, provider: PROVIDER_NAMES[ctx.kind] })}</p>}
             </div>
           ))}
         </ResizableBlock>

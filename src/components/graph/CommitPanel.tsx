@@ -8,7 +8,7 @@ import { fileMenu } from "./menus";
 import { CommitText, jumpBack, jumpTo, panelNav } from "./CommitText";
 import { api } from "../../lib/api";
 import { useLivePoll } from "../../lib/activity";
-import { ciSignature } from "../../store/ciRuns";
+import { ciSignature, runTitle } from "../../store/ciRuns";
 import { errorMessage } from "../../lib/errors";
 import { LAYOUT, useWidthStyle } from "../../lib/layout";
 import type { CiRun, CommitDetails, CommitSignature } from "../../lib/types";
@@ -151,7 +151,7 @@ function CiLine({ path, sha }: { path: string; sha: string }) {
     <div className="commit-ci-runs" role="group" aria-label={t("ci.commitLabel")}>
       <span className="meta-label">{t("ci.commitTitle")}</span>
       {list.map((r) => {
-        const name = r.name || t("ci.pipeline", { id: r.id });
+        const name = runTitle(t, r);
         return (
           <button
             key={r.id}
