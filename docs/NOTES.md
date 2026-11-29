@@ -17,7 +17,7 @@
 | Identité Git | Injectée **uniquement par l'app** (`-c user.name/-c user.email`). Bouton optionnel « Appliquer au repo » qui écrit dans `.git/config` |
 | Licence | **MIT** |
 | Git requis | Au démarrage, détection de `git`. Absent → proposer de l'installer **ou** utiliser un Git embarqué (Windows : MinGit portable téléchargé à la demande) |
-| Groupes / workspaces | Évolution future (pas dans le MVP) |
+| Groupes / workspaces | Faits (cf. FAIT.md) : un onglet par groupe et une **deuxième bande** sous les onglets pour ses dépôts (gardée le 29/11 plutôt que des sous-onglets dans l'onglet du groupe : la barre d'onglets resterait chargée) ; à l'accueil, les groupes restent **mêlés aux récents par date** |
 | Thème | Clair **et** sombre, option « suivre l'OS » ou forcer |
 | Langue | **i18n dès le départ** (FR + EN) |
 | macOS | Porte ouverte : paquet `.dmg` construit par la CI (`build.yml`), mais ni testé ni signé (pas de machine) |
@@ -191,7 +191,7 @@ Fonctionnalités :
 
 - **Onglets** de repos ouverts (comme un navigateur) + Ctrl+Tab / Ctrl+1..9.
 - **Sélecteur rapide** (fuzzy) de tous les repos connus.
-- Organisation en **groupes / workspaces** (ex. « Client X ») **[?]**.
+- Organisation en **groupes / workspaces** (ex. « Client X ») : fait.
 - Chaque onglet garde son état (sélection, scroll, filtres).
 - Fetch en arrière-plan des repos ouverts + badge « x commits à tirer / à pousser ».
 
