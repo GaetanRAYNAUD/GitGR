@@ -259,11 +259,19 @@ fn gh_person(v: &Value) -> Option<Person> {
     Some(Person { id: v["databaseId"].as_u64().unwrap_or(0), login, name: text(v, "name"), avatar: text(v, "avatarUrl") })
 }
 
-/// Relecteur demandé : une personne, ou une équipe (`@org/équipe`, comme dans les choix).
-fn gh_reviewer(v: &Value) -> Option<Person> {
-    match (text(v, "slug"), text(&v["organization"], "login")) {
-        (Some(slug), Some(org)) => Some(Person { id: v["databaseId"].as_u64().unwrap_or(0), login: format!("@{org}/{slug}"), name: text(v, "name"), avatar: None }),
-        _ => gh_person(v),
+/// Équipes demandées en relecture d'une PR GitHub (`@org/équipe`, comme dans les choix). Par
+/// l'API REST : en GraphQL, les champs d'une équipe exigent le droit `read:org`, et leur refus
+/// ferait échouer toute la requête. Vide si la lecture échoue.
+fn github_requested_teams(api: &str, token: &str, repo: &str, number: u64) -> Vec<Person> {
+    let owner = repo.split('/').next().unwrap_or("");
+    match request(Kind::GitHub, api, &format!("{}/pulls/{number}/requested_reviewers", project(Kind::GitHub, repo)), token, Method::Get) {
+        Ok(r) if (200..300).contains(&r.status) => r.json["teams"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|t| Some(Person { id: t["id"].as_u64().unwrap_or(0), login: format!("@{owner}/{}", text(t, "slug")?), name: text(t, "name"), avatar: None }))
+            .collect(),
+        _ => Vec::new(),
     }
 }
 
@@ -305,7 +313,7 @@ fragment P on PullRequest {
   headRefName headRefOid baseRefName
   author { ...A }
   reviewDecision
-  reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { ...A } ... on Bot { ...A } ... on Team { slug name databaseId organization { login } } } } }
+  reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { ...A } ... on Bot { ...A } } } }
   assignees(first: 10) { nodes { ...A } }
   labels(first: 20) { nodes { name color description } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
@@ -325,7 +333,7 @@ fn gh_summary(v: &Value) -> Option<PullSummary> {
         _ => None,
     });
     let rollup = v["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"].as_str().unwrap_or("");
-    let reviewers = v["reviewRequests"]["nodes"].as_array().map(|n| n.iter().filter_map(|r| gh_reviewer(&r["requestedReviewer"])).collect()).unwrap_or_default();
+    let reviewers = v["reviewRequests"]["nodes"].as_array().map(|n| n.iter().filter_map(|r| gh_person(&r["requestedReviewer"])).collect()).unwrap_or_default();
     let labels = v["labels"]["nodes"].as_array().map(|n| n.iter().filter_map(parse_label).collect()).unwrap_or_default();
     Some(PullSummary {
         number: v["number"].as_u64()?,
@@ -386,7 +394,8 @@ fn github_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
     if v.is_null() {
         return Err("pull_not_found".into());
     }
-    let pull = gh_summary(v).ok_or("provider_unexpected")?;
+    let mut pull = gh_summary(v).ok_or("provider_unexpected")?;
+    pull.reviewers.extend(github_requested_teams(api, token, repo, number));
 
     // Relectures : la dernière qui compte par personne (un simple commentaire ne remplace pas
     // une approbation ou une demande de changements), puis celles encore attendues.
@@ -1229,11 +1238,15 @@ mod tests {
             )
             .into_boxed_str(),
         );
-        let (url, _r) = serve(vec![(200, body)]);
+        let (url, requests) = serve(vec![(200, body), (200, r#"{"users":[],"teams":[{"id":3,"slug":"devs","name":"Développeurs"}]}"#)]);
         let d = detail(Kind::GitHub, &url, "ghp_x", "o/r", 12).unwrap();
         assert_eq!(d.body, "Corps");
-        // max : la demande de changements reste (un commentaire ne la remplace pas) ; zoe : approuvé.
-        assert_eq!(d.reviews.iter().map(|r| (r.author.login.as_str(), r.state.as_str())).collect::<Vec<_>>(), [("max", "changes"), ("zoe", "approved")]);
+        // Équipes demandées : lues par l'API REST (pas en GraphQL, qui exigerait `read:org`).
+        requests.recv().unwrap();
+        assert!(requests.recv().unwrap().starts_with("GET /repos/o/r/pulls/12/requested_reviewers "));
+        assert_eq!(d.pull.reviewers.iter().map(|x| x.login.as_str()).collect::<Vec<_>>(), ["@o/devs"]);
+        // max : la demande de changements reste (un commentaire ne la remplace pas) ; zoe : approuvé ; l'équipe attendue.
+        assert_eq!(d.reviews.iter().map(|r| (r.author.login.as_str(), r.state.as_str())).collect::<Vec<_>>(), [("max", "changes"), ("zoe", "approved"), ("@o/devs", "pending")]);
         // Fils triés par date : commentaire, fil sur le code, corps de la relecture.
         assert_eq!(d.threads.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["C1", "T1", "R1"]);
         assert_eq!((d.threads[1].path.as_deref(), d.threads[1].line, d.threads[1].resolvable), (Some("src/a.rs"), Some(4), true));
@@ -1364,14 +1377,7 @@ mod tests {
     }
 
     #[test]
-    fn github_team_reviewers_are_read_and_edited() {
-        let v = json!({ "number": 1, "state": "OPEN", "reviewRequests": { "nodes": [
-            { "requestedReviewer": { "login": "max", "databaseId": 7 } },
-            { "requestedReviewer": { "slug": "devs", "name": "Développeurs", "databaseId": 3, "organization": { "login": "org" } } }
-        ] } });
-        let p = gh_summary(&v).unwrap();
-        assert_eq!(p.reviewers.iter().map(|x| x.login.as_str()).collect::<Vec<_>>(), ["max", "@org/devs"]);
-
+    fn github_team_reviewers_are_edited() {
         let current = r#"{"requested_reviewers":[{"login":"max"}],"requested_teams":[{"slug":"devs"}]}"#;
         let (url, requests) = serve(vec![(200, "{}"), (200, "{}"), (200, current), (201, "{}"), (200, "{}")]);
         let person = |login: &str| Person { id: 0, login: login.into(), name: None, avatar: None };
