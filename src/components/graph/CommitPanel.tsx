@@ -7,6 +7,8 @@ import { AuthorBadge, useAuthorContext } from "./CommitGraph";
 import { fileMenu } from "./menus";
 import { CommitText, jumpBack, jumpTo, panelNav } from "./CommitText";
 import { api } from "../../lib/api";
+import { useLivePoll } from "../../lib/activity";
+import { ciSignature } from "../../store/ciRuns";
 import { errorMessage } from "../../lib/errors";
 import { LAYOUT, useWidthStyle } from "../../lib/layout";
 import type { CiRun, CommitDetails, CommitSignature } from "../../lib/types";
@@ -140,13 +142,10 @@ function CiLine({ path, sha }: { path: string; sha: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, tick]);
   const list = runs?.key === key ? runs.list : [];
-  // Exécution en cours : relue toutes les 30 s tant que la ligne est affichée.
+  // Exécution en cours : relue toutes les 30 s tant que la ligne est affichée, de moins en moins
+  // souvent si rien ne bouge, jamais fenêtre cachée ou inactive.
   const active = list.some(isActive);
-  useEffect(() => {
-    if (!active) return;
-    const id = setInterval(() => setTick((n) => n + 1), CI_REFRESH);
-    return () => clearInterval(id);
-  }, [active]);
+  useLivePoll(active, CI_REFRESH, `${key}|${ciSignature(list)}`, () => setTick((n) => n + 1));
   if (!list.length) return null;
   return (
     <div className="commit-ci-runs" role="group" aria-label={t("ci.commitLabel")}>

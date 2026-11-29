@@ -1,7 +1,8 @@
 // Dernières exécutions de CI d'un remote (toutes branches, une page) : une seule requête par
 // dépôt, partagée par les marques du graphe et la section « CI » de la barre latérale. Relues au
-// plus toutes les minutes quand les refs changent ; toutes les 20 s tant qu'une exécution tourne
-// et que la fenêtre est visible.
+// plus toutes les minutes quand les refs changent ; tant qu'une exécution tourne, toutes les 20 s,
+// de moins en moins souvent si rien ne bouge, et jamais fenêtre cachée ou inactive
+// (lib/activity.ts).
 
 import { create } from "zustand";
 import { api, errorCode } from "../lib/api";
@@ -78,6 +79,10 @@ export const useCiDispatch = create<CiDispatchState>((set) => ({
 const ORDER = ["failure", "running", "pending", "manual", "canceled", "success", "neutral", "skipped"];
 
 export const isLive = (state: string) => state === "running" || state === "pending";
+
+/** Résumé d'une liste d'exécutions (identifiants, états, mises à jour) : les relectures en
+ *  direct s'espacent tant qu'il ne change pas. */
+export const ciSignature = (list: { id: number; state: string; updated?: number }[]) => list.map((r) => `${r.id}:${r.state}:${r.updated ?? 0}`).join(",");
 
 /** État de CI de chaque commit qui a des exécutions dans la liste : le plus important, et les
  *  exécutions (la plus récente d'abord). */
