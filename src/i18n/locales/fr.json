@@ -1813,6 +1813,8 @@
     "deleted": "Branche {{branch}} supprimée."
   },
   "menu": {
+    "filter": "Filtrer",
+    "noMatch": "Aucun résultat",
     "openInEditorLine": "Ouvrir dans l’éditeur à la ligne {{line}}",
     "openInEditor": "Ouvrir dans l’éditeur",
     "checkout": "Checkout",
