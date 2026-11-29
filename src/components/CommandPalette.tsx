@@ -28,6 +28,7 @@ import { closeCenterViews, useBlameView, useCiView, useConflictView, useFileHist
 import { usePullList } from "../store/pullList";
 import { api } from "../lib/api";
 import { useWork } from "../store/worktree";
+import { useWorktrees } from "../store/worktrees";
 import { commitMenu, fileMenu } from "./graph/menus";
 import { stashMenu } from "./graph/StashesSection";
 import { useStashes } from "../store/stashes";
@@ -207,7 +208,25 @@ export function buildCommands(t: TFunction): Command[] {
     const current = profiles.repoProfiles[path]?.active ?? null;
     for (const p of profiles.profiles)
       if (p.id !== current) list.push(cmd(`profile:${p.id}`, t("palette.useProfile", { name: p.name }), r, () => void profiles.setActive(path, p.id), blocked));
-    if (useBisect.getState().states[path]) list.push(cmd("bisectStop", t("palette.bisectStop"), r, () => void ops.bisectReset(path), busy));
+    // Bisect en cours : les verdicts sur le commit à tester, l'automatique, l'interruption.
+    const bisect = useBisect.getState();
+    const bs = bisect.states[path];
+    if (bisect.runs[path]) list.push(cmd("bisectInterrupt", t("palette.bisectInterrupt"), r, () => void bisect.stopRun(path)));
+    else if (bs && !bs.firstBad && !bs.possible.length && bs.remaining !== null && bs.current) {
+      const sha = bs.current.slice(0, 7);
+      list.push(
+        cmd("bisectGood", t("palette.bisectGood", { sha }), r, () => void ops.bisect(path, "good", null), busy),
+        cmd("bisectBad", t("palette.bisectBad", { sha }), r, () => void ops.bisect(path, "bad", null), busy),
+        cmd("bisectSkip", t("palette.bisectSkip", { sha }), r, () => void ops.bisect(path, "skip", null), busy),
+        cmd("bisectRun", t("palette.bisectRun"), r, () => void ops.bisectRun(path), busy),
+      );
+    }
+    if (bs && !bisect.runs[path]) list.push(cmd("bisectStop", t("palette.bisectStop"), r, () => void ops.bisectReset(path), busy));
+    // Nouveau worktree sur une nouvelle branche partant du commit courant.
+    if (refs?.head) {
+      const from = refs.headBranch ?? refs.head.slice(0, 7);
+      list.push(cmd("newWorktree", t("palette.newWorktree", { from }), r, () => void useWorktrees.getState().create(path, { start: refs.headBranch ?? refs.head!, startLabel: from })));
+    }
     if (running && isNetworkOp(running)) list.push(cmd("cancelNetwork", t("repo.netCancelOp", { op: t(`repo.${running}`) }), r, () => void api.cancelNetwork(path)));
     // Fichier ouvert au milieu : les actions de son clic droit, comme sur son titre.
     const open = openFileMenu(t, path);

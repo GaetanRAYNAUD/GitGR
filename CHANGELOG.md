@@ -6,6 +6,8 @@ notes de la release GitHub (et celles que l'app affiche à la mise à jour).
 
 ## Non publié
 
+- Palette de commandes : marquer le commit à tester bon, mauvais ou à passer, lancer ou interrompre le bisect automatique, créer un worktree.
+
 - Palette de commandes : revenir au graphe, branches récentes, fermer l'onglet, commiter, changer de thème ou de profil du dépôt. La recherche ignore les accents et accepte l'apostrophe droite (« fermer l'onglet »), aussi dans le sélecteur rapide.
 
 - Modifications en cours : un très gros diff propose aussi « Ouvrir dans l'éditeur ».
