@@ -49,6 +49,8 @@ export interface MenuSub {
  *  pour les lecteurs d'écran. */
 export interface MenuHeader {
   header: string;
+  /** Un nom choisi par l'utilisateur (groupe…), pas un identifiant Git : police d'interface. */
+  plain?: boolean;
 }
 
 export type MenuItem = MenuAction | MenuSub | MenuHeader | "sep";
@@ -212,7 +214,7 @@ function MenuList({ x, y, items, label, labelledBy, altX, onBack, focusFirst, on
         if (item === "sep") return <div key={`sep${i}`} className="menu-sep" role="separator" />;
         if (isHeader(item))
           return (
-            <div key={`head${i}`} className="menu-head mono" role="none" title={item.header}>
+            <div key={`head${i}`} className={item.plain ? "menu-head" : "menu-head mono"} role="none" title={item.header}>
               {item.header}
             </div>
           );

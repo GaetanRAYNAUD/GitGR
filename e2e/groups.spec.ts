@@ -118,3 +118,88 @@ test("groupes : un dernier dépôt introuvable cède la place aux autres du grou
   await expect(bar.getByRole("tab", { selected: true })).toHaveText(/GitGR/);
   await expect(bar.getByRole("tab", { name: /disparu/ })).toHaveClass(/missing/);
 });
+
+test("groupes : réordonner les dépôts de la deuxième barre (clavier, menu, glisser)", async ({ page }) => {
+  await page.goto("/");
+  await groupFirstTwo(page);
+  await tabs(page).getByRole("tab", { name: /^Groupe, groupe/ }).click();
+  const bar = groupBar(page, "Groupe");
+  const names = () => bar.getByRole("tab");
+  await expect(names()).toHaveText([/GitGR/, /api-backend/]);
+  // Ctrl+Maj+Pg↓ dans la barre : le dépôt qui a le focus avance (pas le groupe dans la barre principale).
+  await bar.getByRole("tab", { name: /GitGR/ }).focus();
+  await page.keyboard.press("Control+Shift+PageDown");
+  await expect(names()).toHaveText([/api-backend/, /GitGR/]);
+  await expect(bar.getByRole("tab", { name: /GitGR/ })).toBeFocused();
+  await expect(tabs(page).getByRole("tab").first()).toHaveAccessibleName(/^Groupe, groupe/);
+  // Menu : « Déplacer à gauche ».
+  await bar.getByRole("tab", { name: /GitGR/ }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Déplacer à gauche" }).click();
+  await expect(names()).toHaveText([/GitGR/, /api-backend/]);
+  // Glisser GitGR après api-backend ; l'ordre est gardé au rechargement.
+  const from = await bar.getByRole("tab", { name: /GitGR/ }).boundingBox();
+  const to = await bar.getByRole("tab", { name: /api-backend/ }).boundingBox();
+  await page.mouse.move(from!.x + from!.width / 2, from!.y + from!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to!.x + to!.width - 4, to!.y + to!.height / 2, { steps: 10 });
+  await page.mouse.up();
+  await expect(names()).toHaveText([/api-backend/, /GitGR/]);
+  await page.reload();
+  await tabs(page).getByRole("tab", { name: /^Groupe, groupe/ }).click();
+  await expect(names()).toHaveText([/api-backend/, /GitGR/]);
+});
+
+test("groupes : ↓ / ↑ entre l'onglet du groupe et ses dépôts, « Défaire » s'annule", async ({ page }) => {
+  await page.goto("/");
+  await groupFirstTwo(page);
+  const group = tabs(page).getByRole("tab", { name: /^Groupe, groupe/ });
+  await group.click();
+  await group.focus();
+  await page.keyboard.press("ArrowDown");
+  const bar = groupBar(page, "Groupe");
+  await expect(bar.getByRole("tab", { selected: true })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(group).toBeFocused();
+  // Alt+2 depuis la barre : le focus suit le dépôt affiché.
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Alt+2");
+  await expect(bar.getByRole("tab", { name: /api-backend/ })).toBeFocused();
+
+  await group.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Défaire le groupe" }).click();
+  await expect(tabs(page).getByRole("tab")).toHaveCount(3);
+  await page.locator(".toast").getByRole("button", { name: "Annuler" }).click();
+  await expect(tabs(page).getByRole("tab", { name: /^Groupe, groupe de 2 dépôts/ })).toBeVisible();
+});
+
+test("groupes à l'accueil : menu du groupe, dépôt introuvable à retirer", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    const gitgr = "C:/Users/demo/Projects/GitGR";
+    localStorage.setItem(
+      "gitgr.mock-state",
+      JSON.stringify({
+        repos: [{ path: gitgr, name: "GitGR", lastOpened: 1 }],
+        session: { openTabs: [], active: null },
+        settings: { theme: "system", language: "system" },
+        groups: [{ id: "g1", name: "Client X", repos: [gitgr, "C:/Users/demo/disparu"] }],
+      }),
+    );
+  });
+  await page.reload();
+  const row = page.getByRole("button", { name: /^Client X 2 dépôts/ });
+  await row.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("button", { name: "Replier Client X" })).toHaveAttribute("aria-expanded", "true");
+  const lost = page.locator(".repo-row.missing");
+  await expect(lost).toContainText("Dossier introuvable");
+  await lost.getByRole("button", { name: "Retirer" }).click();
+  await expect(page.getByRole("button", { name: /^Client X 1 dépôt/ })).toBeVisible();
+  // Maj+F10 sur la ligne : le menu du groupe (renommer par une fenêtre).
+  await page.getByRole("button", { name: /^Client X 1 dépôt/ }).focus();
+  await page.keyboard.press("Shift+F10");
+  await page.getByRole("menuitem", { name: "Renommer le groupe" }).click();
+  await page.getByRole("dialog").getByLabel("Nom").fill("Client Y");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: /^Client Y 1 dépôt/ })).toBeVisible();
+});

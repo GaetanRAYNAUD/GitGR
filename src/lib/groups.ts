@@ -87,6 +87,19 @@ export function removeFromGroup(groups: RepoGroup[], path: string, keep?: string
     .filter((g) => g.repos.length > 0 || g.id === keep);
 }
 
+/** Groupes après le déplacement de `path` à la position `index` (bornée) de son groupe. */
+export function moveInGroup(groups: RepoGroup[], path: string, index: number): RepoGroup[] {
+  return groups.map((g) => {
+    const from = g.repos.indexOf(path);
+    const to = Math.max(0, Math.min(index, g.repos.length - 1));
+    if (from < 0 || from === to) return g;
+    const repos = [...g.repos];
+    repos.splice(from, 1);
+    repos.splice(to, 0, path);
+    return { ...g, repos };
+  });
+}
+
 /** Identifiant d'un nouveau groupe. */
 export function newGroupId(): string {
   return `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;

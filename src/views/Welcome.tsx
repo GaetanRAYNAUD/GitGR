@@ -4,8 +4,9 @@ import { CloneDialog } from "../components/CloneDialog";
 import { Icon, type IconName } from "../components/Icon";
 import { api } from "../lib/api";
 import { dueRecent } from "../lib/autoFetch";
-import { groupKey, groupOf, nextGroupName } from "../lib/groups";
-import { openContextMenu, type MenuItem } from "../components/ContextMenu";
+import { groupKey, groupOf } from "../lib/groups";
+import { openContextMenu, useContextMenu, type MenuItem } from "../components/ContextMenu";
+import { addToGroupSub, groupActions, groupColor, locateRepo, removeFromGroupUndoable, renameGroupDialog } from "../components/groupMenus";
 import { relativeTime } from "../lib/format";
 import type { RepoEntry, RepoGroup, RepoSummary } from "../lib/types";
 import { repoColor, repoName, useApp } from "../store/app";
@@ -143,6 +144,9 @@ function RepoState({ state }: { state: RepoSummary | "error" | undefined }) {
   );
 }
 
+/** Groupes dépliés à l'accueil, gardés le temps de la session (retour à l'accueil). */
+const unfoldedGroups = new Set<string>();
+
 /** Écran d'accueil : actions d'ouverture et dépôts récents. */
 export function Welcome() {
   const { t } = useTranslation();
@@ -154,7 +158,14 @@ export function Welcome() {
   const groups = useApp((s) => s.groups);
   const [q, setQ] = useState("");
   /** Groupes dépliés (leurs dépôts listés dessous). */
-  const [unfolded, setUnfolded] = useState<Set<string>>(() => new Set());
+  const [unfolded, setUnfoldedState] = useState<Set<string>>(() => new Set(unfoldedGroups));
+  const setUnfolded = (next: (u: Set<string>) => Set<string>) =>
+    setUnfoldedState((u) => {
+      const n = next(u);
+      unfoldedGroups.clear();
+      for (const id of n) unfoldedGroups.add(id);
+      return n;
+    });
   const [cloning, setCloning] = useState(false);
   const ago = useRelativeTime();
   const states = useRepoStates(repos);
@@ -185,16 +196,9 @@ export function Welcome() {
     const app = useApp.getState();
     const own = groupOf(app.groups, r.path);
     return [
-      { header: repoName(r) },
-      {
-        label: t("groups.addTo"),
-        items: [
-          { label: t("groups.new"), onClick: () => app.createGroup(nextGroupName(app.groups, t("groups.defaultName")), [r.path]) },
-          ...(app.groups.length ? (["sep"] as MenuItem[]) : []),
-          ...app.groups.map((g): MenuItem => ({ label: g.name, checked: g.id === own?.id, swatch: repoColor(groupKey(g.id), g.color), onClick: () => app.addToGroup(g.id, r.path) })),
-        ],
-      },
-      ...(own ? [{ label: t("groups.removeRepo", { group: own.name }), onClick: () => app.removeFromGroup(r.path) }] : []),
+      { header: repoName(r), plain: true },
+      addToGroupSub(t, r.path),
+      ...(own ? [{ label: t("groups.removeRepo", { group: own.name }), onClick: () => removeFromGroupUndoable(t, r.path) }] : []),
     ];
   };
 
@@ -218,18 +222,30 @@ export function Welcome() {
   /** Ligne d'un groupe : son nom, un résumé de l'état de ses dépôts ; dépliée, ses dépôts dessous. */
   const groupRow = (g: RepoGroup, members: RepoEntry[]) => {
     const open = !!needle || unfolded.has(g.id);
-    const all = g.repos.map((p) => states[p]);
-    const behind = all.filter((st) => st && st !== "error" && st.behind > 0).length;
-    const pending = all.filter((st) => st && st !== "error" && st.changes > 0).length;
-    const missing = g.repos.filter((p) => !repos.some((r) => r.path === p) || states[p] === "error").length;
+    const st = (p: string) => states[p];
+    const nameOf = (p: string) => {
+      const r = repos.find((x) => x.path === p);
+      return r ? repoName(r) : (p.split(/[\\/]/).pop() ?? p);
+    };
+    const behind = g.repos.filter((p) => { const x = st(p); return x && x !== "error" && x.behind > 0; });
+    const pending = g.repos.filter((p) => { const x = st(p); return x && x !== "error" && x.changes > 0; });
+    const lost = g.repos.filter((p) => !repos.some((r) => r.path === p) || st(p) === "error");
     const summary = [
       t("groups.count", { count: g.repos.length }),
-      behind ? t("groups.behind", { count: behind }) : null,
-      pending ? t("groups.pending", { count: pending }) : null,
-      missing ? t("groups.missingCount", { count: missing }) : null,
+      behind.length ? t("groups.behind", { count: behind.length }) : null,
+      pending.length ? t("groups.pending", { count: pending.length }) : null,
+      lost.length ? t("groups.missingCount", { count: lost.length }) : null,
     ]
       .filter(Boolean)
       .join(" · ");
+    // Le résumé compte ; son infobulle nomme les dépôts.
+    const detail = [
+      behind.length ? t("groups.behindIn", { list: behind.map(nameOf).join(", ") }) : null,
+      pending.length ? t("groups.pendingIn", { list: pending.map(nameOf).join(", ") }) : null,
+      lost.length ? t("groups.missingIn", { list: lost.map(nameOf).join(", ") }) : null,
+    ]
+      .filter(Boolean)
+      .join("\n");
     const last = Math.max(0, ...g.repos.map((p) => repos.find((r) => r.path === p)?.lastOpened ?? 0));
     const toggle = () =>
       setUnfolded((u) => {
@@ -238,26 +254,70 @@ export function Welcome() {
         else n.add(g.id);
         return n;
       });
+    const menu = () => groupActions(t, g, { rename: () => void renameGroupDialog(t, g) });
     return (
       <div key={groupKey(g.id)} className="repo-group">
-        <div className="repo-row group-row">
-          <button className="repo-open" onClick={() => useApp.getState().activateGroup(g.id)} title={t("groups.openGroup", { name: g.name })}>
-            <span className="dot lg" style={{ background: repoColor(groupKey(g.id), g.color) }} />
+        <div className="repo-row group-row" onContextMenu={(e) => openContextMenu(e, menu())}>
+          {/* Chevron à gauche, comme les arbres de la barre latérale (la colonne de droite est
+              celle du « Retirer de la liste » des dépôts). */}
+          <button className="icon-btn group-fold" aria-expanded={open} aria-label={t(open ? "groups.fold" : "groups.unfold", { name: g.name })} title={needle ? t("groups.foldSearch") : t(open ? "groups.fold" : "groups.unfold", { name: g.name })} onClick={toggle} disabled={!!needle}>
+            <Icon name="chevron" size={14} className={open ? "chev" : "chev closed"} />
+          </button>
+          <button
+            className="repo-open"
+            onClick={() => useApp.getState().activateGroup(g.id)}
+            title={t("groups.openGroup", { name: g.name })}
+            onKeyDown={(e) => {
+              // → / ← : déplier / replier ; Maj+F10 : le menu du groupe.
+              if (e.key === "ArrowRight" && !open) {
+                e.preventDefault();
+                toggle();
+              } else if (e.key === "ArrowLeft" && open && !needle) {
+                e.preventDefault();
+                toggle();
+              } else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+                e.preventDefault();
+                const box = e.currentTarget.getBoundingClientRect();
+                useContextMenu.getState().open(box.left, box.bottom, menu());
+              }
+            }}
+          >
+            <span className="dot lg" style={{ background: groupColor(g) }} />
             <span className="repo-text">
               <span className="repo-name">
                 <Icon name="folder" size={14} className="group-icon" />
                 {g.name}
               </span>
-              <span className="repo-state">{summary}</span>
+              <span className="repo-state" title={detail || undefined}>
+                {summary}
+              </span>
             </span>
             {last > 0 && <span className="repo-when">{t("welcome.openedAt", { when: ago(last) })}</span>}
           </button>
-          {/* À la place du « Retirer de la liste » des dépôts : déplier / replier le groupe. */}
-          <button className="icon-btn group-fold" aria-expanded={open} aria-label={t(open ? "groups.fold" : "groups.unfold", { name: g.name })} title={t(open ? "groups.fold" : "groups.unfold", { name: g.name })} onClick={toggle} disabled={!!needle}>
-            <Icon name="chevron" size={14} className={open ? "chev" : "chev closed"} />
-          </button>
         </div>
         {open && members.map((r) => repoRow(r, true))}
+        {/* Dépôts introuvables du groupe : signalés, à retirer ou localiser. */}
+        {open &&
+          lost
+            .filter((p) => !repos.some((r) => r.path === p))
+            .map((p) => (
+              <div key={p} className="repo-row in-group missing">
+                <span className="repo-open repo-missing">
+                  <Icon name="alert" size={14} />
+                  <span className="repo-text">
+                    <span className="repo-name">{nameOf(p)}</span>
+                    <span className="repo-path mono">{p}</span>
+                    <span className="repo-state">{t("groups.missing")}</span>
+                  </span>
+                </span>
+                <button className="btn sm" onClick={() => void locateRepo(t, p)}>
+                  {t("groups.locate")}
+                </button>
+                <button className="btn sm" onClick={() => removeFromGroupUndoable(t, p)}>
+                  {t("groups.removeShort")}
+                </button>
+              </div>
+            ))}
       </div>
     );
   };

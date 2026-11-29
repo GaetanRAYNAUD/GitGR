@@ -6,6 +6,8 @@ notes de la release GitHub (et celles que l'app affiche à la mise à jour).
 
 ## Non publié
 
+- Groupes de dépôts : les dépôts d'un groupe se réordonnent (glisser, ou Ctrl+Maj+Pg↑ / Pg↓), gardent toutes leurs actions au clic droit, et un dépôt introuvable se localise ou se retire. « Défaire le groupe » et « Retirer du groupe » s'annulent. Au clavier, ↓ depuis l'onglet du groupe mène à ses dépôts.
+
 - Groupes de dépôts : rassemblez les dépôts d'un même projet (clic droit sur un onglet › « Ajouter au groupe », ou glissez un onglet sur un autre et attendez un instant). Le groupe n'occupe qu'un onglet ; ses dépôts sont dans une deuxième barre (Alt+1…9 pour y aller), et l'accueil les range ensemble. Fetch et Pull du groupe d'un clic.
 
 - Raccourcis clavier : ceux de la barre d'outils et ceux qui marchent partout (palette, accueil, fermer l'onglet…) se changent dans Réglages › Raccourcis clavier (F1). Une combinaison déjà prise est refusée, et « Rétablir » remet celle d'origine.

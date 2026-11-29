@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addToGroup, groupState, groupTarget, insertTab, moveUnit, nextGroupName, normalizeTabs, removeFromGroup, tabUnits, unitKeyOf } from "./groups";
+import { addToGroup, groupState, moveInGroup, groupTarget, insertTab, moveUnit, nextGroupName, normalizeTabs, removeFromGroup, tabUnits, unitKeyOf } from "./groups";
 import type { RepoGroup } from "./types";
 
 const g = (id: string, repos: string[], last?: string): RepoGroup => ({ id, name: id, repos, last });
@@ -34,6 +34,14 @@ describe("groupes de dépôts", () => {
     expect(removeFromGroup([g("x", ["front", "back"], "back")], "back")).toEqual([{ id: "x", name: "x", repos: ["front"], last: null }]);
     // Le groupe visé n'est pas supprimé quand il se vide en chemin.
     expect(addToGroup([g("n", [])], "n", "a")).toEqual([{ id: "n", name: "n", repos: ["a"] }]);
+  });
+
+  it("réordonner les dépôts d'un groupe", () => {
+    const moved = moveInGroup(groups, "infra", 0);
+    expect(moved[0].repos).toEqual(["infra", "front", "back"]);
+    expect(moveInGroup(groups, "front", 99)[0].repos).toEqual(["back", "infra", "front"]);
+    // Pas de changement : le même tableau de groupes (rien à enregistrer).
+    expect(moveInGroup(groups, "front", 0)[0]).toBe(groups[0]);
   });
 
   it("le groupe s'ouvre sur son dernier dépôt consulté", () => {
