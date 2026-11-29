@@ -7,6 +7,8 @@ l'app affiche à la mise à jour).
 
 ## Non publié
 
+## [0.4.0] — 2026-11-29
+
 ### Nouveautés et améliorations
 
 - **CI** : un écran liste les exécutions GitHub Actions ou les pipelines GitLab du dépôt, filtrés par branche, état ou workflow. Une exécution s'ouvre sur ses jobs, ses étapes et son journal en couleurs (avec recherche) ; on relance un job, annule une exécution ou lance un workflow / un pipeline à la main. L'état de la CI apparaît aussi dans le graphe, les détails d'un commit et une section « CI » de la barre latérale.
