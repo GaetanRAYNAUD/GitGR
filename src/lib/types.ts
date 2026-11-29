@@ -116,8 +116,22 @@ export interface RepoUi {
   autoStash?: boolean | null;
 }
 
+/** Groupe de dépôts d'un même projet : un seul onglet, ses dépôts dans une deuxième barre. */
+export interface RepoGroup {
+  id: string;
+  name: string;
+  color?: ColorValue;
+  /** Chemins des dépôts, dans l'ordre de la deuxième barre. */
+  repos: string[];
+  /** Dernier dépôt consulté (rouvert avec le groupe). */
+  last?: string | null;
+  /** Profil proposé aux dépôts ajoutés au groupe. */
+  profile?: string | null;
+}
+
 export interface AppState {
   repos: RepoEntry[];
+  groups?: RepoGroup[];
   session: Session;
   settings: Settings;
   /** Indexé par chemin de dépôt ; absent = valeurs par défaut. */

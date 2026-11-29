@@ -129,6 +129,25 @@ impl Default for Settings {
     }
 }
 
+/// Groupe de dépôts d'un même projet : un seul onglet dans la barre principale, ses dépôts dans
+/// une deuxième barre. Un dépôt n'appartient qu'à un groupe.
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RepoGroup {
+    pub id: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<ColorValue>,
+    /// Chemins des dépôts, dans l'ordre de la deuxième barre.
+    pub repos: Vec<String>,
+    /// Dernier dépôt consulté (rouvert avec le groupe).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last: Option<String>,
+    /// Profil proposé aux dépôts ajoutés au groupe.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+}
+
 /// Préférences d'affichage propres à un dépôt (barre latérale).
 #[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -215,6 +234,8 @@ pub struct AppState {
     /// Clés que « Écrire l'identité dans .git/config » a écrites, par dépôt : celles que le
     /// profil suivant ne définit plus seront retirées (cf. `git::write_local_config`).
     pub written_config: HashMap<String, Vec<String>>,
+    /// Groupes de dépôts.
+    pub groups: Vec<RepoGroup>,
 }
 
 impl AppState {

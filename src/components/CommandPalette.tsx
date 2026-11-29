@@ -29,6 +29,8 @@ import { usePullList } from "../store/pullList";
 import { api } from "../lib/api";
 import { useWork } from "../store/worktree";
 import { useWorktrees } from "../store/worktrees";
+import { groupOf } from "../lib/groups";
+import { fetchGroup, pullGroup } from "../store/groupOps";
 import { commitMenu, fileMenu } from "./graph/menus";
 import { stashMenu } from "./graph/StashesSection";
 import { useStashes } from "../store/stashes";
@@ -247,7 +249,18 @@ export function buildCommands(t: TFunction): Command[] {
     }
   }
   list.push(...appCommands);
+  // Groupes de dépôts : y aller ; celui du dépôt affiché : Fetch / Pull du groupe.
   const tabsGroup = t("palette.groups.tabs");
+  const current = groupOf(app.groups, path);
+  for (const g of app.groups) {
+    if (g.id !== current?.id) list.push(cmd(`group:${g.id}`, t("palette.goGroup", { name: g.name }), tabsGroup, () => app.activateGroup(g.id)));
+  }
+  if (current) {
+    list.push(
+      cmd("groupFetch", t("palette.groupFetch", { name: current.name }), tabsGroup, () => void fetchGroup(current.id)),
+      cmd("groupPull", t("palette.groupPull", { name: current.name }), tabsGroup, () => void pullGroup(current.id)),
+    );
+  }
   for (const tab of app.tabs) {
     if (tab === path) continue;
     const entry = app.repos.find((x) => x.path === tab);
