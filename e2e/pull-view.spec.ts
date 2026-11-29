@@ -262,3 +262,39 @@ test("un fil sur le code mène à son fichier dans l'onglet Fichiers", async ({ 
   await expect(view(page).getByRole("tab", { name: "Fichiers" })).toHaveAttribute("aria-selected", "true");
   await expect(view(page).locator(".pull-file-diff .diff-path")).toContainText(file.split("/").pop()!);
 });
+
+test("commenter une ligne du diff, puis répondre au fil depuis le diff", async ({ page }) => {
+  await seed(page);
+  await item(page, "!12").click();
+  await view(page).getByRole("tab", { name: "Fichiers" }).click();
+  await view(page).locator(".pull-file-list .file-row").first().click();
+  const body = view(page).locator(".pull-file-diff .diff-body");
+  // Clic droit sur le numéro d'une ligne de la nouvelle version : « Commenter la ligne N ».
+  const ln = body.locator("td.ln2[data-ln]").first();
+  const n = await ln.getAttribute("data-ln");
+  await ln.click({ button: "right" });
+  await page.getByRole("menu").getByRole("menuitem", { name: `Commenter la ligne ${n}` }).click();
+  const box = body.getByRole("textbox", { name: `Commenter la ligne ${n}` });
+  await expect(box).toBeFocused();
+  // Échap ferme la saisie sans fermer la vue, et le texte revient à la réouverture.
+  await box.fill("Pourquoi ce choix ?");
+  await box.press("Escape");
+  await expect(view(page)).toBeVisible();
+  await expect(box).toHaveCount(0);
+  await ln.click({ button: "right" });
+  await page.getByRole("menu").getByRole("menuitem", { name: `Commenter la ligne ${n}` }).click();
+  await expect(box).toHaveValue("Pourquoi ce choix ?");
+  await box.press("Control+Enter");
+  await expect(box).toHaveCount(0);
+  await expect(body.locator(".diff-thread", { hasText: "Pourquoi ce choix ?" })).toBeVisible();
+  const sent = (await actions(page)).find((a) => a.action.type === "lineComment") as unknown as { action: { line: number; sha: string } };
+  expect(sent.action.line).toBe(Number(n));
+  // Le fil se répond et se résout depuis le diff.
+  const thread = body.locator(".diff-thread", { hasText: "Pourquoi ce choix ?" });
+  await thread.getByRole("button", { name: "Répondre" }).click();
+  await thread.getByRole("textbox", { name: "Répondre" }).fill("Pour la lisibilité.");
+  await thread.getByRole("textbox", { name: "Répondre" }).press("Control+Enter");
+  await expect(thread).toContainText("Pour la lisibilité.");
+  await thread.getByRole("button", { name: "Résoudre le fil" }).click();
+  await expect(body.locator(".diff-thread.resolved", { hasText: "Pourquoi ce choix ?" })).toBeVisible();
+});
