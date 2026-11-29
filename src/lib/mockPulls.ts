@@ -158,6 +158,11 @@ export function mockPullAct(kind: ProviderKind, url: string, repo: string, numbe
       if (!action.body.trim()) throw "comment_empty";
       p.threads.push({ id: `t${p.threads.length + 10}`, resolvable: false, resolved: false, replyable: kind === "gitlab", path: null, line: null, comments: [comment(action.body)] });
       break;
+    case "lineComment":
+      if (!action.body.trim()) throw "comment_empty";
+      if (action.sha !== p.headSha) throw "pull_head_changed";
+      p.threads.push({ id: `l${p.threads.length + 10}`, resolvable: true, resolved: false, replyable: true, path: action.path, line: action.line, comments: [comment(action.body)] });
+      break;
     case "reply": {
       const th = p.threads.find((x) => x.id === action.thread);
       if (!th) throw "thread_invalid";

@@ -882,6 +882,8 @@ export interface PullDetail extends PullSummary {
 export type PullAction =
   | { type: "comment"; body: string }
   | { type: "reply"; thread: string; body: string }
+  /** Nouveau fil sur la ligne `line` de la nouvelle version, au commit `sha` (tête affichée). */
+  | { type: "lineComment"; path: string; oldPath: string | null; line: number; oldLine: number | null; sha: string; body: string }
   | { type: "resolve"; thread: string; resolved: boolean }
   | { type: "review"; event: "approve" | "changes" | "comment"; body: string }
   | { type: "unapprove" }
