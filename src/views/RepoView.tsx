@@ -20,6 +20,7 @@ import { isNetworkOp, useOps, type OpName } from "../store/ops";
 import { RECENT_BRANCHES_EVENT } from "../components/CommandPalette";
 import { ariaKeys, keyLabel, keyParts, matches, shortcutKeys } from "../lib/shortcuts";
 import { useBisect, type BisectRun } from "../store/bisect";
+import { bisectAmbiguous, bisectFound, bisectRunHint, needText, verdictHint, verdictLabel } from "../lib/bisectWords";
 import { changedCount, useWork } from "../store/worktree";
 import type { PullStrategy, ReflogEntry } from "../lib/types";
 import { recentBranches } from "../lib/refs";
@@ -61,12 +62,13 @@ function BisectBanner({ path }: { path: string }) {
   const short = (sha: string | null) => sha?.slice(0, 7) ?? "";
   // Fini : un premier mauvais commit, ou seulement des commits passés pour candidats.
   const done = !!state.firstBad || state.possible.length > 0;
+  const terms = state.terms;
   const text = state.firstBad
-    ? t("bisect.foundBanner", { sha: short(state.firstBad) })
+    ? bisectFound(t, terms, state.firstBad)
     : state.possible.length
-      ? t("bisect.ambiguous", { list: state.possible.map(short).join(", ") })
+      ? bisectAmbiguous(t, terms, state.possible)
       : state.remaining === null
-        ? t(state.bad ? "bisect.needGood" : "bisect.needBad")
+        ? needText(t, terms, !!state.bad)
         : t("bisect.testing", { sha: short(state.current), count: Math.max(1, state.steps ?? 1) });
   return (
     <div className="autostash-banner bisect-banner">
@@ -82,16 +84,16 @@ function BisectBanner({ path }: { path: string }) {
         !done && (
           <>
             {/* Pendant une commande : focalisables, la raison lue ; le focus reste au même bouton. */}
-            <button className="mini" aria-disabled={running || undefined} aria-description={busy} title={busy ?? t("bisect.goodHint", { sha: short(state.current) })} onClick={() => !running && void ops.bisect(path, "good", null)}>
-              {t("bisect.good")}
+            <button className="mini" aria-disabled={running || undefined} aria-description={busy} title={busy ?? verdictHint(t, terms, "good", short(state.current))} onClick={() => !running && void ops.bisect(path, "good", null)}>
+              {verdictLabel(t, terms, "good")}
             </button>
-            <button className="mini" aria-disabled={running || undefined} aria-description={busy} title={busy ?? t("bisect.badHint", { sha: short(state.current) })} onClick={() => !running && void ops.bisect(path, "bad", null)}>
-              {t("bisect.bad")}
+            <button className="mini" aria-disabled={running || undefined} aria-description={busy} title={busy ?? verdictHint(t, terms, "bad", short(state.current))} onClick={() => !running && void ops.bisect(path, "bad", null)}>
+              {verdictLabel(t, terms, "bad")}
             </button>
             <button className="mini" aria-disabled={running || undefined} aria-description={busy} title={busy ?? t("bisect.skipHint")} onClick={() => !running && void ops.bisect(path, "skip", null)}>
               {t("bisect.skip")}
             </button>
-            <button className="mini" aria-disabled={running || undefined} aria-description={busy} title={busy ?? t("bisect.runHint")} onClick={() => !running && void ops.bisectRun(path)}>
+            <button className="mini" aria-disabled={running || undefined} aria-description={busy} title={busy ?? bisectRunHint(t, terms)} onClick={() => !running && void ops.bisectRun(path)}>
               {t("bisect.run")}
             </button>
           </>

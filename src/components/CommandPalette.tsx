@@ -16,6 +16,7 @@ import { useDismiss } from "../lib/useDismiss";
 import { useRestoreFocus } from "../lib/useRestoreFocus";
 import { repoName, useApp } from "../store/app";
 import { useBisect } from "../store/bisect";
+import { verdictPalette } from "../lib/bisectWords";
 import { useGraph, WIP } from "../store/graph";
 import { useGraphFind } from "../store/graphFind";
 import { useNotifications } from "../store/notifications";
@@ -217,8 +218,8 @@ export function buildCommands(t: TFunction): Command[] {
     else if (bs && !bs.firstBad && !bs.possible.length && bs.remaining !== null && bs.current) {
       const sha = bs.current.slice(0, 7);
       list.push(
-        cmd("bisectGood", t("palette.bisectGood", { sha }), r, () => void ops.bisect(path, "good", null), busy),
-        cmd("bisectBad", t("palette.bisectBad", { sha }), r, () => void ops.bisect(path, "bad", null), busy),
+        cmd("bisectGood", verdictPalette(t, bs.terms, "good", sha), r, () => void ops.bisect(path, "good", null), busy),
+        cmd("bisectBad", verdictPalette(t, bs.terms, "bad", sha), r, () => void ops.bisect(path, "bad", null), busy),
         cmd("bisectSkip", t("palette.bisectSkip", { sha }), r, () => void ops.bisect(path, "skip", null), busy),
         cmd("bisectRun", t("palette.bisectRun"), r, () => void ops.bisectRun(path), busy),
       );

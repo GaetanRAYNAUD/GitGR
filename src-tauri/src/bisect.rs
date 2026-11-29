@@ -51,6 +51,40 @@ pub struct BisectState {
     pub possible: Vec<String>,
     /// Commits de la plage encore en jeu (mauvais compris), du plus récent au plus ancien.
     pub candidates: Vec<String>,
+    /// Termes choisis au début (`--term-old` / `--term-new`) ; `None` : bon / mauvais. Les
+    /// champs `good` / `bad` / `first_bad` gardent leur sens : `good` = l'ancien terme.
+    pub terms: Option<BisectTerms>,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct BisectTerms {
+    /// Avant le changement (à la place de « bon »).
+    pub old: String,
+    /// Après le changement (à la place de « mauvais »).
+    pub new: String,
+}
+
+/// Termes du bisect en cours : (mauvais, bon) ; `BISECT_TERMS` les donne dans cet ordre.
+fn current_terms(path: &Path) -> (String, String) {
+    let read = git_path(path, "BISECT_TERMS").ok().and_then(|p| std::fs::read_to_string(p).ok());
+    if let Some(text) = read {
+        let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+        if let (Some(bad), Some(good)) = (lines.next(), lines.next()) {
+            return (bad.to_string(), good.to_string());
+        }
+    }
+    ("bad".into(), "good".into())
+}
+
+/// Termes demandés au début d'un bisect : non vides, différents, sans espace (git refuse en
+/// plus les noms de ses sous-commandes et les termes inversés : `bisect_invalid_terms` aussi).
+fn check_terms(old: &str, new: &str) -> Result<(), String> {
+    let ok = |t: &str| !t.is_empty() && !t.chars().any(|c| c.is_whitespace() || c.is_control()) && !t.starts_with('-');
+    if ok(old) && ok(new) && old != new {
+        Ok(())
+    } else {
+        Err("bisect_invalid_terms".into())
+    }
 }
 
 fn git_path(path: &Path, name: &str) -> Result<std::path::PathBuf, String> {
@@ -80,13 +114,18 @@ pub fn state(path: &Path) -> Result<Option<BisectState>, String> {
         return Ok(None);
     }
     let mut s = BisectState::default();
+    let (bad_term, good_term) = current_terms(path);
+    if bad_term != "bad" || good_term != "good" {
+        s.terms = Some(BisectTerms { old: good_term.clone(), new: bad_term.clone() });
+    }
+    let (bad_ref, good_prefix) = (format!("refs/bisect/{bad_term}"), format!("refs/bisect/{good_term}-"));
     let refs = run(Some(path), &["for-each-ref", "--format=%(refname) %(objectname)", "refs/bisect/"]).unwrap_or_default();
     for line in refs.lines() {
         let Some((name, sha)) = line.split_once(' ') else { continue };
         let sha = sha.to_string();
-        if name == "refs/bisect/bad" {
+        if name == bad_ref {
             s.bad = Some(sha);
-        } else if name.starts_with("refs/bisect/good-") {
+        } else if name.starts_with(&good_prefix) {
             s.good.push(sha);
         } else if name.starts_with("refs/bisect/skip-") {
             s.skipped.push(sha);
@@ -115,9 +154,11 @@ pub fn state(path: &Path) -> Result<Option<BisectState>, String> {
     Ok(Some(s))
 }
 
-/// Marque `sha` (HEAD si absent) bon, mauvais ou à passer ; commence le bisect au besoin. Dès
-/// qu'il y a un bon et un mauvais, git extrait le commit suivant à tester (auto-stash).
-pub fn mark(path: &Path, verdict: &str, sha: Option<&str>, auto_stash: bool) -> Result<(OpResult, BisectState), String> {
+/// Marque `sha` (HEAD si absent) bon, mauvais ou à passer ; commence le bisect au besoin, avec
+/// `terms` (ancien, nouveau) s'il y en a (ignorés si un bisect est déjà en cours : « bon » vaut
+/// alors l'ancien terme, « mauvais » le nouveau). Dès qu'il y a un bon et un mauvais, git
+/// extrait le commit suivant à tester (auto-stash).
+pub fn mark(path: &Path, verdict: &str, sha: Option<&str>, auto_stash: bool, terms: Option<(&str, &str)>) -> Result<(OpResult, BisectState), String> {
     check_dir(path)?;
     let verb = match verdict {
         "good" | "bad" | "skip" => verdict,
@@ -131,8 +172,28 @@ pub fn mark(path: &Path, verdict: &str, sha: Option<&str>, auto_stash: bool) -> 
         if verb == "skip" {
             return Err("bisect_not_started".into());
         }
-        run(Some(path), &["bisect", "start"]).map_err(|e| classify(&e))?;
+        match terms {
+            Some((old, new)) => {
+                let (old, new) = (old.trim(), new.trim());
+                check_terms(old, new)?;
+                let (o, n) = (format!("--term-old={old}"), format!("--term-new={new}"));
+                if let Err(e) = run(Some(path), &["bisect", "start", &o, &n]) {
+                    // git peut avoir commencé avant de refuser les termes : rien à moitié commencé.
+                    let _ = run(Some(path), &["bisect", "reset"]);
+                    return Err(if e.contains("term") || e.contains("subcommand") { "bisect_invalid_terms".into() } else { classify(&e) });
+                }
+            }
+            None => {
+                run(Some(path), &["bisect", "start"]).map_err(|e| classify(&e))?;
+            }
+        }
     }
+    let (bad_term, good_term) = current_terms(path);
+    let verb = match verb {
+        "good" => good_term.as_str(),
+        "bad" => bad_term.as_str(),
+        v => v,
+    };
     let target = sha.unwrap_or("HEAD").to_string();
     let res = with_autostash(path, auto_stash, "bisect", || {
         match run(Some(path), &["bisect", verb, &target]) {
@@ -253,9 +314,9 @@ mod tests {
             shas.push(head(p));
         }
         assert_eq!(run_command(p, "true", true, |_| {}).err().as_deref(), Some("bisect_not_started"));
-        mark(p, "bad", Some(&shas[7]), true).unwrap();
+        mark(p, "bad", Some(&shas[7]), true, None).unwrap();
         assert_eq!(run_command(p, "true", true, |_| {}).err().as_deref(), Some("bisect_needs_marks"));
-        mark(p, "good", Some(&shas[0]), true).unwrap();
+        mark(p, "good", Some(&shas[0]), true, None).unwrap();
         // Mauvais dès que a.txt vaut 5 ou plus.
         let mut lines = Vec::new();
         let (_, st, out) = run_command(p, "echo \"essai de $(cat a.txt)\"; test \"$(cat a.txt)\" -lt 5", true, |l| lines.push(l.to_string())).unwrap();
@@ -276,8 +337,8 @@ mod tests {
             commit_file(&p, "a.txt", &format!("{i}\n"));
             shas.push(head(&p));
         }
-        mark(&p, "bad", Some(&shas[3]), true).unwrap();
-        mark(&p, "good", Some(&shas[0]), true).unwrap();
+        mark(&p, "bad", Some(&shas[3]), true, None).unwrap();
+        mark(&p, "good", Some(&shas[0]), true, None).unwrap();
         let started = std::time::Instant::now();
         let (tx, rx) = std::sync::mpsc::channel();
         let dir = p.clone();
@@ -302,8 +363,8 @@ mod tests {
             commit_file(p, "a.txt", &format!("{i}\n"));
             shas.push(head(p));
         }
-        mark(p, "bad", Some(&shas[3]), true).unwrap();
-        mark(p, "good", Some(&shas[0]), true).unwrap();
+        mark(p, "bad", Some(&shas[3]), true, None).unwrap();
+        mark(p, "good", Some(&shas[0]), true, None).unwrap();
         // Code 200 : git abandonne le bisect run.
         let err = run_command(p, "exit 200", true, |_| {}).unwrap_err();
         assert!(err.starts_with("bisect_run_failed:"), "{err}");
@@ -327,13 +388,13 @@ mod tests {
         let culprit = shas[5].clone();
         assert_eq!(state(p).unwrap(), None);
         // Le dernier est mauvais : pas encore de bon, rien d'extrait.
-        let (_, st) = mark(p, "bad", Some(&shas[7]), true).unwrap();
+        let (_, st) = mark(p, "bad", Some(&shas[7]), true, None).unwrap();
         assert_eq!(st.bad.as_deref(), Some(shas[7].as_str()));
         assert_eq!(st.remaining, None);
         assert_eq!(head(p), shas[7]);
         // Une modification locale ne bloque pas : auto-stash.
         std::fs::write(p.join("a.txt"), "local\n").unwrap();
-        let (res, mut st) = mark(p, "good", Some(&shas[0]), true).unwrap();
+        let (res, mut st) = mark(p, "good", Some(&shas[0]), true, None).unwrap();
         assert!(res.stashed);
         assert_eq!(st.remaining, Some(6));
         assert_eq!(st.candidates.len(), 7);
@@ -345,7 +406,7 @@ mod tests {
             let cur = st.current.clone().unwrap();
             let idx = shas.iter().position(|s| *s == cur).unwrap();
             let verdict = if idx >= 5 { "bad" } else { "good" };
-            st = mark(p, verdict, None, true).unwrap().1;
+            st = mark(p, verdict, None, true, None).unwrap().1;
             guard += 1;
             assert!(guard < 6);
         }
@@ -364,13 +425,73 @@ mod tests {
             commit_file(p, "a.txt", &format!("{i}\n"));
             shas.push(head(p));
         }
-        mark(p, "bad", Some(&shas[2]), true).unwrap();
-        let (_, st) = mark(p, "good", Some(&shas[0]), true).unwrap();
+        mark(p, "bad", Some(&shas[2]), true, None).unwrap();
+        let (_, st) = mark(p, "good", Some(&shas[0]), true, None).unwrap();
         assert_eq!(st.current.as_deref(), Some(shas[1].as_str()));
-        let (_, st) = mark(p, "skip", None, true).unwrap();
+        let (_, st) = mark(p, "skip", None, true, None).unwrap();
         assert_eq!(st.first_bad, None);
         assert_eq!(st.possible, vec![shas[2].clone(), shas[1].clone()]);
         reset(p, true).unwrap();
+    }
+
+    #[test]
+    fn custom_terms_find_the_first_new_commit() {
+        let repo = temp_repo();
+        let p = repo.path();
+        let mut shas = vec![];
+        for i in 0..8 {
+            commit_file(p, "a.txt", &format!("{i}
+"));
+            shas.push(head(p));
+        }
+        // « nouveau » marqué d'abord, avec les termes : ils valent pour tout le bisect.
+        let (_, st) = mark(p, "bad", Some(&shas[7]), true, Some(("ancien", "corrigé"))).unwrap();
+        assert_eq!(st.terms, Some(BisectTerms { old: "ancien".into(), new: "corrigé".into() }));
+        assert_eq!(st.bad.as_deref(), Some(shas[7].as_str()));
+        // Des termes passés en cours de route sont ignorés.
+        let (_, mut st) = mark(p, "good", Some(&shas[0]), true, Some(("x", "y"))).unwrap();
+        assert_eq!(st.terms.as_ref().map(|t| t.old.as_str()), Some("ancien"));
+        assert_eq!(st.good, vec![shas[0].clone()]);
+        assert_eq!(run(Some(p), &["bisect", "terms", "--term-new"]).unwrap().trim(), "corrigé");
+        let mut guard = 0;
+        while st.first_bad.is_none() {
+            let idx = shas.iter().position(|s| Some(s) == st.current.as_ref()).unwrap();
+            st = mark(p, if idx >= 3 { "bad" } else { "good" }, None, true, None).unwrap().1;
+            guard += 1;
+            assert!(guard < 6);
+        }
+        assert_eq!(st.first_bad.as_deref(), Some(shas[3].as_str()));
+        reset(p, true).unwrap();
+        assert_eq!(state(p).unwrap(), None);
+    }
+
+    #[test]
+    fn a_test_command_works_with_custom_terms() {
+        let repo = temp_repo();
+        let p = repo.path();
+        let mut shas = vec![];
+        for i in 0..6 {
+            commit_file(p, "a.txt", &format!("{i}
+"));
+            shas.push(head(p));
+        }
+        mark(p, "good", Some(&shas[0]), true, Some(("avant", "après"))).unwrap();
+        mark(p, "bad", Some(&shas[5]), true, None).unwrap();
+        // Code 0 : l'ancien terme.
+        let (_, st, _) = run_command(p, "test \"$(cat a.txt)\" -lt 2", true, |_| {}).unwrap();
+        assert_eq!(st.first_bad.as_deref(), Some(shas[2].as_str()));
+        reset(p, true).unwrap();
+    }
+
+    #[test]
+    fn refuses_invalid_terms() {
+        let repo = temp_repo();
+        let p = repo.path();
+        commit_file(p, "a.txt", "1");
+        for (old, new) in [("", "x"), ("a", "a"), ("a b", "c"), ("-x", "y"), ("new", "old"), ("start", "fin")] {
+            assert_eq!(mark(p, "bad", None, true, Some((old, new))).unwrap_err(), "bisect_invalid_terms", "{old} / {new}");
+            assert!(!in_progress(p));
+        }
     }
 
     #[test]
@@ -378,7 +499,7 @@ mod tests {
         let repo = temp_repo();
         let p = repo.path();
         commit_file(p, "a.txt", "1");
-        assert!(mark(p, "bad", Some("0123456789abcdef0123456789abcdef01234567"), true).is_err());
+        assert!(mark(p, "bad", Some("0123456789abcdef0123456789abcdef01234567"), true, None).is_err());
         assert!(!in_progress(p));
     }
 
@@ -387,8 +508,8 @@ mod tests {
         let repo = temp_repo();
         let p = repo.path();
         commit_file(p, "a.txt", "1");
-        assert_eq!(mark(p, "maybe", None, true).unwrap_err(), "invalid_verdict");
-        assert_eq!(mark(p, "skip", None, true).unwrap_err(), "bisect_not_started");
+        assert_eq!(mark(p, "maybe", None, true, None).unwrap_err(), "invalid_verdict");
+        assert_eq!(mark(p, "skip", None, true, None).unwrap_err(), "bisect_not_started");
         assert!(reset(p, true).is_ok());
     }
 }

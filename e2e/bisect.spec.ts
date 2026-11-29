@@ -39,6 +39,37 @@ test("bisect : un mauvais, un bon, des verdicts jusqu'au premier mauvais commit,
   await expect(graph(page).locator(".bisect-mark")).toHaveCount(0);
 });
 
+test("bisect avec vos termes : avant / après le changement à la place de bon / mauvais", async ({ page }) => {
+  await page.goto("/");
+  await openNextRepo(page, "GitGR");
+  await graph(page).getByRole("option").first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Bisect avec vos termes" }).hover();
+  await page.getByRole("menuitem", { name: "Ce commit est après le changement…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Bisect avec vos termes" });
+  // Un nom réservé par git est refusé avant d'aller plus loin.
+  await dialog.getByLabel("Avant le changement").fill("run");
+  await expect(dialog).toContainText("« run » est réservé par Git");
+  await dialog.getByLabel("Avant le changement").fill("lent");
+  await dialog.getByLabel("Après le changement").fill("rapide");
+  await dialog.getByRole("button", { name: "Commencer" }).click();
+  await expect(banner(page)).toContainText("marquez un commit « lent »");
+  await expect(graph(page).locator(".bisect-mark.bad")).toHaveText("rapide");
+
+  await graph(page).getByRole("option").nth(12).click({ button: "right" });
+  // Bisect commencé : les termes à la place de bon / mauvais, plus de « vos termes ».
+  await expect(page.getByRole("menuitem", { name: "Bisect avec vos termes" })).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "Bisect : marquer comme « lent »" }).click();
+  await expect(banner(page).getByRole("button", { name: "lent", exact: true })).toBeVisible();
+  for (let i = 0; i < 8 && !(await banner(page).textContent())?.includes("terminé"); i++) {
+    await banner(page).getByRole("button", { name: "lent", exact: true }).click();
+    await expect(banner(page).getByRole("button", { name: /^(Arrêter|Terminer)$/ })).toBeEnabled();
+  }
+  await expect(banner(page)).toContainText("est le premier commit « rapide »");
+  await expect(graph(page).locator(".bisect-mark.firstBad")).toHaveText("premier « rapide »");
+  await banner(page).getByRole("button", { name: "Terminer" }).click();
+  await expect(banner(page)).toHaveCount(0);
+});
+
 test("bisect automatique : commande de test, arrêt avec la sortie, puis premier mauvais commit", async ({ page }) => {
   await page.goto("/");
   await openNextRepo(page, "GitGR");

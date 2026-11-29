@@ -592,6 +592,14 @@ export interface BisectState {
   possible: string[];
   /** Plage encore en jeu (mauvais compris), du plus récent au plus ancien. */
   candidates: string[];
+  /** Termes choisis au début, à la place de bon (`old`) / mauvais (`new`) ; `null` : bon /
+   *  mauvais. `good` / `bad` / `firstBad` gardent leur sens (ancien / nouveau). */
+  terms: BisectTerms | null;
+}
+
+export interface BisectTerms {
+  old: string;
+  new: string;
 }
 
 /** Un auteur de l'historique (filtre du graphe, src-tauri/src/history.rs). */
