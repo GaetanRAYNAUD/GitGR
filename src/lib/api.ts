@@ -117,6 +117,7 @@ import type { CiJob, CiLog,
   RefsInfo,
   RepoList,
   RepoEntry,
+  RepoGroup,
   UpdateInfo,
   RepoProfiles,
   RepoSummary,
@@ -161,6 +162,8 @@ export interface Api {
   renameRepo(path: string, alias: string | null): Promise<void>;
   /** Couleur de la pastille d'onglet (`null` = automatique). */
   setRepoColor(path: string, color: ColorValue | null): Promise<void>;
+  /** Groupes de dépôts (la liste entière). */
+  setGroups(groups: RepoGroup[]): Promise<void>;
   setSession(session: Session): Promise<void>;
   setSettings(settings: Settings): Promise<void>;
   setRepoUi(path: string, ui: RepoUi): Promise<void>;
@@ -537,6 +540,7 @@ const tauriApi: Api = {
   forgetRepo: (path) => invoke("forget_repo", { path }),
   renameRepo: (path, alias) => invoke("rename_repo", { path, alias }),
   setRepoColor: (path, color) => invoke("set_repo_color", { path, color }),
+  setGroups: (groups) => invoke("set_groups", { groups }),
   setSession: (session) => invoke("set_session", { session }),
   setSettings: (settings) => invoke("set_settings", { settings }),
   setRepoUi: (path, ui) => invoke("set_repo_ui", { path, ui }),
@@ -996,6 +1000,7 @@ const mockApi: Api = {
     if (s.repoUi) delete s.repoUi[path];
     if (s.repoProfiles) delete s.repoProfiles[path];
     if (s.session.active === path) s.session.active = null;
+    s.groups = (s.groups ?? []).map((g) => ({ ...g, repos: g.repos.filter((p) => p !== path) })).filter((g) => g.repos.length);
     mockSave(s);
   },
   async renameRepo(path, alias) {
@@ -1011,6 +1016,9 @@ const mockApi: Api = {
   },
   async setSession(session) {
     mockSave({ ...mockLoad(), session });
+  },
+  async setGroups(groups) {
+    mockSave({ ...mockLoad(), groups });
   },
   async setSettings(settings) {
     mockSave({ ...mockLoad(), settings });

@@ -86,6 +86,14 @@ pub fn forget_repo(path: String, store: StoreState<'_>) -> Result<(), String> {
     s.state.repo_ui.remove(&path);
     s.state.repo_profiles.remove(&path);
     s.state.written_config.remove(&path);
+    // Retiré de son groupe ; un groupe vidé disparaît.
+    for g in &mut s.state.groups {
+        g.repos.retain(|p| *p != path);
+        if g.last.as_deref() == Some(path.as_str()) {
+            g.last = None;
+        }
+    }
+    s.state.groups.retain(|g| !g.repos.is_empty());
     if s.state.session.active.as_deref() == Some(path.as_str()) {
         s.state.session.active = None;
     }
@@ -111,6 +119,14 @@ pub fn set_repo_color(path: String, color: Option<ColorValue>, store: StoreState
     if let Some(r) = s.state.repos.iter_mut().find(|r| r.path == path) {
         r.color = color;
     }
+    s.save()
+}
+
+/// Groupes de dépôts (la liste entière, enregistrée telle quelle).
+#[tauri::command]
+pub fn set_groups(groups: Vec<crate::store::RepoGroup>, store: StoreState<'_>) -> Result<(), String> {
+    let mut s = store.lock().unwrap();
+    s.state.groups = groups;
     s.save()
 }
 
