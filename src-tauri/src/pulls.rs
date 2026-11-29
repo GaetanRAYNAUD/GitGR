@@ -74,13 +74,38 @@ fn last_page(link: &str) -> Option<usize> {
     })
 }
 
-/// Appel à l'API (4xx compris, à lire par l'appelant).
+/// Réponse gardée d'une lecture (`GET`), pour la redemander sous condition : `ETag`, corps,
+/// pages annoncées.
+type Validated = (String, String, Option<usize>, bool);
+
+/// Lectures gardées, par compte (empreinte du token, jamais le token lui-même) et adresse. Une
+/// réponse 304 (« rien de changé ») ne compte pas dans la limite de requêtes de GitHub.
+static VALIDATED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, Validated>>> = std::sync::LazyLock::new(Default::default);
+/// Au plus, lectures gardées (au-delà, tout est oublié : la mémoire reste bornée).
+const VALIDATED_MAX: usize = 500;
+/// Au plus, taille d'un corps gardé.
+const VALIDATED_BODY_MAX: usize = 2 * 1024 * 1024;
+
+fn validated_key(token: &str, url: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    token.hash(&mut h);
+    format!("{:016x}|{url}", h.finish())
+}
+
+/// Appel à l'API (4xx compris, à lire par l'appelant). Une lecture déjà faite est redemandée
+/// sous condition (`If-None-Match`) : sur un 304, la réponse gardée est rendue.
 pub(crate) fn request(kind: Kind, api: &str, path: &str, token: &str, method: Method) -> Result<Reply, String> {
     check_token(token)?;
     let url = format!("{api}{path}");
     let json_body = |b: &Value| b.to_string();
+    let key = matches!(method, Method::Get).then(|| validated_key(token, &url));
+    let known = key.as_ref().and_then(|k| VALIDATED.lock().unwrap_or_else(|e| e.into_inner()).get(k).cloned());
     let mut response = send_api(api, Some(token), || match method {
-        Method::Get => headers(kind, agent().get(&url), token).call(),
+        Method::Get => match &known {
+            Some((etag, ..)) => headers(kind, agent().get(&url), token).header("If-None-Match", etag).call(),
+            None => headers(kind, agent().get(&url), token).call(),
+        },
         Method::Post(b) => headers(kind, agent().post(&url), token).header("Content-Type", "application/json").send(json_body(b)),
         Method::Patch(b) => headers(kind, agent().patch(&url), token).header("Content-Type", "application/json").send(json_body(b)),
         Method::Put(b) => headers(kind, agent().put(&url), token).header("Content-Type", "application/json").send(json_body(b)),
@@ -97,7 +122,22 @@ pub(crate) fn request(kind: Kind, api: &str, path: &str, token: &str, method: Me
         Kind::GitHub => header("link").is_some_and(|l| l.contains(r#"rel="next""#)),
         Kind::GitLab => header("x-next-page").is_some_and(|n| !n.trim().is_empty()),
     };
+    // Rien de changé depuis la réponse gardée : elle sert telle quelle.
+    if let (304, Some((_, text, pages, more))) = (status, &known) {
+        let json = if text.trim().is_empty() { Value::Null } else { serde_json::from_str(text).map_err(|_| "provider_unexpected".to_string())? };
+        return Ok(Reply { status: 200, json, pages: *pages, more: *more });
+    }
+    let etag = header("etag");
     let text = response.body_mut().with_config().limit(MAX_BODY).read_to_string().unwrap_or_default();
+    if let (Some(key), Some(etag), 200) = (key, etag, status)
+        && text.len() <= VALIDATED_BODY_MAX
+    {
+        let mut m = VALIDATED.lock().unwrap_or_else(|e| e.into_inner());
+        if m.len() >= VALIDATED_MAX {
+            m.clear();
+        }
+        m.insert(key, (etag, text.clone(), pages, more));
+    }
     match status {
         401 => Err("token_invalid".into()),
         // Redirection : jamais suivie (le token ne part que vers l'instance).
@@ -707,6 +747,22 @@ pub fn draft(path: &Path, source: &str, target: &str, kind: Option<Kind>) -> Res
 mod tests {
     use super::*;
     use crate::providers::tests::serve;
+
+    #[test]
+    fn reads_are_asked_again_conditionally() {
+        let ok = "HTTP/1.1 200 X\r\nContent-Type: application/json\r\nETag: \"v1\"\r\nContent-Length: 7\r\nConnection: close\r\n\r\n{\"n\":1}".to_string();
+        let same = "HTTP/1.1 304 X\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n".to_string();
+        let (url, requests) = crate::providers::tests::serve_raw(vec![ok, same]);
+        let first = request(Kind::GitHub, &url, "/repos/o/r/releases", "ghp_etag", Method::Get).unwrap();
+        assert!(!requests.recv().unwrap().to_lowercase().contains("if-none-match"));
+        // Rien de changé : la réponse gardée est rendue, comme un 200.
+        let again = request(Kind::GitHub, &url, "/repos/o/r/releases", "ghp_etag", Method::Get).unwrap();
+        assert!(requests.recv().unwrap().to_lowercase().contains("if-none-match: \"v1\""));
+        assert_eq!((again.status, again.json.clone()), (200, first.json.clone()));
+        assert_eq!(again.json["n"], 1);
+        // Un autre compte ne profite pas de la réponse gardée d'un autre.
+        assert!(VALIDATED.lock().unwrap().keys().all(|k| !k.contains("ghp_etag")));
+    }
 
     fn new_pull(source: &str, target: &str, draft: bool) -> NewPull {
         NewPull {
