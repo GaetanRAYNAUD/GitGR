@@ -1,10 +1,13 @@
 // Liste des raccourcis clavier (Réglages → Raccourcis clavier, F1) : groupés par zone, avec une
 // recherche sur le libellé ou les touches. Des touches seules qui font la même chose (↑ ↓ Début
-// Fin) sont posées côte à côte ; des combinaisons, séparées par « ou ».
+// Fin) sont posées côte à côte ; des combinaisons, séparées par « ou ». Les raccourcis de
+// `EDITABLE` se changent : « Modifier », puis la combinaison voulue (Échap annule) ; une
+// combinaison déjà prise, réservée ou sans Ctrl / Alt est refusée avec sa raison.
 
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { filterShortcuts, keyLabel, keyParts, SHORTCUTS, ZONES, type Shortcut } from "../lib/shortcuts";
+import { comboOf, EDITABLE, filterShortcuts, keyLabel, keyParts, SHORTCUTS, shortcutConflict, shortcutKeys, ZONES, type Shortcut } from "../lib/shortcuts";
+import { useApp } from "../store/app";
 import { Icon } from "./Icon";
 
 export function Keys({ combo }: { combo: string }) {
@@ -24,12 +27,59 @@ export function ShortcutsList() {
   const { t } = useTranslation();
   const id = useId();
   const [query, setQuery] = useState("");
+  const overrides = useApp((s) => s.settings.shortcuts);
+  const update = useApp((s) => s.updateSettings);
+  /** Raccourci dont on attend la nouvelle combinaison, et ce qui a été refusé. */
+  const [editing, setEditing] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  /** Annonce après un changement (lecteurs d'écran). */
+  const [said, setSaid] = useState("");
+  const rowRefs = useRef(new Map<string, HTMLButtonElement | null>());
   const names = t("shortcuts.keyNames", { returnObjects: true }) as Record<string, string>;
   const label = (s: Shortcut) => t(`shortcuts.items.${s.id}`);
   const combo = (k: string) => keyParts(k).map((p) => keyLabel(p, names)).join("+");
   /** Toutes les touches de ce raccourci sont seules (pas de combinaison) : côte à côte. */
   const singles = (s: Shortcut) => s.keys.length > 1 && s.keys.every((k) => keyParts(k).length === 1);
-  const shown = useMemo(() => filterShortcuts(SHORTCUTS, query, label, combo), [query, t]);
+  // Les combinaisons choisies remplacent celles d'origine (affichage et recherche).
+  const list = useMemo(() => SHORTCUTS.map((s) => ({ ...s, keys: shortcutKeys(s.id, overrides) })), [overrides]);
+  const shown = useMemo(() => filterShortcuts(list, query, label, combo), [list, query, t]);
+  const changed = (id: string) => !!overrides?.[id]?.length;
+  const anyChanged = !!overrides && Object.values(overrides).some((v) => v.length);
+  const nameOf = (id: string) => t(`shortcuts.items.${id}`);
+
+  /** Fin de la saisie : le focus revient au bouton « Modifier » de la ligne. */
+  const stop = (id: string) => {
+    setEditing(null);
+    setProblem(null);
+    requestAnimationFrame(() => rowRefs.current.get(id)?.focus());
+  };
+  const save = (id: string, keys: string[] | null) => {
+    const next = { ...(overrides ?? {}) };
+    if (keys) next[id] = keys;
+    else delete next[id];
+    update({ shortcuts: next });
+  };
+  const capture = (id: string) => (e: React.KeyboardEvent) => {
+    // Tab sort de la saisie (sans rien changer) ; Échap l'annule.
+    if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      setEditing(null);
+      setProblem(null);
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) return stop(id);
+    const c = comboOf(e.nativeEvent);
+    if (!c) return;
+    const why = shortcutConflict(id, c, overrides);
+    if (why) {
+      setProblem("taken" in why ? t("shortcuts.taken", { combo: combo(c), action: nameOf(why.taken) }) : t(`shortcuts.${why.why}`, { combo: combo(c) }));
+      return;
+    }
+    save(id, [c]);
+    setSaid(t("shortcuts.changed", { action: nameOf(id), combo: combo(c) }));
+    stop(id);
+  };
 
   return (
     <div className="shortcuts">
@@ -51,8 +101,22 @@ export function ShortcutsList() {
           }}
         />
       </label>
+      <div className="shortcuts-intro">
+        <p className="muted">{t("shortcuts.editableHint")}</p>
+        {anyChanged && (
+          <button
+            className="btn sm"
+            onClick={() => {
+              update({ shortcuts: {} });
+              setSaid(t("shortcuts.allReset"));
+            }}
+          >
+            {t("shortcuts.resetAll")}
+          </button>
+        )}
+      </div>
       <div role="status" className="visually-hidden">
-        {query ? t("shortcuts.count", { count: shown.length }) : ""}
+        {said || (query ? t("shortcuts.count", { count: shown.length }) : "")}
       </div>
       {shown.length === 0 && <p className="muted">{t("shortcuts.none")}</p>}
       {ZONES.map((zone) => {
@@ -66,20 +130,78 @@ export function ShortcutsList() {
             <table className="shortcuts-table" aria-labelledby={`${id}-${zone}`}>
               <tbody>
                 {rows.map((s) => (
-                  <tr key={s.id}>
-                    <td>{label(s)}</td>
+                  <tr key={s.id} className={editing === s.id ? "editing" : undefined}>
+                    <td>
+                      {label(s)}
+                      {changed(s.id) && <span className="shortcut-changed">{t("shortcuts.changedMark")}</span>}
+                    </td>
                     <td className={singles(s) ? "shortcuts-keys singles" : "shortcuts-keys"}>
-                      {s.keys.map((k, i) => (
-                        <span key={k}>
-                          {i > 0 &&
-                            (singles(s) ? (
-                              <span className="visually-hidden"> {t("shortcuts.or")} </span>
-                            ) : (
-                              <span className="muted"> {t("shortcuts.or")} </span>
-                            ))}
-                          <Keys combo={k} />
+                      {editing === s.id ? (
+                        <span className="shortcut-capture-wrap">
+                          <button
+                            type="button"
+                            className="shortcut-capture"
+                            autoFocus
+                            aria-describedby={problem ? `${id}-problem` : undefined}
+                            onKeyDown={capture(s.id)}
+                            onBlur={() => {
+                              setEditing(null);
+                              setProblem(null);
+                            }}
+                          >
+                            {t("shortcuts.press")}
+                          </button>
+                          {problem && (
+                            <span id={`${id}-problem`} className="shortcut-problem" role="alert">
+                              {problem}
+                            </span>
+                          )}
                         </span>
-                      ))}
+                      ) : (
+                        s.keys.map((k, i) => (
+                          <span key={k}>
+                            {i > 0 &&
+                              (singles(s) ? (
+                                <span className="visually-hidden"> {t("shortcuts.or")} </span>
+                              ) : (
+                                <span className="muted"> {t("shortcuts.or")} </span>
+                              ))}
+                            <Keys combo={k} />
+                          </span>
+                        ))
+                      )}
+                    </td>
+                    <td className="shortcuts-edit">
+                      {EDITABLE.has(s.id) && editing !== s.id && (
+                        <>
+                          <button
+                            ref={(el) => {
+                              rowRefs.current.set(s.id, el);
+                            }}
+                            className="link"
+                            aria-label={t("shortcuts.changeLabel", { action: label(s) })}
+                            onClick={() => {
+                              setProblem(null);
+                              setEditing(s.id);
+                            }}
+                          >
+                            {t("shortcuts.change")}
+                          </button>
+                          {changed(s.id) && (
+                            <button
+                              className="link"
+                              aria-label={t("shortcuts.resetLabel", { action: label(s) })}
+                              onClick={() => {
+                                save(s.id, null);
+                                setSaid(t("shortcuts.reset1", { action: label(s) }));
+                                requestAnimationFrame(() => rowRefs.current.get(s.id)?.focus());
+                              }}
+                            >
+                              {t("shortcuts.reset")}
+                            </button>
+                          )}
+                        </>
+                      )}
                     </td>
                   </tr>
                 ))}

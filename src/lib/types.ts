@@ -45,6 +45,8 @@ export type DiffViewSetting = "inline" | "split";
 
 export interface Settings {
   theme: ThemeSetting;
+  /** Raccourcis changés (Réglages › Raccourcis clavier) : combinaisons par raccourci. */
+  shortcuts?: Record<string, string[]>;
   language: LanguageSetting;
   /** Absent dans un état enregistré par une version antérieure. */
   fileView?: FileViewSetting;
