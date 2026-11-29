@@ -3,6 +3,8 @@ import { DEFAULT_REPO_UI } from "./graph/RefsSidebar";
 import { useTranslation } from "react-i18next";
 import { api, inTauri } from "../lib/api";
 import { repoColor, repoName, useApp } from "../store/app";
+import { groupKey, groupState, nextGroupName, tabUnits, type TabUnit, unitKeyOf } from "../lib/groups";
+import { fetchGroup, pullGroup } from "../store/groupOps";
 import { TabColorPopover } from "./TabColorPopover";
 import { type MenuItem, openContextMenu, openMenuBelow, useContextMenu } from "./ContextMenu";
 import { Icon } from "./Icon";
@@ -12,12 +14,18 @@ import { useProfiles } from "../store/profiles";
 
 /** Distance (px) à parcourir avant qu'un appui devienne un glisser. */
 const DRAG_THRESHOLD = 5;
+/** Arrêt (ms) au-dessus du milieu d'un onglet avant que le lâcher y groupe l'onglet glissé. */
+const JOIN_DELAY = 450;
 
 /** Réordonnancement des onglets au glisser-déposer, à la souris.
  *  Événements pointer plutôt que le drag & drop HTML5 : ce dernier est intercepté
- *  par Tauri sous Windows (dépôt de fichiers), et ceci donne un réordonnancement en direct. */
-function useTabDrag(container: React.RefObject<HTMLDivElement | null>) {
+ *  par Tauri sous Windows (dépôt de fichiers), et ceci donne un réordonnancement en direct.
+ *  Un onglet de dépôt lâché sur le milieu d'un autre onglet (`over`) les groupe : sur un dépôt,
+ *  un nouveau groupe ; sur un groupe, il y entre. Les clés sont celles des unités
+ *  (chemin d'un dépôt, `group:<id>`). */
+function useTabDrag(container: React.RefObject<HTMLDivElement | null>, onJoin: (source: string, target: string) => void) {
   const [dragging, setDragging] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
   /** Retire les écouteurs du glisser en cours (aussi appelé au démontage). */
   const stop = useRef<(() => void) | null>(null);
   useEffect(() => () => stop.current?.(), []);
@@ -27,6 +35,31 @@ function useTabDrag(container: React.RefObject<HTMLDivElement | null>) {
     stop.current?.();
     const startX = e.clientX;
     let moved = false;
+    /** Onglet sur lequel le dépôt sera groupé au lâcher (armé après un arrêt). */
+    let target: string | null = null;
+    /** Onglet survolé en son milieu, en attente de l'arrêt qui arme le groupement. */
+    let pending: string | null = null;
+    let timer = 0;
+    let lastX = startX;
+
+    const others = () =>
+      Array.from(container.current?.querySelectorAll<HTMLElement>("[data-tab-path]") ?? []).filter((el) => el.dataset.tabPath !== path);
+    /** Nouvelle position = nombre d'autres onglets dont le milieu est à gauche du pointeur. */
+    const reorder = (x: number) => {
+      const index = others().filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.left + r.width / 2 < x;
+      }).length;
+      useApp.getState().moveUnit(path, index);
+    };
+    const disarm = () => {
+      window.clearTimeout(timer);
+      pending = null;
+      if (target) {
+        target = null;
+        setOver(null);
+      }
+    };
 
     const onMove = (ev: PointerEvent) => {
       if (!moved) {
@@ -34,23 +67,40 @@ function useTabDrag(container: React.RefObject<HTMLDivElement | null>) {
         moved = true;
         setDragging(path);
       }
-      // Nouvelle position = nombre d'autres onglets dont le milieu est à gauche du pointeur.
-      const others = Array.from(container.current?.querySelectorAll<HTMLElement>("[data-tab-path]") ?? []).filter(
-        (el) => el.dataset.tabPath !== path,
-      );
-      const index = others.filter((el) => {
-        const r = el.getBoundingClientRect();
-        return r.left + r.width / 2 < ev.clientX;
-      }).length;
-      useApp.getState().moveTab(path, index);
+      lastX = ev.clientX;
+      // Un dépôt arrêté au-dessus du milieu (la moitié centrale) d'un autre onglet : il y sera
+      // groupé. Le temps de cet arrêt, l'ordre ne bouge pas ; un lâcher avant réordonne.
+      const into = path.startsWith("group:")
+        ? undefined
+        : others().find((el) => {
+            const r = el.getBoundingClientRect();
+            return ev.clientX > r.left + r.width / 4 && ev.clientX < r.right - r.width / 4 && ev.clientY >= r.top && ev.clientY <= r.bottom + 8;
+          });
+      const key = into?.dataset.tabPath ?? null;
+      if (!key) {
+        disarm();
+        reorder(ev.clientX);
+        return;
+      }
+      if (key === pending || key === target) return;
+      disarm();
+      pending = key;
+      timer = window.setTimeout(() => {
+        target = pending;
+        setOver(target);
+      }, JOIN_DELAY);
     };
 
     const onUp = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
+      window.clearTimeout(timer);
       stop.current = null;
       setDragging(null);
+      setOver(null);
+      if (moved && target) onJoin(path, target);
+      else if (moved && pending) reorder(lastX);
     };
 
     stop.current = onUp;
@@ -59,7 +109,7 @@ function useTabDrag(container: React.RefObject<HTMLDivElement | null>) {
     window.addEventListener("pointercancel", onUp);
   };
 
-  return { dragging, onPointerDown };
+  return { dragging, over, onPointerDown };
 }
 
 /** macOS : le script de Tauri lance le déplacement natif dès l'appui sur la zone, et ce
@@ -168,6 +218,7 @@ function useMaximized() {
 export function TitleBar() {
   const { t } = useTranslation();
   const tabs = useApp((s) => s.tabs);
+  const groups = useApp((s) => s.groups);
   const active = useApp((s) => s.active);
   const summaries = useApp((s) => s.summaries);
   const repos = useApp((s) => s.repos);
@@ -176,8 +227,18 @@ export function TitleBar() {
   const settingsOpen = useApp((s) => s.settingsOpen);
   const profilesOpen = useProfiles((s) => s.pageOpen);
   const tabsRef = useRef<HTMLDivElement>(null);
-  const { dragging, onPointerDown } = useTabDrag(tabsRef);
-  const edges = useTabOverflow(tabsRef, active, tabs.length);
+  /** Entrées de la barre : un dépôt seul, ou un groupe (un seul onglet pour ses dépôts). */
+  const units = tabUnits(tabs, groups);
+  const keys = units.map((u) => u.key);
+  const activeKey = unitKeyOf(groups, active);
+  /** Onglet lâché sur un autre : un groupe se forme, ou le dépôt rejoint le groupe. */
+  const join = (source: string, target: string) => {
+    const app = useApp.getState();
+    if (target.startsWith("group:")) app.addToGroup(target.slice(6), source);
+    else app.createGroup(nextGroupName(app.groups, t("groups.defaultName")), [target, source]);
+  };
+  const { dragging, over, onPointerDown } = useTabDrag(tabsRef, join);
+  const edges = useTabOverflow(tabsRef, activeKey, units.length);
   const maximized = useMaximized();
   useMacDragRegion();
   /** Onglet en cours de renommage (F2, double-clic). */
@@ -190,7 +251,7 @@ export function TitleBar() {
   /** Onglet à refocaliser une fois rendu (fin du renommage, fenêtre Couleur fermée, Suppr). */
   const refocus = useRef<string | null>(null);
 
-  const stop = focused && tabs.includes(focused) ? focused : active && tabs.includes(active) ? active : tabs[0];
+  const stop = focused && keys.includes(focused) ? focused : activeKey && keys.includes(activeKey) ? activeKey : keys[0];
 
   const focusTab = (path: string) => {
     setFocused(path);
@@ -201,7 +262,7 @@ export function TitleBar() {
     const path = refocus.current;
     if (path === null || editing || coloring) return;
     refocus.current = null;
-    if (tabs.includes(path)) focusTab(path);
+    if (keys.includes(path)) focusTab(path);
     // Dernier onglet fermé au clavier : le focus passe à l'accueil plutôt qu'au vide.
     else if (path === "") document.querySelector<HTMLElement>(".titlebar .brand")?.focus();
   });
@@ -250,6 +311,7 @@ export function TitleBar() {
       },
       { label: t("tabs.color"), onClick: () => setColoring(path) },
       autoStashSub(path),
+      groupSub(path),
       "sep",
       { label: t("tabs.closeTab"), onClick: () => closeTab(path) },
       { label: t("tabs.closeOthers"), disabled: others.length === 0, onClick: () => closeMany(others, path) },
@@ -257,29 +319,69 @@ export function TitleBar() {
     ];
   };
 
+  /** « Ajouter au groupe » d'un dépôt : un nouveau groupe, ou un groupe existant. */
+  const groupSub = (path: string): MenuItem => {
+    const app = useApp.getState();
+    return {
+      label: t("groups.addTo"),
+      items: [
+        { label: t("groups.new"), onClick: () => app.createGroup(nextGroupName(app.groups, t("groups.defaultName")), [path]) },
+        ...(app.groups.length ? (["sep"] as MenuItem[]) : []),
+        ...app.groups.map((g): MenuItem => ({ label: g.name, checked: g.repos.includes(path), swatch: repoColor(groupKey(g.id), g.color), onClick: () => app.addToGroup(g.id, path) })),
+      ],
+    };
+  };
+
+  /** Menu d'un onglet de groupe. */
+  const groupMenu = (unit: TabUnit & { kind: "group" }): MenuItem[] => {
+    const app = useApp.getState();
+    const g = unit.group;
+    const profiles = useProfiles.getState().profiles;
+    return [
+      { header: g.name },
+      { label: t("groups.rename"), onClick: () => setEditing(unit.key) },
+      { label: t("tabs.color"), onClick: () => setColoring(unit.key) },
+      {
+        label: t("groups.profile"),
+        items: [
+          { label: t("groups.profileNone"), checked: !g.profile, onClick: () => app.setGroupProfile(g.id, null) },
+          ...(profiles.length ? (["sep"] as MenuItem[]) : []),
+          ...profiles.map((p): MenuItem => ({ label: p.name, checked: g.profile === p.id, onClick: () => app.setGroupProfile(g.id, p.id) })),
+        ],
+      },
+      "sep",
+      { label: t("groups.fetch"), onClick: () => void fetchGroup(g.id) },
+      { label: t("groups.pull"), title: t("groups.pullHint"), onClick: () => void pullGroup(g.id) },
+      "sep",
+      { label: t("groups.close"), onClick: () => app.closeGroup(g.id) },
+      { label: t("groups.ungroup"), title: t("groups.ungroupHint"), onClick: () => app.ungroup(g.id) },
+    ];
+  };
+
   /** Liste de tous les onglets (bouton au bout de la rangée quand elle déborde). */
   const allTabsMenu = (): MenuItem[] =>
-    tabs.map((p) => ({
-      label: nameOf(p),
-      checked: p === active,
-      swatch: repoColor(p, repoOf(p)?.color),
-      onClick: () => activate(p),
-    }));
+    units.map((u) =>
+      u.kind === "repo"
+        ? { label: nameOf(u.path), checked: u.key === activeKey, swatch: repoColor(u.path, repoOf(u.path)?.color), onClick: () => activate(u.path) }
+        : { label: u.group.name, checked: u.key === activeKey, swatch: repoColor(u.key, u.group.color), onClick: () => useApp.getState().activateGroup(u.group.id) },
+    );
 
   /** Clavier dans la rangée d'onglets : ← / → / Début / Fin déplacent le focus, Entrée / Espace
    *  activent (bouton), Suppr ferme, F2 renomme, Maj+F10 / touche Menu ouvrent le menu. */
   const onTabKeyDown = (e: ReactKeyboardEvent, path: string) => {
-    const i = tabs.indexOf(path);
+    const i = keys.indexOf(path);
+    const unit = units[i];
     let to: string | undefined;
-    if (e.key === "ArrowRight") to = tabs[(i + 1) % tabs.length];
-    else if (e.key === "ArrowLeft") to = tabs[(i - 1 + tabs.length) % tabs.length];
-    else if (e.key === "Home") to = tabs[0];
-    else if (e.key === "End") to = tabs[tabs.length - 1];
+    if (e.key === "ArrowRight") to = keys[(i + 1) % keys.length];
+    else if (e.key === "ArrowLeft") to = keys[(i - 1 + keys.length) % keys.length];
+    else if (e.key === "Home") to = keys[0];
+    else if (e.key === "End") to = keys[keys.length - 1];
     else if (e.key === "Delete") {
       e.preventDefault();
-      refocus.current = tabs[i + 1] ?? tabs[i - 1] ?? "";
+      refocus.current = keys[i + 1] ?? keys[i - 1] ?? "";
       setFocused(null);
-      closeTab(path);
+      if (unit?.kind === "group") useApp.getState().closeGroup(unit.group.id);
+      else closeTab(path);
       return;
     } else if (e.key === "F2") {
       e.preventDefault();
@@ -288,7 +390,7 @@ export function TitleBar() {
     } else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
       e.preventDefault();
       const box = e.currentTarget.getBoundingClientRect();
-      useContextMenu.getState().open(box.left, box.bottom, tabMenu(path));
+      useContextMenu.getState().open(box.left, box.bottom, unit?.kind === "group" ? groupMenu(unit) : tabMenu(path));
       return;
     } else return;
     e.preventDefault();
@@ -318,39 +420,57 @@ export function TitleBar() {
         }}
         {...dragRegion}
       >
-        {tabs.map((path) => {
-          const name = nameOf(path);
-          const on = path === active;
+        {units.map((unit) => {
+          const path = unit.key;
+          const group = unit.kind === "group" ? unit.group : null;
+          const name = group ? group.name : nameOf(path);
+          const on = path === activeKey;
           // Travail en attente (fichiers pas encore commités, commits à pousser / tirer) :
-          // une marque sur la pastille, le détail dans l'infobulle.
-          const sum = summaries[path]?.data;
-          const pending = !!sum && sum.changes > 0;
-          const sync = !!sum && (sum.ahead > 0 || sum.behind > 0);
-          const state = [
-            pending ? t("tabs.pending", { count: sum.changes }) : null,
-            sync ? [sum.ahead ? `↑${sum.ahead}` : "", sum.behind ? `↓${sum.behind}` : ""].filter(Boolean).join(" ") : null,
-          ]
-            .filter(Boolean)
-            .join(" · ");
+          // une marque sur la pastille, le détail dans l'infobulle ; pour un groupe, celui de
+          // tous ses dépôts (ouverts ou non, d'après leur dernier état lu).
+          const sum = group ? undefined : summaries[path]?.data;
+          const gs = group ? groupState(group, (p) => summaries[p]?.data) : null;
+          const pending = gs ? gs.pending.length > 0 : !!sum && sum.changes > 0;
+          const sync = gs ? gs.sync.length > 0 : !!sum && (sum.ahead > 0 || sum.behind > 0);
+          const state = gs
+            ? [
+                gs.pending.length ? t("groups.pendingIn", { list: gs.pending.map(nameOf).join(", ") }) : null,
+                gs.sync.length ? t("groups.syncIn", { list: gs.sync.map(nameOf).join(", ") }) : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : [
+                pending ? t("tabs.pending", { count: sum!.changes }) : null,
+                sync ? [sum!.ahead ? `↑${sum!.ahead}` : "", sum!.behind ? `↓${sum!.behind}` : ""].filter(Boolean).join(" ") : null,
+              ]
+                .filter(Boolean)
+                .join(" · ");
           const Main = editing === path ? "div" : "button";
+          const close = () => (group ? useApp.getState().closeGroup(group.id) : closeTab(path));
+          const finishRename = (v: string) => {
+            if (v === name) return;
+            if (group) useApp.getState().renameGroup(group.id, v);
+            else useApp.getState().rename(path, v === repoOf(path)?.name ? null : v);
+          };
           return (
             <div
               key={path}
               data-tab-path={path}
-              className={["tab", on && "on", dragging === path && "dragged"].filter(Boolean).join(" ")}
-              title={[path, state, t("tabs.renameHint")].filter(Boolean).join("\n")}
-              onAuxClick={(e) => e.button === 1 && closeTab(path)}
-              onContextMenu={(e) => openContextMenu(e, tabMenu(path))}
+              className={["tab", group && "tab-group", on && "on", dragging === path && "dragged", over === path && "drop-into"].filter(Boolean).join(" ")}
+              title={group ? [t("groups.tabTitle", { count: group.repos.length }), state].filter(Boolean).join("\n") : [path, state, t("tabs.renameHint")].filter(Boolean).join("\n")}
+              onAuxClick={(e) => e.button === 1 && close()}
+              onContextMenu={(e) => openContextMenu(e, unit.kind === "group" ? groupMenu(unit) : tabMenu(path))}
             >
               {/* Pendant le renommage, pas de <button> autour du champ (contenu interactif
                   imbriqué : clics et sélection du texte pris par le bouton). */}
               <Main
                 role="tab"
                 aria-selected={on}
+                aria-label={group ? t("groups.tabLabel", { name, count: group.repos.length }) : undefined}
                 aria-description={state || undefined}
                 tabIndex={editing === path ? undefined : path === stop ? 0 : -1}
                 className="tab-main"
-                onClick={editing === path ? undefined : () => activate(path)}
+                onClick={editing === path ? undefined : () => (group ? useApp.getState().activateGroup(group.id) : activate(path))}
                 onDoubleClick={() => setEditing(path)}
                 onFocus={editing === path ? undefined : () => setFocused(path)}
                 onKeyDown={editing === path ? undefined : (e: ReactKeyboardEvent) => onTabKeyDown(e, path)}
@@ -358,15 +478,16 @@ export function TitleBar() {
               >
                 <span
                   className={["dot", "tab-dot", pending && "pending", sync && "sync"].filter(Boolean).join(" ")}
-                  style={{ background: repoColor(path, repoOf(path)?.color) }}
+                  style={{ background: group ? repoColor(path, group.color) : repoColor(path, repoOf(path)?.color) }}
                 />
+                {group && <Icon name="folder" size={14} className="tab-group-icon" />}
                 {editing === path ? (
                   <input
                     className="tab-rename"
                     autoFocus
                     defaultValue={name}
-                    placeholder={repoOf(path)?.name}
-                    aria-label={t("tabs.rename")}
+                    placeholder={group ? undefined : repoOf(path)?.name}
+                    aria-label={t(group ? "groups.rename" : "tabs.rename")}
                     title={t("tabs.renameHint")}
                     size={Math.max(name.length, 4)}
                     onFocus={(e) => e.currentTarget.select()}
@@ -383,8 +504,7 @@ export function TitleBar() {
                       }
                     }}
                     onBlur={(e) => {
-                      const v = e.currentTarget.value.trim();
-                      if (v !== name) useApp.getState().rename(path, v === repoOf(path)?.name ? null : v);
+                      finishRename(e.currentTarget.value.trim());
                       setEditing(null);
                     }}
                   />
@@ -396,9 +516,9 @@ export function TitleBar() {
               <button
                 className="tab-close"
                 tabIndex={-1}
-                aria-label={t("tabs.close", { name })}
-                title={`${t("tabs.closeTab")} (Ctrl W)`}
-                onClick={() => closeTab(path)}
+                aria-label={t(group ? "groups.closeNamed" : "tabs.close", { name })}
+                title={group ? t("groups.close") : `${t("tabs.closeTab")} (Ctrl W)`}
+                onClick={close}
               >
                 <Icon name="close" size={13} />
               </button>
@@ -422,11 +542,12 @@ export function TitleBar() {
         <Icon name="plus" size={15} />
       </button>
 
-      {coloring && repoOf(coloring) && (
+      {coloring && (repoOf(coloring) || groups.some((g) => groupKey(g.id) === coloring)) && (
         <TabColorPopover
           anchor={tabsRef.current?.querySelector<HTMLElement>(`[data-tab-path="${CSS.escape(coloring)}"]`) ?? null}
-          repo={repoOf(coloring)!}
-          name={nameOf(coloring)}
+          value={coloring.startsWith("group:") ? groups.find((g) => groupKey(g.id) === coloring)?.color : repoOf(coloring)?.color}
+          onChange={(c) => (coloring.startsWith("group:") ? useApp.getState().setGroupColor(coloring.slice(6), c) : useApp.getState().setRepoColor(coloring, c))}
+          name={coloring.startsWith("group:") ? (groups.find((g) => groupKey(g.id) === coloring)?.name ?? "") : nameOf(coloring)}
           onClose={() => {
             refocus.current = coloring;
             setColoring(null);

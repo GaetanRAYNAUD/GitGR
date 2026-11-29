@@ -122,6 +122,7 @@ pub fn run() {
             commands::forget_repo,
             commands::rename_repo,
             commands::set_repo_color,
+            commands::set_groups,
             commands::set_session,
             commands::set_settings,
             commands::set_repo_ui,

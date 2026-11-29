@@ -2,23 +2,24 @@
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { RepoEntry } from "../lib/types";
+import type { ColorValue } from "../lib/types";
 import { useDismiss } from "../lib/useDismiss";
-import { useApp } from "../store/app";
 import { ColorChoice } from "./ColorChoice";
 
 const MARGIN = 6;
 
-/** `name` : nom affiché de l'onglet (titre de la fenêtre). À la fermeture, le parent rend le
- *  focus à l'onglet. */
+/** `name` : nom affiché de l'onglet (titre de la fenêtre) ; `value` / `onChange` : sa couleur
+ *  (dépôt ou groupe). À la fermeture, le parent rend le focus à l'onglet. */
 export function TabColorPopover({
   anchor,
-  repo,
+  value,
+  onChange,
   name,
   onClose,
 }: {
   anchor: HTMLElement | null;
-  repo: RepoEntry;
+  value: ColorValue | undefined;
+  onChange: (c: ColorValue | null) => void;
   name: string;
   onClose: () => void;
 }) {
@@ -45,10 +46,10 @@ export function TabColorPopover({
   return (
     <div className="color-popover" role="dialog" aria-label={t("tabs.colorOf", { name })} ref={ref} style={pos}>
       <ColorChoice
-        value={repo.color}
+        value={value}
         label={t("tabs.colorOf", { name })}
         auto={t("tabs.colorAuto")}
-        onChange={(c) => useApp.getState().setRepoColor(repo.path, c ?? null)}
+        onChange={(c) => onChange(c ?? null)}
       />
     </div>
   );

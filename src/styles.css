@@ -7358,6 +7358,141 @@ body.commit-dragging * {
   font-weight: 600;
 }
 
+/* Groupes de dépôts. Onglet de groupe : l'icône de dossier le distingue d'un onglet de dépôt ;
+   un onglet lâché sur le milieu d'un autre (pour les grouper) l'entoure d'accent. */
+.tab-group-icon {
+  flex: none;
+  color: var(--faint);
+}
+
+.tab.on .tab-group-icon {
+  color: var(--muted);
+}
+
+.tab.drop-into {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* Deuxième barre : sous la barre de titre, même fond, collée à l'onglet du groupe actif. */
+.group-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 8px 0 10px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+
+.group-bar-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 6px;
+  padding-right: 10px;
+  border-right: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.group-bar-repos {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.group-repo {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 24px;
+  max-width: 200px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.group-repo:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* Dépôt affiché : liseré d'accent dessous (comme une ligne active) et encre pleine. */
+.group-repo.on {
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--accent);
+  border-radius: 5px 5px 0 0;
+}
+
+.group-repo-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.group-repo.missing .group-repo-name {
+  color: var(--faint);
+  text-decoration: line-through;
+}
+
+.group-repo-missing {
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.group-repo .tab-dot.pending::after,
+.group-repo .tab-dot.sync::before {
+  box-shadow: 0 0 0 1.5px var(--panel);
+}
+
+.group-bar-add {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.group-bar-add:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* Accueil : un groupe parmi les dépôts récents, repliable ; ses dépôts en retrait dessous. */
+/* Toujours visible (contrairement au « × » des dépôts, au survol) : il dit l'état du groupe. */
+.repo-row.group-row .group-fold {
+  flex: none;
+  align-self: center;
+  opacity: 1;
+  color: var(--muted);
+}
+
+.repo-name .group-icon {
+  margin-right: 6px;
+  vertical-align: -2px;
+  color: var(--muted);
+}
+
+/* Dépôts d'un groupe déplié : en retrait, la pastille sous le nom du groupe. */
+.repo-row.in-group {
+  padding-left: 22px;
+}
+
 /* Travail en attente sur la pastille d'un onglet (TitleBar) : fichiers pas encore commités
    (marque en bas à droite), commits à pousser / tirer (en haut à droite). */
 .tab-dot {
