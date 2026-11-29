@@ -158,7 +158,7 @@ test("CI dans la barre latérale et le graphe : pastille sur les commits, sectio
   await expect(failed).toBeVisible();
   await failed.click();
   const view = page.getByRole("region", { name: "Exécutions de CI" });
-  await expect(view.getByRole("listbox").getByRole("option", { selected: true })).toHaveAttribute("aria-label", "CI, En échec");
+  await expect(view.getByRole("listbox", { name: "Exécutions, la plus récente d’abord" }).getByRole("option", { selected: true })).toHaveAttribute("aria-label", "CI, En échec");
   await expect(view.getByRole("listbox", { name: "Jobs de l’exécution" })).toBeVisible();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
@@ -180,15 +180,19 @@ test("lancer un pipeline à la main : variables, refus de la forge, puis l'exéc
   const variables = dialog.getByLabel(/Variables/);
   await variables.fill("pas une variable");
   await expect(dialog.getByRole("button", { name: "Lancer" })).toBeDisabled();
-  await expect(dialog).toContainText("n’a pas la forme NOM=valeur");
+  await expect(variables).toHaveAccessibleDescription("Ligne 1 : pas de la forme NOM=valeur.");
   // La forge refuse : le message reste dans la fenêtre.
   await variables.fill("FAIL=1");
   await dialog.getByRole("button", { name: "Lancer" }).click();
-  await expect(dialog.getByRole("alert")).toHaveText("La forge refuse : Reference not found");
+  await expect(dialog.getByRole("alert")).toContainText("La forge ne connaît pas la branche main : poussez-la sur origin, puis relancez.");
+  await expect(dialog.getByRole("alert")).toContainText("Reference not found");
+  // Le focus revient au bouton qui a lancé (pas au corps de la page).
+  await expect(dialog.getByRole("button", { name: "Lancer" })).toBeFocused();
   await variables.fill("DEPLOY=staging");
   await page.keyboard.press("Control+Enter");
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText("Pipeline lancé sur main.")).toBeVisible();
+  // La branche locale a un commit non poussé : la fenêtre le disait (vérifié à la réouverture).
 
   // L'écran des exécutions : la nouvelle exécution en tête, « Lancer… » rouvre la fenêtre.
   await page.keyboard.press("Control+p");
@@ -198,6 +202,12 @@ test("lancer un pipeline à la main : variables, refus de la forge, puis l'exéc
   await expect(view.getByRole("listbox").getByRole("option").first()).toHaveAttribute("aria-label", "Pipeline #400, En attente");
   await view.getByRole("button", { name: "Lancer…" }).click();
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("status").filter({ hasText: "non poussé" })).toContainText("main a 1 commit non poussé");
+  // Les variables de la fois précédente sont reprises ; une saisie demande confirmation avant Échap.
+  await expect(variables).toHaveValue("DEPLOY=staging");
+  await variables.fill("DEPLOY=prod");
   await page.keyboard.press("Escape");
+  await expect(dialog.getByText("Abandonner la saisie ?")).toBeVisible();
+  await dialog.getByRole("button", { name: "Abandonner" }).click();
   await expect(dialog).toHaveCount(0);
 });
