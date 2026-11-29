@@ -273,7 +273,7 @@ export interface Api {
   /** Interrompt le bisect automatique en cours (échoue avec `cancelled`). */
   bisectCancel(path: string): Promise<boolean>;
   /** Sortie d'un bisect automatique, ligne à ligne. */
-  onBisectOutput(cb: (p: { path: string; line: string }) => void): Promise<() => void>;
+  onBisectOutput(cb: (p: { path: string; lines: string[] }) => void): Promise<() => void>;
   /** `start` : SHA ou nom de ref (`null` : HEAD). */
   createBranch(path: string, name: string, start: string | null, checkout: boolean, autoStash: boolean): Promise<OpResult>;
   renameBranch(path: string, oldName: string, newName: string): Promise<void>;
@@ -600,7 +600,7 @@ const tauriApi: Api = {
   bisectCancel: (path) => invoke("bisect_cancel", { path }),
   async onBisectOutput(cb) {
     const { listen } = await import("@tauri-apps/api/event");
-    return listen<{ path: string; line: string }>("bisect-output", (e) => cb(e.payload));
+    return listen<{ path: string; lines: string[] }>("bisect-output", (e) => cb(e.payload));
   },
   createBranch: (path, name, start, checkout, autoStash) => invoke("create_branch", { path, name, start, checkout, autoStash }),
   renameBranch: (path, oldName, newName) => invoke("rename_branch", { path, old: oldName, new: newName }),
@@ -850,7 +850,7 @@ if (!inTauri && typeof window !== "undefined") {
 
 /** Backend simulé : abonnés à l'avancement du clone, et annulation demandée. */
 /** Écouteurs de la sortie d'un bisect automatique simulé, et bisects interrompus. */
-const mockBisectListeners = new Set<(p: { path: string; line: string }) => void>();
+const mockBisectListeners = new Set<(p: { path: string; lines: string[] }) => void>();
 const mockBisectCancelled = new Set<string>();
 const mockCloneListeners = new Set<(p: CloneProgress) => void>();
 let mockCloneCancel: (() => void) | null = null;
@@ -1273,11 +1273,11 @@ const mockApi: Api = {
     if (command.includes("sleep")) {
       mockBisectCancelled.delete(path);
       for (let i = 1; i <= 600 && !mockBisectCancelled.has(path); i++) {
-        for (const cb of mockBisectListeners) cb({ path, line: `essai ${i}` });
+        for (const cb of mockBisectListeners) cb({ path, lines: [`essai ${i}`] });
         await new Promise((r) => setTimeout(r, 100));
       }
       if (mockBisectCancelled.has(path)) throw "cancelled";
-    } else for (const cb of mockBisectListeners) cb({ path, line: `running '${command}'` });
+    } else for (const cb of mockBisectListeners) cb({ path, lines: [`running '${command}'`] });
     return mockBisectRun(path, command, autoStash);
   },
   async bisectCancel(path) {

@@ -23,7 +23,7 @@ interface BisectStore {
   load(path: string): Promise<void>;
   set(path: string, state: BisectState | null): void;
   startRun(path: string, command: string): void;
-  addLine(path: string, line: string): void;
+  addLines(path: string, lines: string[]): void;
   stopRun(path: string): Promise<void>;
   endRun(path: string): void;
 }
@@ -32,12 +32,11 @@ export const useBisect = create<BisectStore>((set, get) => ({
   states: {},
   runs: {},
   startRun: (path, command) => set((s) => ({ runs: { ...s.runs, [path]: { command, lines: [], stopping: false } } })),
-  addLine: (path, line) =>
+  addLines: (path, more) =>
     set((s) => {
       const run = s.runs[path];
       if (!run) return s;
-      const lines = run.lines.length >= RUN_LINES ? [...run.lines.slice(run.lines.length - RUN_LINES + 1), line] : [...run.lines, line];
-      return { runs: { ...s.runs, [path]: { ...run, lines } } };
+      return { runs: { ...s.runs, [path]: { ...run, lines: [...run.lines, ...more].slice(-RUN_LINES) } } };
     }),
   async stopRun(path) {
     const run = get().runs[path];
