@@ -134,3 +134,30 @@ test("palette : thème, branches récentes, commiter, revenir au graphe, fermer 
   await run("fermer l'onglet", "Fermer l’onglet");
   await expect(page.getByRole("tab", { name: "GitGR" })).toHaveCount(0);
 });
+
+test("palette : verdicts du bisect, nouveau worktree", async ({ page }) => {
+  await page.goto("/");
+  await openNextRepo(page, "GitGR");
+  const graph = page.getByRole("listbox", { name: "Historique des commits" });
+  const banner = page.locator(".bisect-banner");
+  const palette = page.getByRole("dialog", { name: "Palette de commandes" });
+  const input = palette.getByRole("combobox");
+  await graph.getByRole("option").first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Bisect : marquer comme mauvais" }).click();
+  await graph.getByRole("option").nth(12).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Bisect : marquer comme bon" }).click();
+  await expect(banner).toContainText(/testez [0-9a-f]{7}/);
+  const before = await banner.textContent();
+  const sha = /testez ([0-9a-f]{7})/.exec(before ?? "")![1];
+
+  await page.keyboard.press("Control+p");
+  await input.fill("bisect bon");
+  await palette.getByRole("option", { name: new RegExp(`^Bisect : marquer ${sha} comme bon`) }).click();
+  await expect(banner).not.toHaveText(before!);
+
+  await page.keyboard.press("Control+p");
+  await input.fill("nouveau worktree");
+  await expect(palette.getByRole("option").first()).toContainText("Nouveau worktree depuis");
+  await input.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Nouveau worktree" }).or(page.getByRole("dialog").filter({ hasText: "worktree" })).first()).toBeVisible();
+});
