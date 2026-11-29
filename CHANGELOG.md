@@ -6,6 +6,8 @@ notes de la release GitHub (et celles que l'app affiche à la mise à jour).
 
 ## Non publié
 
+- Pull requests / merge requests : commentez une ligne du diff (clic droit sur son numéro, ou Maj+F10), et répondez à un fil ou résolvez-le sans quitter l'onglet Fichiers.
+
 - Issues : les issues fermées se montrent d'un clic (« Fermées »), les formulaires d'issue de GitHub servent de modèles, le préfixe des branches d'issue se règle (Réglages › Git), et une notification d'issue l'ouvre dans GitGR. La section dit quand elle ne montre que les 100 plus récentes.
 - Réglages : l'éditeur des fichiers, le diff complet, le blame en marge et « ignorer les espaces » sont enfin gardés au redémarrage.
 
