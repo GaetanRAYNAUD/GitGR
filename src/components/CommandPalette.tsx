@@ -11,7 +11,7 @@ import type { TFunction } from "i18next";
 import { create } from "zustand";
 import { trapTab } from "../lib/focusTrap";
 import { fuzzyFilter } from "../lib/fuzzy";
-import { keyLabel, keyParts, SHORTCUTS } from "../lib/shortcuts";
+import { keyLabel, keyParts, shortcutKeys } from "../lib/shortcuts";
 import { useDismiss } from "../lib/useDismiss";
 import { useRestoreFocus } from "../lib/useRestoreFocus";
 import { repoName, useApp } from "../store/app";
@@ -55,7 +55,7 @@ export interface Command {
   run(): void;
 }
 
-const keysOf = (id: string) => SHORTCUTS.find((s) => s.id === id)?.keys[0];
+const keysOf = (id: string) => shortcutKeys(id, useApp.getState().settings.shortcuts)[0];
 
 /** Ouvre le menu des branches récentes du dépôt (`detail` : son chemin), comme Ctrl+Maj+O. */
 export const RECENT_BRANCHES_EVENT = "gitgr:recent-branches";

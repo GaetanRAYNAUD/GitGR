@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import en from "../i18n/locales/en.json";
 import fr from "../i18n/locales/fr.json";
-import { filterShortcuts, keyLabel, keyParts, SHORTCUTS, ZONES } from "./shortcuts";
+import { comboOf, filterShortcuts, keyLabel, keyParts, matches, SHORTCUTS, shortcutConflict, shortcutKeys, ZONES } from "./shortcuts";
 
 describe("table des raccourcis", () => {
   it("identifiants uniques, zones connues, libellés en français et en anglais", () => {
@@ -31,5 +31,30 @@ describe("table des raccourcis", () => {
     expect(filterShortcuts(SHORTCUTS, "ctrl maj k", label, combo).map((s) => s.id)).toEqual(["push"]);
     expect(filterShortcuts(SHORTCUTS, "Ctrl, Maj, K", label, combo).map((s) => s.id)).toEqual(["push"]);
     expect(filterShortcuts(SHORTCUTS, "", label, combo)).toHaveLength(SHORTCUTS.length);
+  });
+});
+
+describe("raccourcis modifiables", () => {
+  const key = (k: string, mods: Partial<Record<"ctrlKey" | "metaKey" | "altKey" | "shiftKey", boolean>> = {}) => ({ key: k, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods });
+  it("lit une touche en forme canonique", () => {
+    expect(comboOf(key("k", { ctrlKey: true, shiftKey: true }))).toBe("Ctrl+Shift+K");
+    expect(comboOf(key("p", { metaKey: true }))).toBe("Ctrl+P");
+    expect(comboOf(key("F5"))).toBe("F5");
+    expect(comboOf(key(" ", { altKey: true }))).toBe("Alt+Space");
+    expect(comboOf(key("Shift", { shiftKey: true }))).toBeNull();
+  });
+  it("la combinaison choisie remplace celle d'origine, seulement pour un raccourci modifiable", () => {
+    const o = { palette: ["Ctrl+Alt+M"], move: ["Ctrl+M"] };
+    expect(matches(key("m", { ctrlKey: true, altKey: true }), "palette", o)).toBe(true);
+    expect(matches(key("p", { ctrlKey: true }), "palette", o)).toBe(false);
+    expect(shortcutKeys("move", o)).toEqual(SHORTCUTS.find((s) => s.id === "move")!.keys);
+  });
+  it("refuse une combinaison prise, réservée ou sans Ctrl / Alt", () => {
+    expect(shortcutConflict("palette", "Ctrl+Shift+K")).toEqual({ taken: "push" });
+    expect(shortcutConflict("palette", "Ctrl+3")).toEqual({ why: "reserved" });
+    expect(shortcutConflict("palette", "Shift+M")).toEqual({ why: "plain" });
+    expect(shortcutConflict("palette", "F9")).toBeNull();
+    // Libérée par un autre changement : elle redevient libre.
+    expect(shortcutConflict("palette", "Ctrl+Shift+K", { push: ["Ctrl+Alt+K"] })).toBeNull();
   });
 });

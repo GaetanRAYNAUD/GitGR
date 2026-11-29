@@ -18,6 +18,7 @@ import { repoName, useApp } from "../store/app";
 import { useGraph, WIP } from "../store/graph";
 import { isNetworkOp, useOps, type OpName } from "../store/ops";
 import { RECENT_BRANCHES_EVENT } from "../components/CommandPalette";
+import { ariaKeys, keyLabel, keyParts, matches, shortcutKeys } from "../lib/shortcuts";
 import { useBisect, type BisectRun } from "../store/bisect";
 import { changedCount, useWork } from "../store/worktree";
 import type { PullStrategy, ReflogEntry } from "../lib/types";
@@ -202,8 +203,8 @@ function AutostashBanner({ path }: { path: string }) {
   );
 }
 
-/** Raccourcis des outils (Ctrl+Maj+lettre), annoncés dans leurs infobulles. */
-const TOOL_KEYS: Record<string, string> = { pull: "L", push: "K", fetch: "F", branch: "B", stash: "S", pop: "P" };
+/** Outils qui ont un raccourci (Ctrl+Maj+lettre d'origine, modifiable), annoncé dans leur infobulle. */
+const TOOL_IDS = ["pull", "push", "fetch", "branch", "stash", "pop"];
 
 interface ToolOpts {
   /** Raison pour laquelle l'action est impossible : bouton grisé, raison en infobulle et
@@ -254,7 +255,14 @@ function Tools({ path, changes }: { path: string; changes: number }) {
   const remotes = useGraph((s) => s.graphs[path]?.refs?.remotes) ?? [];
   const several = remotes.length > 1;
   const blocked = !!running || !!operation || detached;
-  const keyOf = (key: string) => (TOOL_KEYS[key] ? t("keys.ctrlShift", { key: TOOL_KEYS[key] }) : null);
+  const overrides = useApp((s) => s.settings.shortcuts);
+  const keyNames = t("shortcuts.keyNames", { returnObjects: true }) as Record<string, string>;
+  /** Première combinaison du raccourci de l'outil (`null` : sans raccourci). */
+  const comboOfTool = (key: string) => (TOOL_IDS.includes(key) ? (shortcutKeys(key, overrides)[0] ?? null) : null);
+  const keyOf = (key: string) => {
+    const combo = comboOfTool(key);
+    return combo ? keyParts(combo).map((k) => keyLabel(k, keyNames)).join("+") : null;
+  };
   /** Raisons communes : une commande tourne, ou une opération (merge, rebase…) est en cours. */
   const busyWhy = running ? t("repo.busy") : null;
   const opWhy = operation ? t("repo.blockedBy", { op: t(`op.${operation}`) }) : null;
@@ -269,7 +277,7 @@ function Tools({ path, changes }: { path: string; changes: number }) {
         aria-disabled={!!why || undefined}
         aria-label={opts.name}
         aria-description={why ?? undefined}
-        aria-keyshortcuts={keys ? `Control+Shift+${TOOL_KEYS[key]}` : undefined}
+        aria-keyshortcuts={comboOfTool(key) ? ariaKeys(comboOfTool(key)!) : undefined}
         title={hint || undefined}
         aria-busy={running === key}
         data-tool={key}
@@ -347,11 +355,11 @@ function Tools({ path, changes }: { path: string; changes: number }) {
     stash: { run: () => ops.stash(path), why: stashWhy },
     pop: { run: () => ops.pop(path), why: popWhy },
   };
-  // Ctrl+Maj+lettre : la même action que le bouton, si elle est possible (pas sous une fenêtre).
+  // Raccourci d'un outil (Ctrl+Maj+lettre d'origine) : la même action que le bouton, si elle est
+  // possible (pas sous une fenêtre).
   const keysRef = useRef<(e: KeyboardEvent) => void>(() => {});
   keysRef.current = (e) => {
-    if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey) return;
-    const key = Object.keys(TOOL_KEYS).find((k) => TOOL_KEYS[k] === e.key.toUpperCase());
+    const key = TOOL_IDS.find((k) => matches(e, k, useApp.getState().settings.shortcuts));
     if (!key || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
     e.preventDefault();
     const a = actions[key];
@@ -765,7 +773,7 @@ export function RepoView({ path }: { path: string }) {
   recentKey.current = recentMenu;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || e.key.toUpperCase() !== "O") return;
+      if (!matches(e, "recentBranches", useApp.getState().settings.shortcuts)) return;
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
       e.preventDefault();
       void recentKey.current();

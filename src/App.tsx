@@ -5,6 +5,7 @@ import { ContextMenuHost } from "./components/ContextMenu";
 import { BranchColorPopoverHost } from "./components/BranchColorPopover";
 import { DialogHost } from "./components/DialogHost";
 import { QuickOpenHost, useQuickOpen } from "./components/QuickOpen";
+import { matches } from "./lib/shortcuts";
 import { CommandPaletteHost, usePalette } from "./components/CommandPalette";
 import { ReleaseDialogHost } from "./components/ReleaseDialog";
 import { GitMissing } from "./components/GitMissing";
@@ -76,24 +77,30 @@ function useShortcuts() {
       // Sous une fenêtre modale, rien ne change derrière elle (onglet, dépôt) : le sélecteur
       // rapide seul répond encore à Ctrl+E (pour se fermer).
       const modal = modalOpen() && !useQuickOpen.getState().open;
-      const tabKeys = ctrl && (e.key === "Tab" || e.key === "PageUp" || e.key === "PageDown" || /^[1-9wWtT]$/.test(e.key));
-      if (modal && (tabKeys || e.key === "F5")) return;
+      // Combinaisons choisies dans les réglages (sinon celles d'origine) : cf. lib/shortcuts.
+      const is = (id: string) => matches(e, id, s.settings.shortcuts);
+      const tabKeys = (ctrl && (e.key === "Tab" || e.key === "PageUp" || e.key === "PageDown" || /^[1-9]$/.test(e.key))) || is("closeTab") || is("home");
+      if (modal && (tabKeys || is("refresh"))) return;
       // Changer d'onglet ferme le sélecteur rapide (ses repères « onglet actif » seraient faux).
       if (tabKeys) useQuickOpen.getState().hide();
       if (ctrl && e.shiftKey && (e.key === "PageUp" || e.key === "PageDown")) {
         if (s.active) s.moveTab(s.active, s.tabs.indexOf(s.active) + (e.key === "PageUp" ? -1 : 1));
       } else if (ctrl && e.key === "Tab") {
         s.cycleTab(e.shiftKey ? -1 : 1);
-      } else if (ctrl && e.key.toLowerCase() === "w") {
+      } else if (ctrl && !e.altKey && !e.shiftKey && /^[1-9]$/.test(e.key)) {
+        // Ctrl+9 : le dernier onglet, comme dans les navigateurs.
+        const path = e.key === "9" ? s.tabs[s.tabs.length - 1] : s.tabs[Number(e.key) - 1];
+        if (path) s.activate(path);
+      } else if (is("closeTab")) {
         if (s.active) s.closeTab(s.active);
-      } else if (ctrl && e.key.toLowerCase() === "t") {
+      } else if (is("home")) {
         s.activate(null);
-      } else if (ctrl && !e.shiftKey && e.key.toLowerCase() === "e") {
+      } else if (is("quickOpen")) {
         if (modal) return;
         const q = useQuickOpen.getState();
         if (q.open) q.hide();
         else q.show();
-      } else if (ctrl && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "p") {
+      } else if (is("palette")) {
         // Palette de commandes (une seconde fois : la refermer).
         if (modal && !usePalette.getState().open) return;
         const p = usePalette.getState();
@@ -102,41 +109,37 @@ function useShortcuts() {
           useQuickOpen.getState().hide();
           p.show();
         }
-      } else if (ctrl && !e.shiftKey && e.key.toLowerCase() === "o") {
+      } else if (is("openRepo")) {
         if (modal) return;
         s.pickAndOpen(t("welcome.pickTitle"));
-      } else if (ctrl && /^[1-9]$/.test(e.key)) {
-        // Ctrl+9 : le dernier onglet, comme dans les navigateurs.
-        const path = e.key === "9" ? s.tabs[s.tabs.length - 1] : s.tabs[Number(e.key) - 1];
-        if (path) s.activate(path);
-      } else if (ctrl && !e.altKey && (e.key.toLowerCase() === "z" || e.key.toLowerCase() === "y")) {
+      } else if (is("undo") || is("redo")) {
         // Pas dans un champ, ni sous une fenêtre (dialogue de saisie ou de confirmation).
         if (!s.active || typing(e.target) || modalOpen()) return;
-        void useOps.getState().replay(s.active, e.key.toLowerCase() === "y" || e.shiftKey ? "redo" : "undo");
-      } else if (ctrl && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "g") {
+        void useOps.getState().replay(s.active, is("redo") ? "redo" : "undo");
+      } else if (is("toGraph")) {
         // Revient au graphe (l'écran principal) depuis n'importe quel panneau.
         const graph = document.querySelector<HTMLElement>(".graph-scroll");
         if (!graph || modalOpen()) return;
         graph.focus();
-      } else if (ctrl && e.shiftKey && !e.altKey && e.key.toLowerCase() === "n") {
+      } else if (is("notifications")) {
         if (modal) return;
         const n = useNotifications.getState();
         // Refermé depuis le panneau : le focus revient à la cloche.
         const inPanel = !!document.activeElement?.closest(".notif-panel");
         n.setPanel(!n.panelOpen);
         if (inPanel) requestAnimationFrame(() => document.querySelector<HTMLElement>(".notif-wrap > button")?.focus());
-      } else if (e.key === "F6" && !ctrl && !e.altKey) {
+      } else if (is("toast")) {
         // Le message affiché en bas (« Annuler » après une suppression…) : son premier bouton.
         const toast = document.querySelector<HTMLElement>(".toast button");
         if (!toast || modal) return;
         toast.focus();
-      } else if (e.key === "F1" && !ctrl && !e.altKey && !e.shiftKey) {
+      } else if (is("shortcuts")) {
         // Liste des raccourcis clavier (réglages).
         if (modal) return;
         useApp.setState({ settingsSection: "keys" });
         if (s.settingsOpen) useApp.setState({ settingsOpen: false });
         requestAnimationFrame(() => useApp.getState().openSettings());
-      } else if (e.key === "F5") {
+      } else if (is("refresh")) {
         if (s.active) s.refreshRepo(s.active);
       } else {
         return;

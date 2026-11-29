@@ -6,6 +6,8 @@ notes de la release GitHub (et celles que l'app affiche à la mise à jour).
 
 ## Non publié
 
+- Raccourcis clavier : ceux de la barre d'outils et ceux qui marchent partout (palette, accueil, fermer l'onglet…) se changent dans Réglages › Raccourcis clavier (F1). Une combinaison déjà prise est refusée, et « Rétablir » remet celle d'origine.
+
 - GitHub / GitLab : les lectures déjà faites sont redemandées « seulement si quelque chose a changé », ce qui ménage la limite de requêtes des comptes.
 
 - Accueil : les dépôts récents qui ne sont pas ouverts sont récupérés de temps en temps (fetch) tant que l'accueil est affiché, pour que leur retard soit à jour.
