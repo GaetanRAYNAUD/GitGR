@@ -849,6 +849,7 @@
       "noForge": "No GitHub / GitLab remote in this repository.",
       "noBranch": "No branch of {{remote}} is known here: fetch first.",
       "loading": "Reading the branch’s workflows…",
+      "readError": "Could not read the branch’s workflows: {{error}}",
       "noWorkflow": "No workflow of this branch can be run manually (workflow_dispatch trigger in .github/workflows).",
       "required": "The input “{{name}}” is required.",
       "submit": "Run",
