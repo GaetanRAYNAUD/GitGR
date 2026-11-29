@@ -39,15 +39,10 @@ l'app affiche à la mise à jour).
 
 ### Corrections
 
-- **Réglages** : l'éditeur des fichiers, le diff complet, le blame en marge et « Ignorer les espaces » sont gardés au redémarrage.
 - **Réseau** : un serveur qui ne répond plus pendant une minute fait échouer un clone, un fetch, un pull ou un push au lieu de le laisser bloqué.
 - **Signature GPG** : un commit, un merge, un rebase, un cherry-pick ou un revert ne s'arrête plus quand gpg-agent démarre encore.
 - **Diff très long** (plus de 5 000 lignes) : il ne fige plus la fenêtre ; « Afficher quand même » le montre.
-- **Fenêtres** : une confirmation s'affiche au-dessus de la fenêtre qui la demande, et non plus dessous.
 - **Onglets** : quand ils sont nombreux, les onglets et le « + » ne disparaissent plus.
-- **Issues GitLab** : « M'assigner » ne retire plus les autres assignés.
-- **CI** : « Lancer un workflow » dit pourquoi la lecture des workflows a échoué au lieu d'annoncer qu'aucun ne se lance à la main.
-- **Raccourcis** : Ctrl+Maj+O n'ouvre plus la fenêtre « Ouvrir un dépôt ».
 
 ## [0.3.1] — 2026-11-24
 

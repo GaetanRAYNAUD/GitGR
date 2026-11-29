@@ -41,6 +41,10 @@ Structure de la section (rien d'autre, pas d'introduction) :
 - **Deux groupes seulement.** « Nouveautés et améliorations » : nouvelles fonctions et changements
   de comportement voulus. « Corrections » : ce qui ne marchait pas (blocage, perte de données,
   mauvais résultat, réglage non gardé, texte trompeur). Un groupe vide est omis.
+- **Pas de correction d'une nouveauté de la même version** : pour l'utilisateur, une fonction
+  arrivée dans cette version n'a jamais eu ce bug. La ligne tombe (ou se fond dans la puce de la
+  nouveauté si elle change l'usage). Vérifier avec le tag précédent : `git show vA.B.C:<fichier>`
+  ou `git grep <texte> vA.B.C -- src`.
 - **Une puce par sujet** (CI, Issues, PR / MR, Conflits, Diff, Graphe, Palette de commandes,
   Bisect, Worktrees…), sujet en gras en tête. Les lignes de plusieurs PR sur le même sujet
   fusionnent en une puce ; si elle dépasse trois phrases, garder l'essentiel.
