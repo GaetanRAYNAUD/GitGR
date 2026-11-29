@@ -2,12 +2,21 @@
 // l'ordre, pas forcément côte à côte. Score plus haut pour les lettres consécutives, les
 // débuts de mot et un texte court.
 
-/** Score de `query` dans `text` (sans tenir compte de la casse), `null` si une lettre manque.
- *  Requête vide : 0 (tout correspond). */
+/** Texte comparé : sans casse ni accents, apostrophe typographique comme la droite (« l’onglet »
+ *  se trouve en tapant « l'onglet » ou « theme » pour « Thème »). */
+const fold = (x: string) =>
+  x
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[’‘]/g, "'");
+
+/** Score de `query` dans `text` (sans tenir compte de la casse ni des accents), `null` si une
+ *  lettre manque. Requête vide : 0 (tout correspond). */
 export function fuzzyScore(query: string, text: string): number | null {
-  const q = query.toLowerCase().replace(/\s+/g, "");
+  const q = fold(query).replace(/\s+/g, "");
   if (!q) return 0;
-  const s = text.toLowerCase();
+  const s = fold(text);
   let score = 0;
   let from = 0;
   let prev = -2;

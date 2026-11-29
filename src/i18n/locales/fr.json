@@ -549,6 +549,10 @@
     "checkout": "Checkout : {{branch}}",
     "goTab": "Aller à l’onglet {{name}}",
     "noRemote": "Le dépôt n’a pas de remote.",
+    "commit": "Commiter…",
+    "nothingToCommit": "Aucune modification à commiter.",
+    "theme": "Thème : {{theme}}",
+    "useProfile": "Profil du dépôt : {{name}}",
     "noStash": "Aucun stash à réappliquer.",
     "groups": {
       "recent": "Récentes",
