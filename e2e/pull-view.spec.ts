@@ -298,3 +298,11 @@ test("commenter une ligne du diff, puis répondre au fil depuis le diff", async 
   await thread.getByRole("button", { name: "Résoudre le fil" }).click();
   await expect(body.locator(".diff-thread.resolved", { hasText: "Pourquoi ce choix ?" })).toBeVisible();
 });
+
+test("barre d'outils : « MR » ouvre la création d'une merge request", async ({ page }) => {
+  await seed(page);
+  const tool = page.getByRole("toolbar", { name: "Actions du dépôt" }).getByRole("button", { name: "MR" });
+  await expect(tool).toHaveAttribute("title", "Créer une merge request…");
+  await tool.click();
+  await expect(page.getByRole("dialog").filter({ hasText: "merge request" }).first()).toBeVisible();
+});

@@ -40,7 +40,7 @@ export function checkoutRef(path: string, r: GitRef, refs: RefsInfo | null) {
 }
 
 /** « pr » / « mr » d'après le provider du remote ; `null` : ni GitHub ni GitLab. */
-function pullTermOf(path: string, refs: RefsInfo, remote: string | null): "pr" | "mr" | null {
+export function pullTermOf(path: string, refs: RefsInfo, remote: string | null): "pr" | "mr" | null {
   const info = refs.remotes.find((x) => x.name === remote);
   const store = useProfiles.getState();
   const provider = info && remoteMarkOf(store.profiles, store.repoProfiles[path], info)?.provider;

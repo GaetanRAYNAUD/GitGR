@@ -6,6 +6,8 @@ notes de la release GitHub (et celles que l'app affiche à la mise à jour).
 
 ## Non publié
 
+- Barre d'outils : un bouton « PR » (GitHub) ou « MR » (GitLab) crée la pull / merge request de la branche courante.
+
 - Barre latérale : une section « Releases » liste les releases GitHub / GitLab du dépôt (brouillon, pré-version, la dernière), avec un lien vers chacune. Elle est repliée d'office et ne lit rien tant qu'on ne la déplie pas.
 
 - Palette de commandes : marquer le commit à tester bon, mauvais ou à passer, lancer ou interrompre le bisect automatique, créer un worktree.
