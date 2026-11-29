@@ -2176,6 +2176,8 @@
     "templateReplace": "Replace",
     "title_pr": "Create pull request",
     "title_mr": "Create merge request",
+    "toolbar_pr": "PR",
+    "toolbar_mr": "MR",
     "menuCreate_pr": "Create pull request…",
     "menuCreate_mr": "Create merge request…",
     "menuTo_pr": "Create pull request from {{source}} to {{target}}…",
