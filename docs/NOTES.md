@@ -61,7 +61,7 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 - [ ] **Filtrer le graphe par auteur** (fait en « estompés », cf. [FAIT.md](FAIT.md)) ; reste : masquer les autres commits (il faudrait recalculer les lignes du graphe sur un historique filtré).
 - [ ] **Palette de commandes** (faite sur Ctrl+P, cf. [FAIT.md](FAIT.md)) ; **à décider** : Ctrl+Maj+P aussi (comme VS Code), ce qui demande de déplacer Pop sur un autre raccourci. Les commandes du commit sélectionné, du fichier ouvert (diff, blame, historique : son menu clic droit) et les dernières lancées en tête sont faites (cf. [FAIT.md](FAIT.md)).
 - [ ] **Aperçu des images dans le diff** (fait, cf. [FAIT.md](FAIT.md)) ; reste : dans la vue d'une PR / MR (versions à lire au merge-base de la cible), mode « rideau » (curseur glissé) en plus du fondu : fait.
-- [ ] **Diff virtualisé** (plafond à 5 000 lignes avec « Afficher quand même » : fait, cf. [FAIT.md](FAIT.md)) ; reste : virtualiser les lignes comme le graphe (en ligne et côte à côte, en gardant la grille au clavier, la sélection de lignes et les en-têtes de bloc figés), « Ouvrir dans l'éditeur » à côté du plafond.
+- [ ] **Diff virtualisé** (plafond à 5 000 lignes avec « Afficher quand même » : fait, cf. [FAIT.md](FAIT.md)) ; reste : virtualiser les lignes comme le graphe (en ligne et côte à côte, en gardant la grille au clavier, la sélection de lignes et les en-têtes de bloc figés).
 
 ### Étape 9 — organisation multi-dépôt
 

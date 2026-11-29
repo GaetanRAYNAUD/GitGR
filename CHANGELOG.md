@@ -6,6 +6,8 @@ notes de la release GitHub (et celles que l'app affiche à la mise à jour).
 
 ## Non publié
 
+- Modifications en cours : un très gros diff propose aussi « Ouvrir dans l'éditeur ».
+
 - Pull requests GitHub : les équipes relectrices s'affichent, et s'ajoutent ou se retirent aussi en modifiant une PR.
 
 - Rebase interactif : quand des commits sont réunis, le message du commit final s'affiche et se modifie avant de lancer le rebase.

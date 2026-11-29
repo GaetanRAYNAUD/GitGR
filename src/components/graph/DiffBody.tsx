@@ -218,6 +218,8 @@ interface Props {
   /** Éléments en tête du menu des numéros de ligne (clic droit, Maj+F10 sur la ligne active),
    *  pour la ligne `line` de la nouvelle version (absente pour une ligne supprimée). */
   lineMenu?: (line: number) => MenuItem[];
+  /** Ouvrir le fichier dans l'éditeur (bouton à côté de « Afficher quand même » d'un gros diff). */
+  onOpenEditor?: () => void;
 }
 
 /** Une ligne repérée par sa position dans le hunk (pour la sélection). */
@@ -365,7 +367,7 @@ const PAGE = 20;
 /** Au-delà de ce nombre de lignes, le diff attend « Afficher quand même ». */
 export const BIG_DIFF = 5000;
 
-export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onRetry, resetKey, blame, mark, copyAs, binarySides, notes, lineMenu }: Props) {
+export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onRetry, resetKey, blame, mark, copyAs, binarySides, notes, lineMenu, onOpenEditor }: Props) {
   const { t } = useTranslation();
   const uid = useId();
   const mode = useApp((s) => s.settings.diffView ?? "inline");
@@ -483,6 +485,11 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
         <button type="button" className="btn sm notice-action" onClick={() => setBigShown(resetKey ?? "")}>
           {t("diff.showAnyway")}
         </button>
+        {onOpenEditor && (
+          <button type="button" className="btn sm notice-action" onClick={onOpenEditor}>
+            {t("menu.openInEditor")}
+          </button>
+        )}
       </div>
     );
   }
