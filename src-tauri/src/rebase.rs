@@ -38,7 +38,7 @@ pub struct RebasePlan {
 #[serde(rename_all = "camelCase")]
 pub struct Step {
     pub sha: String,
-    /// `pick`, `reword`, `squash`, `fixup`, `drop`.
+    /// `pick`, `reword`, `edit`, `squash`, `fixup`, `drop`.
     pub action: String,
     /// Nouveau message (`reword`).
     pub message: Option<String>,
@@ -120,7 +120,7 @@ fn todo(steps: &[Step], dir: &Path) -> Result<String, String> {
     for (i, s) in steps.iter().enumerate() {
         check_sha(&s.sha)?;
         match s.action.as_str() {
-            "pick" | "drop" => out.push_str(&format!("{} {}\n", s.action, s.sha)),
+            "pick" | "drop" | "edit" => out.push_str(&format!("{} {}\n", s.action, s.sha)),
             "squash" | "fixup" => {
                 // Rien avant à quoi le réunir (premier, ou seulement des commits retirés avant).
                 if !steps[..i].iter().any(|p| p.action != "drop") {
@@ -175,6 +175,8 @@ pub fn run_rebase(path: &Path, base: Option<&str>, onto: bool, steps: &[Step], a
             None => args.push("--root"),
         }
         match crate::branches::run_signing(path, &args, &[("GIT_SEQUENCE_EDITOR", &editor), ("GIT_EDITOR", "true")]) {
+            // Arrêté sur un commit à modifier (`edit`) : à continuer depuis l'interface.
+            Ok(_) if operation(path) == Some("rebase") => Ok(OpResult { stopped: true, ..Default::default() }),
             Ok(_) => Ok(OpResult::default()),
             Err(_) if operation(path) == Some("rebase") && crate::branches::has_conflicts(path) => Ok(OpResult { conflicts: true, ..Default::default() }),
             Err(e) if operation(path) == Some("rebase") => {
@@ -259,6 +261,32 @@ mod tests {
         s[1].action = "reword".into();
         assert_eq!(run_rebase(p, Some(&base), false, &s, true).unwrap_err(), "empty_message");
         assert_eq!(operation(p), None);
+    }
+
+    #[test]
+    fn stops_to_edit_a_commit_then_amends_what_is_staged() {
+        let repo = temp_repo();
+        let p = repo.path();
+        commit_file(p, "f.txt", "0\n");
+        let base = run(Some(p), &["rev-parse", "HEAD"]).unwrap();
+        commit_file(p, "a.txt", "1\n");
+        let one = run(Some(p), &["rev-parse", "HEAD"]).unwrap();
+        commit_file(p, "b.txt", "2\n");
+        let two = run(Some(p), &["rev-parse", "HEAD"]).unwrap();
+        let res = run_rebase(p, Some(&base), false, &[step(&one, "edit", None), step(&two, "pick", None)], true).unwrap();
+        assert!(res.stopped && !res.conflicts);
+        assert_eq!(operation(p), Some("rebase"));
+        assert_eq!(crate::branches::rebase_edit(p).as_deref(), Some(one.as_str()));
+        // Une modification non indexée : refusée avec une raison claire, rien n'avance.
+        std::fs::write(p.join("a.txt"), "1 modifié\n").unwrap();
+        assert_eq!(crate::branches::continue_operation(p).unwrap_err(), "rebase_edit_unstaged");
+        // Indexée : ajoutée au commit modifié, puis la suite est rejouée.
+        run(Some(p), &["add", "a.txt"]).unwrap();
+        let res = crate::branches::continue_operation(p).unwrap();
+        assert!(!res.stopped && !res.conflicts);
+        assert_eq!(operation(p), None);
+        assert_eq!(run(Some(p), &["show", "HEAD~1:a.txt"]).unwrap(), "1 modifié");
+        assert_eq!(subjects(p, 2).len(), 2);
     }
 
     #[test]

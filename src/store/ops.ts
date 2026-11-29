@@ -172,7 +172,8 @@ function report(r: OpResult, label: string) {
   // mises de côté passeraient inaperçues.
   const parts = [
     r.conflicts && t("notice.conflicts"),
-    r.stashKept && t("notice.stashKept", { label: AUTOSTASH_PREFIX + label }),
+    r.stopped && t("notice.rebaseStopped"),
+    r.stashKept && t(r.stopped ? "notice.stashWaiting" : "notice.stashKept", { label: AUTOSTASH_PREFIX + label }),
   ].filter(Boolean);
   if (parts.length) notify(parts.join(" "), true);
 }
@@ -640,10 +641,12 @@ export const useOps = create<OpsStore>((set, get) => {
       const out = await exec(path, ["operation", "rebase"], () => api.interactiveRebase(path, base, onto, steps, autoStash(path)));
       if (!out.ok) return fail(out.error);
       report(out.value, label);
-      if (!out.value.conflicts) {
+      if (!out.value.conflicts && !out.value.stopped) {
         notify(t("rebase.done", { branch: label }));
         await selectHead(path);
       }
+      // Arrêté pour modifier un commit : le panneau des modifications (Continuer, commit).
+      if (out.value.stopped) useGraph.getState().select(path, WIP);
       return true;
     },
 
@@ -1063,6 +1066,7 @@ export const useOps = create<OpsStore>((set, get) => {
       const out = await exec(path, "operation", () => api.continueOperation(path));
       if (!out.ok) return fail(out.error);
       report(out.value, currentBranch(path) ?? "HEAD");
+      if (out.value.stopped) useGraph.getState().select(path, WIP);
       return true;
     },
   };

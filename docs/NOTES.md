@@ -80,7 +80,7 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 ### Étape 10 — conflits et v2
 
 - [ ] **Résolution de conflits** (vue 3 panneaux, baguette, fichier suivant, fichiers binaires et supprimés d'un côté, ouverture d'office : fait, cf. [FAIT.md](FAIT.md)) ; reste : déplacer une ligne du résultat par glisser-déposer d'une ligne entière (aujourd'hui : le glisser-déposer de texte du navigateur, et Alt+↑ / Alt+↓). Légende des couleurs : faite (à droite de l'en-tête, passe à la ligne quand il manque de place).
-- [ ] Rebase interactif visuel (fait, cf. [FAIT.md](FAIT.md)) ; reste : action « edit » (s'arrêter sur un commit pour le modifier), réunir plusieurs commits avec un nouveau message commun, plage contenant des merges (`--rebase-merges`).
+- [ ] Rebase interactif visuel (fait, cf. [FAIT.md](FAIT.md)) ; action « edit » : faite, cf. [FAIT.md](FAIT.md) ; reste : réunir plusieurs commits avec un nouveau message commun, plage contenant des merges (`--rebase-merges`).
 - [ ] Submodules, Git LFS.
 
 ### Étape 11 — agents

@@ -3785,6 +3785,14 @@ body.resizing-y * {
   color: var(--muted);
 }
 
+/* Rebase arrêté pour modifier un commit : l'explication sous le titre, en entier. */
+.op-banner .op-hint {
+  order: 3;
+  flex-basis: 100%;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .op-actions {
   display: flex;
   justify-content: flex-end;
@@ -8399,6 +8407,10 @@ kbd {
 
 .rebase-action.act-reword {
   border-color: color-mix(in srgb, var(--accent) 70%, var(--border));
+}
+
+.rebase-action.act-edit {
+  border-color: color-mix(in srgb, var(--mod) 70%, var(--border));
 }
 
 .rebase-action.act-squash,
