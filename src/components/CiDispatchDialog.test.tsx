@@ -20,10 +20,10 @@ async function githubRepo() {
 
 describe("variables d'un pipeline", () => {
   it("une par ligne, NOM=valeur ; lignes vides ignorées", () => {
-    expect(parseVariables("A=1\n\n B_2 = x=y \n")).toEqual({ A: "1", B_2: " x=y" });
-    expect(parseVariables("")).toEqual({});
-    expect(parseVariables("sans égal")).toBeNull();
-    expect(parseVariables("1A=x")).toBeNull();
+    expect(parseVariables("A=1\n\n B_2 = x=y \n")).toEqual({ vars: { A: "1", B_2: " x=y" } });
+    expect(parseVariables("")).toEqual({ vars: {} });
+    expect(parseVariables("A=1\nsans égal")).toEqual({ line: 2 });
+    expect(parseVariables("1A=x")).toEqual({ line: 1 });
   });
 });
 
