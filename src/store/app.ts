@@ -290,7 +290,12 @@ export const useApp = create<AppStore>((set, get) => ({
 
   activateGroup(id) {
     const g = get().groups.find((x) => x.id === id);
-    const target = g && groupTarget(g);
+    if (!g) return;
+    // Le dernier consulté, sinon le premier ; un dépôt plus dans les récents ou illisible
+    // (dossier déplacé, supprimé) cède la place au suivant.
+    const known = (p: string) => get().repos.some((r) => r.path === p) && !get().summaries[p]?.error;
+    const first = groupTarget(g);
+    const target = [first, ...g.repos].find((p): p is string => !!p && known(p)) ?? first;
     if (!target) return;
     // Les autres dépôts du groupe : leur état pour la deuxième barre, sans les charger.
     for (const p of g.repos) if (p !== target && !get().summaries[p]) void get().refreshSummary(p);

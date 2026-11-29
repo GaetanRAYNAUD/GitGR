@@ -99,3 +99,22 @@ test("groupes : lâcher un onglet sur le milieu d'un autre crée un groupe ; sur
   await expect(tabs(page).getByRole("tab")).toHaveCount(2);
   await expect(tabs(page).getByRole("tab", { name: /^Groupe, groupe de 2 dépôts/ })).toBeVisible();
 });
+
+test("groupes : un dernier dépôt introuvable cède la place aux autres du groupe", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    const gitgr = "C:/Users/demo/Projects/GitGR";
+    const state = {
+      repos: [{ path: gitgr, name: "GitGR", lastOpened: 1 }],
+      session: { openTabs: [], active: null },
+      settings: { theme: "system", language: "system" },
+      groups: [{ id: "g1", name: "Client X", repos: ["C:/Users/demo/disparu", gitgr], last: "C:/Users/demo/disparu" }],
+    };
+    localStorage.setItem("gitgr.mock-state", JSON.stringify(state));
+  });
+  await page.reload();
+  await page.getByRole("button", { name: /^Client X 2 dépôts/ }).click();
+  const bar = groupBar(page, "Client X");
+  await expect(bar.getByRole("tab", { selected: true })).toHaveText(/GitGR/);
+  await expect(bar.getByRole("tab", { name: /disparu/ })).toHaveClass(/missing/);
+});
