@@ -38,3 +38,38 @@ test("rebase interactif : un commit retiré, un renommé, deux inversés ; vrai 
     await app.close();
   }
 });
+
+test("rebase interactif : arrêt pour modifier un commit, ce qui est indexé y est ajouté", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  for (const name of ["x", "y"]) sandbox.commit(mine, `${name}.txt`, `${name}\n`, `ajout de ${name}`);
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    const graph = page.getByRole("listbox", { name: "Historique des commits" });
+    await graph.getByRole("option", { name: /^ajout de x/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Rebase interactif à partir d’ici…" }).click();
+    const view = page.getByRole("region", { name: "Rebase interactif" });
+    await expect(view.getByRole("listbox")).toBeFocused();
+    // E : s'arrêter sur x pour le modifier.
+    await page.keyboard.press("e");
+    await expect(view.getByText("1 à modifier")).toBeVisible();
+    await view.getByRole("button", { name: "Lancer le rebase" }).click();
+    await expect(page.getByText(/Rebase arrêté sur [0-9a-f]{7} pour le modifier/)).toBeVisible();
+
+    // Une modification non indexée : « Continuer » explique ce qu'il faut faire.
+    sandbox.write(mine, "x.txt", "x modifié\n");
+    await page.getByRole("button", { name: "Continuer" }).click();
+    await expect(page.getByText("Des modifications ne sont pas indexées", { exact: false })).toBeVisible();
+    git(mine, "add", "x.txt");
+    await page.getByRole("button", { name: "Continuer" }).click();
+    await expect(page.getByText(/Rebase arrêté sur [0-9a-f]{7}/)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Rebase en cours" })).toHaveCount(0);
+
+    expect(git(mine, "log", "--format=%s", "-n", "3").split("\n")).toEqual(["ajout de y", "ajout de x", "init"]);
+    expect(git(mine, "show", "HEAD~1:x.txt").trim()).toBe("x modifié");
+    expect(git(mine, "status", "--porcelain")).toBe("");
+  } finally {
+    await app.close();
+  }
+});

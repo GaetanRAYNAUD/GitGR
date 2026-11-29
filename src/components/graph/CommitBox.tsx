@@ -22,17 +22,19 @@ const prefilledMerge = new Map<string, string>();
 export const SUMMARY_LIMIT = 72;
 
 /** Opération en cours : un merge se termine par un commit, les autres par « Continuer ». */
-function OperationBanner({ path, op }: { path: string; op: Operation }) {
+function OperationBanner({ path, op, edit }: { path: string; op: Operation; edit: string | null }) {
   const { t } = useTranslation();
   const running = useOps((s) => !!s.running[path]);
   const ops = useOps.getState();
   // Compact (une ligne) : la place reste aux listes de fichiers ; l'explication en infobulle.
+  // Rebase arrêté pour modifier un commit : l'explication est visible (pas de conflit à voir).
   return (
-    <div className="op-banner" role="status" title={t(op === "merge" ? "op.mergeHint" : "op.continueHint")}>
+    <div className={edit ? "op-banner op-edit" : "op-banner"} role="status" title={edit ? undefined : t(op === "merge" ? "op.mergeHint" : "op.continueHint")}>
       <div className="op-title">
-        <Icon name="alert" size={15} />
-        {t(`op.${op}`)}
+        <Icon name={edit ? "commit" : "alert"} size={15} />
+        {edit ? t("op.rebaseEdit", { sha: edit.slice(0, 7) }) : t(`op.${op}`)}
       </div>
+      {edit && <p className="op-hint">{t("op.editHint")}</p>}
       <div className="op-actions">
         <button className="mini" disabled={running} onClick={() => ops.abortOperation(path)}>
           {t("op.abort")}
@@ -63,6 +65,7 @@ export function CommitBox({ path, onStash }: { path: string; onStash?: () => voi
   const push = useOps((s) => s.push);
   const operation = work?.status?.operation ?? null;
   const mergeMessage = work?.status?.mergeMessage ?? null;
+  const rebaseEdit = (operation === "rebase" && work?.status?.rebaseEdit) || null;
   const pushAfter = !!ui.pushAfterCommit && !detached;
 
   // Identité qu'aurait le commit (profil actif, sinon config git) : relue quand le profil change.
@@ -124,10 +127,12 @@ export function CommitBox({ path, onStash }: { path: string; onStash?: () => voi
   else if (draft.summary.trim() === "") hint = t("commit.needSummary");
   else if (busy) hint = t("repo.busy");
 
-  if (operation && operation !== "merge") {
+  // Rebase arrêté pour modifier un commit : la zone de commit reste là (découper le commit,
+  // ou « Modifier le dernier commit » pour changer aussi son message).
+  if (operation && operation !== "merge" && !rebaseEdit) {
     return (
       <div className="commit-box">
-        <OperationBanner path={path} op={operation} />
+        <OperationBanner path={path} op={operation} edit={null} />
       </div>
     );
   }
@@ -140,7 +145,7 @@ export function CommitBox({ path, onStash }: { path: string; onStash?: () => voi
         submit();
       }}
     >
-      {operation && <OperationBanner path={path} op={operation} />}
+      {operation && <OperationBanner path={path} op={operation} edit={rebaseEdit} />}
       <div className="commit-label">
         <label htmlFor={`summary-${path}`}>{t("commit.message")}</label>
         <span id={`summary-count-${path}`} className={length > SUMMARY_LIMIT ? "commit-count over" : "commit-count"} title={t("commit.countHint", { limit: SUMMARY_LIMIT })}>

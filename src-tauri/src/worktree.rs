@@ -42,6 +42,8 @@ pub struct WorkStatus {
     pub operation: Option<String>,
     /// Message préparé par git pour terminer un merge.
     pub merge_message: Option<String>,
+    /// Rebase interactif arrêté pour modifier ce commit (SHA d'origine).
+    pub rebase_edit: Option<String>,
 }
 
 pub fn status(path: &Path) -> Result<WorkStatus, String> {
@@ -51,6 +53,9 @@ pub fn status(path: &Path) -> Result<WorkStatus, String> {
     s.operation = crate::branches::operation(path).map(str::to_string);
     if s.operation.as_deref() == Some("merge") {
         s.merge_message = crate::branches::merge_message(path);
+    }
+    if s.operation.as_deref() == Some("rebase") {
+        s.rebase_edit = crate::branches::rebase_edit(path);
     }
     Ok(s)
 }

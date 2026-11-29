@@ -614,11 +614,12 @@ export function RepoView({ path }: { path: string }) {
   }, [pullContexts, ensurePulls, refsVersion, pullsShown]);
 
   // Copie de travail sale et rien de sélectionné : on montre les modifications en cours.
-  // Plus rien à commiter (après un commit, un abandon…) : on passe au commit courant.
+  // Plus rien à commiter (après un commit, un abandon…) : on passe au commit courant, sauf
+  // pendant une opération (rebase arrêté pour modifier un commit : Continuer est dans le panneau).
   useEffect(() => {
     if (changes > 0 && selected === null) select(path, WIP);
-    else if (changes === 0 && selected === WIP && work?.status) select(path, head);
-  }, [changes, selected, head, work?.status, select, path]);
+    else if (changes === 0 && selected === WIP && work?.status && !operation) select(path, head);
+  }, [changes, selected, head, work?.status, select, path, operation]);
 
   // Le diff de travail n'a de sens que tant que la ligne « en cours » est sélectionnée.
   useEffect(() => {
