@@ -832,6 +832,12 @@
     }
   },
   "ci": {
+    "section": "CI",
+    "showAll": "All runs",
+    "loading": "Loading runs…",
+    "openHint": "Click: its jobs and log",
+    "graphMark": "CI: {{state}} ({{names}})",
+    "pipelineWord": "pipeline",
     "jobs": "Show jobs and log",
     "runsHeight": "Height of the run list",
     "cancel": "Cancel the run…",

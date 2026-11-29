@@ -832,6 +832,12 @@
     }
   },
   "ci": {
+    "section": "CI",
+    "showAll": "Toutes les exécutions",
+    "loading": "Lecture des exécutions…",
+    "openHint": "Clic : ses jobs et le journal",
+    "graphMark": "CI : {{state}} ({{names}})",
+    "pipelineWord": "pipeline",
     "jobs": "Voir les jobs et le journal",
     "runsHeight": "Hauteur de la liste des exécutions",
     "cancel": "Annuler l’exécution…",

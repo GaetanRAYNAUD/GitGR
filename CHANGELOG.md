@@ -6,6 +6,8 @@ notes de la release GitHub (et celles que l'app affiche à la mise à jour).
 
 ## Non publié
 
+- CI : les commits qui ont des exécutions récentes portent une pastille de leur état dans le graphe (réussie, en échec, en cours), et une section « CI » de la barre latérale liste les dernières exécutions : un clic ouvre ses jobs et son journal.
+
 - Bisect : pour chercher un changement qui n'est pas un bug (une correction, un comportement), clic droit sur un commit › « Bisect avec vos termes » : nommez l'avant et l'après (« ancien » / « nouveau » par défaut), ils remplacent « bon » et « mauvais » jusqu'à la fin, y compris pour le bisect automatique.
 
 - Groupes de dépôts : les dépôts d'un groupe se réordonnent (glisser, ou Ctrl+Maj+Pg↑ / Pg↓), gardent toutes leurs actions au clic droit, et un dépôt introuvable se localise ou se retire. « Défaire le groupe » et « Retirer du groupe » s'annulent. Au clavier, ↓ depuis l'onglet du groupe mène à ses dépôts.

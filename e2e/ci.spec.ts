@@ -140,3 +140,30 @@ test("détail d'une exécution : jobs, étape en échec dépliée, journal en co
   // Focus rendu après la confirmation.
   await expect(page.locator("body")).not.toBeFocused();
 });
+
+test("CI dans la barre latérale et le graphe : pastille sur les commits, section qui ouvre une exécution", async ({ page }) => {
+  await seed(page);
+  const graph = page.getByRole("listbox", { name: "Historique des commits" });
+  // Exécution en cours sur le dernier commit, en échec sur le troisième (historique simulé).
+  await expect(graph.getByRole("option").nth(0)).toHaveAttribute("aria-label", /CI : En cours \(CI\)/);
+  await expect(graph.getByRole("option").nth(2).locator(".graph-ci.ci-failure")).toBeVisible();
+  await expect(graph.getByRole("option").nth(1).locator(".graph-ci")).toHaveCount(0);
+
+  // Section repliée d'office ; dépliée, ses exécutions ; un clic ouvre la vue sur celle-ci.
+  const tree = page.getByRole("tree");
+  const section = tree.getByRole("treeitem", { name: "CI", exact: true });
+  await expect(section).toHaveAttribute("aria-expanded", "false");
+  await section.click();
+  const failed = tree.getByRole("treeitem", { name: "CI, En échec" });
+  await expect(failed).toBeVisible();
+  await failed.click();
+  const view = page.getByRole("region", { name: "Exécutions de CI" });
+  await expect(view.getByRole("listbox").getByRole("option", { selected: true })).toHaveAttribute("aria-label", "CI, En échec");
+  await expect(view.getByRole("listbox", { name: "Jobs de l’exécution" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(view).toHaveCount(0);
+
+  await tree.getByRole("treeitem", { name: "Toutes les exécutions" }).click();
+  await expect(view.getByRole("listbox", { name: "Exécutions, la plus récente d’abord" }).getByRole("option")).toHaveCount(3);
+});
