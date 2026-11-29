@@ -638,17 +638,18 @@ pub(crate) fn run_lines(
             let _ = child.wait();
             return Err("cancelled".to_string());
         }
+        // Git a fini : sans attendre que les tubes se ferment (un processus lancé en arrière-plan
+        // par la commande peut les garder ouverts).
         match child.try_wait() {
-            Ok(Some(_)) => {}
+            Ok(Some(status)) => break Ok(status),
             Ok(None) => continue,
             Err(e) => break Err(e.to_string()),
         }
     };
-    // Fin de la sortie déjà écrite avant que git ne s'arrête.
-    for r in readers {
-        let _ = r.join();
-    }
-    while let Ok(line) = rx.try_recv() {
+    // Fin de la sortie déjà écrite : jusqu'à la fermeture des tubes, ou un court silence. Les
+    // fils de lecture ne sont pas attendus (ils finissent avec les tubes).
+    drop(readers);
+    while let Ok(line) = rx.recv_timeout(std::time::Duration::from_millis(200)) {
         take(line, &mut all);
     }
     let all = all.trim_end().to_string();

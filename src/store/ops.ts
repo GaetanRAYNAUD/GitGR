@@ -352,7 +352,7 @@ export const useOps = create<OpsStore>((set, get) => {
       lastBisectCommand.set(path, command);
       const bisect = useBisect.getState();
       bisect.startRun(path, command);
-      const unlisten = await api.onBisectOutput((p) => p.path === path && useBisect.getState().addLine(path, p.line));
+      const unlisten = await api.onBisectOutput((p) => p.path === path && useBisect.getState().addLines(path, p.lines));
       const out = await exec(path, "checkout", () => api.bisectRun(path, command, autoStash(path))).finally(() => {
         unlisten();
         useBisect.getState().endRun(path);

@@ -273,8 +273,7 @@ mod tests {
         let p = repo.path().to_path_buf();
         let mut shas = vec![];
         for i in 0..4 {
-            commit_file(&p, "a.txt", &format!("{i}
-"));
+            commit_file(&p, "a.txt", &format!("{i}\n"));
             shas.push(head(&p));
         }
         mark(&p, "bad", Some(&shas[3]), true).unwrap();
