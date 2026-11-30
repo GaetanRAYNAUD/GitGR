@@ -1,5 +1,7 @@
 // Types partagés avec le backend Rust (voir src-tauri/src/*.rs, sérialisés en camelCase).
 
+import type { LineAt } from "./diffPos";
+
 export interface GitInfo {
   found: boolean;
   version: string | null;
@@ -894,6 +896,10 @@ export interface PullThread {
   replyable: boolean;
   path: string | null;
   line: number | null;
+  /** Côté de `line` : `old` pour une ligne supprimée (numéro de l'ancienne version). */
+  side?: "old" | "new" | null;
+  /** Première ligne d'un fil sur une plage. */
+  startLine?: number | null;
   comments: PullComment[];
 }
 
@@ -939,13 +945,23 @@ export interface PullDetail extends PullSummary {
   retry: number[];
 }
 
+/** Commentaire sur une ligne ou une plage du diff d'une PR / MR. */
+export interface LineTarget {
+  path: string;
+  oldPath: string | null;
+  at: LineAt;
+  from: LineAt | null;
+  body: string;
+}
+
 export type PullAction =
   | { type: "comment"; body: string }
   | { type: "reply"; thread: string; body: string }
-  /** Nouveau fil sur la ligne `line` de la nouvelle version, au commit `sha` (tête affichée). */
-  | { type: "lineComment"; path: string; oldPath: string | null; line: number; oldLine: number | null; sha: string; body: string }
+  /** Nouveau fil sur une ligne ou une plage (`from` → `at`) du diff, au commit `sha` (tête affichée). */
+  | ({ type: "lineComment"; sha: string } & LineTarget)
   | { type: "resolve"; thread: string; resolved: boolean }
-  | { type: "review"; event: "approve" | "changes" | "comment"; body: string }
+  /** `comments` : la relecture en brouillon, publiée avec elle (écrite à la tête `sha`). */
+  | { type: "review"; event: "approve" | "changes" | "comment"; body: string; comments?: LineTarget[]; sha?: string }
   | { type: "unapprove" }
   | { type: "setOpen"; open: boolean }
   | { type: "setDraft"; draft: boolean }

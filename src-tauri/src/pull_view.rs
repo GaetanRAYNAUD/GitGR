@@ -87,6 +87,10 @@ pub struct Thread {
     pub replyable: bool,
     pub path: Option<String>,
     pub line: Option<u32>,
+    /// Côté de la ligne : `old` (ligne supprimée, numéro de l'ancienne version) ou `new`.
+    pub side: Option<String>,
+    /// Première ligne d'un fil sur une plage (même côté que `line`).
+    pub start_line: Option<u32>,
     pub comments: Vec<Comment>,
 }
 
@@ -132,28 +136,67 @@ pub struct PullDetail {
     pub retry: Vec<u64>,
 }
 
+/// Une ligne du diff d'une PR / MR : ses numéros dans l'ancienne et la nouvelle version (une
+/// ligne supprimée n'a pas de `new`, une ajoutée pas de `old`), et ses positions comptées dans
+/// chaque version (`old_pos` / `new_pos` : le numéro qu'elle aurait, ou celui de la ligne qui
+/// la suit, comme GitLab compte pour son `line_code`).
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+pub struct LinePos {
+    pub old: Option<u32>,
+    pub new: Option<u32>,
+    #[serde(rename = "oldPos")]
+    pub old_pos: u32,
+    #[serde(rename = "newPos")]
+    pub new_pos: u32,
+}
+
+impl LinePos {
+    /// Ligne supprimée : commentée côté ancienne version.
+    fn old_side(&self) -> bool {
+        self.new.is_none()
+    }
+    fn number(&self) -> u32 {
+        self.new.or(self.old).unwrap_or(0)
+    }
+}
+
+/// Commentaire sur une ligne (ou une plage : `from` → `at`) du diff d'une PR / MR.
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+pub struct LineTarget {
+    pub path: String,
+    #[serde(rename = "oldPath")]
+    pub old_path: Option<String>,
+    /// Dernière ligne (la seule pour un commentaire sur une ligne).
+    pub at: LinePos,
+    /// Première ligne d'une plage, du même côté que `at`.
+    pub from: Option<LinePos>,
+    pub body: String,
+}
+
 /// Action demandée par l'interface (toujours après un clic explicite).
 #[derive(Deserialize, Debug, Clone)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum PullAction {
     Comment { body: String },
     Reply { thread: String, body: String },
-    /// Nouveau fil sur la ligne `line` de la nouvelle version de `path`, au commit `sha`
-    /// (la tête de la PR / MR affichée). `old_line` : son numéro dans l'ancienne version
-    /// (ligne de contexte, exigé par GitLab) ; `old_path` : ancien nom d'un fichier renommé.
+    /// Nouveau fil sur une ligne ou une plage du diff, au commit `sha` (la tête de la PR / MR
+    /// affichée). Ligne supprimée : côté ancienne version.
     LineComment {
-        path: String,
-        #[serde(rename = "oldPath")]
-        old_path: Option<String>,
-        line: u32,
-        #[serde(rename = "oldLine")]
-        old_line: Option<u32>,
+        #[serde(flatten)]
+        target: LineTarget,
         sha: String,
-        body: String,
     },
     Resolve { thread: String, resolved: bool },
-    /// `event` : "approve", "changes" (GitHub seulement) ou "comment".
-    Review { event: String, body: String },
+    /// `event` : "approve", "changes" (GitHub seulement) ou "comment". `comments` : la
+    /// relecture en brouillon (commentaires sur des lignes), publiée avec elle, au commit `sha`.
+    Review {
+        event: String,
+        body: String,
+        #[serde(default)]
+        comments: Vec<LineTarget>,
+        #[serde(default)]
+        sha: Option<String>,
+    },
     /// Retire son approbation (GitLab).
     Unapprove,
     SetOpen { open: bool },
@@ -379,7 +422,7 @@ fn github_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
     autoMergeRequest {{ enabledAt }}
     reviews(last: 100) {{ nodes {{ id state submittedAt body author {{ ...A }} }} }}
     comments(first: 100) {{ nodes {{ id body createdAt author {{ ...A }} }} }}
-    reviewThreads(first: 100) {{ nodes {{ id isResolved path line originalLine comments(first: 50) {{ nodes {{ id body createdAt author {{ ...A }} }} }} }} }}
+    reviewThreads(first: 100) {{ nodes {{ id isResolved path line originalLine startLine originalStartLine diffSide comments(first: 50) {{ nodes {{ id body createdAt author {{ ...A }} }} }} }} }}
     lastCommit: commits(last: 1) {{ nodes {{ commit {{ statusCheckRollup {{ state contexts(first: 100) {{ nodes {{
       __typename
       ... on CheckRun {{ name status conclusion detailsUrl checkSuite {{ workflowRun {{ databaseId }} }} }}
@@ -421,6 +464,8 @@ fn github_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
                 replyable: false,
                 path: None,
                 line: None,
+                side: None,
+                start_line: None,
                 comments: vec![Comment { id, author: Some(author.clone()), body: body.into(), at: at.unwrap_or(0) }],
             });
         }
@@ -449,7 +494,7 @@ fn github_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
     };
     for c in v["comments"]["nodes"].as_array().into_iter().flatten() {
         let c = comment(c);
-        general.push(Thread { id: c.id.clone(), resolvable: false, resolved: false, replyable: false, path: None, line: None, comments: vec![c] });
+        general.push(Thread { id: c.id.clone(), resolvable: false, resolved: false, replyable: false, path: None, line: None, side: None, start_line: None, comments: vec![c] });
     }
     let mut threads: Vec<Thread> = v["reviewThreads"]["nodes"]
         .as_array()
@@ -462,6 +507,8 @@ fn github_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
             replyable: true,
             path: text(t, "path"),
             line: t["line"].as_u64().or(t["originalLine"].as_u64()).map(|n| n as u32),
+            side: Some(if t["diffSide"].as_str() == Some("LEFT") { "old" } else { "new" }.into()),
+            start_line: t["startLine"].as_u64().or(t["originalStartLine"].as_u64()).map(|n| n as u32),
             comments: t["comments"]["nodes"].as_array().into_iter().flatten().map(comment).collect(),
         })
         .filter(|t| !t.comments.is_empty())
@@ -701,6 +748,11 @@ fn gitlab_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
                 replyable: d["individual_note"].as_bool() != Some(true) || first["resolvable"].as_bool() == Some(true),
                 path: text(pos, "new_path").or_else(|| text(pos, "old_path")),
                 line: pos["new_line"].as_u64().or(pos["old_line"].as_u64()).map(|n| n as u32),
+                side: pos.is_object().then(|| if pos["new_line"].is_u64() { "new" } else { "old" }.into()),
+                start_line: {
+                    let start = &pos["line_range"]["start"];
+                    if pos["new_line"].is_u64() { start["new_line"].as_u64() } else { start["old_line"].as_u64() }.map(|n| n as u32)
+                },
                 comments: notes
                     .iter()
                     .map(|n| Comment {
@@ -812,11 +864,70 @@ fn check_body(body: &str) -> Result<&str, String> {
 }
 
 /// Ligne à commenter : un fichier, une ligne (à partir de 1), un SHA complet.
-fn check_line(path: &str, line: u32, sha: &str) -> Result<(), String> {
-    if path.is_empty() || line == 0 || sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+fn check_head_sha(sha: &str) -> Result<(), String> {
+    if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("comment_line_invalid".into());
     }
     Ok(())
+}
+
+/// Ligne (ou plage) valable : un fichier, des numéros, une plage du même côté et dans l'ordre.
+fn check_target(t: &LineTarget) -> Result<(), String> {
+    let bad = t.path.is_empty()
+        || t.at.number() == 0
+        || t.from.as_ref().is_some_and(|f| f.old_side() != t.at.old_side() || f.number() == 0 || f.number() > t.at.number());
+    if bad {
+        return Err("comment_line_invalid".into());
+    }
+    Ok(())
+}
+
+/// Champs d'un commentaire GitHub sur une ligne ou une plage (`line`, `side`, `start_*`).
+fn github_line_fields(t: &LineTarget) -> Value {
+    let side = |p: &LinePos| if p.old_side() { "LEFT" } else { "RIGHT" };
+    let mut v = json!({ "path": t.path, "line": t.at.number(), "side": side(&t.at) });
+    if let Some(f) = t.from.as_ref().filter(|f| f.number() < t.at.number()) {
+        v["start_line"] = json!(f.number());
+        v["start_side"] = json!(side(f));
+    }
+    v
+}
+
+/// `line_code` de GitLab : SHA-1 du chemin, puis les positions dans l'ancienne et la nouvelle version.
+fn gitlab_line_code(path: &str, p: &LinePos) -> String {
+    use sha1::{Digest, Sha1};
+    let hash: String = Sha1::digest(path.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    format!("{hash}_{}_{}", p.old_pos, p.new_pos)
+}
+
+/// Position GitLab d'un commentaire sur une ligne ou une plage du diff (`diff_refs` de la MR).
+fn gitlab_position(refs: &Value, sha: &str, t: &LineTarget) -> Value {
+    let mut position = json!({
+        "position_type": "text",
+        "base_sha": refs["base_sha"],
+        "start_sha": refs["start_sha"],
+        "head_sha": sha,
+        "new_path": t.path,
+        "old_path": t.old_path.as_deref().unwrap_or(&t.path),
+    });
+    if let Some(n) = t.at.new {
+        position["new_line"] = json!(n);
+    }
+    if let Some(o) = t.at.old {
+        position["old_line"] = json!(o);
+    }
+    if let Some(f) = t.from.as_ref().filter(|f| f.number() < t.at.number()) {
+        let end = |p: &LinePos| {
+            json!({
+                "line_code": gitlab_line_code(&t.path, p),
+                "type": if p.old.is_none() { "new" } else { "old" },
+                "old_line": p.old,
+                "new_line": p.new,
+            })
+        };
+        position["line_range"] = json!({ "start": end(f), "end": end(&t.at) });
+    }
+    position
 }
 
 /// Erreur d'une action refusée : merge impossible, branche changée entre-temps…
@@ -861,16 +972,14 @@ fn github_action(api: &str, token: &str, repo: &str, number: u64, action: &PullA
             "mutation($input: AddPullRequestReviewThreadReplyInput!) { addPullRequestReviewThreadReply(input: $input) { clientMutationId } }",
             json!({ "pullRequestReviewThreadId": thread, "body": check_body(body)? }),
         ),
-        PullAction::LineComment { path, line, sha, body, .. } => {
-            let body = check_body(body)?;
-            check_line(path, *line, sha)?;
-            let r = request(
-                kind,
-                api,
-                &format!("{base}/pulls/{number}/comments"),
-                token,
-                Method::Post(&json!({ "body": body, "commit_id": sha, "path": path, "line": line, "side": "RIGHT" })),
-            )?;
+        PullAction::LineComment { target, sha } => {
+            let body = check_body(&target.body)?;
+            check_target(target)?;
+            check_head_sha(sha)?;
+            let mut payload = github_line_fields(target);
+            payload["body"] = json!(body);
+            payload["commit_id"] = json!(sha);
+            let r = request(kind, api, &format!("{base}/pulls/{number}/comments"), token, Method::Post(&payload))?;
             match r.status {
                 200..=299 => Ok(()),
                 422 => Err("comment_line_refused".into()),
@@ -885,19 +994,35 @@ fn github_action(api: &str, token: &str, repo: &str, number: u64, action: &PullA
             };
             mutation(q, json!({ "threadId": thread }))
         }
-        PullAction::Review { event, body } => {
+        PullAction::Review { event, body, comments, sha } => {
             let event = match event.as_str() {
                 "approve" => "APPROVE",
                 "changes" => "REQUEST_CHANGES",
                 "comment" => "COMMENT",
                 _ => return Err("review_invalid".into()),
             };
-            // Commentaire ou demande de changements : un texte est exigé.
-            let body = if event == "APPROVE" { body.trim() } else { check_body(body)? };
-            let r = request(kind, api, &format!("{base}/pulls/{number}/reviews"), token, Method::Post(&json!({ "event": event, "body": body })))?;
+            // Commentaire ou demande de changements : un texte est exigé, sauf une relecture
+            // qui porte des commentaires sur des lignes (son texte est alors facultatif).
+            let body = if event == "APPROVE" || (event == "COMMENT" && !comments.is_empty()) { body.trim() } else { check_body(body)? };
+            let mut payload = json!({ "event": event, "body": body });
+            if !comments.is_empty() {
+                let sha = sha.as_deref().ok_or("comment_line_invalid")?;
+                check_head_sha(sha)?;
+                let mut list = Vec::new();
+                for c in comments {
+                    check_target(c)?;
+                    let mut v = github_line_fields(c);
+                    v["body"] = json!(check_body(&c.body)?);
+                    list.push(v);
+                }
+                payload["commit_id"] = json!(sha);
+                payload["comments"] = json!(list);
+            }
+            let r = request(kind, api, &format!("{base}/pulls/{number}/reviews"), token, Method::Post(&payload))?;
             match r.status {
                 200..=299 => Ok(()),
                 422 if message(&r.json).contains("own pull request") => Err("review_own_pull".into()),
+                422 if !comments.is_empty() => Err("comment_line_refused".into()),
                 s => Err(action_refused(s, false)),
             }
         }
@@ -984,27 +1109,17 @@ fn gitlab_action(api: &str, token: &str, repo: &str, number: u64, action: &PullA
     match action {
         PullAction::Comment { body } => post(format!("{base}/notes"), json!({ "body": check_body(body)? })),
         PullAction::Reply { thread, body } => post(format!("{base}/discussions/{}/notes", thread_id(thread)?), json!({ "body": check_body(body)? })),
-        PullAction::LineComment { path, old_path, line, old_line, sha, body } => {
-            let body = check_body(body)?;
-            check_line(path, *line, sha)?;
+        PullAction::LineComment { target, sha } => {
+            let body = check_body(&target.body)?;
+            check_target(target)?;
+            check_head_sha(sha)?;
             // Les trois SHA du diff de la MR : la tête doit être celle qu'on a affichée.
             let mr = get_ok(kind, api, &base, token)?;
             let refs = &mr["diff_refs"];
             if refs["head_sha"].as_str() != Some(sha.as_str()) {
                 return Err("pull_head_changed".into());
             }
-            let mut position = json!({
-                "position_type": "text",
-                "base_sha": refs["base_sha"],
-                "start_sha": refs["start_sha"],
-                "head_sha": sha,
-                "new_path": path,
-                "old_path": old_path.as_deref().unwrap_or(path),
-                "new_line": line,
-            });
-            if let Some(o) = old_line {
-                position["old_line"] = json!(o);
-            }
+            let position = gitlab_position(refs, sha, target);
             let r = request(kind, api, &format!("{base}/discussions"), token, Method::Post(&json!({ "body": body, "position": position })))?;
             match r.status {
                 200..=299 => Ok(()),
@@ -1015,7 +1130,41 @@ fn gitlab_action(api: &str, token: &str, repo: &str, number: u64, action: &PullA
         PullAction::Resolve { thread, resolved } => {
             send(kind, api, token, &format!("{base}/discussions/{}?resolved={resolved}", thread_id(thread)?), Method::Put(&json!({ "resolved": resolved })), false).map(|_| ())
         }
-        PullAction::Review { event, body } => match event.as_str() {
+        // Relecture en brouillon : chaque commentaire devient un brouillon de GitLab
+        // (`draft_notes`), puis tous sont publiés d'un coup ; ensuite l'approbation ou le texte.
+        PullAction::Review { comments, sha, .. } if !comments.is_empty() => {
+            let sha = sha.as_deref().ok_or("comment_line_invalid")?;
+            check_head_sha(sha)?;
+            for c in comments {
+                check_target(c)?;
+                check_body(&c.body)?;
+            }
+            let mr = get_ok(kind, api, &base, token)?;
+            let refs = &mr["diff_refs"];
+            if refs["head_sha"].as_str() != Some(sha) {
+                return Err("pull_head_changed".into());
+            }
+            for c in comments {
+                let r = request(kind, api, &format!("{base}/draft_notes"), token, Method::Post(&json!({ "note": c.body.trim(), "position": gitlab_position(refs, sha, c) })))?;
+                match r.status {
+                    200..=299 => {}
+                    400 | 422 => return Err("comment_line_refused".into()),
+                    s => return Err(action_refused(s, false)),
+                }
+            }
+            post(format!("{base}/draft_notes/bulk_publish"), json!({}))?;
+            let PullAction::Review { event, body, .. } = action else { unreachable!() };
+            match event.as_str() {
+                "approve" => post(format!("{base}/approve"), json!({}))?,
+                "comment" => {}
+                _ => return Err("review_invalid".into()),
+            }
+            if !body.trim().is_empty() {
+                post(format!("{base}/notes"), json!({ "body": body.trim() }))?;
+            }
+            Ok(())
+        }
+        PullAction::Review { event, body, .. } => match event.as_str() {
             "approve" => {
                 post(format!("{base}/approve"), json!({}))?;
                 if !body.trim().is_empty() {
@@ -1335,7 +1484,7 @@ mod tests {
         act(Kind::GitHub, &url, "ghp", "o/r", 12, &PullAction::Comment { body: " Salut ".into() }).unwrap();
         let r = requests.recv().unwrap();
         assert!(r.starts_with("POST /repos/o/r/issues/12/comments ") && r.contains(r#""body":"Salut""#), "{r}");
-        act(Kind::GitHub, &url, "ghp", "o/r", 12, &PullAction::Review { event: "approve".into(), body: String::new() }).unwrap();
+        act(Kind::GitHub, &url, "ghp", "o/r", 12, &PullAction::Review { event: "approve".into(), body: String::new(), comments: vec![], sha: None }).unwrap();
         let r = requests.recv().unwrap();
         assert!(r.starts_with("POST /repos/o/r/pulls/12/reviews ") && r.contains(r#""event":"APPROVE""#), "{r}");
         act(Kind::GitHub, &url, "ghp", "o/r", 12, &PullAction::Merge { method: "squash".into(), delete_branch: true, auto: false }).unwrap();
@@ -1345,23 +1494,32 @@ mod tests {
         assert!(requests.recv().unwrap().starts_with("DELETE /repos/o/r/git/refs/heads/feature/x "));
         // Rien n'est envoyé pour un commentaire vide ou un mode inconnu.
         assert_eq!(act(Kind::GitHub, "http://127.0.0.1:9", "ghp", "o/r", 1, &PullAction::Comment { body: "  ".into() }).unwrap_err(), "comment_empty");
-        assert_eq!(act(Kind::GitHub, "http://127.0.0.1:9", "ghp", "o/r", 1, &PullAction::Review { event: "changes".into(), body: "".into() }).unwrap_err(), "comment_empty");
+        assert_eq!(act(Kind::GitHub, "http://127.0.0.1:9", "ghp", "o/r", 1, &PullAction::Review { event: "changes".into(), body: "".into(), comments: vec![], sha: None }).unwrap_err(), "comment_empty");
+    }
+
+    fn pos(old: Option<u32>, new: Option<u32>, old_pos: u32, new_pos: u32) -> LinePos {
+        LinePos { old, new, old_pos, new_pos }
+    }
+
+    fn target(path: &str, old_path: Option<&str>, at: LinePos, from: Option<LinePos>, body: &str) -> LineTarget {
+        LineTarget { path: path.into(), old_path: old_path.map(Into::into), at, from, body: body.into() }
     }
 
     #[test]
     fn line_comments_target_the_new_version() {
         let sha = "a".repeat(40);
         let (url, requests) = serve(vec![(201, "{}"), (422, r#"{"message":"line must be part of the diff"}"#)]);
-        let action = PullAction::LineComment { path: "src/a.rs".into(), old_path: None, line: 7, old_line: Some(5), sha: sha.clone(), body: " Ici ".into() };
+        let action = PullAction::LineComment { target: target("src/a.rs", None, pos(Some(5), Some(7), 5, 7), None, " Ici "), sha: sha.clone() };
         act(Kind::GitHub, &url, "ghp", "o/r", 12, &action).unwrap();
         let r = requests.recv().unwrap();
         assert!(r.starts_with("POST /repos/o/r/pulls/12/comments "), "{r}");
         assert!(r.contains(r#""line":7"#) && r.contains(r#""side":"RIGHT""#) && r.contains(&format!(r#""commit_id":"{sha}""#)) && r.contains(r#""body":"Ici""#), "{r}");
+        assert!(!r.contains("start_line"), "{r}");
         assert_eq!(act(Kind::GitHub, &url, "ghp", "o/r", 12, &action).unwrap_err(), "comment_line_refused");
 
         let refs = format!(r#"{{"diff_refs":{{"base_sha":"b","start_sha":"s","head_sha":"{sha}"}}}}"#);
         let (url, requests) = serve(vec![(200, Box::leak(refs.into_boxed_str())), (201, "{}"), (200, r#"{"diff_refs":{"head_sha":"autre"}}"#)]);
-        let action = PullAction::LineComment { path: "b.rs".into(), old_path: Some("a.rs".into()), line: 3, old_line: Some(2), sha: sha.clone(), body: "Là".into() };
+        let action = PullAction::LineComment { target: target("b.rs", Some("a.rs"), pos(Some(2), Some(3), 2, 3), None, "Là"), sha: sha.clone() };
         act(Kind::GitLab, &url, "glpat", "g/p", 4, &action).unwrap();
         requests.recv().unwrap();
         let r = requests.recv().unwrap();
@@ -1371,9 +1529,70 @@ mod tests {
         }
         // La MR a changé de tête depuis l'affichage : rien n'est envoyé.
         assert_eq!(act(Kind::GitLab, &url, "glpat", "g/p", 4, &action).unwrap_err(), "pull_head_changed");
-        // Ligne ou SHA invalides : refusés avant toute requête.
-        let bad = PullAction::LineComment { path: "a".into(), old_path: None, line: 0, old_line: None, sha, body: "x".into() };
+        // Ligne, plage ou SHA invalides : refusés avant toute requête.
+        let bad = PullAction::LineComment { target: target("a", None, pos(None, None, 0, 0), None, "x"), sha: sha.clone() };
         assert_eq!(act(Kind::GitHub, "http://127.0.0.1:9", "ghp", "o/r", 1, &bad).unwrap_err(), "comment_line_invalid");
+        let mixed = PullAction::LineComment { target: target("a", None, pos(None, Some(4), 3, 4), Some(pos(Some(2), None, 2, 3)), "x"), sha: sha.clone() };
+        assert_eq!(act(Kind::GitHub, "http://127.0.0.1:9", "ghp", "o/r", 1, &mixed).unwrap_err(), "comment_line_invalid");
+        let bad_sha = PullAction::LineComment { target: target("a", None, pos(None, Some(4), 3, 4), None, "x"), sha: "court".into() };
+        assert_eq!(act(Kind::GitHub, "http://127.0.0.1:9", "ghp", "o/r", 1, &bad_sha).unwrap_err(), "comment_line_invalid");
+    }
+
+    #[test]
+    fn comments_on_a_deleted_line_and_on_a_range() {
+        let sha = "a".repeat(40);
+        let (url, requests) = serve(vec![(201, "{}"), (201, "{}")]);
+        // Ligne supprimée : côté gauche, numéro de l'ancienne version.
+        let deleted = PullAction::LineComment { target: target("a.rs", None, pos(Some(9), None, 9, 8), None, "Pourquoi ?"), sha: sha.clone() };
+        act(Kind::GitHub, &url, "ghp", "o/r", 12, &deleted).unwrap();
+        let r = requests.recv().unwrap();
+        assert!(r.contains(r#""line":9"#) && r.contains(r#""side":"LEFT""#), "{r}");
+        // Plage de lignes ajoutées 4 à 6.
+        let range = PullAction::LineComment { target: target("a.rs", None, pos(None, Some(6), 4, 6), Some(pos(None, Some(4), 4, 4)), "Bloc"), sha: sha.clone() };
+        act(Kind::GitHub, &url, "ghp", "o/r", 12, &range).unwrap();
+        let r = requests.recv().unwrap();
+        assert!(r.contains(r#""start_line":4"#) && r.contains(r#""start_side":"RIGHT""#) && r.contains(r#""line":6"#), "{r}");
+
+        let refs = format!(r#"{{"diff_refs":{{"base_sha":"b","start_sha":"s","head_sha":"{sha}"}}}}"#);
+        let refs: &'static str = Box::leak(refs.into_boxed_str());
+        let (url, requests) = serve(vec![(200, refs), (201, "{}"), (200, refs), (201, "{}")]);
+        act(Kind::GitLab, &url, "glpat", "g/p", 4, &deleted).unwrap();
+        requests.recv().unwrap();
+        let r = requests.recv().unwrap();
+        assert!(r.contains(r#""old_line":9"#) && !r.contains("new_line"), "{r}");
+        act(Kind::GitLab, &url, "glpat", "g/p", 4, &range).unwrap();
+        requests.recv().unwrap();
+        let r = requests.recv().unwrap();
+        // SHA-1 de « a.rs », puis les positions ancienne / nouvelle.
+        let code = gitlab_line_code("a.rs", &pos(None, Some(4), 4, 4));
+        assert!(code.ends_with("_4_4") && code.len() == 40 + 4, "{code}");
+        assert!(r.contains(r#""line_range""#) && r.contains(&format!(r#""line_code":"{code}""#)) && r.contains(r#""type":"new""#), "{r}");
+    }
+
+    #[test]
+    fn draft_review_is_published_at_once() {
+        let sha = "a".repeat(40);
+        let (url, requests) = serve(vec![(200, "{}")]);
+        let review = PullAction::Review {
+            event: "comment".into(),
+            body: String::new(),
+            comments: vec![target("a.rs", None, pos(None, Some(3), 2, 3), None, "Un"), target("b.rs", None, pos(Some(5), None, 5, 4), None, "Deux")],
+            sha: Some(sha.clone()),
+        };
+        act(Kind::GitHub, &url, "ghp", "o/r", 12, &review).unwrap();
+        let r = requests.recv().unwrap();
+        assert!(r.starts_with("POST /repos/o/r/pulls/12/reviews "), "{r}");
+        assert!(r.contains(r#""event":"COMMENT""#) && r.contains(r#""comments":[{"#) && r.contains(r#""body":"Deux""#) && r.contains(r#""side":"LEFT""#), "{r}");
+
+        let refs = format!(r#"{{"diff_refs":{{"base_sha":"b","start_sha":"s","head_sha":"{sha}"}}}}"#);
+        let (url, requests) = serve(vec![(200, Box::leak(refs.into_boxed_str())), (201, "{}"), (201, "{}"), (204, ""), (201, "{}")]);
+        let approve = PullAction::Review { event: "approve".into(), comments: match &review { PullAction::Review { comments, .. } => comments.clone(), _ => unreachable!() }, body: String::new(), sha: Some(sha.clone()) };
+        act(Kind::GitLab, &url, "glpat", "g/p", 4, &approve).unwrap();
+        requests.recv().unwrap();
+        assert!(requests.recv().unwrap().starts_with("POST /projects/g%2Fp/merge_requests/4/draft_notes "));
+        assert!(requests.recv().unwrap().starts_with("POST /projects/g%2Fp/merge_requests/4/draft_notes "));
+        assert!(requests.recv().unwrap().starts_with("POST /projects/g%2Fp/merge_requests/4/draft_notes/bulk_publish "));
+        assert!(requests.recv().unwrap().starts_with("POST /projects/g%2Fp/merge_requests/4/approve "));
     }
 
     #[test]

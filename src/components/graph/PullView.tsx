@@ -7,11 +7,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { api, errorCode } from "../../lib/api";
 import { errorMessage } from "../../lib/errors";
 import { relativeTime } from "../../lib/format";
 import { pullRef } from "../../lib/pulls";
-import type { FileChange, FileDiff, MergeMethod, PullAction, PullCheck, PullDetail, PullThread } from "../../lib/types";
+import type { FileChange, FileDiff, Hunk, MergeMethod, PullAction, PullCheck, PullDetail, PullThread } from "../../lib/types";
+import { hunkOf, noteKey, numberOf, rangeStarts, sideOf, type LineAt } from "../../lib/diffPos";
+import { reviewPayload, useDrafts, useReviewDrafts } from "../../store/reviewDrafts";
+import { Picker } from "../Picker";
 import type { PersonContext } from "../../store/avatars";
 import { useOps } from "../../store/ops";
 import { useGraph } from "../../store/graph";
@@ -237,6 +241,12 @@ function Conversation({
     if (ok && (action.type === "comment" || action.type === "review")) setText("");
     return ok;
   };
+  // Relecture en brouillon (commentaires sur des lignes) : publiée avec l'approbation, la
+  // demande de changements ou « Publier la relecture ».
+  const pending = useDrafts(ctx, d.number);
+  const review = async (event: "approve" | "changes" | "comment") => {
+    if (await run({ type: "review", event, body: text, ...reviewPayload(pending) })) useReviewDrafts.getState().clear(ctx, d.number);
+  };
   const open = d.state === "open" || d.state === "draft";
 
   return (
@@ -305,19 +315,33 @@ function Conversation({
             aria-label={t("prv.comment")}
             title={t("prv.commentHint")}
           />
+          {pending.length > 0 && (
+            <p className="pull-review-pending" role="status">
+              <Icon name="comment" size={13} />
+              <span>{t("prv.reviewPending", { count: pending.length })}</span>
+              <button className="link" onClick={() => onShowFile(pending[0].path)}>
+                {t("prv.reviewShow")}
+              </button>
+            </p>
+          )}
           <div className="pull-compose-actions">
             {login && <span className="muted pull-as">{t("prv.as", { login })}</span>}
             <button className="btn" disabled={!!busy || !text.trim()} onClick={() => void run({ type: "comment", body: text })}>
               {busy === "comment" ? t("prv.sending") : t("prv.comment")}
             </button>
+            {pending.length > 0 && (
+              <button className="btn" disabled={!!busy} title={t("prv.publishReviewHint")} onClick={() => void review("comment")}>
+                {t("prv.publishReview", { count: pending.length })}
+              </button>
+            )}
             <span className="status-spacer" />
             {ctx.kind === "github" && !own && (
-              <button className="btn" disabled={!!busy || !text.trim()} title={t("prv.changesHint")} onClick={() => void run({ type: "review", event: "changes", body: text })}>
+              <button className="btn" disabled={!!busy || !text.trim()} title={t("prv.changesHint")} onClick={() => void review("changes")}>
                 {t("prv.requestChanges")}
               </button>
             )}
             {!own && (
-              <button className="btn primary" disabled={!!busy} onClick={() => void run({ type: "review", event: "approve", body: text })}>
+              <button className="btn primary" disabled={!!busy} onClick={() => void review("approve")}>
                 {busy === "review" ? t("prv.sending") : t("prv.approve")}
               </button>
             )}
@@ -371,7 +395,7 @@ function ThreadCard({
             <Icon name="file" size={13} />
             <span className="pull-thread-file">
               {th.path}
-              {th.line != null && `:${th.line}`}
+              {th.line != null && (th.startLine && th.startLine !== th.line ? `:${th.startLine}-${th.line}` : `:${th.line}`)}
             </span>
             {th.resolved && <span className="pull-resolved">{t("prv.resolved")}</span>}
           </button>
@@ -454,43 +478,78 @@ function ThreadActions({ path, ctx, d, th }: { path: string; ctx: PullContext; d
   );
 }
 
-/** Nouveau fil sur une ligne du diff : sous la ligne, Ctrl+Entrée envoie, Échap ferme (le texte
- *  reste en brouillon pour cette ligne), « Annuler » l'oublie. */
+/** Libellé d'une ligne : « 12 », ou « 12 (supprimée) » côté ancienne version. */
+function lineName(t: TFunction, at: LineAt): string {
+  return sideOf(at) === "old" ? t("prv.lineDeleted", { line: numberOf(at) }) : String(numberOf(at));
+}
+
+/** Nouveau fil sur une ligne (ou une plage qui finit sur elle) du diff : sous la ligne,
+ *  Ctrl+Entrée envoie, Échap ferme (le texte reste en brouillon pour cette ligne), « Annuler »
+ *  l'oublie. « Ajouter à la relecture » le garde pour une relecture publiée d'un coup. */
 function LineComposer({
   ctx,
   d,
   draft,
-  line,
+  at,
+  hunk,
   onSend,
+  onDraft,
   onClose,
 }: {
   ctx: PullContext;
   d: PullDetail;
   draft: string;
-  line: number;
-  onSend: (body: string) => Promise<boolean>;
+  at: LineAt;
+  hunk: Hunk | undefined;
+  onSend: (body: string, from: LineAt | null) => Promise<boolean>;
+  onDraft: (body: string, from: LineAt | null) => void;
   onClose: (keep: boolean) => void;
 }) {
   const { t } = useTranslation();
   const busy = usePullList((s) => detailEntry(s, ctx, d.number)?.busy ?? null);
   const [text, setText] = useDraft(draft);
+  const [from, setFrom] = useState<LineAt | null>(null);
+  const starts = useMemo(() => (hunk ? rangeStarts(hunk, at) : []), [hunk, at]);
   const login = ctx.account?.split("|").pop();
+  const what = from ? { key: "prv.rangeComment", from: numberOf(from), to: lineName(t, at) } : { key: "prv.lineComment", line: lineName(t, at) };
   const send = async () => {
     if (busy || !text.trim()) return;
-    if (await onSend(text)) {
+    if (await onSend(text, from)) {
       setText("");
       onClose(false);
     }
   };
+  const keep = () => {
+    if (busy || !text.trim()) return;
+    onDraft(text, from);
+    setText("");
+    onClose(false);
+  };
   return (
     <div className="diff-thread diff-compose">
+      {starts.length > 0 && (
+        <div className="diff-compose-range">
+          <span className="muted">{t("prv.rangeLabel")}</span>
+          <Picker
+            label={t("prv.rangeLabel")}
+            disabled={!!busy}
+            items={() => [
+              { label: t("prv.rangeOne", { line: lineName(t, at) }), checked: !from, onClick: () => setFrom(null) },
+              "sep",
+              ...starts.map((x) => ({ label: t("prv.rangeFrom", { line: numberOf(x) }), checked: !!from && numberOf(from) === numberOf(x), onClick: () => setFrom(x) })),
+            ]}
+          >
+            <span className="picker-text">{from ? t("prv.rangeFrom", { line: numberOf(from) }) : t("prv.rangeOne", { line: lineName(t, at) })}</span>
+          </Picker>
+        </div>
+      )}
       <textarea
         className="pf-input"
         rows={3}
         autoFocus
         value={text}
-        placeholder={t("prv.lineCommentPlaceholder", { line })}
-        aria-label={t("prv.lineComment", { line })}
+        placeholder={t(`${what.key}Placeholder`, what)}
+        aria-label={t(what.key, what)}
         title={t("prv.commentHint")}
         disabled={!!busy}
         onChange={(e) => setText(e.target.value)}
@@ -517,19 +576,15 @@ function LineComposer({
         >
           {t("confirm.cancel")}
         </button>
+        <button className="btn" disabled={!!busy || !text.trim()} title={t("prv.addToReviewHint")} onClick={keep}>
+          {t("prv.addToReview")}
+        </button>
         <button className="btn primary" disabled={!!busy || !text.trim()} onClick={() => void send()}>
           {busy === "lineComment" ? t("prv.sending") : t("prv.comment")}
         </button>
       </div>
     </div>
   );
-}
-
-/** Numéro de la ligne `n` (nouvelle version) dans l'ancienne : seulement pour une ligne de
- *  contexte, présente des deux côtés. */
-function oldLineOf(diff: FileDiff | null | undefined, n: number): number | undefined {
-  for (const h of diff?.hunks ?? []) for (const l of h.lines) if (l.new === n) return l.kind === " " ? (l.old ?? undefined) : undefined;
-  return undefined;
 }
 
 /** Brouillon : « marquez-la comme prête » seulement pour qui peut le faire. */
@@ -676,14 +731,16 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
   const act = usePullList((s) => s.act);
   // Erreur d'une action lancée depuis le diff (nouveau fil, réponse, résolution).
   const actionError = usePullList((s) => detailEntry(s, ctx, d.number)?.actionError ?? null);
-  /** Ligne (nouvelle version) où l'on écrit un nouveau fil. */
-  const [composing, setComposing] = useState<number | null>(null);
+  /** Ligne où l'on écrit un nouveau fil. */
+  const [composing, setComposing] = useState<LineAt | null>(null);
+  const pending = useDrafts(ctx, d.number);
+  const reviewBusy = usePullList((s) => detailEntry(s, ctx, d.number)?.busy ?? null);
   const bodyRef = useRef<HTMLDivElement>(null);
   /** Après l'envoi ou la fermeture de la saisie : retour à la grille du diff. */
   const backToGrid = () => requestAnimationFrame(() => bodyRef.current?.querySelector<HTMLElement>("[role=grid]")?.focus());
   useEffect(() => setComposing(null), [file]);
-  /** Commenter une ligne : la nouvelle version d'un fichier non supprimé, à la tête affichée. */
-  const canComment = !!head && !!file && file.status !== "D" && !!diff?.data && !diff.data.binary;
+  /** Commenter une ligne (ou une ligne supprimée) d'un fichier texte, à la tête affichée. */
+  const canComment = !!head && !!file && !!diff?.data && !diff.data.binary;
 
   useEffect(() => {
     let live = true;
@@ -734,21 +791,36 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
     return m;
   }, [d.threads]);
 
-  // Fils de relecture du fichier ouvert, sous leur ligne (nouvelle version) dans le diff.
+  // Fils de relecture du fichier ouvert, sous leur ligne dans le diff (côté ancienne version
+  // pour une ligne supprimée), puis les commentaires en attente de la relecture, puis la saisie.
   const notes = useMemo(() => {
-    const m = new Map<number, React.ReactNode>();
+    const m = new Map<string, React.ReactNode>();
     if (!file) return m;
-    const byLine = new Map<number, PullThread[]>();
-    for (const th of d.threads) if (th.path === file.path && th.line) byLine.set(th.line, [...(byLine.get(th.line) ?? []), th]);
-    const lines = new Set(byLine.keys());
-    if (composing != null) lines.add(composing);
-    for (const line of lines)
+    const byLine = new Map<string, PullThread[]>();
+    for (const th of d.threads)
+      if (th.path === file.path && th.line) {
+        const k = noteKey(th.side === "old" ? "old" : "new", th.line);
+        byLine.set(k, [...(byLine.get(k) ?? []), th]);
+      }
+    const mine = new Map<string, typeof pending>();
+    for (const c of pending)
+      if (c.path === file.path) {
+        const k = noteKey(sideOf(c.at), numberOf(c.at));
+        mine.set(k, [...(mine.get(k) ?? []), c]);
+      }
+    const composeKey = composing ? noteKey(sideOf(composing), numberOf(composing)) : null;
+    const keys = new Set([...byLine.keys(), ...mine.keys(), ...(composeKey ? [composeKey] : [])]);
+    for (const k of keys)
       m.set(
-        line,
+        k,
         <div className="diff-threads">
-          {(byLine.get(line) ?? []).map((th) => (
+          {(byLine.get(k) ?? []).map((th) => (
             <div key={th.id} className={th.resolved ? "diff-thread resolved" : "diff-thread"}>
-              {th.resolved && <span className="muted diff-thread-state">{t("prv.resolved")}</span>}
+              {(th.resolved || th.startLine) && (
+                <span className="muted diff-thread-state">
+                  {[th.startLine && th.startLine !== th.line ? t("prv.lines", { from: th.startLine, to: th.line }) : null, th.resolved ? t("prv.resolved") : null].filter(Boolean).join(" · ")}
+                </span>
+              )}
               {th.comments.map((c) => (
                 <div key={c.id} className="diff-thread-comment">
                   <strong>{c.author?.name ?? c.author?.login ?? "?"}</strong>
@@ -758,16 +830,30 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
               <ThreadActions path={path} ctx={ctx} d={d} th={th} />
             </div>
           ))}
-          {composing === line && head && (
+          {(mine.get(k) ?? []).map((c) => (
+            <div key={c.id} className="diff-thread draft">
+              <span className="diff-thread-state">
+                <span className="pull-draft-badge">{t("prv.draftBadge")}</span>
+                {c.from && <span className="muted"> {t("prv.lines", { from: numberOf(c.from), to: numberOf(c.at) })}</span>}
+              </span>
+              <Markdown text={c.body} className="pull-text" />
+              <div className="pull-thread-actions">
+                <button className="link" onClick={() => useReviewDrafts.getState().remove(ctx, d.number, c.id)}>
+                  {t("prv.draftRemove")}
+                </button>
+              </div>
+            </div>
+          ))}
+          {composing && composeKey === k && head && (
             <LineComposer
-              key={`${file.path}:${line}`}
+              key={`${file.path}:${k}`}
               ctx={ctx}
               d={d}
-              line={line}
-              draft={draftKey(path, ctx, d.number, `line:${file.path}:${line}`)}
-              onSend={(body) =>
-                act(ctx, d.number, { type: "lineComment", path: file.path, oldPath: file.oldPath ?? null, line, oldLine: oldLineOf(diff?.data, line) ?? null, sha: head, body })
-              }
+              at={composing}
+              hunk={diff?.data ? hunkOf(diff.data.hunks, composing) : undefined}
+              draft={draftKey(path, ctx, d.number, `line:${file.path}:${k}`)}
+              onSend={(body, from) => act(ctx, d.number, { type: "lineComment", path: file.path, oldPath: file.oldPath ?? null, at: composing, from, sha: head, body })}
+              onDraft={(body, from) => useReviewDrafts.getState().add(ctx, d.number, { path: file.path, oldPath: file.oldPath ?? null, at: composing, from, body: body.trim(), sha: head })}
               onClose={() => {
                 setComposing(null);
                 backToGrid();
@@ -777,7 +863,12 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
         </div>,
       );
     return m;
-  }, [d, file, t, composing, head, path, ctx, act, diff]);
+  }, [d, file, t, composing, head, path, ctx, act, diff, pending]);
+
+  /** Publie la relecture en brouillon (sans approbation : un commentaire de relecture). */
+  const publish = async () => {
+    if (await act(ctx, d.number, { type: "review", event: "comment", body: "", ...reviewPayload(pending) })) useReviewDrafts.getState().clear(ctx, d.number);
+  };
 
   if (error) return <p className="notice error">{errorMessage(t, error)}</p>;
   if (!files) return <p className="muted pull-pad">{t("prv.loading")}</p>;
@@ -811,6 +902,19 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
         )}
       </div>
       <div className="pull-file-diff">
+        {pending.length > 0 && (
+          <div className="pull-review-bar" role="status">
+            <Icon name="comment" size={13} />
+            <span>{t("prv.reviewBar", { count: pending.length })}</span>
+            <span className="status-spacer" />
+            <button className="link" disabled={!!reviewBusy} onClick={() => useReviewDrafts.getState().clear(ctx, d.number)}>
+              {t("prv.discardReview")}
+            </button>
+            <button className="btn primary" disabled={!!reviewBusy} title={t("prv.publishReviewHint")} onClick={() => void publish()}>
+              {reviewBusy === "review" ? t("prv.sending") : t("prv.publishReview", { count: pending.length })}
+            </button>
+          </div>
+        )}
         {file ? (
           <>
             <header className="diff-head">
@@ -831,7 +935,7 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
                 resetKey={file.path}
                 copyAs={file}
                 notes={notes}
-                lineMenu={canComment ? (line) => [{ label: t("prv.lineComment", { line }), onClick: () => setComposing(line) }] : undefined}
+                lineMenu={canComment ? (at) => [{ label: t("prv.lineComment", { line: lineName(t, at) }), onClick: () => setComposing(at) }] : undefined}
                 blame={file.status === "D" || !head ? undefined : { path, file: file.path, rev: head, beforeReveal: () => usePullList.getState().close(path) }}
               />
             </div>
