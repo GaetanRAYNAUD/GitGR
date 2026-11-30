@@ -101,6 +101,10 @@ pub struct Check {
     /// Mêmes valeurs que `PullSummary::checks`.
     pub state: String,
     pub url: Option<String>,
+    /// Exécution GitHub Actions / pipeline GitLab du check, et son job : de quoi lire ses étapes
+    /// et son journal dans GitGR. Absents : check d'une autre application (statut externe).
+    pub run: Option<u64>,
+    pub job: Option<u64>,
 }
 
 /// Ce que permet le provider pour le merge.
@@ -425,7 +429,7 @@ fn github_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
     reviewThreads(first: 100) {{ nodes {{ id isResolved path line originalLine startLine originalStartLine diffSide comments(first: 50) {{ nodes {{ id body createdAt author {{ ...A }} }} }} }} }}
     lastCommit: commits(last: 1) {{ nodes {{ commit {{ statusCheckRollup {{ state contexts(first: 100) {{ nodes {{
       __typename
-      ... on CheckRun {{ name status conclusion detailsUrl checkSuite {{ workflowRun {{ databaseId }} }} }}
+      ... on CheckRun {{ databaseId name status conclusion detailsUrl checkSuite {{ workflowRun {{ databaseId }} }} }}
       ... on StatusContext {{ context state targetUrl }}
     }} }} }} }} }} }}
   }}
@@ -529,14 +533,16 @@ fn github_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
                     ("COMPLETED", _) => "neutral",
                     _ => "pending",
                 };
-                Some(Check { name: text(c, "name")?, state: state.into(), url: text(c, "detailsUrl") })
+                // Un job de GitHub Actions est un check run (même identifiant) de son exécution.
+                let run = c["checkSuite"]["workflowRun"]["databaseId"].as_u64();
+                Some(Check { name: text(c, "name")?, state: state.into(), url: text(c, "detailsUrl"), run, job: run.and(c["databaseId"].as_u64()) })
             } else {
                 let state = match c["state"].as_str().unwrap_or("") {
                     "SUCCESS" => "success",
                     "FAILURE" | "ERROR" => "failure",
                     _ => "pending",
                 };
-                Some(Check { name: text(c, "context")?, state: state.into(), url: text(c, "targetUrl") })
+                Some(Check { name: text(c, "context")?, state: state.into(), url: text(c, "targetUrl"), run: None, job: None })
             }
         })
         .collect();
@@ -772,7 +778,7 @@ fn gitlab_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(|j| Some(Check { name: text(j, "name")?, state: gl_status(j["status"].as_str().unwrap_or("")), url: text(j, "web_url") }))
+            .filter_map(|j| Some(Check { name: text(j, "name")?, state: gl_status(j["status"].as_str().unwrap_or("")), url: text(j, "web_url"), run: Some(id), job: j["id"].as_u64() }))
             .collect(),
         None => Vec::new(),
     };
@@ -1381,7 +1387,7 @@ mod tests {
           "comments":{{"nodes":[{{"id":"C1","body":"Merci","createdAt":"2026-11-17T09:40:00Z","author":{{"login":"zoe"}}}}]}},
           "reviewThreads":{{"nodes":[{{"id":"T1","isResolved":false,"path":"src/a.rs","line":null,"originalLine":4,"comments":{{"nodes":[{{"id":"TC1","body":"Ici","createdAt":"2026-11-17T09:50:00Z","author":{{"login":"max"}}}}]}}}}]}},
           "lastCommit":{{"nodes":[{{"commit":{{"statusCheckRollup":{{"state":"SUCCESS","contexts":{{"nodes":[
-            {{"__typename":"CheckRun","name":"build","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://ci/1","checkSuite":{{"workflowRun":{{"databaseId":5}}}}}},
+            {{"__typename":"CheckRun","databaseId":51,"name":"build","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://ci/1","checkSuite":{{"workflowRun":{{"databaseId":5}}}}}},
             {{"__typename":"CheckRun","name":"e2e","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":null,"checkSuite":{{"workflowRun":{{"databaseId":6}}}}}},
             {{"__typename":"StatusContext","context":"lint","state":"PENDING","targetUrl":null}}]}}}}}}}}]}}}}}}}}}}"#
             )
@@ -1400,6 +1406,8 @@ mod tests {
         assert_eq!(d.threads.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["C1", "T1", "R1"]);
         assert_eq!((d.threads[1].path.as_deref(), d.threads[1].line, d.threads[1].resolvable), (Some("src/a.rs"), Some(4), true));
         assert_eq!(d.checks_list.iter().map(|c| (c.name.as_str(), c.state.as_str())).collect::<Vec<_>>(), [("build", "success"), ("e2e", "failure"), ("lint", "pending")]);
+        // Un job Actions : son exécution et son identifiant (le check run), pour le lire dans GitGR.
+        assert_eq!((d.checks_list[0].run, d.checks_list[0].job), (Some(5), Some(51)));
         assert_eq!(d.retry, [6]);
         assert_eq!(d.merge.blockers, ["changes"]);
         assert!(!d.merge.can_merge);
@@ -1457,7 +1465,7 @@ mod tests {
                    {"id":"d2","individual_note":true,"notes":[{"id":11,"body":"a changé","system":true}]},
                    {"id":"d3","individual_note":false,"notes":[{"id":12,"body":"Ligne","system":false,"resolvable":true,"resolved":false,"position":{"new_path":"a.rs","new_line":3},"author":{"id":2,"username":"max"},"created_at":"2026-11-17T09:31:00Z"}]}]"#,
             ),
-            (200, r#"[{"name":"test","status":"running","web_url":"https://gl/j/1"},{"name":"lint","status":"success"}]"#),
+            (200, r#"[{"id":31,"name":"test","status":"running","web_url":"https://gl/j/1"},{"id":32,"name":"lint","status":"success"}]"#),
         ]);
         let d = detail(Kind::GitLab, &url, "glpat", "g/p", 5).unwrap();
         assert_eq!(d.reviews.iter().map(|r| (r.author.login.as_str(), r.state.as_str())).collect::<Vec<_>>(), [("max", "changes"), ("zoe", "approved")]);
@@ -1465,6 +1473,8 @@ mod tests {
         assert!(!d.threads[0].replyable && d.threads[1].resolvable && d.threads[1].replyable);
         assert_eq!((d.threads[1].path.as_deref(), d.threads[1].line), (Some("a.rs"), Some(3)));
         assert_eq!(d.checks_list.len(), 2);
+        assert_eq!(d.checks_list[0].job, Some(31));
+        assert!(d.checks_list[0].run.is_some());
         assert_eq!(d.pull.checks.as_deref(), Some("pending"));
         assert_eq!(d.merge.blockers, ["checks_pending"]);
         assert_eq!(d.merge.methods, ["squash", "merge"]);
