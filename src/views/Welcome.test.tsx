@@ -6,6 +6,13 @@ import { REPO_A, REPO_B } from "../test/utils";
 import { Welcome } from "./Welcome";
 
 describe("<Welcome />", () => {
+  it("la version de GitGR, en bas, ouvre Réglages › À propos", async () => {
+    render(<Welcome />);
+    await userEvent.click(screen.getByRole("button", { name: `GitGR ${__APP_VERSION__}` }));
+    expect(useApp.getState().settingsOpen).toBe(true);
+    expect(useApp.getState().settingsSection).toBe("about");
+  });
+
   it("affiche un message quand aucun dépôt n'est connu", () => {
     render(<Welcome />);
     expect(screen.getByText(/Aucun dépôt pour l’instant/)).toBeInTheDocument();
@@ -32,7 +39,8 @@ describe("<Welcome />", () => {
     useApp.getState().activate(null);
     render(<Welcome />);
 
-    await userEvent.click(screen.getByRole("button", { name: /^GitGR/ }));
+    // La ligne du dépôt, pas la version de GitGR en bas de page.
+    await userEvent.click(screen.getAllByRole("button", { name: /^GitGR/ })[0]);
     expect(useApp.getState().active).toBe(REPO_A);
   });
 

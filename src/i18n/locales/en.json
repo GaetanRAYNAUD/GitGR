@@ -132,7 +132,9 @@
     "pending_other": "{{count}} uncommitted files",
     "openedAt": "Opened {{when}}",
     "pickTitle": "Choose a Git repository folder",
-    "gitDetected": "Git {{version}} detected"
+    "gitDetected": "Git {{version}} detected",
+    "version": "GitGR {{version}}",
+    "aboutHint": "About GitGR: version, updates"
   },
   "quickOpen": {
     "title": "Go to repository",

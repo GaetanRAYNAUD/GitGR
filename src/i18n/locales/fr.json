@@ -132,7 +132,9 @@
     "pending_other": "{{count}} fichiers pas encore commités",
     "openedAt": "Ouvert {{when}}",
     "pickTitle": "Choisir le dossier d’un dépôt Git",
-    "gitDetected": "Git {{version}} détecté"
+    "gitDetected": "Git {{version}} détecté",
+    "version": "GitGR {{version}}",
+    "aboutHint": "À propos de GitGR : version, mises à jour"
   },
   "quickOpen": {
     "title": "Aller à un dépôt",

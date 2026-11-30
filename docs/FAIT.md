@@ -291,6 +291,9 @@ Compléments et retours d'utilisation, par thème.
 - **Ouvrir un dossier de dépôts** (retour testeur du 30/11, étape 9) : `git::find_repos` (3 niveaux, un dossier avec `.git` — dossier ou fichier — est un dépôt et on n'y descend pas ; dossiers cachés, `node_modules`, `target`, `vendor`, `dist`, `build`, `bin`, `obj` sautés ; 200 au plus), commande `find_repos` ; `openPath` sur `not_a_repo` appelle `openReposIn` : liste à cocher (chemins relatifs, tous cochés), ouverts dans un groupe au nom du dossier (un seul coché : ouvert seul ; depuis le « + » d'un groupe : ajoutés à ce groupe). Aucun dépôt trouvé : l'erreur « pas un dépôt Git » comme avant. Limites : pas de `git init` proposé ; un groupe du même nom n'est pas réutilisé.
 - **macOS : fenêtre native** (retour testeur du 30/11, étape 7) : `create_main_window` passe sous macOS en `decorations(true)`, `TitleBarStyle::Overlay`, titre caché, boutons placés à (14, 13) dans la barre de 40 px ; `TitleBar` masque ses boutons maison sur Mac et réserve 80 px à gauche, rendus en plein écran (`api.window.onFullscreenChange`). Plein écran par le bouton vert et le menu par défaut de Tauri. **Pas testé** (pas de Mac) ; compilé pour macOS par `build.yml` (lancé à la main sur la branche, la CI des PR ne construit pas pour macOS).
 
+- **Version de GitGR sur l'accueil** (30/11) : en bas à droite, en face de « Git x détecté » ; un clic ouvre Réglages › À propos (`settingsSection: "about"`).
+- **Linux et macOS vérifiés** (étape 7, retour du 30/11) : AppImage, deb / rpm et paquet macOS : tout bon. Git absent sous Linux : seulement le message avec la commande du gestionnaire de paquets (`GitMissing`, déjà en place), pas de Git fourni (décidé le 30/11). Flatpak et dépôt apt / rpm : abandonnés (retirés de la feuille de route).
+
 ## Cochés dans « Reste à faire »
 
 ### Étape 4 — branches et réseau
