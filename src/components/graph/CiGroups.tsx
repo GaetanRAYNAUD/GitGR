@@ -7,7 +7,7 @@
 // compris), → déplie / ← replie un groupe (← sur un élément remonte à son groupe), Entrée sur un
 // élément = `onEnter` (le journal), Maj+F10 / touche Menu = `onMenu`.
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../Icon";
 import { CI_ICONS } from "./CiView";
@@ -56,14 +56,24 @@ export function CiGroups({ items, selected, onSelect, label, onEnter, onMenu, ac
   const [cursor, setCursor] = useState<string | null>(null);
   const count = (g: StateGroup) => items.filter((x) => groupOf(x.state) === g).length;
   const groups = STATE_GROUPS.filter((g) => count(g) > 0);
-  // Un élément choisi dans un groupe replié (choix d'office, clic dans l'autre vue) : déplié.
+  // Un élément choisi dans un groupe replié (choix d'office, clavier) : son groupe est déplié,
+  // une fois ; on peut ensuite le replier.
   const selGroup = items.find((x) => x.key === selected);
-  const isFolded = (g: StateGroup) => folded.has(g) && !(selGroup && groupOf(selGroup.state) === g);
+  const selState = selGroup ? groupOf(selGroup.state) : null;
+  useEffect(() => {
+    if (!selState) return;
+    setFolded((f) => {
+      if (!f.has(selState)) return f;
+      const next = new Set(f);
+      next.delete(selState);
+      return next;
+    });
+  }, [selected, selState]);
+  const isFolded = (g: StateGroup) => folded.has(g);
   const toggle = (g: StateGroup) =>
     setFolded((f) => {
       const next = new Set(f);
-      if (isFolded(g)) next.delete(g);
-      else next.add(g);
+      if (!next.delete(g)) next.add(g);
       return next;
     });
 

@@ -17,8 +17,13 @@ interface Tip {
   sha: string;
   text: string;
   left: number;
-  top: number;
+  /** Sous le titre (`top`), ou au-dessus quand la place manque en bas (`bottom`). */
+  top?: number;
+  bottom?: number;
 }
+
+/** Place à garder sous le titre pour y ouvrir l'infobulle (sinon : au-dessus). */
+const ROOM_BELOW = 120;
 
 /** Le titre mérite une infobulle : coupé, ou avec un lien. */
 export function needsTip(el: HTMLElement, text: string): boolean {
@@ -39,7 +44,9 @@ export function useMessageTip(path: string) {
       return;
     }
     const r = el.getBoundingClientRect();
-    timer.current = window.setTimeout(() => setTip({ sha, text, left: r.left, top: r.bottom + 2 }), OPEN_MS);
+    const below = window.innerHeight - r.bottom >= ROOM_BELOW;
+    const place = below ? { top: r.bottom + 2 } : { bottom: window.innerHeight - r.top + 2 };
+    timer.current = window.setTimeout(() => setTip({ sha, text, left: r.left, ...place }), OPEN_MS);
   }, []);
   const leave = useCallback(() => {
     clear();
@@ -67,7 +74,7 @@ export function useMessageTip(path: string) {
         <div
           className="message-tip"
           role="tooltip"
-          style={{ left: Math.max(8, Math.min(tip.left, window.innerWidth - 560 - 8)), top: tip.top }}
+          style={{ left: Math.max(8, Math.min(tip.left, window.innerWidth - 560 - 8)), top: tip.top, bottom: tip.bottom }}
           onMouseEnter={clear}
           onMouseLeave={leave}
           onClick={(e) => {

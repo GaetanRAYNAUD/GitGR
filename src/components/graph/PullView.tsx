@@ -247,8 +247,16 @@ function Conversation({
   // Relecture en brouillon (commentaires sur des lignes) : publiée avec l'approbation, la
   // demande de changements ou « Publier la relecture ».
   const pending = useDrafts(ctx, d.number);
+  // Brouillons écrits sur une version précédente (poussée depuis) : pas publiés avec la relecture.
+  const stale = pending.some((c) => c.sha !== d.headSha);
   const review = async (event: "approve" | "changes" | "comment") => {
-    if (await run({ type: "review", event, body: text, ...reviewPayload(pending) })) useReviewDrafts.getState().clear(ctx, d.number);
+    if (stale && pending.length) {
+      useApp.getState().notify(t("prv.reviewStale"), true);
+      return;
+    }
+    const ok = await run({ type: "review", event, body: text, ...reviewPayload(pending) });
+    // Commentaires publiés, mais l'approbation (ou le texte) a échoué : rien à republier.
+    if (ok || detailEntry(usePullList.getState(), ctx, d.number)?.actionError?.startsWith("review_comments_published")) useReviewDrafts.getState().clear(ctx, d.number);
   };
   const open = d.state === "open" || d.state === "draft";
 
@@ -868,9 +876,14 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
     return m;
   }, [d, file, t, composing, head, path, ctx, act, diff, pending]);
 
+  /** Brouillons écrits sur une autre version de la PR / MR (poussée depuis) : leurs lignes ne
+   *  correspondent plus, on ne les publie pas. */
+  const stale = pending.some((c) => c.sha !== head);
   /** Publie la relecture en brouillon (sans approbation : un commentaire de relecture). */
   const publish = async () => {
-    if (await act(ctx, d.number, { type: "review", event: "comment", body: "", ...reviewPayload(pending) })) useReviewDrafts.getState().clear(ctx, d.number);
+    if (stale) return;
+    const ok = await act(ctx, d.number, { type: "review", event: "comment", body: "", ...reviewPayload(pending) });
+    if (ok || detailEntry(usePullList.getState(), ctx, d.number)?.actionError?.startsWith("review_comments_published")) useReviewDrafts.getState().clear(ctx, d.number);
   };
 
   if (error) return <p className="notice error">{errorMessage(t, error)}</p>;
@@ -909,11 +922,12 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
           <div className="pull-review-bar" role="status">
             <Icon name="comment" size={13} />
             <span>{t("prv.reviewBar", { count: pending.length })}</span>
+          {stale && <span className="muted">{t("prv.reviewStale")}</span>}
             <span className="status-spacer" />
             <button className="link" disabled={!!reviewBusy} onClick={() => useReviewDrafts.getState().clear(ctx, d.number)}>
               {t("prv.discardReview")}
             </button>
-            <button className="btn primary" disabled={!!reviewBusy} title={t("prv.publishReviewHint")} onClick={() => void publish()}>
+            <button className="btn primary" disabled={!!reviewBusy || stale} title={stale ? t("prv.reviewStale") : t("prv.publishReviewHint")} onClick={() => void publish()}>
               {reviewBusy === "review" ? t("prv.sending") : t("prv.publishReview", { count: pending.length })}
             </button>
           </div>
@@ -962,6 +976,8 @@ function Checks({ ctx, d }: { ctx: PullContext; d: PullDetail }) {
   const busy = usePullList((s) => detailEntry(s, ctx, d.number)?.busy ?? null);
   const [sel, setSel] = useState<string | null>(null);
   const [toLog, setToLog] = useState(0);
+  /** Demande de focus du journal déjà servie : un autre check choisi ensuite ne le reprend pas. */
+  const served = useRef(0);
   if (d.checksList.length === 0) return <p className="muted pull-pad">{t("prv.noChecks")}</p>;
   const keyed = d.checksList.map((c, i) => ({ c, key: `${c.name}|${c.job ?? i}` }));
   const first = keyed.find((x) => x.c.state === "failure") ?? keyed.find((x) => x.c.state === "pending") ?? keyed[0];
@@ -990,13 +1006,13 @@ function Checks({ ctx, d }: { ctx: PullContext; d: PullDetail }) {
           }
         />
       </div>
-      <CheckPane key={chosen.key} ctx={ctx} check={chosen.c} focusLog={toLog} />
+      <CheckPane key={chosen.key} ctx={ctx} check={chosen.c} focusLog={toLog > served.current ? toLog : 0} onLogFocused={() => (served.current = toLog)} />
     </div>
   );
 }
 
 /** Le check choisi : son job (étapes, journal) lu sur la forge, relu tant qu'il tourne. */
-function CheckPane({ ctx, check, focusLog }: { ctx: PullContext; check: PullCheck; focusLog: number }) {
+function CheckPane({ ctx, check, focusLog, onLogFocused }: { ctx: PullContext; check: PullCheck; focusLog: number; onLogFocused: () => void }) {
   const { t } = useTranslation();
   const [jobs, setJobs] = useState<CiJob[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1049,5 +1065,5 @@ function CheckPane({ ctx, check, focusLog }: { ctx: PullContext; check: PullChec
       useApp.setState({ error: errorCode(e) });
     }
   };
-  return <CiJobPane ctx={ctx} job={job} now={now} tick={tick} focusLog={focusLog} onRetry={(j) => void retry(j)} />;
+  return <CiJobPane ctx={ctx} job={job} now={now} tick={tick} focusLog={focusLog} onLogFocused={onLogFocused} onRetry={(j) => void retry(j)} />;
 }

@@ -15,6 +15,12 @@ describe("errorMessage", () => {
     expect(errorMessage(t, raw)).toBe(raw);
   });
 
+  it("code suivi d'une autre erreur : les deux traduits", () => {
+    expect(errorMessage(t, "review_comments_published:not_a_repo")).toBe("Les commentaires de la relecture sont publiés, mais la suite a échoué : Ce dossier n’est pas un dépôt Git.");
+    // Un autre code avec « : » reste tel quel.
+    expect(errorMessage(t, "ci_dispatch_refused:Reference not found")).toBe("ci_dispatch_refused:Reference not found");
+  });
+
   it("affiche tel quel un code inconnu", () => {
     expect(errorMessage(t, "code_inconnu")).toBe("code_inconnu");
   });
