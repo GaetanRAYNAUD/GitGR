@@ -554,6 +554,7 @@ function PullDialog({ path, initial, from }: { path: string; initial?: PullTarge
                         onClick: () => {
                           setTargetRemote(r.name);
                           setOtherRepo(null);
+                          setRepoTouched(false);
                           setBranchTouched(false);
                         },
                       })),
