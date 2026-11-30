@@ -102,6 +102,7 @@ export function CiGroups({ items, selected, onSelect, label, onEnter, onMenu, ac
     else if (e.key === "Home") (handled(), move(0));
     else if (e.key === "End") (handled(), move(nodes.length - 1));
     else if (e.key === "ArrowRight" && n.kind === "group" && isFolded(n.g)) (handled(), toggle(n.g));
+    else if (e.key === "ArrowRight" && n.kind === "group") (handled(), move(at + 1));
     else if (e.key === "ArrowLeft" && n.kind === "group" && !isFolded(n.g)) (handled(), toggle(n.g));
     else if (e.key === "ArrowLeft" && n.kind === "item") (handled(), setCursor(`${idPrefix}-g-${n.g}`));
     else if ((e.key === "Enter" || e.key === " ") && n.kind === "group") (handled(), toggle(n.g));
@@ -122,10 +123,13 @@ export function CiGroups({ items, selected, onSelect, label, onEnter, onMenu, ac
         {others.length > 0 && <span className="muted">{others.join(" · ")}</span>}
         {action}
       </div>
-      <div className="checks-bar" role="img" aria-label={t("prv.checksPassed", { ok, total: items.length })}>
-        {STATE_GROUPS.map((g) => count(g) > 0 && <span key={g} className={`checks-seg ${g}`} style={{ flex: count(g) }} />)}
-      </div>
-      <ul className="ci-group-tree" role="tree" tabIndex={0} aria-label={label} aria-activedescendant={activeKey ?? undefined} onKeyDown={onKeyDown}>
+      {/* Un seul élément : la barre ne dit rien de plus que le résumé. */}
+      {items.length > 1 && (
+        <div className="checks-bar" role="img" aria-label={t("prv.checksPassed", { ok, total: items.length })}>
+          {STATE_GROUPS.map((g) => count(g) > 0 && <span key={g} className={`checks-seg ${g}`} style={{ flex: count(g) }} />)}
+        </div>
+      )}
+      <ul id={`${idPrefix}-tree`} className="ci-group-tree" role="tree" tabIndex={0} aria-label={label} aria-activedescendant={activeKey ?? undefined} onKeyDown={onKeyDown}>
         {nodes.map((n) =>
           n.kind === "group" ? (
             <li

@@ -31,7 +31,10 @@ describe("variables d'un pipeline", () => {
 describe("paramètres spec:inputs (GitLab)", () => {
   const input = (kind: string) => ({ name: "x", description: "", kind, required: false, default: null, options: [] });
   it("listes : virgules ou JSON ; valeurs typées", () => {
-    expect(parseList("a, b,,c ")).toEqual(["a", "b", "c"]);
+    expect(parseList("a, b,c ")).toEqual(["a", "b", "c"]);
+    // Une valeur vide est une erreur de saisie.
+    expect(parseList("a,,b")).toBeNull();
+    expect(parseList("a,")).toBeNull();
     expect(parseList('["a", 2]')).toEqual(["a", 2]);
     expect(parseList("[pas du json")).toBeNull();
     expect(parseList("")).toEqual([]);

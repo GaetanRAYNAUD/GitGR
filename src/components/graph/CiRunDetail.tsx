@@ -163,8 +163,9 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged, onClose }: { ctx: P
     <div className="ci-detail">
       <div className="ci-detail-side">
         <div className="ci-detail-head">
-          <span className="ci-detail-title" title={runTitle(t, run)}>
+          <span className="ci-detail-title" title={`${runTitle(t, run)} · ${run.sha.slice(0, 7)}`}>
             {runTitle(t, run)}
+            {run.sha && <span className="mono muted"> · {run.sha.slice(0, 7)}</span>}
           </span>
           {onClose && (
             <button className="icon-btn sm" aria-label={t("ci.closeDetail")} title={`${t("ci.closeDetail")} (${t("keys.escape")})`} onClick={onClose}>
@@ -203,6 +204,7 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged, onClose }: { ctx: P
           tick={tick}
           focusLog={wantLog > served.current ? wantLog : 0}
           onLogFocused={() => (served.current = wantLog)}
+          onEscape={() => document.getElementById(`ci-job-${run.id}-tree`)?.focus()}
           onRetry={retryJob}
           onLogSize={setLogSize}
         />
@@ -225,6 +227,7 @@ export function CiJobPane({
   onRetry,
   onLogSize,
   onLogFocused,
+  onEscape,
 }: {
   ctx: PullContext;
   job: CiJob;
@@ -235,6 +238,8 @@ export function CiJobPane({
   onLogSize?: (size: number) => void;
   /** Le journal a pris le focus demandé (`focusLog`) : la demande est servie. */
   onLogFocused?: () => void;
+  /** Échap dans le journal : retour à la liste (jobs, checks), au lieu de fermer le détail. */
+  onEscape?: () => void;
 }) {
   const { t } = useTranslation();
   const [log, setLog] = useState<{ job: number; text: string; truncated: boolean; cut?: boolean } | { job: number; error: string } | null>(null);
@@ -351,6 +356,12 @@ export function CiJobPane({
     }
   };
   const logKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape" && onEscape) {
+      e.preventDefault();
+      e.stopPropagation();
+      onEscape();
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
       e.preventDefault();
       e.stopPropagation();

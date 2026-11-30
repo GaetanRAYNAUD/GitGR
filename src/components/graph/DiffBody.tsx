@@ -219,6 +219,9 @@ interface Props {
   /** Éléments en tête du menu des numéros de ligne (clic droit, Maj+F10 sur la ligne active),
    *  pour la ligne `at` (ses numéros et positions dans les deux versions). */
   lineMenu?: (at: LineAt) => MenuItem[];
+  /** Commenter une ligne (relecture d'une PR / MR) : « + » au survol de son numéro, touche C sur
+   *  la ligne active. */
+  onComment?: (at: LineAt) => void;
   /** Ouvrir le fichier dans l'éditeur (bouton à côté de « Afficher quand même » d'un gros diff). */
   onOpenEditor?: () => void;
 }
@@ -368,7 +371,7 @@ const PAGE = 20;
 /** Au-delà de ce nombre de lignes, le diff attend « Afficher quand même ». */
 export const BIG_DIFF = 5000;
 
-export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onRetry, resetKey, blame, mark, copyAs, binarySides, notes, lineMenu, onOpenEditor }: Props) {
+export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onRetry, resetKey, blame, mark, copyAs, binarySides, notes, lineMenu, onComment, onOpenEditor }: Props) {
   const { t } = useTranslation();
   const uid = useId();
   const mode = useApp((s) => s.settings.diffView ?? "inline");
@@ -573,6 +576,15 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
       }
       return;
     }
+    // C : commenter la ligne active (relecture d'une PR / MR).
+    if (onComment && plain && !e.altKey && !e.shiftKey && !e.metaKey && e.key.toLowerCase() === "c") {
+      const at = positions[activeRef.hunk]?.[activeRef.line];
+      if (at) {
+        e.preventDefault();
+        onComment(at);
+      }
+      return;
+    }
     // Maj+F10 / touche Menu : le menu des numéros de la ligne active, sous elle.
     if ((e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) && plain) {
       e.preventDefault();
@@ -684,6 +696,24 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
     const own = lineMenu && at ? lineMenu(at) : [];
     return [...own, ...(own.length ? ["sep" as const] : []), { label: t(annotate ? "diff.blameHide" : "diff.blameShow"), onClick: () => update({ diffBlame: !annotate }) }];
   };
+  /** « + » au survol d'un numéro de ligne : commenter cette ligne (souris ; au clavier : C). */
+  const addButton = (at: LineAt | undefined) =>
+    onComment && at ? (
+      <button
+        type="button"
+        className="ln-add"
+        tabIndex={-1}
+        title={t("diff.commentLine")}
+        aria-hidden="true"
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          onComment(at);
+        }}
+      >
+        <Icon name="plus" size={11} />
+      </button>
+    ) : null;
   /** Clic droit sur un numéro : la ligne (bloc et rang) est dans `data-pos`. */
   const lnMenu = (e: React.MouseEvent<HTMLElement>) => {
     const [hi, li] = (e.currentTarget.dataset.pos ?? "").split(":").map(Number);
@@ -720,6 +750,7 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
             {l.old ?? ""}
           </td>
           <td className="ln ln2" role="gridcell" aria-hidden="true" data-pos={`${hi}:${li}`} onContextMenu={lnMenu}>
+            {addButton(positions[hi]?.[li])}
             {l.new ?? ""}
           </td>
           <td className="code" role="gridcell" id={cellId(hi, li)} aria-selected={selection && changed ? isSel(hi, li) : undefined}>
@@ -743,6 +774,7 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
     const cls = [kindCls(x.l), isSel(hi, x.i) ? "picked" : "", owner && isActive(hi, x.i) ? "active" : ""].filter(Boolean).join(" ");
     return [
       <td key={`${which}-ln`} className={`ln ${cls}`} role="gridcell" aria-hidden="true" onMouseDown={picker(hi, x)} data-pos={`${hi}:${x.i}`} onContextMenu={lnMenu}>
+        {owner && addButton(positions[hi]?.[x.i])}
         {x.l[which] ?? ""}
       </td>,
       <td
@@ -782,7 +814,7 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
     role: "grid",
     tabIndex: 0,
     "aria-label": t("diff.lines"),
-    "aria-description": [t(selection ? "diff.keysSelect" : "diff.keys"), margin ? t("diff.keysBlame") : null].filter(Boolean).join(" "),
+    "aria-description": [t(selection ? "diff.keysSelect" : "diff.keys"), margin ? t("diff.keysBlame") : null, onComment ? t("diff.keysComment") : null].filter(Boolean).join(" "),
     "aria-multiselectable": selection ? true : undefined,
     "aria-activedescendant": activeRef ? cellId(activeRef.hunk, activeRef.line) : undefined,
     style: { "--ln-ch": lnDigits } as React.CSSProperties,
