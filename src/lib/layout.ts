@@ -25,6 +25,8 @@ export const LIMITS = {
   sidebar: [140, 480],
   panel: [240, 640],
   column: [40, 480],
+  /** Colonne du graphe : étroite pour gagner de la place, large pour beaucoup de branches. */
+  graph: [32, 800],
   section: [48, 2000],
   diffSplit: [0.15, 0.85],
 } as const satisfies Record<string, readonly [number, number]>;

@@ -132,7 +132,9 @@
     "pending_other": "{{count}} uncommitted files",
     "openedAt": "Opened {{when}}",
     "pickTitle": "Choose a Git repository folder",
-    "gitDetected": "Git {{version}} detected"
+    "gitDetected": "Git {{version}} detected",
+    "version": "GitGR {{version}}",
+    "aboutHint": "About GitGR: version, updates"
   },
   "quickOpen": {
     "title": "Go to repository",
@@ -1608,6 +1610,17 @@
     "untrackedCount_other": "{{count}} untracked files",
     "noFiles": "This stash contains no files."
   },
+  "folderRepos": {
+    "title": "“{{name}}” is not a Git repository",
+    "body_one": "Its subfolders hold {{count}} repository. Check the ones to open: several of them make up the “{{group}}” group.",
+    "body_other": "Its subfolders hold {{count}} repositories. Check the ones to open: several of them make up the “{{group}}” group.",
+    "bodyJoin_one": "Its subfolders hold {{count}} repository. Check the ones to add to the “{{group}}” group.",
+    "bodyJoin_other": "Its subfolders hold {{count}} repositories. Check the ones to add to the “{{group}}” group.",
+    "pick": "Repositories found",
+    "submit": "Open",
+    "submitJoin": "Add to group",
+    "failed": "Not opened: {{list}}."
+  },
   "sidebar": {
     "label": "Branches and tags",
     "filter": "Filter",
@@ -1828,7 +1841,22 @@
     "deleteBothTitle": "Delete {{branch}} and {{remote}}?",
     "deleteBothBody": "The local branch is deleted, then the remote branch, on the server, for everyone. The commits stay reachable from the reflog.",
     "deleteBoth": "Delete both",
-    "deleted": "Branch {{branch}} deleted."
+    "deleted": "Branch {{branch}} deleted.",
+    "goneMenu_zero": "Delete branches gone from the server…",
+    "goneMenu_one": "Delete the branch gone from the server…",
+    "goneMenu_other": "Delete the {{count}} branches gone from the server…",
+    "goneNone": "No local branch tracks a branch gone from the server.",
+    "goneTitle": "Delete branches gone from the server",
+    "goneBody": "Their remote branch no longer exists (usually deleted after a merge). Only the local branches are deleted; the current branch is never listed.",
+    "gonePick": "Branches to delete",
+    "goneSubmit": "Delete",
+    "goneNotMergedTitle_one": "{{count}} branch is not merged",
+    "goneNotMergedTitle_other": "{{count}} branches are not merged",
+    "goneNotMergedBody": "Their commits are in no other branch: {{branches}}. Once deleted, they will no longer show in the graph (the reflog keeps them for a while).",
+    "goneKeep": "Keep them",
+    "goneDeleted_one": "{{count}} branch deleted.",
+    "goneDeleted_other": "{{count}} branches deleted.",
+    "goneFailed": "Not deleted: {{branches}}."
   },
   "menu": {
     "filter": "Filter",

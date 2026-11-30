@@ -364,12 +364,26 @@ export function Welcome() {
           </div>
         </section>
 
-        {git?.found && (
-          <p className="git-ok">
-            <Icon name="check" size={15} />
-            {t("welcome.gitDetected", { version: git.version })}
-          </p>
-        )}
+        {/* Pied : Git détecté à gauche, version de GitGR à droite (ouvre « À propos »). */}
+        <div className="welcome-foot">
+          {git?.found && (
+            <p className="git-ok">
+              <Icon name="check" size={15} />
+              {t("welcome.gitDetected", { version: git.version })}
+            </p>
+          )}
+          <button
+            type="button"
+            className="welcome-version"
+            title={t("welcome.aboutHint")}
+            onClick={() => {
+              useApp.setState({ settingsSection: "about" });
+              useApp.getState().openSettings();
+            }}
+          >
+            {t("welcome.version", { version: __APP_VERSION__ })}
+          </button>
+        </div>
       </div>
       {cloning && <CloneDialog onClose={() => setCloning(false)} />}
     </div>

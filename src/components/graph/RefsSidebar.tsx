@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { parseRemote, profileColor, remoteProfile } from "../../lib/profiles";
 import { PROVIDER_NAMES, remoteAccount, remoteInstance, remoteOwner, remoteProvider } from "../../lib/providers";
-import { refSections, refTree, splitRemoteBranch, type RefNode, type RefSection } from "../../lib/refs";
+import { goneBranches, refSections, refTree, splitRemoteBranch, type RefNode, type RefSection } from "../../lib/refs";
 import type { GitRef, RemoteInfo, RepoUi } from "../../lib/types";
 import { LAYOUT, sectionKey, useWidthStyle } from "../../lib/layout";
 import { useDismiss } from "../../lib/useDismiss";
@@ -248,10 +248,17 @@ export function RefsSidebar({ path }: { path: string }) {
     });
 
   /** Menu d'un en-tête de section : replier / déplier, masquer (le remote a le sien). */
-  const sectionMenu = (key: string, open: boolean): MenuItem[] => [
-    { label: t(open ? "sidebar.collapse" : "sidebar.expand"), onClick: () => setUi(path, { ...ui, collapsed: toggle(ui.collapsed, key) }) },
-    { label: t("sidebar.hideSection"), onClick: () => setUi(path, { ...ui, hidden: [...ui.hidden, key] }) },
-  ];
+  const sectionMenu = (key: string, open: boolean, kind: RefSection["kind"]): MenuItem[] => {
+    const gone = kind === "local" ? goneBranches(refs).length : 0;
+    return [
+      { label: t(open ? "sidebar.collapse" : "sidebar.expand"), onClick: () => setUi(path, { ...ui, collapsed: toggle(ui.collapsed, key) }) },
+      { label: t("sidebar.hideSection"), onClick: () => setUi(path, { ...ui, hidden: [...ui.hidden, key] }) },
+      // Branches locales : nettoyer celles dont la branche distante a disparu.
+      ...(kind === "local"
+        ? (["sep", { label: t("branch.goneMenu", { count: gone }), danger: true, disabled: gone === 0, title: gone === 0 ? t("branch.goneNone") : undefined, onClick: () => void useOps.getState().deleteGoneBranches(path) }] as MenuItem[])
+        : []),
+    ];
+  };
 
   const renderSection = (s: RefSection) => {
     const items = q ? s.items.filter((r) => r.short.toLowerCase().includes(q)) : s.items;
@@ -283,7 +290,7 @@ export function RefsSidebar({ path }: { path: string }) {
           data-ti={ti}
           title={remote ? [remote.name, remote.url, remote.pushUrl && t("remotes.pushUrl", { url: remote.pushUrl }), profileHint, accountHint, t("remotes.menuHint")].filter(Boolean).join("\n") : undefined}
           onClick={() => setUi(path, { ...ui, collapsed: toggle(ui.collapsed, s.key) })}
-          onContextMenu={(e) => openContextMenu(e, remote ? remoteMenu(t, path, remote, refs) : sectionMenu(s.key, open))}
+          onContextMenu={(e) => openContextMenu(e, remote ? remoteMenu(t, path, remote, refs) : sectionMenu(s.key, open, s.kind))}
         >
           <Icon name="chevron" size={13} className={open ? "chev" : "chev closed"} />
           <span className="section-icon" data-provider={provider ?? undefined}>

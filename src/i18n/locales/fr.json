@@ -132,7 +132,9 @@
     "pending_other": "{{count}} fichiers pas encore commités",
     "openedAt": "Ouvert {{when}}",
     "pickTitle": "Choisir le dossier d’un dépôt Git",
-    "gitDetected": "Git {{version}} détecté"
+    "gitDetected": "Git {{version}} détecté",
+    "version": "GitGR {{version}}",
+    "aboutHint": "À propos de GitGR : version, mises à jour"
   },
   "quickOpen": {
     "title": "Aller à un dépôt",
@@ -1608,6 +1610,17 @@
     "untrackedCount_other": "{{count}} fichiers non suivis",
     "noFiles": "Ce stash ne contient aucun fichier."
   },
+  "folderRepos": {
+    "title": "« {{name}} » n’est pas un dépôt Git",
+    "body_one": "Il contient {{count}} dépôt dans ses sous-dossiers. Cochez ceux à ouvrir : à plusieurs, ils forment le groupe « {{group}} ».",
+    "body_other": "Il contient {{count}} dépôts dans ses sous-dossiers. Cochez ceux à ouvrir : à plusieurs, ils forment le groupe « {{group}} ».",
+    "bodyJoin_one": "Il contient {{count}} dépôt dans ses sous-dossiers. Cochez ceux à ajouter au groupe « {{group}} ».",
+    "bodyJoin_other": "Il contient {{count}} dépôts dans ses sous-dossiers. Cochez ceux à ajouter au groupe « {{group}} ».",
+    "pick": "Dépôts trouvés",
+    "submit": "Ouvrir",
+    "submitJoin": "Ajouter au groupe",
+    "failed": "Pas ouverts : {{list}}."
+  },
   "sidebar": {
     "label": "Branches et tags",
     "filter": "Filtrer",
@@ -1828,7 +1841,22 @@
     "deleteBothTitle": "Supprimer {{branch}} et {{remote}} ?",
     "deleteBothBody": "La branche locale est supprimée, puis la branche distante, sur le serveur, pour tout le monde. Les commits restent accessibles depuis le reflog.",
     "deleteBoth": "Supprimer les deux",
-    "deleted": "Branche {{branch}} supprimée."
+    "deleted": "Branche {{branch}} supprimée.",
+    "goneMenu_zero": "Supprimer les branches disparues du serveur…",
+    "goneMenu_one": "Supprimer la branche disparue du serveur…",
+    "goneMenu_other": "Supprimer les {{count}} branches disparues du serveur…",
+    "goneNone": "Aucune branche locale ne suit une branche disparue du serveur.",
+    "goneTitle": "Supprimer les branches disparues du serveur",
+    "goneBody": "Leur branche distante n’existe plus (supprimée après une fusion, le plus souvent). Seules les branches locales sont supprimées ; la branche courante n’est jamais proposée.",
+    "gonePick": "Branches à supprimer",
+    "goneSubmit": "Supprimer",
+    "goneNotMergedTitle_one": "{{count}} branche n’est pas fusionnée",
+    "goneNotMergedTitle_other": "{{count}} branches ne sont pas fusionnées",
+    "goneNotMergedBody": "Leurs commits ne sont dans aucune autre branche : {{branches}}. Après suppression, ils ne seront plus visibles dans le graphe (le reflog les garde quelque temps).",
+    "goneKeep": "Les garder",
+    "goneDeleted_one": "{{count}} branche supprimée.",
+    "goneDeleted_other": "{{count}} branches supprimées.",
+    "goneFailed": "Pas supprimées : {{branches}}."
   },
   "menu": {
     "filter": "Filtrer",

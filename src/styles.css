@@ -468,6 +468,11 @@ h2 {
 }
 
 
+/* macOS : place des boutons natifs de la fenêtre (rouge / jaune / vert), sauf en plein écran. */
+.titlebar.mac:not(.fullscreen) {
+  padding-left: 80px;
+}
+
 .titlebar-spacer {
   flex: 1;
   align-self: stretch;
@@ -794,6 +799,34 @@ h2 {
 .repo-row:hover .icon-btn,
 .repo-row .icon-btn:focus-visible {
   opacity: 1;
+}
+
+.welcome-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.welcome-version {
+  margin-left: auto;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--faint);
+  cursor: pointer;
+}
+
+.welcome-version:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.welcome-version:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .git-ok {
@@ -1537,6 +1570,17 @@ h2 {
   bottom: 5px;
   right: 0;
   width: 7px;
+}
+
+/* Séparateur discret toujours visible : on voit où saisir une colonne pour la régler. */
+.graph-head-cell > .splitter::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: 1px;
+  background: var(--border);
 }
 
 .columns-btn {
