@@ -1241,16 +1241,28 @@ pub async fn ci_cancel(kind: String, url: String, account: Option<String>, repo:
 
 /// Workflows GitHub qui se lancent à la main, lus sur `branch` telle que sur `remote`.
 #[tauri::command]
-pub async fn ci_dispatch_workflows(path: String, remote: String, branch: String) -> Result<Vec<crate::ci::DispatchWorkflow>, String> {
-    blocking(move || Ok(crate::ci::dispatch_workflows(Path::new(&path), &remote, &branch))).await
+pub async fn ci_dispatch_workflows(path: String, remote: String, branch: String, kind: Option<String>) -> Result<Vec<crate::ci::DispatchWorkflow>, String> {
+    // GitLab : les `spec:inputs` du `.gitlab-ci.yml`, en un seul « workflow ».
+    let gitlab = kind.as_deref() == Some("gitlab");
+    blocking(move || {
+        Ok(if gitlab { crate::ci::gitlab_spec_inputs(Path::new(&path), &remote, &branch) } else { crate::ci::dispatch_workflows(Path::new(&path), &remote, &branch) })
+    })
+    .await
 }
 
 /// Lance un workflow (GitHub) ou un pipeline (GitLab) sur une branche.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub async fn ci_dispatch(kind: String, url: String, account: Option<String>, repo: String, workflow: String, git_ref: String, inputs: std::collections::BTreeMap<String, String>, store: StoreState<'_>) -> Result<(), String> {
+pub async fn ci_dispatch(kind: String, url: String, account: Option<String>, repo: String,
+    workflow: String,
+    git_ref: String,
+    inputs: std::collections::BTreeMap<String, serde_json::Value>,
+    variables: Option<std::collections::BTreeMap<String, String>>,
+    store: StoreState<'_>,
+) -> Result<(), String> {
     let (k, api, token) = pull_access(&store, account, &kind, &url)?;
-    blocking(move || crate::ci::dispatch(k, &api, &token, &repo, &workflow, &git_ref, &inputs)).await
+    let variables = variables.unwrap_or_default();
+    blocking(move || crate::ci::dispatch(k, &api, &token, &repo, &workflow, &git_ref, &inputs, &variables)).await
 }
 
 /// Issues du dépôt, ouvertes ou fermées (`assignee` : seulement celles de ce login).

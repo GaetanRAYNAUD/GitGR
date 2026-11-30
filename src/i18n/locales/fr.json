@@ -864,6 +864,8 @@
       "pushFirst": "Pousser d’abord",
       "pushing": "Push en cours…",
       "notNumber": "Le paramètre « {{name}} » attend un nombre.",
+      "notList": "Le paramètre « {{name}} » attend une liste : valeurs séparées par des virgules, ou JSON [\"a\", \"b\"].",
+      "listExample": "a, b, c",
       "fixVariables": "Une variable est à corriger (sous le champ).",
       "badLine": "Ligne {{line}} : pas de la forme NOM=valeur.",
       "variablesExample": "ex. DEPLOY=staging",

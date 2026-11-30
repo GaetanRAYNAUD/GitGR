@@ -506,9 +506,66 @@ pub fn dispatch_workflows(path: &std::path::Path, remote: &str, branch: &str) ->
     out
 }
 
-/// Lance un workflow (GitHub : `workflow` = son fichier, `inputs` ses paramètres) ou un
-/// pipeline (GitLab : `inputs` = variables) sur la branche `git_ref`.
-pub fn dispatch(kind: Kind, api: &str, token: &str, repo: &str, workflow: &str, git_ref: &str, inputs: &std::collections::BTreeMap<String, String>) -> Result<(), String> {
+const GITLAB_CI: &str = ".gitlab-ci.yml";
+
+/// Paramètres `spec:inputs` d'un `.gitlab-ci.yml` : l'en-tête (premier document YAML, avant
+/// `---`) qui déclare `spec: inputs:`. Un paramètre sans `default` est obligatoire ; `options`
+/// en fait un choix ; types `string`, `number`, `boolean`, `array`.
+fn gitlab_spec_of(text: &str) -> Vec<DispatchInput> {
+    use serde::Deserialize;
+    use serde_norway::Value as Y;
+    let Some(first) = serde_norway::Deserializer::from_str(text).next() else { return Vec::new() };
+    let Ok(doc) = Y::deserialize(first) else { return Vec::new() };
+    let Some(Y::Mapping(m)) = doc.get("spec").and_then(|s| s.get("inputs")) else { return Vec::new() };
+    let mut out = Vec::new();
+    for (k, v) in m {
+        let Some(name) = yaml_text(k) else { continue };
+        let text = |f: &str| v.get(f).and_then(yaml_text);
+        let options: Vec<String> = v.get("options").and_then(Y::as_sequence).map(|o| o.iter().filter_map(yaml_text).collect()).unwrap_or_default();
+        let default = match v.get("default") {
+            Some(Y::Sequence(list)) => Some(serde_json::to_string(&list.iter().filter_map(yaml_text).collect::<Vec<_>>()).unwrap_or_default()),
+            Some(d) => yaml_text(d),
+            None => None,
+        };
+        let kind = if !options.is_empty() { "choice".to_string() } else { text("type").unwrap_or_else(|| "string".into()) };
+        out.push(DispatchInput {
+            description: text("description").unwrap_or_default().trim().to_string(),
+            required: v.get("default").is_none(),
+            default,
+            options,
+            kind,
+            name,
+        });
+    }
+    out
+}
+
+/// Paramètres `spec:inputs` du `.gitlab-ci.yml` de la branche (telle que sur le remote), en
+/// un « workflow » sans nom ; aucun si le fichier n'en déclare pas.
+pub fn gitlab_spec_inputs(path: &std::path::Path, remote: &str, branch: &str) -> Vec<DispatchWorkflow> {
+    let rev = workflows_rev(path, remote, branch);
+    let Some(text) = crate::pulls::show(path, &rev, GITLAB_CI) else { return Vec::new() };
+    let inputs = gitlab_spec_of(&text);
+    if inputs.is_empty() {
+        return Vec::new();
+    }
+    vec![DispatchWorkflow { file: GITLAB_CI.into(), name: String::new(), inputs }]
+}
+
+/// Lance un workflow (GitHub : `workflow` = son fichier, `inputs` ses paramètres, en texte) ou
+/// un pipeline (GitLab : `inputs` = ses `spec:inputs`, typés ; `variables` en plus) sur la
+/// branche `git_ref`.
+#[allow(clippy::too_many_arguments)]
+pub fn dispatch(
+    kind: Kind,
+    api: &str,
+    token: &str,
+    repo: &str,
+    workflow: &str,
+    git_ref: &str,
+    inputs: &std::collections::BTreeMap<String, Value>,
+    variables: &std::collections::BTreeMap<String, String>,
+) -> Result<(), String> {
     check_repo(repo)?;
     check_ref(git_ref)?;
     let (path, body) = match kind {
@@ -520,8 +577,13 @@ pub fn dispatch(kind: Kind, api: &str, token: &str, repo: &str, workflow: &str, 
             (format!("{}/actions/workflows/{}/dispatches", project(kind, repo), enc(workflow)), json!({ "ref": git_ref, "inputs": inputs }))
         }
         Kind::GitLab => {
-            let variables: Vec<Value> = inputs.iter().map(|(k, v)| json!({ "key": k, "value": v })).collect();
-            (format!("{}/pipeline", project(kind, repo)), json!({ "ref": git_ref, "variables": variables }))
+            let variables: Vec<Value> = variables.iter().map(|(k, v)| json!({ "key": k, "value": v })).collect();
+            let mut body = json!({ "ref": git_ref, "variables": variables });
+            // `inputs` seulement s'il y en a : une instance GitLab ancienne ne le connaît pas.
+            if !inputs.is_empty() {
+                body["inputs"] = json!(inputs);
+            }
+            (format!("{}/pipeline", project(kind, repo)), body)
         }
     };
     let r = request(kind, api, &path, token, Method::Post(&body))?;
@@ -581,23 +643,67 @@ mod tests {
 
     #[test]
     fn dispatches_a_workflow_or_a_pipeline() {
-        let (url, requests) = serve(vec![(204, ""), (422, r#"{"message":"Workflow does not have 'workflow_dispatch' trigger"}"#), (201, r#"{"id":5}"#)]);
+        let (url, requests) = serve(vec![(204, ""), (422, r#"{"message":"Workflow does not have 'workflow_dispatch' trigger"}"#), (201, r#"{"id":5}"#), (201, r#"{"id":6}"#)]);
         let mut inputs = std::collections::BTreeMap::new();
-        inputs.insert("level".to_string(), "minor".to_string());
-        dispatch(Kind::GitHub, &url, "t", "o/r", "release.yml", "main", &inputs).unwrap();
+        inputs.insert("level".to_string(), json!("minor"));
+        let none = std::collections::BTreeMap::new();
+        dispatch(Kind::GitHub, &url, "t", "o/r", "release.yml", "main", &inputs, &none).unwrap();
         let req = requests.recv().unwrap();
         assert!(req.starts_with("POST /repos/o/r/actions/workflows/release.yml/dispatches "));
         assert!(req.contains(r#""inputs":{"level":"minor"}"#) && req.contains(r#""ref":"main""#));
         assert_eq!(
-            dispatch(Kind::GitHub, &url, "t", "o/r", "ci.yml", "main", &inputs),
+            dispatch(Kind::GitHub, &url, "t", "o/r", "ci.yml", "main", &inputs, &none),
             Err("ci_dispatch_refused:Workflow does not have 'workflow_dispatch' trigger".to_string())
         );
         requests.recv().unwrap();
-        dispatch(Kind::GitLab, &url, "t", "g/p", "", "main", &inputs).unwrap();
+        let mut vars = std::collections::BTreeMap::new();
+        vars.insert("LEVEL".to_string(), "minor".to_string());
+        dispatch(Kind::GitLab, &url, "t", "g/p", "", "main", &std::collections::BTreeMap::new(), &vars).unwrap();
         let req = requests.recv().unwrap();
         assert!(req.starts_with("POST /projects/g%2Fp/pipeline "));
-        assert!(req.contains(r#""variables":[{"key":"level","value":"minor"}]"#));
-        assert_eq!(dispatch(Kind::GitHub, &url, "t", "o/r", "../x.yml", "main", &inputs), Err("provider_unexpected".to_string()));
+        assert!(req.contains(r#""variables":[{"key":"LEVEL","value":"minor"}]"#) && !req.contains("inputs"));
+        // `spec:inputs` typés, avec les variables.
+        let mut typed = std::collections::BTreeMap::new();
+        typed.insert("dry".to_string(), json!(true));
+        typed.insert("jobs".to_string(), json!(4));
+        dispatch(Kind::GitLab, &url, "t", "g/p", "", "main", &typed, &vars).unwrap();
+        let req = requests.recv().unwrap();
+        assert!(req.contains(r#""inputs":{"dry":true,"jobs":4}"#));
+        assert_eq!(dispatch(Kind::GitHub, &url, "t", "o/r", "../x.yml", "main", &inputs, &none), Err("provider_unexpected".to_string()));
+    }
+
+    #[test]
+    fn reads_gitlab_spec_inputs_in_the_header() {
+        let text = "spec:
+  inputs:
+    env:
+      options: [staging, prod]
+      default: staging
+    dry:
+      type: boolean
+      default: false
+    tag:
+      description: Version
+    hosts:
+      type: array
+      default: [a, b]
+---
+build:
+  script: echo
+";
+        let inputs = gitlab_spec_of(text);
+        let short: Vec<_> = inputs.iter().map(|i| (i.name.as_str(), i.kind.as_str(), i.required, i.default.as_deref())).collect();
+        assert_eq!(
+            short,
+            [("env", "choice", false, Some("staging")), ("dry", "boolean", false, Some("false")), ("tag", "string", true, None), ("hosts", "array", false, Some(r#"["a","b"]"#))]
+        );
+        assert_eq!(inputs[0].options, ["staging", "prod"]);
+        assert_eq!(inputs[2].description, "Version");
+        // Sans en-tête `spec` : rien.
+        assert!(gitlab_spec_of("build:
+  script: echo
+").is_empty());
+        assert!(gitlab_spec_of("").is_empty());
     }
 
     #[test]

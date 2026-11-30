@@ -864,6 +864,8 @@
       "pushFirst": "Push first",
       "pushing": "Pushing…",
       "notNumber": "The input “{{name}}” expects a number.",
+      "notList": "The input “{{name}}” expects a list: comma-separated values, or JSON [\"a\", \"b\"].",
+      "listExample": "a, b, c",
       "fixVariables": "A variable needs fixing (below the field).",
       "badLine": "Line {{line}}: not of the form NAME=value.",
       "variablesExample": "e.g. DEPLOY=staging",

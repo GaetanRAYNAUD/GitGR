@@ -415,10 +415,12 @@ export interface Api {
   /** Annule une exécution en cours (`ci_not_running` si elle est finie). */
   ciCancel(kind: ProviderKind, url: string, account: string | null, repo: string, id: number): Promise<void>;
   /** Workflows GitHub qui se lancent à la main, lus sur `branch` telle que sur `remote`. */
-  ciDispatchWorkflows(path: string, remote: string, branch: string): Promise<DispatchWorkflow[]>;
+  /** GitHub : workflows qui se lancent à la main ; GitLab (`kind`) : les `spec:inputs` du `.gitlab-ci.yml`. */
+  ciDispatchWorkflows(path: string, remote: string, branch: string, kind?: ProviderKind): Promise<DispatchWorkflow[]>;
   /** Lance un workflow (GitHub : `workflow` = son fichier) ou un pipeline (GitLab : `inputs` =
    *  variables). Refusé par la forge : `ci_dispatch_refused:<message>`. */
-  ciDispatch(kind: ProviderKind, url: string, account: string | null, repo: string, workflow: string, gitRef: string, inputs: Record<string, string>): Promise<void>;
+  /** `inputs` : paramètres (texte chez GitHub, typés chez GitLab) ; `variables` : GitLab seulement. */
+  ciDispatch(kind: ProviderKind, url: string, account: string | null, repo: string, workflow: string, gitRef: string, inputs: Record<string, unknown>, variables?: Record<string, string>): Promise<void>;
   /** Commits de la release d'un tag (depuis le tag précédent). */
   releaseDraft(path: string, tag: string): Promise<ReleaseDraft>;
   /** Crée la release d'un tag déjà poussé, avec le compte donné. */
@@ -693,8 +695,8 @@ const tauriApi: Api = {
   ciJobLog: (kind, url, account, repo, job) => invoke("ci_job_log", { kind, url, account, repo, job }),
   ciRetryJob: (kind, url, account, repo, job) => invoke("ci_retry_job", { kind, url, account, repo, job }),
   ciCancel: (kind, url, account, repo, id) => invoke("ci_cancel", { kind, url, account, repo, id }),
-  ciDispatchWorkflows: (path, remote, branch) => invoke("ci_dispatch_workflows", { path, remote, branch }),
-  ciDispatch: (kind, url, account, repo, workflow, gitRef, inputs) => invoke("ci_dispatch", { kind, url, account, repo, workflow, gitRef, inputs }),
+  ciDispatchWorkflows: (path, remote, branch, kind) => invoke("ci_dispatch_workflows", { path, remote, branch, kind: kind ?? null }),
+  ciDispatch: (kind, url, account, repo, workflow, gitRef, inputs, variables) => invoke("ci_dispatch", { kind, url, account, repo, workflow, gitRef, inputs, variables: variables ?? null }),
   releaseDraft: (path, tag) => invoke("release_draft", { path, tag }),
   createRelease: (kind, url, account, request) => invoke("create_release", { kind, url, account, request }),
   listReleases: (kind, url, account, repo) => invoke("list_releases", { kind, url, account, repo }),
@@ -1002,6 +1004,7 @@ function mockWindow() {
     __mockInstalled?: boolean;
     __mockCloseRequested?: () => Promise<void>;
     __mockNetworkDelay?: number;
+    __mockCiDispatch?: { workflow: string; gitRef: string; inputs: Record<string, unknown>; variables?: Record<string, string> };
   };
 }
 
@@ -1707,8 +1710,22 @@ const mockApi: Api = {
     await mockDelay();
     mockCanceled.add(id);
   },
-  async ciDispatchWorkflows(_path, _remote, branch) {
+  async ciDispatchWorkflows(_path, _remote, branch, kind) {
     await mockDelay();
+    if (kind === "gitlab")
+      return branch === "main"
+        ? [
+            {
+              file: ".gitlab-ci.yml",
+              name: "",
+              inputs: [
+                { name: "env", description: "Environnement de déploiement", kind: "choice", required: false, default: "staging", options: ["staging", "prod"] },
+                { name: "jobs", description: "", kind: "number", required: false, default: "2", options: [] },
+                { name: "hosts", description: "", kind: "array", required: false, default: null, options: [] },
+              ],
+            },
+          ]
+        : [];
     return branch === "feature/graph-rendering"
       ? []
       : [
@@ -1723,10 +1740,11 @@ const mockApi: Api = {
           },
         ];
   },
-  async ciDispatch(_kind, _url, account, _repo, workflow, gitRef, inputs) {
+  async ciDispatch(_kind, _url, account, _repo, workflow, gitRef, inputs, variables) {
     await mockDelay();
     if (!account) throw "account_missing";
-    if (inputs.FAIL !== undefined) throw "ci_dispatch_refused:Reference not found";
+    mockWindow().__mockCiDispatch = { workflow, gitRef, inputs, variables };
+    if (inputs.FAIL !== undefined || variables?.FAIL !== undefined) throw "ci_dispatch_refused:Reference not found";
     const now = Math.floor(Date.now() / 1000);
     mockDispatched.unshift({ id: 400 + mockDispatched.length, name: workflow === "release.yml" ? "Nouvelle version" : "", title: null, state: "pending", branch: gitRef, sha: "", event: workflow ? "workflow_dispatch" : "web", url: null, created: now, updated: now });
   },
