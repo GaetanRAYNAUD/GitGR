@@ -12,16 +12,19 @@ import { api, errorCode } from "../../lib/api";
 import { errorMessage } from "../../lib/errors";
 import { relativeTime } from "../../lib/format";
 import { pullRef } from "../../lib/pulls";
-import type { FileChange, FileDiff, Hunk, MergeMethod, PullAction, PullCheck, PullDetail, PullThread } from "../../lib/types";
+import type { CiJob, FileChange, FileDiff, Hunk, MergeMethod, PullAction, PullCheck, PullDetail, PullThread } from "../../lib/types";
 import { hunkOf, noteKey, numberOf, rangeStarts, sideOf, type LineAt } from "../../lib/diffPos";
 import { reviewPayload, useDrafts, useReviewDrafts } from "../../store/reviewDrafts";
 import { Picker } from "../Picker";
+import { CiGroups } from "./CiGroups";
+import { CiJobPane, isActiveState } from "./CiRunDetail";
+import { useLivePoll } from "../../lib/activity";
 import type { PersonContext } from "../../store/avatars";
 import { useOps } from "../../store/ops";
 import { useGraph } from "../../store/graph";
 import { detailEntry, usePullList, type PullContext } from "../../store/pullList";
 import { Markdown } from "../Markdown";
-import { Icon, type IconName } from "../Icon";
+import { Icon } from "../Icon";
 import { PersonAvatar } from "../PersonAvatar";
 import { PullEdit } from "./PullEdit";
 import { DiffBody, DiffViewToggle, useEscape } from "./DiffBody";
@@ -31,7 +34,7 @@ import { ChangeCounts, FileList, FileViewToggle, StatusBadge } from "./FileList"
 import { useApp } from "../../store/app";
 import { checkoutPull } from "./PullsSection";
 import { CommitText } from "./CommitText";
-import { confirmAction, ctrlEnter, drafts, useDraft } from "./viewKit";
+import { confirmAction, ctrlEnter, drafts, RetryNotice, useDraft } from "./viewKit";
 import { fileMenu } from "./menus";
 import { openContextMenu } from "../ContextMenu";
 
@@ -948,75 +951,103 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
   );
 }
 
-/** Ordre des groupes : ce qui demande de l'attention d'abord ; les réussis et les ignorés /
- *  annulés repliés d'office. */
-const CHECK_GROUPS: PullCheck["state"][] = ["failure", "pending", "neutral", "success"];
-const CHECK_ICON: Record<PullCheck["state"], IconName> = { failure: "close", pending: "fetch", neutral: "minimize", success: "check" };
 
+/** Onglet Checks : à gauche les checks rangés par état (comme les jobs de l'écran CI), à droite
+ *  celui qu'on a choisi — étapes et journal quand c'est un job de GitHub Actions ou de GitLab
+ *  (le même panneau que l'écran CI), sinon le lien vers l'application qui l'a lancé. Le premier
+ *  en échec (sinon en cours) est choisi d'office. */
 function Checks({ ctx, d }: { ctx: PullContext; d: PullDetail }) {
   const { t } = useTranslation();
   const act = usePullList((s) => s.act);
   const busy = usePullList((s) => detailEntry(s, ctx, d.number)?.busy ?? null);
-  const [open, setOpen] = useState<Set<string>>(() => new Set(["failure", "pending"]));
+  const [sel, setSel] = useState<string | null>(null);
+  const [toLog, setToLog] = useState(0);
   if (d.checksList.length === 0) return <p className="muted pull-pad">{t("prv.noChecks")}</p>;
-  const total = d.checksList.length;
-  const count = (s: PullCheck["state"]) => d.checksList.filter((c) => c.state === s).length;
-  const others = CHECK_GROUPS.filter((s) => s !== "success" && count(s) > 0).map((s) => t(`prv.checkGroup.${s}`, { count: count(s) }));
+  const keyed = d.checksList.map((c, i) => ({ c, key: `${c.name}|${c.job ?? i}` }));
+  const first = keyed.find((x) => x.c.state === "failure") ?? keyed.find((x) => x.c.state === "pending") ?? keyed[0];
+  const chosen = keyed.find((x) => x.key === sel) ?? first;
+  const failing = d.checksList.filter((c) => c.state === "failure").length;
   return (
-    <div className="pull-checks">
-      <div className="checks-summary">
-        <span className="checks-total">{t("prv.checksPassed", { ok: count("success"), total })}</span>
-        {others.length > 0 && <span className="muted">{others.join(" · ")}</span>}
-        {d.canUpdate && d.retry.length > 0 && count("failure") > 0 && (
-          <button className="mini checks-retry" disabled={!!busy} onClick={() => void act(ctx, d.number, { type: "retryFailed", runs: d.retry })}>
-            <Icon name="fetch" size={13} />
-            {busy === "retryFailed" ? t("prv.retrying") : t("prv.retryFailed")}
-          </button>
-        )}
+    <div className="ci-detail pull-checks">
+      <div className="ci-detail-side">
+        <CiGroups
+          idPrefix="check"
+          label={t("prv.tab.checks")}
+          items={keyed.map((x) => ({ key: x.key, name: x.c.name, state: x.c.state }))}
+          selected={chosen.key}
+          onSelect={setSel}
+          onEnter={() => setToLog((n) => n + 1)}
+          stateLabel={(s) => t(`prv.checks.${s}`)}
+          action={
+            d.canUpdate &&
+            d.retry.length > 0 &&
+            failing > 0 && (
+              <button className="mini checks-retry" disabled={!!busy} onClick={() => void act(ctx, d.number, { type: "retryFailed", runs: d.retry })}>
+                <Icon name="fetch" size={13} />
+                {busy === "retryFailed" ? t("prv.retrying") : t("prv.retryFailed")}
+              </button>
+            )
+          }
+        />
       </div>
-      <div className="checks-bar" role="img" aria-label={t("prv.checksCount", { ok: count("success"), total })}>
-        {CHECK_GROUPS.map((s) => count(s) > 0 && <span key={s} className={`checks-seg ${s}`} style={{ flex: count(s) }} />)}
-      </div>
-      {CHECK_GROUPS.filter((s) => count(s) > 0).map((s) => {
-        const shown = open.has(s);
-        return (
-          <section key={s} className="checks-group">
-            <button
-              className="checks-group-h"
-              aria-expanded={shown}
-              onClick={() =>
-                setOpen((prev) => {
-                  const next = new Set(prev);
-                  if (!next.delete(s)) next.add(s);
-                  return next;
-                })
-              }
-            >
-              <Icon name="chevron" size={12} className={shown ? "chev" : "chev closed"} />
-              {t(`prv.checkGroupTitle.${s}`, { count: count(s) })}
-            </button>
-            {shown && (
-              <ul>
-                {d.checksList
-                  .filter((c) => c.state === s)
-                  .map((c, i) => (
-                    <li key={`${c.name}-${i}`} className="checks-row">
-                      <span className={`check-icon ${c.state}`}>
-                        {c.state === "pending" ? <span className="check-spinner" role="img" aria-label={t("prv.checks.pending")} /> : <Icon name={CHECK_ICON[c.state]} size={14} />}
-                      </span>
-                      <span className="pull-check-name">{c.name}</span>
-                      {c.url && (
-                        <button className="mini" onClick={() => void api.openUrl(c.url!).catch(() => {})}>
-                          {t("prv.logs")}
-                        </button>
-                      )}
-                    </li>
-                  ))}
-              </ul>
-            )}
-          </section>
-        );
-      })}
+      <CheckPane key={chosen.key} ctx={ctx} check={chosen.c} focusLog={toLog} />
     </div>
   );
+}
+
+/** Le check choisi : son job (étapes, journal) lu sur la forge, relu tant qu'il tourne. */
+function CheckPane({ ctx, check, focusLog }: { ctx: PullContext; check: PullCheck; focusLog: number }) {
+  const { t } = useTranslation();
+  const [jobs, setJobs] = useState<CiJob[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  const { run, job: jobId } = check;
+  useEffect(() => {
+    if (!run || !jobId) return;
+    let live = true;
+    api.ciJobs(ctx.kind, ctx.url, ctx.account, ctx.repo, run).then(
+      (list) => {
+        if (!live) return;
+        setJobs(list);
+        setError(null);
+        setNow(Math.floor(Date.now() / 1000));
+      },
+      (e) => live && setError(errorCode(e)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [ctx.kind, ctx.url, ctx.account, ctx.repo, run, jobId, tick]);
+  const job = jobs?.find((j) => j.id === jobId) ?? null;
+  const active = !!job && isActiveState(job.state);
+  useLivePoll(active, 10_000, job ? `${job.id}:${job.state}` : "", () => setTick((n) => n + 1));
+  if (!run || !jobId)
+    return (
+      <section className="ci-job-view checks-external" aria-label={check.name}>
+        <p className="muted pull-pad">{t("prv.checkExternal", { name: check.name })}</p>
+        {check.url && (
+          <p className="pull-pad">
+            <button className="btn" onClick={() => void api.openUrl(check.url!).catch(() => {})}>
+              <Icon name="external" size={13} />
+              {t("prv.checkOpen")}
+            </button>
+          </p>
+        )}
+      </section>
+    );
+  if (error && !jobs) return <RetryNotice error={error} onRetry={() => setTick((n) => n + 1)} />;
+  if (!job) return <p className="muted pull-pad">{jobs ? t("prv.checkGone") : t("details.loading")}</p>;
+  const retry = async (j: CiJob) => {
+    if (isActiveState(j.state)) return;
+    try {
+      await api.ciRetryJob(ctx.kind, ctx.url, ctx.account, ctx.repo, j.id);
+      useApp.getState().notify(t("ci.job.retried", { name: j.name }));
+      setJobs((list) => list && list.map((x) => (x.id === j.id ? { ...x, state: "pending", started: 0, finished: 0 } : x)));
+      setTick((n) => n + 1);
+    } catch (e) {
+      useApp.setState({ error: errorCode(e) });
+    }
+  };
+  return <CiJobPane ctx={ctx} job={job} now={now} tick={tick} focusLog={focusLog} onRetry={(j) => void retry(j)} />;
 }

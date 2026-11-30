@@ -89,9 +89,13 @@ test("détail d'une exécution : jobs, étape en échec dépliée, journal en co
   // Entrée sur l'exécution en échec (la 2e) : ses jobs, le job en échec choisi d'office.
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
-  const jobs = view.getByRole("listbox", { name: "Jobs de l’exécution" });
-  await expect(jobs.getByRole("option")).toHaveCount(2);
-  await expect(jobs.getByRole("option", { selected: true })).toHaveAttribute("aria-label", /test, En échec/);
+  // Jobs rangés par état, comme l'onglet Checks : en échec ouvert, réussis repliés.
+  const jobs = view.getByRole("tree", { name: "Jobs de l’exécution" });
+  await expect(view.locator(".ci-detail .checks-total")).toHaveText("1 / 2 réussis");
+  await expect(jobs.getByRole("treeitem", { name: "En échec (1)" })).toHaveAttribute("aria-expanded", "true");
+  await expect(jobs.getByRole("treeitem", { name: "Réussis (1)" })).toHaveAttribute("aria-expanded", "false");
+  await expect(jobs.getByRole("treeitem", { selected: true })).toHaveAttribute("aria-label", /test, En échec/);
+  await expect(view.getByRole("button", { name: "Relancer le job en échec" })).toBeVisible();
   const log = view.getByRole("region", { name: "Journal du job test" });
   await expect(log).toBeFocused();
   // Sections du journal (GitLab) : celles qui contiennent une erreur dépliées et marquées ;
@@ -128,6 +132,11 @@ test("détail d'une exécution : jobs, étape en échec dépliée, journal en co
   await page.keyboard.press("Escape");
   await expect(jobs).toHaveCount(0);
   await expect(list).toBeFocused();
+  // La croix ferme aussi le détail, et rend le focus à la liste.
+  await page.keyboard.press("Enter");
+  await view.getByRole("button", { name: "Fermer le détail de l’exécution" }).click();
+  await expect(jobs).toHaveCount(0);
+  await expect(list).toBeFocused();
 
   // Exécution en cours : GitLab donne le journal en cours ; annulation avec confirmation.
   await page.keyboard.press("Home");
@@ -159,7 +168,7 @@ test("CI dans la barre latérale et le graphe : pastille sur les commits, sectio
   await failed.click();
   const view = page.getByRole("region", { name: "Exécutions de CI" });
   await expect(view.getByRole("listbox", { name: "Exécutions, la plus récente d’abord" }).getByRole("option", { selected: true })).toHaveAttribute("aria-label", "CI, En échec");
-  await expect(view.getByRole("listbox", { name: "Jobs de l’exécution" })).toBeVisible();
+  await expect(view.getByRole("tree", { name: "Jobs de l’exécution" })).toBeVisible();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(view).toHaveCount(0);
@@ -272,6 +281,6 @@ test("exécutions de CI : un clic ouvre les jobs, colonnes nommées", async ({ p
   await expect(view.locator(".ci-head")).toContainText("Déclencheur");
   const list = view.getByRole("listbox", { name: "Exécutions, la plus récente d’abord" });
   await list.getByRole("option", { name: "CI, En échec" }).click();
-  await expect(view.getByRole("listbox", { name: "Jobs de l’exécution" })).toBeVisible();
+  await expect(view.getByRole("tree", { name: "Jobs de l’exécution" })).toBeVisible();
   await expect(view.getByRole("button", { name: "Ouvrir sur GitLab" })).toBeVisible();
 });

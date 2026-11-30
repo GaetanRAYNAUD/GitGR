@@ -80,10 +80,11 @@ function seed(path: string, kind: ProviderKind, url: string, repo: string): Pull
           comments: [{ id: "c2", author: MAX, body: "Pourquoi 8 couleurs et pas 10 ?", at: t - 5400 }],
         },
       ],
+      // Jobs des exécutions simulées (mockCiJobs) : leur journal se lit dans l'onglet Checks.
       checksList: [
-        { name: "build", state: "success", url: "https://ci.exemple.fr/1" },
-        { name: "test e2e", state: "pending", url: "https://ci.exemple.fr/2" },
-        { name: "lint", state: "failure", url: "https://ci.exemple.fr/4" },
+        { name: "lint", state: "success", url: "https://ci.exemple.fr/1", run: 300, job: 3001 },
+        { name: "build", state: "pending", url: "https://ci.exemple.fr/2", run: 301, job: 3011 },
+        { name: "test", state: "failure", url: "https://ci.exemple.fr/4", run: 300, job: 3002 },
       ],
       retry: [302],
       merge: { canMerge: false, blockers: ["approvals", "checks_pending"], methods: kind === "github" ? ["merge", "squash", "rebase"] : ["merge", "squash"], deleteBranch: true, autoMerge: false },
@@ -103,7 +104,8 @@ function seed(path: string, kind: ProviderKind, url: string, repo: string): Pull
         { author: me, state: "pending", at: null },
         { author: ZOE, state: "approved", at: t - 1800 },
       ],
-      checksList: [{ name: "build", state: "success", url: null }],
+      // Un statut d'une autre application : pas de journal dans GitGR.
+      checksList: [{ name: "qualité (sonar)", state: "success", url: "https://sonar.exemple.fr/p/gitgr" }],
       merge: { canMerge: true, blockers: [], methods: kind === "github" ? ["squash", "merge"] : ["merge", "squash"], deleteBranch: true, autoMerge: null },
     }),
     base(14, {

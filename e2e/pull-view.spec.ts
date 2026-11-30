@@ -93,13 +93,21 @@ test("section Merge requests : filtres, étiquettes des branches, vue de suivi",
   await view(page).getByRole("tab", { name: /Checks/ }).click();
   // Groupés par état : en cours ouvert, réussis repliés.
   await expect(view(page).locator(".checks-total")).toHaveText("1 / 3 réussis");
-  await expect(view(page).locator(".checks-row")).toHaveCount(2);
-  await expect(view(page).locator(".check-spinner")).toHaveCount(1);
-  await view(page).getByRole("button", { name: "Réussis (1)" }).click();
-  await expect(view(page).locator(".checks-row")).toHaveCount(3);
+  const tree = view(page).getByRole("tree", { name: "Checks" });
+  await expect(tree.locator(".ci-job")).toHaveCount(2);
+  await expect(tree.locator(".check-spinner")).toHaveCount(1);
+  // Le premier en échec choisi d'office : son journal à droite, comme dans l'écran CI.
+  await expect(tree.getByRole("treeitem", { selected: true })).toHaveAttribute("aria-label", /^test, /);
+  await expect(view(page).getByRole("region", { name: "Journal du job test" })).toContainText("npm test");
+  await tree.getByRole("treeitem", { name: "Réussis (1)" }).click();
+  await expect(tree.locator(".ci-job")).toHaveCount(3);
+  // Au clavier : ↓ jusqu'à « lint », son journal suit.
+  await tree.focus();
+  await page.keyboard.press("End");
+  await expect(tree.getByRole("treeitem", { selected: true })).toHaveAttribute("aria-label", /^lint, /);
   // Relancer les jobs en échec : le check repasse en cours.
   await view(page).getByRole("button", { name: "Relancer les jobs en échec" }).click();
-  await expect(view(page).locator(".check-spinner")).toHaveCount(2);
+  await expect(tree.locator(".check-spinner")).toHaveCount(2);
   await expect(view(page).getByRole("button", { name: "Relancer les jobs en échec" })).toHaveCount(0);
 
   // Échap revient au graphe.
