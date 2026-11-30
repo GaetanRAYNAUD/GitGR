@@ -32,11 +32,19 @@ export const draftsKey = (ctx: PullContext, number: number) => `${pullCtxKey(ctx
 const NONE: DraftComment[] = [];
 const STORAGE = "gitgr.reviewDrafts";
 
-/** Brouillons gardés (stockage indisponible ou illisible : aucun). */
-function loadDrafts(): Record<string, DraftComment[]> {
+/** Brouillons gardés (stockage indisponible ou illisible : aucun ; une entrée d'une autre
+ *  forme est ignorée, pas une raison de ne pas démarrer). */
+export function loadDrafts(): Record<string, DraftComment[]> {
   try {
     const v: unknown = JSON.parse(localStorage.getItem(STORAGE) ?? "{}");
-    return v && typeof v === "object" ? (v as Record<string, DraftComment[]>) : {};
+    if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+    const ok = (c: unknown): c is DraftComment => {
+      const d = c as Partial<DraftComment> | null;
+      return !!d && typeof d.id === "number" && typeof d.path === "string" && typeof d.body === "string" && typeof d.sha === "string" && !!d.at && typeof d.at === "object";
+    };
+    return Object.fromEntries(
+      Object.entries(v as Record<string, unknown>).flatMap(([k, l]) => (Array.isArray(l) && l.every(ok) ? [[k, l]] : [])),
+    );
   } catch {
     return {};
   }
@@ -60,6 +68,8 @@ export const useReviewDrafts = create<ReviewDraftsStore>((set) => ({
   restore: (ctx, number, c) =>
     set((s) => {
       const k = draftsKey(ctx, number);
+      // Relecture publiée ou abandonnée depuis : rien à remettre (il serait publié deux fois).
+      if (!s.drafts[k]?.length) return s;
       const list = [...(s.drafts[k] ?? []).filter((x) => x.id !== c.id), c].sort((a, b) => a.id - b.id);
       return { drafts: { ...s.drafts, [k]: list } };
     }),

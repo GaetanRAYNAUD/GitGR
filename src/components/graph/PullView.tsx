@@ -259,7 +259,11 @@ function Conversation({
   // Brouillons écrits sur une version précédente (poussée depuis) : pas publiés avec la relecture.
   const stale = pending.some((c) => c.sha !== d.headSha);
   const review = async (event: "approve" | "changes" | "comment") => {
-    if (stale && pending.length) return;
+    if (stale && pending.length) {
+      // Bouton seulement `aria-disabled` (focalisable) : le refus est dit.
+      useApp.getState().notify(t("prv.reviewStale"), true);
+      return;
+    }
     const ok = await run({ type: "review", event, body: text, ...reviewPayload(pending) });
     // Commentaires publiés, mais l'approbation (ou le texte) a échoué : rien à republier.
     if (ok || detailEntry(usePullList.getState(), ctx, d.number)?.actionError?.startsWith("review_comments_published")) useReviewDrafts.getState().clear(ctx, d.number);
