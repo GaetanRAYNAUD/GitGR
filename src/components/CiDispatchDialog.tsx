@@ -48,10 +48,9 @@ export function parseList(text: string): unknown[] | null {
       return null;
     }
   }
-  return s
-    .split(",")
-    .map((x) => x.trim())
-    .filter(Boolean);
+  // Une valeur vide (« a,,b », virgule finale) est une erreur de saisie, pas un élément.
+  const parts = s.split(",").map((x) => x.trim());
+  return parts.some((x) => !x) ? null : parts;
 }
 
 /** Valeur d'un paramètre `spec:inputs` dans le type que GitLab attend. */
@@ -212,11 +211,9 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
           ? t("ci.dispatch.noWorkflow")
           : missing
             ? t("ci.dispatch.required", { name: missing.name })
-            : notNumber
-              ? t("ci.dispatch.notNumber", { name: notNumber.name })
-              : notList
-                ? t("ci.dispatch.notList", { name: notList.name })
-                : badLine !== null
+            : notNumber || notList
+              ? t("ci.dispatch.fixInputs")
+              : badLine !== null
                   ? t("ci.dispatch.fixVariables")
                   : null;
   const ready = !blocker && !why && !busy;
@@ -367,7 +364,12 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
           <fieldset className="ci-dispatch-inputs" disabled={busy}>
             <legend className="ci-dispatch-legend">
               {t("ci.dispatch.inputs")}
-              {gitlab && <span className="ci-input-hint mono"> · {workflow.file} (spec:inputs)</span>}
+              {gitlab && (
+                <span className="ci-input-hint mono" title={t("ci.dispatch.specInputsHint")}>
+                  {" "}
+                  · {workflow.file}
+                </span>
+              )}
             </legend>
             {workflow.inputs.map((i) => {
               const id = `ci-input-${i.name}`;
@@ -403,7 +405,9 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
                     {hint}
                   </div>
                 );
-              const invalid = (i.kind === "number" && !isNumber(valueOf(i))) || (i.kind === "array" && parseList(valueOf(i)) === null);
+              const badNumber = i.kind === "number" && !isNumber(valueOf(i));
+              const badList = i.kind === "array" && parseList(valueOf(i)) === null;
+              const errId = `${id}-error`;
               return (
                 <div key={i.name} className="input-field">
                   <label htmlFor={id}>{label}</label>
@@ -413,12 +417,19 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
                     inputMode={i.kind === "number" ? "decimal" : undefined}
                     autoComplete="off"
                     aria-required={i.required || undefined}
-                    aria-invalid={invalid || undefined}
-                    aria-describedby={hintId}
-                    placeholder={i.kind === "array" ? t("ci.dispatch.listExample") : undefined}
+                    aria-invalid={badNumber || badList || undefined}
+                    aria-describedby={badNumber || badList ? errId : hintId}
+                    placeholder={i.kind === "array" ? t("ci.dispatch.listExample") : i.kind === "number" ? t("ci.dispatch.numberExample") : undefined}
                     onChange={(e) => setValue(i, e.target.value)}
                   />
-                  {hint}
+                  {/* L'erreur sous son champ, à la place de l'aide. */}
+                  {badNumber || badList ? (
+                    <span id={errId} className="ci-input-error">
+                      {t(badNumber ? "ci.dispatch.notNumber" : "ci.dispatch.notList", { name: i.name })}
+                    </span>
+                  ) : (
+                    hint
+                  )}
                 </div>
               );
             })}
