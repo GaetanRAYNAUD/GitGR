@@ -81,6 +81,9 @@ function PullDialog({ path, initial, from }: { path: string; initial?: PullTarge
    *  dépôt d'origine d'un fork, par exemple. `null` : le dépôt du remote cible. */
   const [otherRepo, setOtherRepo] = useState<string | null>(null);
   const otherRepoOk = otherRepo !== null && /^[\w.-]+(\/[\w.-]+)+$/.test(otherRepo.trim());
+  /** Champ du dépôt quitté une fois : l'erreur de forme ne s'affiche qu'ensuite (pas en cours de saisie). */
+  const [repoTouched, setRepoTouched] = useState(false);
+  const repoError = otherRepo !== null && !otherRepoOk;
   const [targetBranch, setTargetBranch] = useState(initial?.branch ?? "");
   const [branchTouched, setBranchTouched] = useState(!!initial?.branch);
   const [title, setTitle] = useState("");
@@ -149,7 +152,7 @@ function PullDialog({ path, initial, from }: { path: string; initial?: PullTarge
   const srcMark = side(source?.remote ?? null);
   const tgt = otherRepo !== null ? (srcMark && otherRepoOk ? { ...srcMark, repo: otherRepo.trim() } : null) : side(targetRemote);
   /** Nom de la cible : le remote, ou le dépôt saisi. */
-  const targetLabel = otherRepo !== null ? otherRepo.trim() || t("pr.otherRepo") : targetRemote;
+  const targetLabel = otherRepo !== null ? (otherRepoOk ? otherRepo.trim() : "?") : targetRemote;
   /** Pas de compte pour le remote cible, mais un autre profil en a un sur cette forge : de quoi
    *  l'associer au remote d'un clic (au lieu d'aller dans les profils). */
   const otherAccounts = useMemo(
@@ -350,8 +353,8 @@ function PullDialog({ path, initial, from }: { path: string; initial?: PullTarge
     ? t("pr.detached")
     : !source?.remote
       ? t("pr.noRemote")
-      : otherRepo !== null && !otherRepoOk
-        ? t("pr.otherRepoInvalid")
+      : repoError
+        ? null
         : !tgt
           ? t("pr.unknownProvider", { remote: targetLabel })
           : !tgt.account
@@ -361,9 +364,9 @@ function PullDialog({ path, initial, from }: { path: string; initial?: PullTarge
               : otherRepo === null && targetRemote === source.remote && targetBranch === source.remoteBranch
                 ? t(from ? "pr.sameBranchOf" : "pr.sameBranch", { branch: source.branch })
                 : null;
-  const ready = !blocker && !!targetBranch.trim() && !!title.trim() && !busy;
+  const ready = !blocker && !repoError && !!targetBranch.trim() && !!title.trim() && !busy;
   // Ce qui manque encore (hors `blocker`, dit en tête), à côté du bouton grisé.
-  const why = busy || blocker ? null : !targetBranch.trim() ? t("pr.whyTarget") : !title.trim() ? t("pr.whyTitle") : null;
+  const why = busy || blocker ? null : repoError ? t("pr.whyOtherRepo") : !targetBranch.trim() ? t("pr.whyTarget") : !title.trim() ? t("pr.whyTitle") : null;
 
   /** Fenêtre fermée ; la PR / MR annoncée dans un message, avec de quoi l'ouvrir (dans GitGR ou
    *  dans le navigateur) et copier son lien. */
@@ -551,6 +554,7 @@ function PullDialog({ path, initial, from }: { path: string; initial?: PullTarge
                         onClick: () => {
                           setTargetRemote(r.name);
                           setOtherRepo(null);
+                          setRepoTouched(false);
                           setBranchTouched(false);
                         },
                       })),
@@ -567,25 +571,9 @@ function PullDialog({ path, initial, from }: { path: string; initial?: PullTarge
                       },
                     ]}
                   >
-                    <span className="picker-text mono">{otherRepo !== null ? t("pr.otherRepo") : targetRemote}</span>
+                    {otherRepo !== null ? <span className="picker-text">{t("pr.otherRepoShort")}</span> : <span className="picker-text mono">{targetRemote}</span>}
                   </Picker>
                 </div>
-              )}
-              {otherRepo !== null && (
-                <label className="input-field pull-other-repo">
-                  <span>{t("pr.otherRepoLabel")}</span>
-                  <input
-                    id="pull-other-repo"
-                    className="pf-input mono"
-                    value={otherRepo}
-                    disabled={!!busy}
-                    placeholder={t("pr.otherRepoPlaceholder")}
-                    spellCheck={false}
-                    autoComplete="off"
-                    aria-invalid={!!otherRepo.trim() && !otherRepoOk}
-                    onChange={(e) => setOtherRepo(e.target.value)}
-                  />
-                </label>
               )}
               <ComboField
                 className="pull-branch"
@@ -603,6 +591,33 @@ function PullDialog({ path, initial, from }: { path: string; initial?: PullTarge
                 }}
               />
             </div>
+            {otherRepo !== null && (
+              <div className="input-field pull-other-repo">
+                <label htmlFor="pull-other-repo">{t("pr.otherRepoLabel")}</label>
+                <input
+                  id="pull-other-repo"
+                  className="pf-input mono"
+                  value={otherRepo}
+                  disabled={!!busy}
+                  placeholder={t(kind === "gitlab" ? "pr.otherRepoPlaceholderGitlab" : "pr.otherRepoPlaceholder")}
+                  spellCheck={false}
+                  autoComplete="off"
+                  aria-invalid={repoTouched && repoError}
+                  aria-describedby="pull-other-repo-note"
+                  onChange={(e) => setOtherRepo(e.target.value)}
+                  onBlur={() => setRepoTouched(true)}
+                />
+                {repoTouched && repoError && otherRepo.trim() ? (
+                  <span id="pull-other-repo-note" className="ci-input-error">
+                    {t(kind === "gitlab" ? "pr.otherRepoInvalidGitlab" : "pr.otherRepoInvalid")}
+                  </span>
+                ) : (
+                  <span id="pull-other-repo-note" className="ci-input-hint">
+                    {t("pr.otherRepoHint", { remote: source?.remote ?? "" })}
+                  </span>
+                )}
+              </div>
+            )}
             {creator && (
               <p className="account-hint dialog-as">
                 {t(`pr.createdBy_${term}`)} <strong>{creator.account.login}</strong>{" "}

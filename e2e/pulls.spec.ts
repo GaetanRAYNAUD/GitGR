@@ -280,8 +280,13 @@ test("MR depuis une branche qui n'est pas la courante, et vers un dépôt hors d
   await page.getByRole("menuitemradio", { name: "Autre dépôt…" }).click();
   const repo = d.getByRole("textbox", { name: "Dépôt cible" });
   await expect(repo).toBeFocused();
+  // Sur sa propre ligne, avec son aide ; l'erreur de forme seulement une fois le champ quitté.
+  await expect(d.getByRole("combobox", { name: "Branche cible" })).toBeVisible();
   await repo.fill("amont");
-  await expect(d.getByText("Indiquez le dépôt cible sous la forme propriétaire/dépôt.")).toBeVisible();
+  await expect(d.getByText("Indiquez le projet cible sous la forme groupe/projet.")).toHaveCount(0);
+  await repo.press("Tab");
+  await expect(d.getByText("Indiquez le projet cible sous la forme groupe/projet.")).toBeVisible();
+  await expect(repo).toHaveAttribute("aria-invalid", "true");
   await repo.fill("amont/gitgr");
   await expect(d.locator(".pull-route")).toHaveText(/feature\/profils.*amont\/gitgr\/main/);
   await d.getByLabel("Titre").fill("Profils");
