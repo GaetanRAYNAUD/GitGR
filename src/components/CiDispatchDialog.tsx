@@ -35,6 +35,33 @@ export function CiDispatchHost() {
 
 /** Variables d'un pipeline GitLab, une par ligne (`NOM=valeur`) ; `line` : numéro (à partir de
  *  1) de la première ligne invalide. */
+/** Liste d'un paramètre `array` (GitLab) : JSON (`["a","b"]`) ou valeurs séparées par des
+ *  virgules ; `null` si le JSON n'est pas une liste. Vide : liste vide. */
+export function parseList(text: string): unknown[] | null {
+  const s = text.trim();
+  if (!s) return [];
+  if (s.startsWith("[")) {
+    try {
+      const v: unknown = JSON.parse(s);
+      return Array.isArray(v) ? v : null;
+    } catch {
+      return null;
+    }
+  }
+  return s
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+
+/** Valeur d'un paramètre `spec:inputs` dans le type que GitLab attend. */
+export function typedInput(i: DispatchInput, v: string): unknown {
+  if (i.kind === "boolean") return v === "true";
+  if (i.kind === "number") return Number(v.replace(",", "."));
+  if (i.kind === "array") return parseList(v) ?? [];
+  return v;
+}
+
 export function parseVariables(text: string): { vars: Record<string, string> } | { line: number } {
   const vars: Record<string, string> = {};
   const lines = text.split("\n");
@@ -100,7 +127,8 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
   // Cible de la branche sur le remote : les workflows sont relus quand elle bouge (après un push).
   const remoteTarget = ctx && branch ? (refs?.refs.find((r) => r.kind === "remote" && r.short === `${ctx.remote}/${branch}`)?.target ?? null) : null;
 
-  // Workflows (GitHub) de la branche choisie.
+  // Workflows (GitHub) de la branche choisie ; GitLab : les `spec:inputs` de son
+  // `.gitlab-ci.yml`, en un seul « workflow » (aucun s'il n'en déclare pas).
   const [workflows, setWorkflows] = useState<DispatchWorkflow[] | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
   const [file, setFile] = useState<string | null>(null);
@@ -108,9 +136,9 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
   useEffect(() => {
     setWorkflows(null);
     setReadError(null);
-    if (gitlab || !ctxRemote || !branch) return;
+    if (!ctxRemote || !branch) return;
     let live = true;
-    api.ciDispatchWorkflows(path, ctxRemote, branch).then(
+    api.ciDispatchWorkflows(path, ctxRemote, branch, gitlab ? "gitlab" : "github").then(
       (list) => live && setWorkflows(list),
       (e) => {
         if (!live) return;
@@ -166,6 +194,7 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
 
   const missing = workflow?.inputs.find((i) => i.required && i.kind !== "boolean" && !valueOf(i).trim());
   const notNumber = workflow?.inputs.find((i) => i.kind === "number" && !isNumber(valueOf(i)));
+  const notList = workflow?.inputs.find((i) => i.kind === "array" && parseList(valueOf(i)) === null);
   const blocker = !ctx
     ? t("ci.dispatch.noForge")
     : !ctx.account
@@ -175,7 +204,7 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
         : null;
   const why = busy || blocker
     ? null
-    : !gitlab && workflows === null
+    : workflows === null
       ? t("ci.dispatch.loading")
       : !gitlab && readError
         ? t("ci.dispatch.readError", { error: errorMessage(t, readError) })
@@ -185,9 +214,11 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
             ? t("ci.dispatch.required", { name: missing.name })
             : notNumber
               ? t("ci.dispatch.notNumber", { name: notNumber.name })
-              : badLine !== null
-                ? t("ci.dispatch.fixVariables")
-                : null;
+              : notList
+                ? t("ci.dispatch.notList", { name: notList.name })
+                : badLine !== null
+                  ? t("ci.dispatch.fixVariables")
+                  : null;
   const ready = !blocker && !why && !busy;
 
   /** Après un refus : l'élément qui avait le focus, une fois les champs réactivés. */
@@ -205,14 +236,20 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
     const back = document.activeElement as HTMLElement | null;
     setBusy(true);
     setError(null);
-    const inputs: Record<string, string> = gitlab && "vars" in parsed ? parsed.vars : {};
-    if (!gitlab && workflow)
+    const vars: Record<string, string> = gitlab && "vars" in parsed ? parsed.vars : {};
+    // GitHub : du texte ; GitLab : des valeurs typées (`spec:inputs`), seulement celles qui
+    // changent de la valeur par défaut ou sont obligatoires.
+    const inputs: Record<string, unknown> = {};
+    if (workflow)
       for (const i of workflow.inputs) {
         const v = valueOf(i);
-        if (v !== "" || i.required) inputs[i.name] = v;
+        if (gitlab) {
+          if (!i.required && v === (i.default ?? "")) continue;
+          inputs[i.name] = typedInput(i, v);
+        } else if (v !== "" || i.required) inputs[i.name] = v;
       }
     try {
-      await api.ciDispatch(ctx.kind, ctx.url, ctx.account, ctx.repo, gitlab ? "" : workflow!.file, branch, inputs);
+      await api.ciDispatch(ctx.kind, ctx.url, ctx.account, ctx.repo, gitlab ? "" : workflow!.file, branch, inputs, gitlab ? vars : undefined);
       remembered.set(path, { values, variables });
       close();
       useCiDispatch.getState().launched(path, ctx);
@@ -311,7 +348,7 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
             )}
           </div>
         )}
-        {!gitlab && ctx?.account && branch && workflows === null && (
+        {ctx?.account && branch && workflows === null && (
           <p className="muted ci-dispatch-loading" role="status">
             {t("ci.dispatch.loading")}
           </p>
@@ -326,9 +363,12 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
             <span className="ci-input-hint mono">.github/workflows/{workflow.file}</span>
           </div>
         )}
-        {!gitlab && workflow && workflow.inputs.length > 0 && (
+        {workflow && workflow.inputs.length > 0 && (
           <fieldset className="ci-dispatch-inputs" disabled={busy}>
-            <legend className="ci-dispatch-legend">{t("ci.dispatch.inputs")}</legend>
+            <legend className="ci-dispatch-legend">
+              {t("ci.dispatch.inputs")}
+              {gitlab && <span className="ci-input-hint mono"> · {workflow.file} (spec:inputs)</span>}
+            </legend>
             {workflow.inputs.map((i) => {
               const id = `ci-input-${i.name}`;
               const hintId = i.description ? `${id}-hint` : undefined;
@@ -363,7 +403,7 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
                     {hint}
                   </div>
                 );
-              const invalid = i.kind === "number" && !isNumber(valueOf(i));
+              const invalid = (i.kind === "number" && !isNumber(valueOf(i))) || (i.kind === "array" && parseList(valueOf(i)) === null);
               return (
                 <div key={i.name} className="input-field">
                   <label htmlFor={id}>{label}</label>
@@ -375,6 +415,7 @@ function CiDispatchDialog({ path, remote, branch: initialBranch }: { path: strin
                     aria-required={i.required || undefined}
                     aria-invalid={invalid || undefined}
                     aria-describedby={hintId}
+                    placeholder={i.kind === "array" ? t("ci.dispatch.listExample") : undefined}
                     onChange={(e) => setValue(i, e.target.value)}
                   />
                   {hint}

@@ -306,3 +306,17 @@ test("barre d'outils : « MR » ouvre la création d'une merge request", async (
   await tool.click();
   await expect(page.getByRole("dialog").filter({ hasText: "merge request" }).first()).toBeVisible();
 });
+
+test("infobulle du titre dans le graphe : !12 cliquable ouvre la MR", async ({ page }) => {
+  await seed(page);
+  const msg = page.locator(".commit-msg", { hasText: "chore: mise à jour des dépendances (!12)" }).first();
+  await msg.scrollIntoViewIfNeeded();
+  await msg.hover();
+  const tip = page.getByRole("tooltip");
+  await expect(tip).toHaveText("chore: mise à jour des dépendances (!12)");
+  // La souris va dans l'infobulle sans la fermer, et le lien ouvre la MR dans GitGR.
+  await tip.hover();
+  await tip.getByRole("button", { name: "!12" }).click();
+  await expect(view(page)).toContainText("Rendu du graphe sur canvas");
+  await expect(tip).toHaveCount(0);
+});

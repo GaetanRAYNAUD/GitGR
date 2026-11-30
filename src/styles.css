@@ -1789,6 +1789,23 @@ h2 {
   user-select: text;
 }
 
+/* Infobulle du titre d'un commit dans le graphe (MessageTip) : flotte, donc l'ombre. */
+.message-tip {
+  position: fixed;
+  z-index: 60;
+  max-width: 560px;
+  padding: 6px 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .commit-link:hover {
   text-decoration: underline;
 }
