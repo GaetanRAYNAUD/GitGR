@@ -1158,17 +1158,23 @@ fn gitlab_action(api: &str, token: &str, repo: &str, number: u64, action: &PullA
                     s => return Err(action_refused(s, false)),
                 }
             }
-            post(format!("{base}/draft_notes/bulk_publish"), json!({}))?;
             let PullAction::Review { event, body, .. } = action else { unreachable!() };
-            match event.as_str() {
-                "approve" => post(format!("{base}/approve"), json!({}))?,
-                "comment" => {}
-                _ => return Err("review_invalid".into()),
+            if !["approve", "comment"].contains(&event.as_str()) {
+                return Err("review_invalid".into());
             }
-            if !body.trim().is_empty() {
-                post(format!("{base}/notes"), json!({ "body": body.trim() }))?;
-            }
-            Ok(())
+            post(format!("{base}/draft_notes/bulk_publish"), json!({}))?;
+            // Commentaires publiés : un échec ensuite (approbation refusée…) ne doit pas les faire
+            // republier ; l'interface vide alors la relecture et dit ce qui manque.
+            let rest = (|| {
+                if event == "approve" {
+                    post(format!("{base}/approve"), json!({}))?;
+                }
+                if !body.trim().is_empty() {
+                    post(format!("{base}/notes"), json!({ "body": body.trim() }))?;
+                }
+                Ok::<(), String>(())
+            })();
+            rest.map_err(|e| format!("review_comments_published:{e}"))
         }
         PullAction::Review { event, body, .. } => match event.as_str() {
             "approve" => {

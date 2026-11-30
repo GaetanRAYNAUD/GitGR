@@ -96,8 +96,18 @@ test("détail d'une exécution : jobs, étape en échec dépliée, journal en co
   await expect(jobs.getByRole("treeitem", { name: "Réussis (1)" })).toHaveAttribute("aria-expanded", "false");
   await expect(jobs.getByRole("treeitem", { selected: true })).toHaveAttribute("aria-label", /test, En échec/);
   await expect(view.getByRole("button", { name: "Relancer le job en échec" })).toBeVisible();
+  // Entrée sur l'exécution : le journal a le focus. Un autre job choisi ensuite au clavier : le
+  // focus reste dans la liste (le journal ne le reprend pas).
+  await expect(view.getByRole("region", { name: "Journal du job test" })).toBeFocused();
+  await jobs.focus();
+  await page.keyboard.press("End");
+  await expect(jobs).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowDown");
+  await expect(jobs.getByRole("treeitem", { selected: true })).toHaveAttribute("aria-label", /lint, Réussi/);
+  await expect(jobs).toBeFocused();
+  await jobs.getByRole("treeitem", { name: /^test, / }).click();
   const log = view.getByRole("region", { name: "Journal du job test" });
-  await expect(log).toBeFocused();
   // Sections du journal (GitLab) : celles qui contiennent une erreur dépliées et marquées ;
   // couleurs ANSI ; ce qui suit la dernière section : « Fin du job ».
   await expect(log.getByRole("button", { name: /Executing step_script/ })).toHaveAttribute("aria-expanded", "true");
@@ -109,6 +119,7 @@ test("détail d'une exécution : jobs, étape en échec dépliée, journal en co
   await expect(log.getByRole("button", { name: /Install/ })).toContainText("55 s");
 
   // Recherche (Ctrl+F depuis le journal) : sur le résultat (étape repliée ouverte au besoin).
+  await log.focus();
   await page.keyboard.press("Control+f");
   const search = view.getByRole("textbox", { name: "Chercher dans le journal" });
   await expect(search).toBeFocused();

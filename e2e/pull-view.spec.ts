@@ -105,6 +105,9 @@ test("section Merge requests : filtres, étiquettes des branches, vue de suivi",
   await tree.focus();
   await page.keyboard.press("End");
   await expect(tree.getByRole("treeitem", { selected: true })).toHaveAttribute("aria-label", /^lint, /);
+  // Le groupe de l'élément choisi se replie quand même.
+  await tree.getByRole("treeitem", { name: "Réussis (1)" }).click();
+  await expect(tree.getByRole("treeitem", { name: "Réussis (1)" })).toHaveAttribute("aria-expanded", "false");
   // Relancer les jobs en échec : le check repasse en cours.
   await view(page).getByRole("button", { name: "Relancer les jobs en échec" }).click();
   await expect(tree.locator(".check-spinner")).toHaveCount(2);

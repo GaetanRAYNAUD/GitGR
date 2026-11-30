@@ -68,6 +68,9 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged, onClose }: { ctx: P
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
   /** Entrée dans la liste des jobs : le journal prend le focus. */
   const [toLog, setToLog] = useState(0);
+  /** Demande de focus du journal déjà servie : un autre job choisi ensuite ne le reprend pas. */
+  const served = useRef(0);
+  const wantLog = focusLog + toLog;
   /** Taille du journal du job choisi (GitLab, en cours) : la relecture ralentit s'il ne bouge plus. */
   const [logSize, setLogSize] = useState(-1);
   const jobState = (s: string) => t(`ci.jobState.${s}`, { defaultValue: s });
@@ -191,7 +194,19 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged, onClose }: { ctx: P
           }
         />
       </div>
-      {job && <CiJobPane key={job.id} ctx={ctx} job={job} now={now} tick={tick} focusLog={focusLog + toLog} onRetry={retryJob} onLogSize={setLogSize} />}
+      {job && (
+        <CiJobPane
+          key={job.id}
+          ctx={ctx}
+          job={job}
+          now={now}
+          tick={tick}
+          focusLog={wantLog > served.current ? wantLog : 0}
+          onLogFocused={() => (served.current = wantLog)}
+          onRetry={retryJob}
+          onLogSize={setLogSize}
+        />
+      )}
     </div>
   );
 }
@@ -209,6 +224,7 @@ export function CiJobPane({
   focusLog,
   onRetry,
   onLogSize,
+  onLogFocused,
 }: {
   ctx: PullContext;
   job: CiJob;
@@ -217,6 +233,8 @@ export function CiJobPane({
   focusLog: number;
   onRetry: (j: CiJob) => void;
   onLogSize?: (size: number) => void;
+  /** Le journal a pris le focus demandé (`focusLog`) : la demande est servie. */
+  onLogFocused?: () => void;
 }) {
   const { t } = useTranslation();
   const [log, setLog] = useState<{ job: number; text: string; truncated: boolean; cut?: boolean } | { job: number; error: string } | null>(null);
@@ -297,6 +315,8 @@ export function CiJobPane({
     if (!focusLog || focusDone.current === focusLog || !logRef.current) return;
     focusDone.current = focusLog;
     logRef.current.focus();
+    onLogFocused?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusLog, job]);
 
   const hits = useMemo(() => (sections ? findInLog(sections, query) : []), [sections, query]);
