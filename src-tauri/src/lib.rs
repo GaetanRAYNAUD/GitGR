@@ -67,6 +67,18 @@ fn create_main_window(app: &tauri::App) -> tauri::Result<()> {
             "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={port}"
         ));
     }
+    // macOS : fenêtre native (boutons rouge / jaune / vert, plein écran, ombre) sous la barre
+    // de l'app, qui passe en haut de la fenêtre ; ailleurs, la barre maison et ses boutons
+    // (`decorations: false` de tauri.conf.json).
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder
+            .decorations(true)
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true)
+            // Centrés dans la barre de 40 px de l'app.
+            .traffic_light_position(tauri::LogicalPosition::new(14.0, 13.0));
+    }
     builder.build()?;
     Ok(())
 }
@@ -119,6 +131,7 @@ pub fn run() {
             commands::install_kind,
             commands::get_state,
             commands::open_repo,
+            commands::find_repos,
             commands::forget_repo,
             commands::rename_repo,
             commands::set_repo_color,

@@ -54,6 +54,10 @@ export interface InputRequest {
   second?: { label: string; initial: string; placeholder?: string; optional?: boolean; validate?: (value: string) => string | null };
   /** Case à cocher facultative sous le champ. */
   checkbox?: { label: string; checked: boolean };
+  /** Sans champ de saisie : seulement la liste à cocher (branches à supprimer…). */
+  noField?: boolean;
+  /** Action destructive : bouton rouge. */
+  danger?: boolean;
   /** Liste à cocher facultative (fichiers d'un stash partiel…) : au moins un élément. */
   picks?: { label: string; items: PickItem[]; checked: string[] };
   /** Message d'erreur pour une valeur refusée, `null` si elle convient. */

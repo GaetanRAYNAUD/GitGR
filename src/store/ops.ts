@@ -18,7 +18,7 @@ import { useConflictView } from "./range";
 import { AUTOSTASH_PREFIX, validBranchName, validRemoteName } from "../lib/branchName";
 import { errorMessage } from "../lib/errors";
 import { remoteProfile } from "../lib/profiles";
-import { splitRemoteBranch } from "../lib/refs";
+import { goneBranches, splitRemoteBranch } from "../lib/refs";
 import type { GitRef, OpResult, RebaseStep, ProviderKind, PullStrategy, ResetMode } from "../lib/types";
 import { type NoticeAction, useApp } from "./app";
 import { useDialogs } from "./dialogs";
@@ -81,6 +81,9 @@ interface OpsStore {
   /** Supprime un tag, localement et / ou sur un remote (choix dans la confirmation). */
   deleteTag(path: string, name: string): Promise<boolean>;
   deleteBranch(path: string, branch: string): Promise<boolean>;
+  /** Supprime les branches locales dont la branche suivie n'existe plus (`[gone]`), choisies
+   *  dans une liste (toutes cochées) ; jamais la courante. */
+  deleteGoneBranches(path: string): Promise<boolean>;
   deleteRemoteBranch(path: string, branch: string): Promise<boolean>;
   /** Supprime une branche locale et sa branche distante (`remoteBranch` : `origin/x`), une seule confirmation. */
   deleteBoth(path: string, branch: string, remoteBranch: string): Promise<boolean>;
@@ -570,6 +573,73 @@ export const useOps = create<OpsStore>((set, get) => {
       if (!out.ok) return fail(out.error);
       undoable(path, t("branch.deleted", { branch }));
       return true;
+    },
+
+    async deleteGoneBranches(path) {
+      const refs = useGraph.getState().graphs[path]?.refs;
+      const gone = goneBranches(refs ?? null);
+      if (gone.length === 0) {
+        notify(t("branch.goneNone"));
+        return false;
+      }
+      const dialogs = useDialogs.getState();
+      const answer = await dialogs.input({
+        title: t("branch.goneTitle"),
+        subtitle: t("branch.goneBody"),
+        label: "",
+        initial: "",
+        noField: true,
+        danger: true,
+        submit: t("branch.goneSubmit"),
+        picks: {
+          label: t("branch.gonePick"),
+          items: gone.map((r) => ({ id: r.short, label: r.short, hint: r.upstream ?? undefined })),
+          checked: gone.map((r) => r.short),
+        },
+      });
+      const chosen = answer?.picked ?? [];
+      if (chosen.length === 0) return false;
+      // Une seule opération, donc une seule entrée d'annulation (Ctrl+Z rend toutes les
+      // branches) : les fusionnées d'abord, puis, sur confirmation demandée pendant
+      // l'opération, celles dont les commits ne sont dans aucune autre branche.
+      const out = await exec(path, ["branch", "deleteBranch"], async () => {
+        const notMerged: string[] = [];
+        const failed: string[] = [];
+        for (const b of chosen) {
+          try {
+            await api.deleteBranch(path, b, false);
+          } catch (e) {
+            (errorCode(e) === "branch_not_merged" ? notMerged : failed).push(b);
+          }
+        }
+        let deleted = chosen.length - notMerged.length - failed.length;
+        if (notMerged.length) {
+          const force = await dialogs.choose({
+            title: t("branch.goneNotMergedTitle", { count: notMerged.length }),
+            body: t("branch.goneNotMergedBody", { branches: notMerged.join(", ") }),
+            choices: [
+              { id: "keep", label: t("branch.goneKeep") },
+              { id: "force", label: t("branch.forceDelete"), danger: true },
+            ],
+          });
+          if (force === "force") {
+            for (const b of notMerged) {
+              try {
+                await api.deleteBranch(path, b, true);
+                deleted++;
+              } catch {
+                failed.push(b);
+              }
+            }
+          }
+        }
+        return { deleted, failed };
+      });
+      if (!out.ok) return fail(out.error);
+      const { deleted, failed } = out.value;
+      if (failed.length) notify(t("branch.goneFailed", { branches: failed.join(", ") }), true);
+      if (deleted > 0) undoable(path, t("branch.goneDeleted", { count: deleted }));
+      return deleted > 0;
     },
 
     async deleteRemoteBranch(path, branch) {

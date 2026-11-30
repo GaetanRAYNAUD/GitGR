@@ -468,6 +468,11 @@ h2 {
 }
 
 
+/* macOS : place des boutons natifs de la fenêtre (rouge / jaune / vert), sauf en plein écran. */
+.titlebar.mac:not(.fullscreen) {
+  padding-left: 80px;
+}
+
 .titlebar-spacer {
   flex: 1;
   align-self: stretch;
@@ -1537,6 +1542,17 @@ h2 {
   bottom: 5px;
   right: 0;
   width: 7px;
+}
+
+/* Séparateur discret toujours visible : on voit où saisir une colonne pour la régler. */
+.graph-head-cell > .splitter::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: 1px;
+  background: var(--border);
 }
 
 .columns-btn {

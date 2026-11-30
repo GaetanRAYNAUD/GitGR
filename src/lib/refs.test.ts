@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chipsByCommit, fitChips, recentBranches, refSections, refTree, sectionLabel } from "./refs";
+import { chipsByCommit, fitChips, goneBranches, recentBranches, refSections, refTree, sectionLabel } from "./refs";
 import type { GitRef, RefsInfo } from "./types";
 
 const ref = (kind: GitRef["kind"], short: string, target: string): GitRef => ({
@@ -153,5 +153,18 @@ describe("recentBranches", () => {
   it("ignore les SHA (HEAD détachée) et respecte le maximum", () => {
     const log = [co("moving from a to 1234567"), co("moving from b to a"), co("moving from c to b")];
     expect(recentBranches(log, ["a", "b", "c"], null, 2)).toEqual(["a", "b"]);
+  });
+});
+
+describe("goneBranches", () => {
+  it("garde les locales dont la branche suivie a disparu, sans la courante, triées", () => {
+    const gone = (short: string): GitRef => ({ ...ref("local", short, "x"), upstream: `origin/${short}`, gone: true });
+    const refs: RefsInfo = {
+      ...info,
+      headBranch: "main",
+      refs: [gone("zeta"), { ...gone("main") }, ref("local", "vivante", "y"), gone("alpha"), { ...ref("remote", "origin/x", "z"), gone: true }],
+    };
+    expect(goneBranches(refs).map((r) => r.short)).toEqual(["alpha", "zeta"]);
+    expect(goneBranches(null)).toEqual([]);
   });
 });

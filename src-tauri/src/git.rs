@@ -721,6 +721,53 @@ pub fn toplevel(path: &Path) -> Result<PathBuf, String> {
     }
 }
 
+/// Dossiers jamais parcourus en cherchant des dépôts : lourds et sans dépôt à eux.
+const SKIPPED_DIRS: &[&str] = &["node_modules", "target", "vendor", "dist", "build", "bin", "obj"];
+/// Au-delà, on s'arrête : un dossier qui en contient plus n'est pas un dossier de projets.
+pub const MAX_FOUND_REPOS: usize = 200;
+
+/// Dépôts Git dans les sous-dossiers de `path` (qui n'en est pas un), jusqu'à `depth` niveaux :
+/// un dossier qui contient `.git` (dossier, ou fichier d'un worktree / submodule) est un dépôt,
+/// et on ne descend pas dedans. Dossiers cachés et `SKIPPED_DIRS` sautés, liens non suivis.
+/// Triés par chemin, `MAX_FOUND_REPOS` au plus.
+pub fn find_repos(path: &Path, depth: usize) -> Result<Vec<PathBuf>, String> {
+    if !path.is_dir() {
+        return Err("path_not_found".into());
+    }
+    let mut found = Vec::new();
+    walk_repos(path, depth, &mut found);
+    found.sort();
+    found.truncate(MAX_FOUND_REPOS);
+    Ok(found)
+}
+
+fn walk_repos(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
+    if depth == 0 || found.len() >= MAX_FOUND_REPOS {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let mut dirs: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            !name.starts_with('.') && !SKIPPED_DIRS.contains(&name.as_str())
+        })
+        .map(|e| e.path())
+        .collect();
+    dirs.sort();
+    for d in dirs {
+        if found.len() >= MAX_FOUND_REPOS {
+            return;
+        }
+        if d.join(".git").exists() {
+            found.push(d);
+        } else {
+            walk_repos(&d, depth - 1, found);
+        }
+    }
+}
+
 /// Le commit n'a pas pu être signé (gpg ou ssh-keygen en échec : clé introuvable, phrase de
 /// passe refusée…) ; git le dit par « gpg failed to sign » ou « failed to write commit object »
 /// après un message du programme de signature.
@@ -1128,6 +1175,26 @@ pub(crate) mod tests {
             toplevel(&plain.path().join("absent")).unwrap_err(),
             "path_not_found"
         );
+    }
+
+    #[test]
+    fn find_repos_in_subfolders() {
+        let root = tempfile::tempdir().unwrap();
+        let p = root.path();
+        for d in ["a/.git", "b/c/.git", "b/c/inner/.git", "node_modules/x/.git", ".hidden/y/.git", "deep/1/2/3/.git"] {
+            std::fs::create_dir_all(p.join(d)).unwrap();
+        }
+        std::fs::create_dir_all(p.join("wt")).unwrap();
+        std::fs::write(p.join("wt/.git"), "gitdir: ../a/.git/worktrees/wt").unwrap();
+        std::fs::create_dir_all(p.join("empty")).unwrap();
+        let rel: Vec<String> = find_repos(p, 3)
+            .unwrap()
+            .iter()
+            .map(|x| x.strip_prefix(p).unwrap().to_string_lossy().replace('\\', "/"))
+            .collect();
+        // Pas dans un dépôt trouvé, ni dans node_modules / un dossier caché, ni au-delà de 3 niveaux.
+        assert_eq!(rel, vec!["a", "b/c", "wt"]);
+        assert_eq!(find_repos(&p.join("absent"), 3).unwrap_err(), "path_not_found");
     }
 
     #[test]

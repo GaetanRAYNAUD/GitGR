@@ -354,3 +354,34 @@ test("glisser une branche distante sur la locale : merge de la distante", async 
     await app.close();
   }
 });
+
+test("branches disparues du serveur : supprimées ensemble, la non fusionnée sur confirmation", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  // « fini » : fusionnée (même commit que main) ; « brouillon » : un commit à elle.
+  git(mine, "switch", "-q", "-c", "fini");
+  git(mine, "push", "-q", "-u", "origin", "fini");
+  git(mine, "switch", "-q", "-c", "brouillon");
+  sandbox.commit(mine, "c.txt", "c\n", "brouillon");
+  git(mine, "push", "-q", "-u", "origin", "brouillon");
+  git(mine, "switch", "-q", "main");
+  git(mine, "push", "-q", "origin", "--delete", "fini", "brouillon");
+  git(mine, "fetch", "-q", "--prune");
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    const locals = page.getByRole("navigation", { name: "Branches et tags" }).locator(".side-group").first();
+    await locals.getByRole("treeitem", { name: /^Local/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Supprimer les 2 branches disparues du serveur…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Supprimer les branches disparues du serveur" });
+    await expect(dialog.getByRole("checkbox", { name: "brouillon" })).toBeChecked();
+    await expect(dialog.getByRole("checkbox", { name: "fini" })).toBeChecked();
+    await dialog.getByRole("button", { name: "Supprimer" }).click();
+    // « fini » part tout de suite ; « brouillon » a des commits à elle : confirmation.
+    await page.getByRole("button", { name: "Supprimer quand même" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "2 branches supprimées." }).first()).toBeVisible();
+    expect(git(mine, "branch", "--format=%(refname:short)")).toBe("main");
+  } finally {
+    await app.close();
+  }
+});

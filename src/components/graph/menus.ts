@@ -16,6 +16,7 @@ import { useGraphFind } from "../../store/graphFind";
 import { defaultRemote, useOps } from "../../store/ops";
 import { useBisect } from "../../store/bisect";
 import { verdictMenu } from "../../lib/bisectWords";
+import { goneBranches } from "../../lib/refs";
 import { useWorktrees } from "../../store/worktrees";
 import { useReleaseDialog } from "../ReleaseDialog";
 import { useProfiles } from "../../store/profiles";
@@ -280,6 +281,9 @@ export function refMenu(t: TFunction, path: string, r: GitRef, refs: RefsInfo | 
         title: current ? t("menu.why.deleteCurrent") : undefined,
         onClick: () => ops.deleteBranch(path, r.short),
       },
+      ...(r.gone
+        ? ([{ label: t("branch.goneMenu", { count: goneBranches(refs).length }), danger: true, disabled: goneBranches(refs).length === 0, onClick: () => ops.deleteGoneBranches(path) }] as MenuItem[])
+        : []),
       ...(remoteOf
         ? ([
             { label: t("menu.short.deleteOn", { remote: remoteOf.short }), danger: true, onClick: () => ops.deleteRemoteBranch(path, remoteOf.short) },
