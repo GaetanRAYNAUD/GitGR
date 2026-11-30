@@ -13,6 +13,7 @@ l'app affiche à la mise à jour).
 - **Branches disparues du serveur** : « Supprimer les branches disparues du serveur… » (clic droit sur la section Local ou sur une de ces branches, palette de commandes) les supprime d'un coup, après confirmation pour celles qui ne sont pas fusionnées.
 - **Dossier de projets** : ouvrir un dossier qui n'est pas un dépôt Git propose les dépôts de ses sous-dossiers, ouverts ensemble dans un groupe à son nom.
 - **macOS** : fenêtre native, avec les boutons rouge / jaune / vert et le plein écran.
+- **Accueil** : la version de GitGR s'affiche en bas à droite ; un clic ouvre « À propos ».
 
 ## [0.4.0] — 2026-11-29
 

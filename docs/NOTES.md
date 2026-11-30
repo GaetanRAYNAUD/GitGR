@@ -49,10 +49,7 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 
 ### Étape 7 — distribution
 
-- [ ] **Vérifier sous Linux et macOS** : AppImage (remplacement du fichier à la fermeture) ; deb / rpm : seulement le message ; icône de la fenêtre sous Linux (piste suivante si elle manque : `app.enableGTKAppId`) ; macOS : rien de testé (archive `.app.tar.gz`, signature ad hoc, double-clic sur la barre de titre).
 - [ ] **Page de téléchargement** sur https://git.gaetanraynaud.fr (liens vers `releases/latest`).
-- [ ] **Flatpak** (Flathub) : peut-être plus tard. Dépôt apt / rpm : pas prévu.
-- [ ] Linux : comment fournir Git s'il manque ? (probablement juste indiquer la commande du gestionnaire de paquets)
 - [ ] **macOS : vraie gestion des fenêtres** (retour testeur du 30/11 ; fait, cf. [FAIT.md](FAIT.md), **pas testé** faute de Mac) ; reste : vérifier sur un Mac (position des boutons, plein écran, double-clic), double-clic sur la barre selon le réglage du système (« Réduire » ou « Zoom »), menu de l'app propre à GitGR.
 
 ### Étape 8 — historique avancé

@@ -801,6 +801,34 @@ h2 {
   opacity: 1;
 }
 
+.welcome-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.welcome-version {
+  margin-left: auto;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--faint);
+  cursor: pointer;
+}
+
+.welcome-version:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.welcome-version:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .git-ok {
   display: flex;
   align-items: center;
