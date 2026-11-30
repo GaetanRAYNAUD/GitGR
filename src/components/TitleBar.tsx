@@ -203,6 +203,22 @@ function useTabOverflow(container: React.RefObject<HTMLDivElement | null>, activ
   return edges;
 }
 
+/** macOS, plein écran : les boutons natifs sont cachés, leur place à gauche est rendue. */
+function useMacFullscreen() {
+  const [fullscreen, setFullscreen] = useState(false);
+  useEffect(() => {
+    if (!isMac) return;
+    let off: (() => void) | undefined;
+    let gone = false;
+    void api.window.onFullscreenChange((f) => !gone && setFullscreen(f)).then((u) => (gone ? u() : (off = u)));
+    return () => {
+      gone = true;
+      off?.();
+    };
+  }, []);
+  return fullscreen;
+}
+
 /** Fenêtre agrandie : le bouton du milieu devient « Restaurer ». */
 function useMaximized() {
   const [maximized, setMaximized] = useState(false);
@@ -245,6 +261,7 @@ export function TitleBar() {
   const { dragging, over, arming, onPointerDown } = useTabDrag(tabsRef, join);
   const edges = useTabOverflow(tabsRef, activeKey, units.length);
   const maximized = useMaximized();
+  const fullscreen = useMacFullscreen();
   useMacDragRegion();
   /** Onglet en cours de renommage (F2, double-clic). */
   const [editing, setEditing] = useState<string | null>(null);
@@ -359,7 +376,7 @@ export function TitleBar() {
   };
 
   return (
-    <header className="titlebar" {...dragRegion}>
+    <header className={isMac ? (fullscreen ? "titlebar mac fullscreen" : "titlebar mac") : "titlebar"} {...dragRegion}>
       <button
         className={active === null ? "brand on" : "brand"}
         aria-current={active === null ? "page" : undefined}
@@ -539,22 +556,25 @@ export function TitleBar() {
         <Icon name="settings" size={16} />
       </button>
 
-      <div className="window-controls">
-        <button className="wc" aria-label={t("window.minimize")} title={t("window.minimize")} onClick={() => api.window.minimize()}>
-          <Icon name="minimize" size={15} />
-        </button>
-        <button
-          className="wc"
-          aria-label={t(maximized ? "window.restore" : "window.maximize")}
-          title={t(maximized ? "window.restore" : "window.maximize")}
-          onClick={() => api.window.toggleMaximize()}
-        >
-          <Icon name={maximized ? "restore" : "maximize"} size={13} />
-        </button>
-        <button className="wc wc-close" aria-label={t("window.close")} title={t("window.close")} onClick={() => api.window.close()}>
-          <Icon name="close" size={15} />
-        </button>
-      </div>
+      {/* macOS : les boutons natifs de la fenêtre, à gauche (cf. `create_main_window`). */}
+      {!isMac && (
+        <div className="window-controls">
+          <button className="wc" aria-label={t("window.minimize")} title={t("window.minimize")} onClick={() => api.window.minimize()}>
+            <Icon name="minimize" size={15} />
+          </button>
+          <button
+            className="wc"
+            aria-label={t(maximized ? "window.restore" : "window.maximize")}
+            title={t(maximized ? "window.restore" : "window.maximize")}
+            onClick={() => api.window.toggleMaximize()}
+          >
+            <Icon name={maximized ? "restore" : "maximize"} size={13} />
+          </button>
+          <button className="wc wc-close" aria-label={t("window.close")} title={t("window.close")} onClick={() => api.window.close()}>
+            <Icon name="close" size={15} />
+          </button>
+        </div>
+      )}
     </header>
   );
 }

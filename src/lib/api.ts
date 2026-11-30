@@ -158,6 +158,8 @@ export interface Api {
   gitInfo(): Promise<GitInfo>;
   getState(): Promise<AppState>;
   openRepo(path: string): Promise<RepoEntry>;
+  /** Dépôts dans les sous-dossiers d'un dossier qui n'en est pas un (3 niveaux). */
+  findRepos(path: string): Promise<string[]>;
   forgetRepo(path: string): Promise<void>;
   /** Nom affiché (vide / `null` = nom du dossier). */
   renameRepo(path: string, alias: string | null): Promise<void>;
@@ -491,6 +493,8 @@ export interface Api {
     toggleMaximize(): Promise<void>;
     /** Fenêtre agrandie : `cb` à chaque changement (et une fois au départ). Renvoie le désabonnement. */
     onMaximizedChange(cb: (maximized: boolean) => void): Promise<() => void>;
+    /** Fenêtre en plein écran (macOS : les boutons natifs disparaissent), comme `onMaximizedChange`. */
+    onFullscreenChange(cb: (fullscreen: boolean) => void): Promise<() => void>;
     startDragging(): Promise<void>;
     close(): Promise<void>;
     hide(): Promise<void>;
@@ -544,6 +548,7 @@ const tauriApi: Api = {
   gitInfo: () => invoke("git_info"),
   getState: () => invoke("get_state"),
   openRepo: (path) => invoke("open_repo", { path }),
+  findRepos: (path) => invoke("find_repos", { path }),
   forgetRepo: (path) => invoke("forget_repo", { path }),
   renameRepo: (path, alias) => invoke("rename_repo", { path, alias }),
   setRepoColor: (path, color) => invoke("set_repo_color", { path, color }),
@@ -774,6 +779,12 @@ const tauriApi: Api = {
       await check();
       return w.onResized(() => void check());
     },
+    onFullscreenChange: async (cb) => {
+      const w = await currentWindow();
+      const check = async () => cb(await w.isFullscreen());
+      await check();
+      return w.onResized(() => void check());
+    },
     startDragging: async () => (await currentWindow()).startDragging(),
     close: async () => (await currentWindow()).close(),
     hide: async () => (await currentWindow()).hide(),
@@ -998,7 +1009,7 @@ const mockApi: Api = {
   gitInfo: async () => ({ found: true, version: "2.45.1 (simulé)" }),
   getState: async () => mockLoad(),
   async openRepo(path) {
-    if (path.includes("pas-un-depot")) throw "not_a_repo";
+    if (path.includes("pas-un-depot") || /[\\/]projets$/.test(path)) throw "not_a_repo";
     const s = mockLoad();
     const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
     const prev = s.repos.find((r) => r.path === path);
@@ -1006,6 +1017,12 @@ const mockApi: Api = {
     s.repos = [entry, ...s.repos.filter((r) => r.path !== path)];
     mockSave(s);
     return entry;
+  },
+  async findRepos(path) {
+    // Interface simulée : « projets » contient deux dépôts, « pas-un-depot » aucun.
+    if (!path.includes("projets")) return [];
+    const sep = path.includes("\\") ? "\\" : "/";
+    return [`${path}${sep}api`, `${path}${sep}site-web`];
   },
   async forgetRepo(path) {
     const s = mockLoad();
@@ -1978,6 +1995,10 @@ const mockApi: Api = {
     minimize: async () => {},
     toggleMaximize: async () => {},
     onMaximizedChange: async (cb) => {
+      cb(false);
+      return () => {};
+    },
+    onFullscreenChange: async (cb) => {
       cb(false);
       return () => {};
     },

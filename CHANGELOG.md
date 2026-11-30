@@ -7,6 +7,14 @@ l'app affiche à la mise à jour).
 
 ## Non publié
 
+### Nouveautés et améliorations
+
+- **Graphe** : les colonnes Graphe et Message se règlent à la souris ou au clavier, et un trait discret dans l'en-tête montre où saisir chaque colonne.
+- **Branches disparues du serveur** : « Supprimer les branches disparues du serveur… » (clic droit sur la section Local ou sur une de ces branches, palette de commandes) les supprime d'un coup, après confirmation pour celles qui ne sont pas fusionnées.
+- **Dossier de projets** : ouvrir un dossier qui n'est pas un dépôt Git propose les dépôts de ses sous-dossiers, ouverts ensemble dans un groupe à son nom.
+- **macOS** : fenêtre native, avec les boutons rouge / jaune / vert et le plein écran.
+- **Accueil** : la version de GitGR s'affiche en bas à droite ; un clic ouvre « À propos ».
+
 ## [0.4.0] — 2026-11-29
 
 ### Nouveautés et améliorations

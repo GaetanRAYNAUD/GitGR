@@ -55,3 +55,33 @@ test("hauteur d'une section de la barre latérale", async ({ page }) => {
   expect((await block.boundingBox())!.height).toBeCloseTo(before - 30, -1);
   await expect(block).toHaveClass(/sized/);
 });
+
+test("colonnes Graphe et Message réglables (le message pousse la colonne suivante)", async ({ page }) => {
+  await openRepos(page, 1);
+  const head = (label: string) => page.locator(".graph-head-cell").filter({ hasText: new RegExp(`^${label}$`, "i") });
+  const graph = await head("Graphe").evaluate((el) => el.getBoundingClientRect().width);
+  await drag(page, "Largeur de la colonne « Graphe »", 40, 0);
+  expect(await head("Graphe").evaluate((el) => el.getBoundingClientRect().width)).toBeCloseTo(graph + 40, -1);
+
+  const message = await head("Message").evaluate((el) => el.getBoundingClientRect().width);
+  const author = await head("Auteur").evaluate((el) => el.getBoundingClientRect().width);
+  await drag(page, "Largeur de la colonne « Message »", 30, 0);
+  expect(await head("Message").evaluate((el) => el.getBoundingClientRect().width)).toBeCloseTo(message + 30, -1);
+  expect(await head("Auteur").evaluate((el) => el.getBoundingClientRect().width)).toBeCloseTo(author - 30, -1);
+
+  // Double-clic : le graphe reprend la largeur de ses branches.
+  await page.getByRole("separator", { name: "Largeur de la colonne « Graphe »", exact: true }).dblclick();
+  expect(await head("Graphe").evaluate((el) => el.getBoundingClientRect().width)).toBeCloseTo(graph, -1);
+});
+
+test("dossier de dépôts : ouverts dans un groupe à son nom", async ({ page }) => {
+  await page.evaluate(async () => {
+    const { useApp } = await import("/src/store/app.ts");
+    void useApp.getState().openPath("C:/Users/demo/projets");
+  });
+  const dialog = page.getByRole("dialog", { name: "« projets » n’est pas un dépôt Git" });
+  await expect(dialog.getByRole("checkbox", { name: "site-web" })).toBeChecked();
+  await expect(dialog.getByRole("checkbox", { name: "api" })).toBeChecked();
+  await dialog.getByRole("button", { name: "Ouvrir" }).click();
+  await expect(page.getByRole("tab", { name: /^projets, groupe de 2 dépôts/ })).toBeVisible();
+});

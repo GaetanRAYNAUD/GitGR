@@ -6,6 +6,7 @@ import { colorCss } from "../lib/colors";
 import type { ColorValue, DiffOpts, GitInfo, RepoEntry, RepoGroup, RepoSummary, RepoUi, Settings } from "../lib/types";
 import { addToGroup, groupOf, groupTarget, insertTab, moveInGroup, moveUnit, newGroupId, normalizeTabs, removeFromGroup, tabUnits, unitKeyOf } from "../lib/groups";
 import i18n from "../i18n";
+import { useDialogs } from "./dialogs";
 import { useGraph } from "./graph";
 import { useProfiles } from "./profiles";
 import { useWork } from "./worktree";
@@ -47,6 +48,9 @@ interface AppStore {
   init(): Promise<void>;
   recheckGit(): Promise<void>;
   openPath(path: string): Promise<void>;
+  /** Dossier qui n'est pas un dépôt : ses sous-dossiers qui en sont, à cocher, ouverts dans un
+   *  groupe à son nom (ou celui du « + » de la deuxième barre). `false` : aucun dépôt trouvé. */
+  openReposIn(path: string): Promise<boolean>;
   pickAndOpen(title: string): Promise<void>;
   activate(path: string | null): void;
   openSettings(): void;
@@ -183,8 +187,68 @@ export const useApp = create<AppStore>((set, get) => ({
       const g = groupOf(get().groups, entry.path);
       if (g && g.last !== entry.path) saveGroups(set, get, get().groups.map((x) => (x.id === g.id ? { ...x, last: entry.path } : x)));
     } catch (e) {
-      set({ error: errorCode(e) });
+      const code = errorCode(e);
+      if (code === "not_a_repo" && (await get().openReposIn(path))) return;
+      set({ error: code });
     }
+  },
+
+  async openReposIn(path) {
+    const found = await api.findRepos(path).catch(() => [] as string[]);
+    if (found.length === 0) return false;
+    const t = i18n.t.bind(i18n);
+    const name = folderName(path);
+    const join = get().joinGroup;
+    const joined = join ? get().groups.find((g) => g.id === join) : undefined;
+    const answer = await useDialogs.getState().input({
+      title: t("folderRepos.title", { name }),
+      subtitle: t(joined ? "folderRepos.bodyJoin" : "folderRepos.body", { count: found.length, group: joined?.name ?? name }),
+      label: "",
+      initial: "",
+      noField: true,
+      submit: t(joined ? "folderRepos.submitJoin" : "folderRepos.submit", { group: joined?.name ?? name }),
+      picks: {
+        label: t("folderRepos.pick"),
+        items: found.map((p) => ({ id: p, label: relativeTo(path, p) })),
+        checked: found,
+      },
+    });
+    set({ joinGroup: null });
+    const picked = answer?.picked ?? [];
+    // Annulé : rien à signaler (le dossier n'est pas une erreur).
+    if (picked.length === 0) return true;
+    const entries: RepoEntry[] = [];
+    const failed: string[] = [];
+    for (const p of picked) {
+      try {
+        entries.push(await api.openRepo(p));
+      } catch {
+        failed.push(relativeTo(path, p));
+      }
+    }
+    if (failed.length) get().notify(t("folderRepos.failed", { list: failed.join(", ") }), true);
+    if (entries.length === 0) return true;
+    const paths = entries.map((e) => e.path);
+    // Un seul dépôt choisi : ouvert seul, sans groupe (sauf « + » d'un groupe).
+    if (joined) for (const p of paths) get().addToGroup(joined.id, p);
+    else if (paths.length > 1) get().createGroup(name, paths);
+    const { repos, groups } = get();
+    let tabs = get().tabs;
+    for (const p of paths) tabs = insertTab(tabs, p, groups);
+    const opened = new Set(paths);
+    set({
+      repos: [...entries, ...repos.filter((r) => !opened.has(r.path))],
+      tabs,
+      active: paths[0],
+      error: null,
+      settingsOpen: false,
+    });
+    useProfiles.getState().closePage();
+    persistSession(tabs, paths[0]);
+    for (const p of paths) get().refreshSummary(p);
+    const g = groupOf(get().groups, paths[0]);
+    if (g && g.last !== paths[0]) saveGroups(set, get, get().groups.map((x) => (x.id === g.id ? { ...x, last: paths[0] } : x)));
+    return true;
   },
 
   async pickAndOpen(title) {
@@ -509,6 +573,19 @@ function patchRepo(
 export function diffOpts(): DiffOpts {
   const s = useApp.getState().settings;
   return { ignoreWs: !!s.diffIgnoreWs, full: !!s.diffFull };
+}
+
+/** Dernier élément d'un chemin (nom du dossier). */
+export function folderName(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+}
+
+/** `child` relatif à `parent`, avec des `/` (sous-dossier d'un dossier de dépôts). */
+export function relativeTo(parent: string, child: string): string {
+  const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
+  const a = norm(parent);
+  const b = norm(child);
+  return b.toLowerCase().startsWith(a.toLowerCase() + "/") ? b.slice(a.length + 1) : b;
 }
 
 export function repoName(r: RepoEntry): string {
