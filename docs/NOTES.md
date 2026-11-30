@@ -45,6 +45,7 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 - [ ] **Jobs / pipelines du dépôt** (l'écran est fait, cf. [FAIT.md](FAIT.md)) ; pastilles de CI d'un commit dans ses détails (une par exécution, lues par SHA, cache d'une minute, attente de 400 ms avant la requête) : fait ; détail d'une exécution (maître-détail sous la liste : jobs, étapes, journal ANSI, recherche, relancer un job, annuler l'exécution) : fait le 28/11 — relecture toutes les **10 s** (demandé) (rythme : cf. FAIT.md, « Limites de requêtes des forges ») ; limites vérifiées : GitHub 5 000 requêtes / h par compte (au pire 1 requête / 10 s pour les jobs + la liste des exécutions toutes les 20 s, soit ~540 / h ; le journal GitHub n'est lu qu'à la fin du job), GitLab.com 2 000 requêtes / min par compte (jobs + journal en cours toutes les 10 s, + la liste : ~18 / min) ; les réponses 429 / 403 de limite sont déjà gérées (attente, `rate_limited`). Requêtes conditionnelles : faites (cf. [FAIT.md](FAIT.md)). Ouverture depuis la barre latérale, marque de CI sur la ligne du graphe, lancer un workflow / un pipeline à la main : faits, cf. [FAIT.md](FAIT.md). Reste : `spec:inputs` des pipelines GitLab (aujourd'hui des variables libres).
   - **Détail d'un job** : ses **étapes** (nom, état, durée) et ses **logs**, dans GitGR. C'est possible des deux côtés : GitHub Actions donne les étapes d'un job (`GET /repos/{o}/{r}/actions/runs/{id}/jobs`, champ `steps`) et son log (`GET /actions/jobs/{id}/logs`, qui répond par une redirection vers un lien de téléchargement temporaire — à suivre **sans** le token, l'agent HTTP actuel ne suit aucune redirection) ; GitLab donne les jobs d'un pipeline (`/pipelines/{id}/jobs`) et le log brut (`/jobs/{id}/trace`), où les étapes sont les sections `section_start` / `section_end`. Logs à découper par étape (GitHub : lignes `##[group]` / horodatage par étape), couleurs ANSI rendues, recherche, défilement qui suit un job en cours (relu par morceaux : `Range` côté GitLab), lien « Ouvrir dans le navigateur ».
 - [ ] **Harmoniser l'écran des exécutions de CI et l'onglet Checks d'une PR / MR** : garder le regroupement par état de l'onglet Checks (préféré), et lui donner le détail de l'écran CI (jobs, étapes, journal en couleurs, recherche), aussi une fois le job terminé. Écran CI : une croix pour fermer le panneau de détail d'une exécution (aujourd'hui seulement Échap).
+- [ ] **Détail d'une release dans l'app** (retour testeur du 30/11) : depuis la section « Releases », ouvrir une release dans GitGR (notes rendues en Markdown, tag et commit, auteur, date, brouillon / pré-version, fichiers joints avec leur taille et le nombre de téléchargements) au lieu de renvoyer au navigateur ; lien « Ouvrir dans le navigateur » gardé.
 
 ### Étape 7 — distribution
 
@@ -52,6 +53,7 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 - [ ] **Page de téléchargement** sur https://git.gaetanraynaud.fr (liens vers `releases/latest`).
 - [ ] **Flatpak** (Flathub) : peut-être plus tard. Dépôt apt / rpm : pas prévu.
 - [ ] Linux : comment fournir Git s'il manque ? (probablement juste indiquer la commande du gestionnaire de paquets)
+- [ ] **macOS : vraie gestion des fenêtres** (retour testeur du 30/11) : aujourd'hui la barre de titre maison montre les boutons de Windows et le plein écran est impossible. Sous macOS : boutons « feux tricolores » natifs à gauche (`titleBarStyle: "Overlay"` + `hiddenTitle`, avec la place réservée dans `TitleBar`), plein écran natif (bouton vert, Ctrl+Cmd+F), double-clic sur la barre selon le réglage du système, menu de l'app ; les boutons maison restent pour Windows / Linux.
 
 ### Étape 8 — historique avancé
 
@@ -61,17 +63,21 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 - [ ] **Palette de commandes** (faite sur Ctrl+P, cf. [FAIT.md](FAIT.md)) ; **à décider** : Ctrl+Maj+P aussi (comme VS Code), ce qui demande de déplacer Pop sur un autre raccourci. Les commandes du commit sélectionné, du fichier ouvert (diff, blame, historique : son menu clic droit) et les dernières lancées en tête sont faites (cf. [FAIT.md](FAIT.md)).
 - [ ] **Aperçu des images dans le diff** (fait, cf. [FAIT.md](FAIT.md)) ; reste : dans la vue d'une PR / MR (versions à lire au merge-base de la cible), mode « rideau » (curseur glissé) en plus du fondu : fait.
 - [ ] **Diff virtualisé** (plafond à 5 000 lignes avec « Afficher quand même » : fait, cf. [FAIT.md](FAIT.md)) ; reste : virtualiser les lignes comme le graphe (en ligne et côte à côte, en gardant la grille au clavier, la sélection de lignes et les en-têtes de bloc figés).
+- [ ] **Largeur des colonnes graphe et message** (retour testeur du 30/11) : les testeurs ne trouvent pas comment régler la largeur de la colonne du graphe et de celle du message. Les colonnes se règlent déjà (cf. [FAIT.md](FAIT.md), poignées de redimensionnement) : vérifier si ces deux-là le sont vraiment, sinon les ajouter ; sinon rendre la poignée plus visible (curseur, survol de l'en-tête).
+- [ ] **Supprimer les branches dont le remote n'existe plus** (retour testeur du 30/11) : les branches locales dont la branche suivie a disparu (marquées « supprimée » dans la barre latérale, `[gone]`) se suppriment une à une aujourd'hui. Ajouter une action groupée (bouton ou clic droit de la section « Branches », palette) : liste des branches concernées à cocher, confirmation, suppression forcée proposée pour celles qui ne sont pas fusionnées ; jamais la branche courante.
 
 ### Étape 9 — organisation multi-dépôt
 
 - [ ] **Refonte de l'accueil** (`Welcome`, sortie de l'étape 13 : la page sera de toute façon retravaillée pour les groupes) : la passer par `/impeccable shape` puis critique / polish en même temps que les groupes — actions, dépôts récents avec leur état, recherche, état vide, clavier (liste à une tabulation), clair / sombre.
 - [ ] **Image / icône d'onglet** (fichier local, avatar du dépôt).
+- [ ] **Ouvrir un dossier qui n'est pas un dépôt Git** (retour testeur du 30/11) : chercher des dépôts dans ses sous-dossiers (profondeur bornée, sans entrer dans `node_modules`, `.git`, etc.) ; s'il y en a, proposer de les ouvrir ensemble dans un **groupe** GitGR au nom du dossier (liste à cocher avant). S'il n'y en a aucun : proposer `git init` comme aujourd'hui.
 
 ### Étape 10 — conflits et v2
 
 - [ ] **Résolution de conflits** (vue 3 panneaux, baguette, fichier suivant, fichiers binaires et supprimés d'un côté, ouverture d'office : fait, cf. [FAIT.md](FAIT.md)) ; reste : déplacer une ligne du résultat par glisser-déposer d'une ligne entière (aujourd'hui : le glisser-déposer de texte du navigateur, et Alt+↑ / Alt+↓). Légende des couleurs : faite (à droite de l'en-tête, passe à la ligne quand il manque de place).
 - [ ] Rebase interactif visuel (fait, cf. [FAIT.md](FAIT.md)) ; action « edit » : faite, cf. [FAIT.md](FAIT.md) ; message commun des commits réunis : fait, cf. [FAIT.md](FAIT.md) ; reste : plage contenant des merges (`--rebase-merges`).
 - [ ] Submodules, Git LFS.
+- [ ] **Stash : tous les fichiers cochés d'office** (retour testeur du 30/11) : dans la fenêtre « Stash… » (bouton à côté de « Commiter »), les fichiers doivent être cochés à l'ouverture (on décoche ceux qu'on garde), sauf ceux en conflit.
 
 ### Étape 11 — agents
 
@@ -82,6 +88,10 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 - [ ] **Tour guidé** : au premier lancement (et relançable depuis les réglages ou l'aide), une visite courte des zones de l'app : onglets et accueil, graphe, barre latérale, panneau des modifications et commit, barre d'outils (pull / push / fetch), profils et comptes. Bulles ancrées sur chaque zone, « Suivant » / « Passer », sans bloquer l'app ; FR / EN.
 - [ ] **Signaler un bug / proposer une amélioration** : un bouton (aide, palette de commandes, Réglages › À propos) ouvre une issue sur le dépôt de GitGR, avec un modèle par type (bug : version de l'app, OS, étapes ; idée : besoin, proposition). Avec un compte GitHub connecté : la fenêtre « Nouvelle issue » de l'app (`IssueDialog`), qui montre le compte GitHub utilisé pour la créer et permet d'en choisir un autre s'il y en a plusieurs. Sans compte GitHub : le navigateur s'ouvre sur la page de création de l'issue, déjà remplie (`issues/new?template=…&title=…&body=…`). À prévoir : rien de personnel ajouté d'office (chemins, noms de dépôts) ; l'utilisateur voit tout le texte avant l'envoi.
 - [ ] **Raccourcis modifiables** (fait pour « Partout », la barre d'outils et « Fermer l'onglet », cf. [FAIT.md](FAIT.md)) ; reste : les autres zones (graphe, barre latérale, modifications, diff, conflits : leurs écouteurs ont encore les touches écrites en dur), et les combinaisons citées en dur dans quelques infobulles (« Nouvel onglet (Ctrl T) »…).
+
+### Idées (basse priorité)
+
+- [ ] **Thèmes de saison** (idée d'un testeur, 30/11) : des habillages thématiques proposés par défaut (Noël, Halloween, été…), avec couleurs et animations : guirlandes en haut de la fenêtre, père Noël qui traverse l'écran après un commit, etc. Volontairement « lourd » : chaque élément (couleurs, décor, animation sur un évènement — commit, push, merge) se règle ou se désactive un par un, et l'utilisateur peut composer le sien à partir d'un thème fourni. À prévoir : par-dessus les jetons de `styles.css` sans toucher au clair / sombre, désactivé avec « réduire les animations » du système, jamais devant le contenu du dépôt (cf. `DESIGN.md`), choix automatique selon la date en option.
 
 ### Étape 13 — revue de design (Impeccable)
 
