@@ -1793,13 +1793,13 @@ h2 {
 .message-tip {
   position: fixed;
   z-index: 60;
-  max-width: 560px;
+  max-width: min(560px, calc(100vw - 16px));
   padding: 6px 10px;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 10px;
   box-shadow: var(--shadow);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.45;
   color: var(--text);
   white-space: pre-wrap;
@@ -5588,6 +5588,11 @@ p.pf-account-keys.bad,
   min-width: 0;
 }
 
+/* Dépôt cible hors des remotes : sa propre ligne, sous le remote et la branche. */
+.pull-other-repo {
+  margin-top: 10px;
+}
+
 .pull-body {
   height: auto;
   min-height: 220px;
@@ -5952,7 +5957,7 @@ p.pf-account-keys.bad,
 }
 
 .pull-draft {
-  font-size: 10px;
+  font-size: 11px;
   padding: 0 4px;
   border: 1px solid var(--border-strong);
   border-radius: 4px;
@@ -6027,10 +6032,17 @@ p.pf-account-keys.bad,
   gap: 3px;
   padding: 0 5px;
   border-radius: 8px;
-  font: 500 10.5px "JetBrains Mono", ui-monospace, monospace;
+  font: 500 11px "JetBrains Mono", ui-monospace, monospace;
   background: color-mix(in srgb, var(--accent) 18%, transparent);
   color: var(--link);
   cursor: pointer;
+}
+
+/* Sur une ligne choisie (fond de sélection) : l'encre du texte, lisible (le bleu des liens ne
+   l'est pas assez sur ce fond). */
+.sel .side-pull,
+.on .side-pull {
+  color: var(--text);
 }
 
 .side-pull.draft,
@@ -9218,12 +9230,21 @@ kbd {
 /* Relecture en cours (onglet Fichiers) : au-dessus du diff, à plat. */
 .pull-review-bar {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
+  min-height: 34px;
+  padding: 3px 12px;
   border-bottom: 1px solid var(--border);
-  background: var(--sel);
+  background: var(--panel2);
   font-size: 12.5px;
+}
+
+.pull-review-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pull-review-pending {
@@ -9247,10 +9268,46 @@ kbd {
   gap: 6px;
 }
 
+/* Saisie d'un nouveau fil : liseré neutre (l'accent reste aux fils publiés et à la sélection). */
+.diff-thread.diff-compose {
+  border-left-color: var(--border-strong);
+}
+
 .diff-compose textarea {
   width: 100%;
+  height: auto;
+  min-height: 72px;
   resize: vertical;
   font-size: 12.5px;
+}
+
+/* « + » au survol d'un numéro de ligne (relecture d'une PR / MR) : commenter la ligne. */
+.diff-table .ln {
+  position: relative;
+}
+
+.ln-add {
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: var(--accent-fill);
+  color: var(--accent-text);
+  opacity: 0;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+tr:hover > .ln > .ln-add,
+.ln:hover > .ln-add {
+  opacity: 1;
 }
 
 .diff-compose .pull-compose-actions {
@@ -9293,11 +9350,14 @@ kbd {
   border-right: 1px solid var(--border);
 }
 
+/* Même hauteur que l'en-tête du job à droite (.ci-job-head) : les deux colonnes s'alignent. */
 .ci-detail-head {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 30px;
+  flex: none;
+  box-sizing: border-box;
+  min-height: 42px;
   padding: 0 4px 0 10px;
   border-bottom: 1px solid var(--border);
   font-size: 12px;
@@ -9353,6 +9413,7 @@ kbd {
 
 .ci-group-tree .checks-group-h:hover {
   color: var(--text);
+  background: var(--hover);
 }
 
 .ci-group-tree:focus-visible .active {
@@ -9367,7 +9428,7 @@ kbd {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 26px;
+  min-height: 28px;
   padding: 2px 10px;
   font-size: 12px;
   cursor: pointer;
@@ -9563,6 +9624,8 @@ kbd {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 8px;
+  box-sizing: border-box;
+  min-height: 42px;
   padding: 6px 10px;
   border-bottom: 1px solid var(--border);
 }

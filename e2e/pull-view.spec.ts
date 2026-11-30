@@ -109,9 +109,9 @@ test("section Merge requests : filtres, étiquettes des branches, vue de suivi",
   await tree.getByRole("treeitem", { name: "Réussis (1)" }).click();
   await expect(tree.getByRole("treeitem", { name: "Réussis (1)" })).toHaveAttribute("aria-expanded", "false");
   // Relancer les jobs en échec : le check repasse en cours.
-  await view(page).getByRole("button", { name: "Relancer les jobs en échec" }).click();
+  await view(page).getByRole("button", { name: "Relancer le job en échec" }).click();
   await expect(tree.locator(".check-spinner")).toHaveCount(2);
-  await expect(view(page).getByRole("button", { name: "Relancer les jobs en échec" })).toHaveCount(0);
+  await expect(view(page).getByRole("button", { name: "Relancer le job en échec" })).toHaveCount(0);
 
   // Échap revient au graphe.
   await page.keyboard.press("Escape");
@@ -363,10 +363,22 @@ test("ligne supprimée, plage de lignes, relecture en brouillon publiée d'un co
   await body.getByRole("button", { name: "Ajouter à la relecture" }).click();
   await expect(view(page).locator(".pull-review-bar")).toContainText("2 commentaires en attente");
 
-  // Publiée avec l'approbation, depuis la discussion.
+  // Le fichier et l'onglet disent qu'il y a des commentaires en attente.
+  await expect(view(page).getByRole("tab", { name: /Fichiers/ })).toContainText("2");
+  // Gardés au redémarrage de la fenêtre.
+  await page.reload();
+  await item(page, "!13").click();
+  await view(page).getByRole("tab", { name: /Fichiers/ }).click();
+  await expect(view(page).locator(".pull-review-bar")).toContainText("2 commentaires en attente");
+  // Abandonner demande confirmation (ici : on garde).
+  await view(page).locator(".pull-review-bar").getByRole("button", { name: "Abandonner la relecture" }).click();
+  await page.getByRole("alertdialog", { name: "Abandonner les 2 commentaires en attente ?" }).getByRole("button", { name: "Retour" }).click();
+  await expect(view(page).locator(".pull-review-bar")).toBeVisible();
+
+  // Publiée avec l'approbation, depuis la discussion : le bouton le dit.
   await view(page).getByRole("tab", { name: "Discussion" }).click();
   await expect(view(page).locator(".pull-review-pending")).toContainText("2 commentaires en attente");
-  await view(page).getByRole("button", { name: "Approuver" }).click();
+  await view(page).getByRole("button", { name: "Approuver et publier (2)" }).click();
   await expect(view(page).locator(".pull-review-pending")).toHaveCount(0);
   const review = (await actions(page)).find((a) => a.action.type === "review") as unknown as {
     action: { event: string; comments: { at: { old: number | null; new: number | null }; from: { new: number } | null; body: string }[] };

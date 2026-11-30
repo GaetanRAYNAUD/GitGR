@@ -4,7 +4,7 @@
 //
 // Souris seulement : au clavier, les mêmes liens sont dans le panneau des détails du commit.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { commitSegments } from "../../lib/commitLinks";
 import { CommitText } from "./CommitText";
@@ -32,6 +32,14 @@ export function needsTip(el: HTMLElement, text: string): boolean {
 
 export function useMessageTip(path: string) {
   const [tip, setTip] = useState<Tip | null>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  /** Gauche réelle : la largeur de l'infobulle mesurée, pour ne la décaler que si elle déborde. */
+  const [left, setLeft] = useState(0);
+  useLayoutEffect(() => {
+    if (!tip || !boxRef.current) return;
+    const w = boxRef.current.getBoundingClientRect().width;
+    setLeft(Math.max(8, Math.min(tip.left, window.innerWidth - w - 8)));
+  }, [tip]);
   const timer = useRef<number | undefined>(undefined);
   const clear = () => window.clearTimeout(timer.current);
   useEffect(() => clear, []);
@@ -72,9 +80,10 @@ export function useMessageTip(path: string) {
   const node = tip
     ? createPortal(
         <div
+          ref={boxRef}
           className="message-tip"
           role="tooltip"
-          style={{ left: Math.max(8, Math.min(tip.left, window.innerWidth - 560 - 8)), top: tip.top, bottom: tip.bottom }}
+          style={{ left: left || tip.left, top: tip.top, bottom: tip.bottom }}
           onMouseEnter={clear}
           onMouseLeave={leave}
           onClick={(e) => {

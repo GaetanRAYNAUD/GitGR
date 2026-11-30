@@ -180,6 +180,10 @@ test("CI dans la barre latérale et le graphe : pastille sur les commits, sectio
   const view = page.getByRole("region", { name: "Exécutions de CI" });
   await expect(view.getByRole("listbox", { name: "Exécutions, la plus récente d’abord" }).getByRole("option", { selected: true })).toHaveAttribute("aria-label", "CI, En échec");
   await expect(view.getByRole("tree", { name: "Jobs de l’exécution" })).toBeVisible();
+  // Échap remonte d'un niveau à chaque fois : le journal vers les jobs, le détail, l'écran.
+  await expect(view.getByRole("region", { name: /^Journal du job/ })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(view.getByRole("tree", { name: "Jobs de l’exécution" })).toBeFocused();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(view).toHaveCount(0);

@@ -14,7 +14,7 @@ import { relativeTime } from "../../lib/format";
 import { pullRef } from "../../lib/pulls";
 import type { CiJob, FileChange, FileDiff, Hunk, MergeMethod, PullAction, PullCheck, PullDetail, PullThread } from "../../lib/types";
 import { hunkOf, noteKey, numberOf, rangeStarts, sideOf, type LineAt } from "../../lib/diffPos";
-import { reviewPayload, useDrafts, useReviewDrafts } from "../../store/reviewDrafts";
+import { draftsText, reviewPayload, useDrafts, useReviewDrafts } from "../../store/reviewDrafts";
 import { Picker } from "../Picker";
 import { CiGroups } from "./CiGroups";
 import { CiJobPane, isActiveState } from "./CiRunDetail";
@@ -72,6 +72,8 @@ export function PullView({ path, ctx, number }: { path: string; ctx: PullContext
   const onBack = useCallback(() => void back(), [back]);
   useEscape(onBack);
   const [tab, setTab] = useState<Tab>("conversation");
+  /** Commentaires en attente de la relecture : leur nombre sur l'onglet Fichiers. */
+  const drafted = useDrafts(ctx, number).length;
   /** Onglets déjà ouverts : gardés montés (masqués), pour ne rien perdre en passant de l'un à l'autre. */
   const [seen, setSeen] = useState<Set<Tab>>(() => new Set<Tab>(["conversation"]));
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -188,9 +190,16 @@ export function PullView({ path, ctx, number }: { path: string; ctx: PullContext
                 <span className="visually-hidden">{t("prv.unresolvedCount", { count: unresolved })}</span>
               </span>
             )}
-            {x === "checks" && d.checks && <span className={`checks-dot ${d.checks}`} />}
+            {x === "files" && drafted > 0 && (
+              <span className="tab-count" title={t("prv.draftsCount", { count: drafted })}>
+                <span aria-hidden="true">{drafted}</span>
+                <span className="visually-hidden">{t("prv.draftsCount", { count: drafted })}</span>
+              </span>
+            )}
+            {/* Un check en échec l'emporte sur ceux encore en cours. */}
+            {x === "checks" && d.checks && <span className={`checks-dot ${d.checksList.some((c) => c.state === "failure") ? "failure" : d.checks}`} />}
             {x === "checks" && d.checksList.length > 0 && (
-              <span className="tab-count mono" title={t("prv.checksCount", { ok: passed, total: d.checksList.length })}>
+              <span className="tab-count" title={t("prv.checksCount", { ok: passed, total: d.checksList.length, count: passed })}>
                 {passed}/{d.checksList.length}
               </span>
             )}
@@ -251,6 +260,7 @@ function Conversation({
   const stale = pending.some((c) => c.sha !== d.headSha);
   const review = async (event: "approve" | "changes" | "comment") => {
     if (stale && pending.length) {
+      // Bouton seulement `aria-disabled` (focalisable) : le refus est dit.
       useApp.getState().notify(t("prv.reviewStale"), true);
       return;
     }
@@ -259,6 +269,8 @@ function Conversation({
     if (ok || detailEntry(usePullList.getState(), ctx, d.number)?.actionError?.startsWith("review_comments_published")) useReviewDrafts.getState().clear(ctx, d.number);
   };
   const open = d.state === "open" || d.state === "draft";
+  /** Relecture impossible à publier telle quelle (brouillons d'une autre version). */
+  const blocked = stale && pending.length > 0;
 
   return (
     <div className="pull-conv">
@@ -327,9 +339,9 @@ function Conversation({
             title={t("prv.commentHint")}
           />
           {pending.length > 0 && (
-            <p className="pull-review-pending" role="status">
+            <p className="pull-review-pending">
               <Icon name="comment" size={13} />
-              <span>{t("prv.reviewPending", { count: pending.length })}</span>
+              <span role="status">{t(stale ? "prv.reviewPendingStale" : "prv.reviewPending", { count: pending.length })}</span>
               <button className="link" onClick={() => onShowFile(pending[0].path)}>
                 {t("prv.reviewShow")}
               </button>
@@ -340,20 +352,27 @@ function Conversation({
             <button className="btn" disabled={!!busy || !text.trim()} onClick={() => void run({ type: "comment", body: text })}>
               {busy === "comment" ? t("prv.sending") : t("prv.comment")}
             </button>
-            {pending.length > 0 && (
-              <button className="btn" disabled={!!busy} title={t("prv.publishReviewHint")} onClick={() => void review("comment")}>
-                {t("prv.publishReview", { count: pending.length })}
-              </button>
-            )}
             <span className="status-spacer" />
             {ctx.kind === "github" && !own && (
-              <button className="btn" disabled={!!busy || !text.trim()} title={t("prv.changesHint")} onClick={() => void review("changes")}>
-                {t("prv.requestChanges")}
+              <button
+                className="btn"
+                disabled={!!busy || !text.trim()}
+                aria-disabled={blocked || undefined}
+                title={blocked ? t("prv.reviewStale") : t("prv.changesHint")}
+                onClick={() => void review("changes")}
+              >
+                {pending.length ? t("prv.requestChangesWith", { count: pending.length }) : t("prv.requestChanges")}
               </button>
             )}
             {!own && (
-              <button className="btn primary" disabled={!!busy} onClick={() => void review("approve")}>
-                {busy === "review" ? t("prv.sending") : t("prv.approve")}
+              <button
+                className="btn primary"
+                disabled={!!busy}
+                aria-disabled={blocked || undefined}
+                title={blocked ? t("prv.reviewStale") : pending.length ? t("prv.approveWithHint") : undefined}
+                onClick={() => void review("approve")}
+              >
+                {busy === "review" ? t("prv.sending") : pending.length ? t("prv.approveWith", { count: pending.length }) : t("prv.approve")}
               </button>
             )}
             {ctx.kind === "gitlab" && d.reviews.some((r) => r.state === "approved" && r.author.login.toLowerCase() === ctx.account?.split("|").pop()?.toLowerCase()) && (
@@ -788,6 +807,15 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
     };
   }, [path, target, head, file, ignoreWs, full]);
 
+  // Aucun fichier demandé : le premier qui a des commentaires (en attente, puis fils), sinon le
+  // premier de la liste, ouvert d'office.
+  useEffect(() => {
+    if (!files?.length || want) return;
+    setFile((cur) => cur ?? files.find((f) => pending.some((c) => c.path === f.path)) ?? files.find((f) => comments.has(f.path)) ?? files[0]);
+    // À l'arrivée de la liste seulement.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [files]);
+
   // Fichier demandé depuis un fil (« Voir dans le diff ») : ouvert dès que la liste est là.
   useEffect(() => {
     if (!want || !files) return;
@@ -843,13 +871,20 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
           ))}
           {(mine.get(k) ?? []).map((c) => (
             <div key={c.id} className="diff-thread draft">
-              <span className="diff-thread-state">
+              <div className="diff-thread-comment">
+                <strong>{t("prv.draftAuthor")}</strong>
                 <span className="pull-draft-badge">{t("prv.draftBadge")}</span>
-                {c.from && <span className="muted"> {t("prv.lines", { from: numberOf(c.from), to: numberOf(c.at) })}</span>}
-              </span>
-              <Markdown text={c.body} className="pull-text" />
+                {c.from && <span className="muted diff-thread-state">{t("prv.lines", { from: numberOf(c.from), to: numberOf(c.at) })}</span>}
+                <Markdown text={c.body} className="pull-text" />
+              </div>
               <div className="pull-thread-actions">
-                <button className="link" onClick={() => useReviewDrafts.getState().remove(ctx, d.number, c.id)}>
+                <button
+                  className="link"
+                  onClick={() => {
+                    useReviewDrafts.getState().remove(ctx, d.number, c.id);
+                    useApp.getState().notify(t("prv.draftRemoved"), false, [{ label: t("undo.undo"), onClick: () => useReviewDrafts.getState().restore(ctx, d.number, c) }]);
+                  }}
+                >
                   {t("prv.draftRemove")}
                 </button>
               </div>
@@ -879,6 +914,17 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
   /** Brouillons écrits sur une autre version de la PR / MR (poussée depuis) : leurs lignes ne
    *  correspondent plus, on ne les publie pas. */
   const stale = pending.some((c) => c.sha !== head);
+  const login = ctx.account?.split("|").pop() ?? null;
+  /** Abandonne la relecture, après confirmation (les commentaires en attente sont perdus). */
+  const discard = async () => {
+    if (await confirmAction(t("prv.discardTitle", { count: pending.length }), t("prv.discardBody"), t("prv.discardReview"), true)) useReviewDrafts.getState().clear(ctx, d.number);
+  };
+  /** Brouillons d'une autre version : leur texte, pour les reprendre à la main. */
+  const copyDrafts = () =>
+    void navigator.clipboard?.writeText(draftsText(pending)).then(
+      () => useApp.getState().notify(t("prv.draftsCopied", { count: pending.length })),
+      () => useApp.getState().notify(t("ci.log.copyFailed")),
+    );
   /** Publie la relecture en brouillon (sans approbation : un commentaire de relecture). */
   const publish = async () => {
     if (stale) return;
@@ -907,29 +953,50 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
             onOpen={setFile}
             onContextMenu={(e, f) => openContextMenu(e, fileMenu(t, path, f.path, head ? { change: f, load: () => api.pullFileDiff(path, target, head, f.path, f.oldPath) } : undefined))}
             // Fils de discussion sur le fichier : toujours visibles (cf. .pull-file-list .file-actions).
-            actions={(f) =>
-              comments.get(f.path) ? (
-                <span className="side-meta" title={t("prv.threadsOnFile", { count: comments.get(f.path) })}>
-                  <Icon name="comment" size={12} /> {comments.get(f.path)}
-                </span>
-              ) : null
-            }
+            actions={(f) => {
+              const mine = pending.filter((c) => c.path === f.path).length;
+              const threads = comments.get(f.path);
+              if (!mine && !threads) return null;
+              return (
+                <>
+                  {mine > 0 && (
+                    <span className="side-meta pull-draft-count" title={t("prv.draftsOnFile", { count: mine })}>
+                      <Icon name="comment" size={12} /> {mine}
+                    </span>
+                  )}
+                  {threads && (
+                    <span className="side-meta" title={t("prv.threadsOnFile", { count: threads })}>
+                      <Icon name="comment" size={12} /> {threads}
+                    </span>
+                  )}
+                </>
+              );
+            }}
           />
         )}
       </div>
       <div className="pull-file-diff">
         {pending.length > 0 && (
-          <div className="pull-review-bar" role="status">
+          <div className="pull-review-bar">
             <Icon name="comment" size={13} />
-            <span>{t("prv.reviewBar", { count: pending.length })}</span>
-          {stale && <span className="muted">{t("prv.reviewStale")}</span>}
+            <span className="pull-review-text" role="status">
+              {t("prv.reviewBar", { count: pending.length })}
+              {stale ? ` ${t("prv.reviewStale")}` : login ? ` · ${t("prv.as", { login })}` : ""}
+            </span>
             <span className="status-spacer" />
-            <button className="link" disabled={!!reviewBusy} onClick={() => useReviewDrafts.getState().clear(ctx, d.number)}>
+            <button className="link" disabled={!!reviewBusy} onClick={() => void discard()}>
               {t("prv.discardReview")}
             </button>
-            <button className="btn primary" disabled={!!reviewBusy || stale} title={stale ? t("prv.reviewStale") : t("prv.publishReviewHint")} onClick={() => void publish()}>
-              {reviewBusy === "review" ? t("prv.sending") : t("prv.publishReview", { count: pending.length })}
-            </button>
+            {stale ? (
+              <button className="btn sm" onClick={copyDrafts}>
+                <Icon name="copy" size={13} />
+                {t("prv.copyDrafts")}
+              </button>
+            ) : (
+              <button className="btn sm primary" disabled={!!reviewBusy} title={t("prv.publishReviewHint")} onClick={() => void publish()}>
+                {reviewBusy === "review" ? t("prv.sending") : t("prv.publishReview", { count: pending.length })}
+              </button>
+            )}
           </div>
         )}
         {file ? (
@@ -953,6 +1020,7 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
                 copyAs={file}
                 notes={notes}
                 lineMenu={canComment ? (at) => [{ label: t("prv.lineComment", { line: lineName(t, at) }), onClick: () => setComposing(at) }] : undefined}
+                onComment={canComment ? setComposing : undefined}
                 blame={file.status === "D" || !head ? undefined : { path, file: file.path, rev: head, beforeReveal: () => usePullList.getState().close(path) }}
               />
             </div>
@@ -986,13 +1054,24 @@ function Checks({ ctx, d }: { ctx: PullContext; d: PullDetail }) {
   return (
     <div className="ci-detail pull-checks">
       <div className="ci-detail-side">
+        <div className="ci-detail-head">
+          <span className="ci-detail-title">
+            {t("prv.checksOf")}
+            {d.headSha && <span className="mono muted"> · {d.headSha.slice(0, 7)}</span>}
+          </span>
+        </div>
         <CiGroups
           idPrefix="check"
           label={t("prv.tab.checks")}
           items={keyed.map((x) => ({ key: x.key, name: x.c.name, state: x.c.state }))}
           selected={chosen.key}
           onSelect={setSel}
-          onEnter={() => setToLog((n) => n + 1)}
+          onEnter={() => {
+            // Check d'une autre application : Entrée l'ouvre dans le navigateur.
+            if (!chosen.c.run || !chosen.c.job) {
+              if (chosen.c.url) void api.openUrl(chosen.c.url).catch(() => {});
+            } else setToLog((n) => n + 1);
+          }}
           stateLabel={(s) => t(`prv.checks.${s}`)}
           action={
             d.canUpdate &&
@@ -1000,19 +1079,26 @@ function Checks({ ctx, d }: { ctx: PullContext; d: PullDetail }) {
             failing > 0 && (
               <button className="mini checks-retry" disabled={!!busy} onClick={() => void act(ctx, d.number, { type: "retryFailed", runs: d.retry })}>
                 <Icon name="fetch" size={13} />
-                {busy === "retryFailed" ? t("prv.retrying") : t("prv.retryFailed")}
+                {busy === "retryFailed" ? t("prv.retrying") : t("ci.retryFailed", { count: failing })}
               </button>
             )
           }
         />
       </div>
-      <CheckPane key={chosen.key} ctx={ctx} check={chosen.c} focusLog={toLog > served.current ? toLog : 0} onLogFocused={() => (served.current = toLog)} />
+      <CheckPane
+        key={chosen.key}
+        ctx={ctx}
+        check={chosen.c}
+        focusLog={toLog > served.current ? toLog : 0}
+        onLogFocused={() => (served.current = toLog)}
+        onEscape={() => document.getElementById("check-tree")?.focus()}
+      />
     </div>
   );
 }
 
 /** Le check choisi : son job (étapes, journal) lu sur la forge, relu tant qu'il tourne. */
-function CheckPane({ ctx, check, focusLog, onLogFocused }: { ctx: PullContext; check: PullCheck; focusLog: number; onLogFocused: () => void }) {
+function CheckPane({ ctx, check, focusLog, onLogFocused, onEscape }: { ctx: PullContext; check: PullCheck; focusLog: number; onLogFocused: () => void; onEscape: () => void }) {
   const { t } = useTranslation();
   const [jobs, setJobs] = useState<CiJob[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1041,15 +1127,19 @@ function CheckPane({ ctx, check, focusLog, onLogFocused }: { ctx: PullContext; c
   if (!run || !jobId)
     return (
       <section className="ci-job-view checks-external" aria-label={check.name}>
-        <p className="muted pull-pad">{t("prv.checkExternal", { name: check.name })}</p>
-        {check.url && (
-          <p className="pull-pad">
-            <button className="btn" onClick={() => void api.openUrl(check.url!).catch(() => {})}>
+        <div className="ci-job-head">
+          <span className={`pull-state ci-state ci-${check.state === "pending" ? "running" : check.state}`}>{t(`prv.checks.${check.state}`)}</span>
+          <span className="ci-job-title" title={check.name}>
+            {check.name}
+          </span>
+          {check.url && (
+            <button className="btn sm" onClick={() => void api.openUrl(check.url!).catch(() => {})}>
               <Icon name="external" size={13} />
               {t("prv.checkOpen")}
             </button>
-          </p>
-        )}
+          )}
+        </div>
+        <p className="muted pull-pad">{t("prv.checkExternal")}</p>
       </section>
     );
   if (error && !jobs) return <RetryNotice error={error} onRetry={() => setTick((n) => n + 1)} />;
@@ -1065,5 +1155,5 @@ function CheckPane({ ctx, check, focusLog, onLogFocused }: { ctx: PullContext; c
       useApp.setState({ error: errorCode(e) });
     }
   };
-  return <CiJobPane ctx={ctx} job={job} now={now} tick={tick} focusLog={focusLog} onLogFocused={onLogFocused} onRetry={(j) => void retry(j)} />;
+  return <CiJobPane ctx={ctx} job={job} now={now} tick={tick} focusLog={focusLog} onLogFocused={onLogFocused} onEscape={onEscape} onRetry={(j) => void retry(j)} />;
 }
