@@ -53,7 +53,7 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 - [ ] **Page de téléchargement** sur https://git.gaetanraynaud.fr (liens vers `releases/latest`).
 - [ ] **Flatpak** (Flathub) : peut-être plus tard. Dépôt apt / rpm : pas prévu.
 - [ ] Linux : comment fournir Git s'il manque ? (probablement juste indiquer la commande du gestionnaire de paquets)
-- [ ] **macOS : vraie gestion des fenêtres** (retour testeur du 30/11) : aujourd'hui la barre de titre maison montre les boutons de Windows et le plein écran est impossible. Sous macOS : boutons « feux tricolores » natifs à gauche (`titleBarStyle: "Overlay"` + `hiddenTitle`, avec la place réservée dans `TitleBar`), plein écran natif (bouton vert, Ctrl+Cmd+F), double-clic sur la barre selon le réglage du système, menu de l'app ; les boutons maison restent pour Windows / Linux.
+- [ ] **macOS : vraie gestion des fenêtres** (retour testeur du 30/11 ; fait, cf. [FAIT.md](FAIT.md), **pas testé** faute de Mac) ; reste : vérifier sur un Mac (position des boutons, plein écran, double-clic), double-clic sur la barre selon le réglage du système (« Réduire » ou « Zoom »), menu de l'app propre à GitGR.
 
 ### Étape 8 — historique avancé
 
@@ -63,14 +63,11 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 - [ ] **Palette de commandes** (faite sur Ctrl+P, cf. [FAIT.md](FAIT.md)) ; **à décider** : Ctrl+Maj+P aussi (comme VS Code), ce qui demande de déplacer Pop sur un autre raccourci. Les commandes du commit sélectionné, du fichier ouvert (diff, blame, historique : son menu clic droit) et les dernières lancées en tête sont faites (cf. [FAIT.md](FAIT.md)).
 - [ ] **Aperçu des images dans le diff** (fait, cf. [FAIT.md](FAIT.md)) ; reste : dans la vue d'une PR / MR (versions à lire au merge-base de la cible), mode « rideau » (curseur glissé) en plus du fondu : fait.
 - [ ] **Diff virtualisé** (plafond à 5 000 lignes avec « Afficher quand même » : fait, cf. [FAIT.md](FAIT.md)) ; reste : virtualiser les lignes comme le graphe (en ligne et côte à côte, en gardant la grille au clavier, la sélection de lignes et les en-têtes de bloc figés).
-- [ ] **Largeur des colonnes graphe et message** (retour testeur du 30/11) : les testeurs ne trouvent pas comment régler la largeur de la colonne du graphe et de celle du message. Les colonnes se règlent déjà (cf. [FAIT.md](FAIT.md), poignées de redimensionnement) : vérifier si ces deux-là le sont vraiment, sinon les ajouter ; sinon rendre la poignée plus visible (curseur, survol de l'en-tête).
-- [ ] **Supprimer les branches dont le remote n'existe plus** (retour testeur du 30/11) : les branches locales dont la branche suivie a disparu (marquées « supprimée » dans la barre latérale, `[gone]`) se suppriment une à une aujourd'hui. Ajouter une action groupée (bouton ou clic droit de la section « Branches », palette) : liste des branches concernées à cocher, confirmation, suppression forcée proposée pour celles qui ne sont pas fusionnées ; jamais la branche courante.
 
 ### Étape 9 — organisation multi-dépôt
 
 - [ ] **Refonte de l'accueil** (`Welcome`, sortie de l'étape 13 : la page sera de toute façon retravaillée pour les groupes) : la passer par `/impeccable shape` puis critique / polish en même temps que les groupes — actions, dépôts récents avec leur état, recherche, état vide, clavier (liste à une tabulation), clair / sombre.
 - [ ] **Image / icône d'onglet** (fichier local, avatar du dépôt).
-- [ ] **Ouvrir un dossier qui n'est pas un dépôt Git** (retour testeur du 30/11) : chercher des dépôts dans ses sous-dossiers (profondeur bornée, sans entrer dans `node_modules`, `.git`, etc.) ; s'il y en a, proposer de les ouvrir ensemble dans un **groupe** GitGR au nom du dossier (liste à cocher avant). S'il n'y en a aucun : proposer `git init` comme aujourd'hui.
 
 ### Étape 10 — conflits et v2
 

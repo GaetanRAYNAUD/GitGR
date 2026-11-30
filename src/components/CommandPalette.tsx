@@ -32,6 +32,7 @@ import { api } from "../lib/api";
 import { useWork } from "../store/worktree";
 import { useWorktrees } from "../store/worktrees";
 import { groupOf } from "../lib/groups";
+import { goneBranches } from "../lib/refs";
 import { fetchGroup, pullGroup } from "../store/groupOps";
 import { commitMenu, fileMenu } from "./graph/menus";
 import { stashMenu } from "./graph/StashesSection";
@@ -197,6 +198,7 @@ export function buildCommands(t: TFunction): Command[] {
         ? cmd("publish", t("publish.button"), r, () => usePublishDialog.getState().show(path), busy)
         : cmd("push", t("shortcuts.items.push"), r, () => void ops.push(path), detached ? t("errors.detached_head") : blocked),
       cmd("branch", t("shortcuts.items.branch"), r, () => void ops.newBranch(path, null, refs?.headBranch ?? "HEAD"), blocked),
+      cmd("deleteGone", t("branch.goneMenu", { count: goneBranches(refs ?? null).length }), r, () => void ops.deleteGoneBranches(path), goneBranches(refs ?? null).length ? busy : t("branch.goneNone")),
       cmd("stash", t("shortcuts.items.stash"), r, () => void ops.stash(path), blocked),
       cmd("pop", t("shortcuts.items.pop"), r, () => void ops.pop(path), refs?.stashes ? blocked : t("palette.noStash")),
       cmd("find", t("shortcuts.items.find"), r, () => useGraphFind.getState().open(path)),

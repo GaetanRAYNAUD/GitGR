@@ -112,12 +112,13 @@ function InputDialog({ request }: { request: InputRequest }) {
   const allPicked = pickItems.length > 0 && pickItems.every((i) => picked.has(i.id));
   const error = request.validate?.(value.trim()) ?? null;
   const secondError = request.second?.validate?.(second.trim()) ?? null;
-  const empty = (!request.optional && value.trim() === "") || (!!request.second && !request.second.optional && second.trim() === "") || (!!request.picks && picked.size === 0);
+  const needsValue = !request.optional && !request.noField;
+  const empty = (needsValue && value.trim() === "") || (!!request.second && !request.second.optional && second.trim() === "") || (!!request.picks && picked.size === 0);
   const invalid = !!error || !!secondError;
   // Pourquoi « Créer » (…) est grisé : un champ vide, ou rien de coché.
   const why = !empty
     ? null
-    : !request.optional && value.trim() === ""
+    : needsValue && value.trim() === ""
       ? t("dialog.fill", { label: request.label })
       : request.picks && picked.size === 0
         ? t("dialog.pickOne")
@@ -153,23 +154,25 @@ function InputDialog({ request }: { request: InputRequest }) {
         {request.subtitle && (
           <p id={`${id}-sub`}>{request.subtitle}</p>
         )}
-        <label className="input-field">
-          <span>{request.label}</span>
-          <input
-            autoFocus
-            type={request.secret ? "password" : "text"}
-            className={mono}
-            value={value}
-            onChange={(e) => {
-              setValue(e.target.value);
-              setTouched(true);
-            }}
-            spellCheck={false}
-            autoComplete="off"
-            aria-invalid={touched && !!error}
-            aria-describedby={touched && error ? `${id}-error` : undefined}
-          />
-        </label>
+        {!request.noField && (
+          <label className="input-field">
+            <span>{request.label}</span>
+            <input
+              autoFocus
+              type={request.secret ? "password" : "text"}
+              className={mono}
+              value={value}
+              onChange={(e) => {
+                setValue(e.target.value);
+                setTouched(true);
+              }}
+              spellCheck={false}
+              autoComplete="off"
+              aria-invalid={touched && !!error}
+              aria-describedby={touched && error ? `${id}-error` : undefined}
+            />
+          </label>
+        )}
         {touched && error && (
           <p id={`${id}-error`} className="input-error" role="alert">
             {error}
@@ -229,6 +232,7 @@ function InputDialog({ request }: { request: InputRequest }) {
               <label className="menu-check">
                 <input
                   type="checkbox"
+                  autoFocus={request.noField}
                   checked={allPicked}
                   ref={(el) => {
                     if (el) el.indeterminate = !allPicked && picked.size > 0;
@@ -278,7 +282,7 @@ function InputDialog({ request }: { request: InputRequest }) {
           <button type="button" className="btn" onClick={() => answer(null)}>
             {t("confirm.cancel")}
           </button>
-          <button type="submit" className="btn primary" disabled={empty || (touched && invalid)} aria-describedby={why ? `${id}-why` : undefined}>
+          <button type="submit" className={request.danger ? "btn danger" : "btn primary"} disabled={empty || (touched && invalid)} aria-describedby={why ? `${id}-why` : undefined}>
             {request.submit}
           </button>
         </div>

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { api } from "../lib/api";
 import { NOT_A_REPO, REPO_A, REPO_B, REPO_C } from "../test/utils";
-import { repoColor, useApp } from "./app";
+import { folderName, relativeTo, repoColor, useApp } from "./app";
+import { useDialogs } from "./dialogs";
 
 const s = () => useApp.getState();
 
@@ -27,6 +28,29 @@ describe("store : ouverture de dépôts", () => {
   it("un dossier qui n'est pas un dépôt donne une erreur et n'ouvre rien", async () => {
     await s().openPath(NOT_A_REPO);
     expect(s().error).toBe("not_a_repo");
+    expect(s().tabs).toEqual([]);
+  });
+
+  it("un dossier de dépôts propose ceux de ses sous-dossiers, ouverts dans un groupe à son nom", async () => {
+    const folder = "C:/Users/demo/projets";
+    const opening = s().openPath(folder);
+    await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
+    const req = useDialogs.getState().current!.request;
+    expect(req.kind === "input" && req.picks?.checked).toEqual([`${folder}/api`, `${folder}/site-web`]);
+    useDialogs.getState().answer({ value: "", checked: false, picked: [`${folder}/api`, `${folder}/site-web`] });
+    await opening;
+    expect(s().error).toBeNull();
+    expect(s().tabs).toEqual([`${folder}/api`, `${folder}/site-web`]);
+    expect(s().active).toBe(`${folder}/api`);
+    expect(s().groups.map((g) => [g.name, g.repos])).toEqual([["projets", [`${folder}/api`, `${folder}/site-web`]]]);
+  });
+
+  it("un dossier de dépôts : annuler n'ouvre rien et ne signale pas d'erreur", async () => {
+    const opening = s().openPath("C:/Users/demo/projets");
+    await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
+    useDialogs.getState().answer(null);
+    await opening;
+    expect(s().error).toBeNull();
     expect(s().tabs).toEqual([]);
   });
 
@@ -169,5 +193,14 @@ describe("repoColor", () => {
     for (const p of [REPO_A, REPO_B, REPO_C, "", "x"]) {
       expect(repoColor(p)).toMatch(/^var\(--l[0-3]\)$/);
     }
+  });
+});
+
+describe("chemins d'un dossier de dépôts", () => {
+  it("nom du dossier et chemin relatif, avec des / ou des \\", () => {
+    expect(folderName("C:\\work\\projets\\")).toBe("projets");
+    expect(relativeTo("C:\\work\\projets", "C:\\work\\projets\\a\\b")).toBe("a/b");
+    expect(relativeTo("/home/x/p", "/home/x/p/api")).toBe("api");
+    expect(relativeTo("/home/x/p", "/ailleurs/api")).toBe("/ailleurs/api");
   });
 });

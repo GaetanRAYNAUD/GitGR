@@ -56,8 +56,11 @@ const PREFETCH_ROWS = 200;
 /** Colonnes dans l'ordre d'affichage ; le message est toujours là et prend la place restante. */
 const COLUMNS = ["refs", "graph", "message", "author", "date", "sha"] as const;
 type Column = (typeof COLUMNS)[number];
-/** Colonnes dont on règle la largeur (celle du graphe suit le nombre de branches). */
-const RESIZABLE: readonly Column[] = ["refs", "author", "date", "sha"];
+/** Colonnes dont on règle la largeur. Le graphe suit le nombre de branches tant qu'on ne l'a pas
+ *  réglé ; le message prend la place restante : sa poignée déplace la colonne qui le suit. */
+const RESIZABLE: readonly Column[] = ["refs", "graph", "author", "date", "sha"];
+/** Colonnes après le message, dont sa poignée prend ou rend la largeur. */
+const AFTER_MESSAGE: readonly Column[] = ["author", "date", "sha"];
 
 /** Position de défilement par dépôt, retrouvée en revenant sur l'onglet. */
 const scrollMemory = new Map<string, number>();
@@ -472,6 +475,7 @@ export function CommitGraph({ path, changes }: Props) {
   // Une valeur par colonne : glisser une autre poignée (panneaux, sections) ne redessine pas le graphe.
   const widths: Partial<Record<Column, number>> = {
     refs: useLayoutValue(colKey("refs")),
+    graph: useLayoutValue(colKey("graph")),
     author: useLayoutValue(colKey("author")),
     date: useLayoutValue(colKey("date")),
     sha: useLayoutValue(colKey("sha")),
@@ -545,7 +549,9 @@ export function CommitGraph({ path, changes }: Props) {
   const avatarsOn = !useApp((s) => s.settings.graphAvatarsOff);
   const laneW = avatarsOn ? LANE_W_AVATARS : LANE_W;
   // Au moins la largeur du titre de la colonne.
-  const graphW = Math.max(72, GRAPH_PAD * 2 + Math.max(1, Math.min(layout.width, MAX_LANES)) * laneW);
+  const graphAuto = Math.max(72, GRAPH_PAD * 2 + Math.max(1, Math.min(layout.width, MAX_LANES)) * laneW);
+  // Largeur choisie : le dessin est coupé à droite s'il y a plus de branches que de place.
+  const graphW = widths.graph ?? graphAuto;
   const selected = graph?.selected ?? null;
   const selectedIndex = selected ? shas.indexOf(selected) : -1;
   const picked = graph?.picked;
@@ -856,6 +862,10 @@ export function CommitGraph({ path, changes }: Props) {
   };
   const cols = visible.map(colWidth).join(" ");
   const canvasLeft = visible.includes("refs") ? colWidth("refs") : "0px";
+  /** Colonne dont la poignée du message règle la largeur : la première visible après lui. */
+  const afterMessage = AFTER_MESSAGE.find((c) => visible.includes(c));
+  /** Largeurs au début d'un geste sur la poignée du message. */
+  const messageDrag = { message: 0, next: 0 };
   const now = Date.now();
   /** PR / MR d'une étiquette de branche (locale qui suit, ou distante). */
   const chipPull = (chip: RefChip) => {
@@ -1075,8 +1085,30 @@ export function CommitGraph({ path, changes }: Props) {
                   dir="x"
                   label={t("layout.column", { name: t(`graph.${c}`) })}
                   measure={(el) => el.parentElement!.getBoundingClientRect().width}
-                  onChange={(v, final) => setLayout({ [colKey(c as GraphColumn)]: clamp(v, LIMITS.column) }, final)}
+                  onChange={(v, final) =>
+                    setLayout({ [colKey(c as GraphColumn)]: clamp(v, c === "graph" ? LIMITS.graph : LIMITS.column) }, final)
+                  }
                   onReset={() => setLayout({ [colKey(c as GraphColumn)]: null })}
+                />
+              )}
+              {c === "message" && afterMessage && (
+                <Splitter
+                  dir="x"
+                  label={t("layout.column", { name: t("graph.message") })}
+                  measure={(el) => {
+                    const cell = el.parentElement!;
+                    messageDrag.message = cell.getBoundingClientRect().width;
+                    const next = cell.parentElement!.children[visible.indexOf(afterMessage)];
+                    messageDrag.next = next ? next.getBoundingClientRect().width : 0;
+                    return messageDrag.message;
+                  }}
+                  onChange={(v, final) =>
+                    setLayout(
+                      { [colKey(afterMessage as GraphColumn)]: clamp(messageDrag.next - (v - messageDrag.message), LIMITS.column) },
+                      final,
+                    )
+                  }
+                  onReset={() => setLayout({ [colKey(afterMessage as GraphColumn)]: null })}
                 />
               )}
             </span>

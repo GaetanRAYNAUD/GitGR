@@ -77,6 +77,17 @@ pub async fn open_repo(path: String, store: StoreState<'_>) -> Result<RepoEntry,
     Ok(entry)
 }
 
+/// Dépôts Git dans les sous-dossiers d'un dossier qui n'en est pas un (3 niveaux), pour les
+/// ouvrir ensemble dans un groupe.
+#[tauri::command]
+pub async fn find_repos(path: String) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        git::find_repos(Path::new(&path), 3).map(|v| v.iter().map(|p| p.to_string_lossy().to_string()).collect())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Retire un dépôt de la liste (ne touche pas aux fichiers sur disque).
 #[tauri::command]
 pub fn forget_repo(path: String, store: StoreState<'_>) -> Result<(), String> {

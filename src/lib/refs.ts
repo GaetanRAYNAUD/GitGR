@@ -189,3 +189,11 @@ export function recentBranches(reflog: ReflogEntry[], locals: string[], current:
   }
   return out.slice(0, max);
 }
+
+/** Branches locales dont la branche suivie n'existe plus sur le serveur (`[gone]`), sans la
+ *  courante (on ne supprime pas la branche où l'on est), triées par nom. */
+export function goneBranches(info: RefsInfo | null): GitRef[] {
+  return (info?.refs ?? [])
+    .filter((r) => r.kind === "local" && r.gone && r.short !== info?.headBranch)
+    .sort((a, b) => a.short.localeCompare(b.short));
+}
