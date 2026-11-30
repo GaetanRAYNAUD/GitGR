@@ -264,7 +264,7 @@ export function WorkDiffView({ path, diff }: { path: string; diff: WorkDiff }) {
           binarySides={workSides(path, file, area)}
           // La nouvelle version est la copie de travail : son numéro de ligne vaut dans l'éditeur.
           onOpenEditor={editor && file.status !== "D" ? () => void api.openInEditor(path, file.path, editor).catch((e) => useApp.setState({ error: errorCode(e) })) : undefined}
-          lineMenu={editor && (area === "unstaged" || area === "untracked") ? (line) => [{ label: t("menu.openInEditorLine", { line }), title: editor, onClick: () => void api.openInEditor(path, file.path, editor, line).catch((e) => useApp.setState({ error: errorCode(e) })) }] : undefined}
+          lineMenu={editor && (area === "unstaged" || area === "untracked") ? ({ new: line }) => (line == null ? [] : [{ label: t("menu.openInEditorLine", { line }), title: editor, onClick: () => void api.openInEditor(path, file.path, editor, line).catch((e) => useApp.setState({ error: errorCode(e) })) }]) : undefined}
           // Marge de blame sur la copie de travail ; la version indexée n'en a pas.
           blame={
             file.status === "D"
