@@ -1,0 +1,92 @@
+// Infobulle du message d'un commit dans le graphe : le titre en entier quand il est coupé, et
+// ses liens (adresses, SHA, #N / !N) cliquables, comme dans les détails du commit. Une vraie
+// infobulle (pas un `title` natif) : on peut y amener la souris pour cliquer un lien.
+//
+// Souris seulement : au clavier, les mêmes liens sont dans le panneau des détails du commit.
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { commitSegments } from "../../lib/commitLinks";
+import { CommitText } from "./CommitText";
+
+/** Attente avant d'ouvrir (comme une infobulle native), puis avant de fermer (le temps d'y aller). */
+const OPEN_MS = 500;
+const CLOSE_MS = 200;
+
+interface Tip {
+  sha: string;
+  text: string;
+  left: number;
+  /** Sous le titre (`top`), ou au-dessus quand la place manque en bas (`bottom`). */
+  top?: number;
+  bottom?: number;
+}
+
+/** Place à garder sous le titre pour y ouvrir l'infobulle (sinon : au-dessus). */
+const ROOM_BELOW = 120;
+
+/** Le titre mérite une infobulle : coupé, ou avec un lien. */
+export function needsTip(el: HTMLElement, text: string): boolean {
+  return el.scrollWidth > el.clientWidth || commitSegments(text).some((s) => s.t !== "text");
+}
+
+export function useMessageTip(path: string) {
+  const [tip, setTip] = useState<Tip | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const clear = () => window.clearTimeout(timer.current);
+  useEffect(() => clear, []);
+
+  const enter = useCallback((e: React.MouseEvent<HTMLElement>, sha: string, text: string) => {
+    clear();
+    const el = e.currentTarget;
+    if (!needsTip(el, text)) {
+      timer.current = window.setTimeout(() => setTip(null), CLOSE_MS);
+      return;
+    }
+    const r = el.getBoundingClientRect();
+    const below = window.innerHeight - r.bottom >= ROOM_BELOW;
+    const place = below ? { top: r.bottom + 2 } : { bottom: window.innerHeight - r.top + 2 };
+    timer.current = window.setTimeout(() => setTip({ sha, text, left: r.left, ...place }), OPEN_MS);
+  }, []);
+  const leave = useCallback(() => {
+    clear();
+    timer.current = window.setTimeout(() => setTip(null), CLOSE_MS);
+  }, []);
+  const hide = useCallback(() => {
+    clear();
+    setTip(null);
+  }, []);
+
+  // Défilement, clic ailleurs, Échap : l'infobulle n'a plus sa place.
+  useEffect(() => {
+    if (!tip) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && hide();
+    window.addEventListener("scroll", hide, true);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("scroll", hide, true);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [tip, hide]);
+
+  const node = tip
+    ? createPortal(
+        <div
+          className="message-tip"
+          role="tooltip"
+          style={{ left: Math.max(8, Math.min(tip.left, window.innerWidth - 560 - 8)), top: tip.top, bottom: tip.bottom }}
+          onMouseEnter={clear}
+          onMouseLeave={leave}
+          onClick={(e) => {
+            // Un lien suivi : l'infobulle se ferme.
+            if ((e.target as HTMLElement).closest(".commit-link")) hide();
+          }}
+        >
+          <CommitText path={path} text={tip.text} sha={tip.sha} />
+        </div>,
+        document.body,
+      )
+    : null;
+
+  return { enter, leave, hide, node };
+}

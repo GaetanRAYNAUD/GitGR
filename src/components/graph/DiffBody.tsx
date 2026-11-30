@@ -17,6 +17,7 @@ import {
   type RefObject,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { linePositions, noteKey, type LineAt } from "../../lib/diffPos";
 import { errorMessage } from "../../lib/errors";
 import { clamp, DIFF_LN_W as LN_W, diffSplitBounds, LAYOUT, useLayoutValue } from "../../lib/layout";
 import type { DiffLine, DiffViewSetting, FileDiff, Hunk, LineRef } from "../../lib/types";
@@ -210,14 +211,14 @@ interface Props {
   mark?: RegExp | null;
   /** Fichier du diff : active la copie au format patch (bouton de bloc, Ctrl+C). */
   copyAs?: PatchFile;
-  /** Contenu affiché sous une ligne de la nouvelle version (fils de relecture d'une PR / MR),
-   *  par numéro de ligne. */
-  notes?: Map<number, ReactNode>;
+  /** Contenu affiché sous une ligne (fils de relecture d'une PR / MR), par `noteKey` : côté
+   *  nouvelle version (`new:12`), ou ancienne pour une ligne supprimée (`old:7`). */
+  notes?: Map<string, ReactNode>;
   /** Versions à montrer pour un fichier binaire (aperçu des images, tailles). */
   binarySides?: BinarySides;
   /** Éléments en tête du menu des numéros de ligne (clic droit, Maj+F10 sur la ligne active),
-   *  pour la ligne `line` de la nouvelle version (absente pour une ligne supprimée). */
-  lineMenu?: (line: number) => MenuItem[];
+   *  pour la ligne `at` (ses numéros et positions dans les deux versions). */
+  lineMenu?: (at: LineAt) => MenuItem[];
   /** Ouvrir le fichier dans l'éditeur (bouton à côté de « Afficher quand même » d'un gros diff). */
   onOpenEditor?: () => void;
 }
@@ -401,6 +402,8 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
   }, [data]);
 
   const order = useMemo(() => lineOrder(data), [data]);
+  // Numéros et positions de chaque ligne (menu des numéros, commentaires de relecture).
+  const positions = useMemo(() => data?.hunks.map(linePositions) ?? [], [data]);
   // Ligne active (rang dans `order`), -1 tant que la grille n'a pas eu le focus. Gardée,
   // rebornée, quand le diff change après une indexation : on continue au même endroit.
   const [active, setActive] = useState(-1);
@@ -574,7 +577,7 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
     if ((e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) && plain) {
       e.preventDefault();
       const box = document.getElementById(cellId(activeRef.hunk, activeRef.line))?.getBoundingClientRect();
-      if (box) useContextMenu.getState().open(box.left, box.bottom, lnItems(lineAt(activeRef)?.new));
+      if (box) useContextMenu.getState().open(box.left, box.bottom, lnItems(positions[activeRef.hunk]?.[activeRef.line]));
       return;
     }
     if (e.key === " " && plain && selection) {
@@ -675,30 +678,34 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
       </td>
     );
   };
-  /** Menu des numéros de la ligne `n` (nouvelle version) : ce que la vue ajoute, puis
-   *  afficher ou masquer la marge. */
-  const lnItems = (n: number | null | undefined): MenuItem[] => {
-    const own = lineMenu && n != null ? lineMenu(n) : [];
+  /** Menu des numéros de la ligne `at` : ce que la vue ajoute, puis afficher ou masquer la
+   *  marge. */
+  const lnItems = (at: LineAt | undefined): MenuItem[] => {
+    const own = lineMenu && at ? lineMenu(at) : [];
     return [...own, ...(own.length ? ["sep" as const] : []), { label: t(annotate ? "diff.blameHide" : "diff.blameShow"), onClick: () => update({ diffBlame: !annotate }) }];
   };
-  /** Clic droit sur un numéro : la ligne de la nouvelle version est dans `data-ln`. */
+  /** Clic droit sur un numéro : la ligne (bloc et rang) est dans `data-pos`. */
   const lnMenu = (e: React.MouseEvent<HTMLElement>) => {
-    const n = e.currentTarget.dataset.ln;
-    openContextMenu(e, lnItems(n ? Number(n) : null));
+    const [hi, li] = (e.currentTarget.dataset.pos ?? "").split(":").map(Number);
+    openContextMenu(e, lnItems(positions[hi]?.[li]));
   };
   const extra = margin ? 1 : 0;
 
-  /** Ligne de note (fil de relecture) sous la ligne `n` de la nouvelle version, s'il y en a une. */
-  const noteRow = (key: string, n: number | null | undefined, cols: number) => {
-    const node = n != null ? notes?.get(n) : undefined;
-    return node ? (
+  /** Notes (fils de relecture) sous une ligne : côté nouvelle version, et côté ancienne pour une
+   *  ligne supprimée ou de contexte. */
+  const notesOf = (l: DiffLine | undefined): ReactNode[] => {
+    if (!l || !notes?.size) return [];
+    const keys = [l.new != null ? noteKey("new", l.new) : null, l.old != null && l.kind !== "+" ? noteKey("old", l.old) : null];
+    return keys.flatMap((k) => (k && notes.has(k) ? [<Fragment key={k}>{notes.get(k)}</Fragment>] : []));
+  };
+  const noteRow = (key: string, nodes: ReactNode[], cols: number) =>
+    nodes.length ? (
       <tr key={`note-${key}`} role="row" className="diff-note">
         <td colSpan={cols} role="gridcell">
-          {node}
+          {nodes}
         </td>
       </tr>
     ) : null;
-  };
 
   const inline = data.hunks.map((h, hi) => [
     <HunkHeader key={`h${hi}`} h={h} hi={hi} cols={3 + extra} id={hunkId(hi)} hunkActions={hunkActions} onCopy={copyAs ? copyHunk : undefined} />,
@@ -709,17 +716,17 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
       return [
         <tr key={`${hi}-${li}`} role="row" className={cls || undefined} onMouseDown={picker(hi, { l, i: li })}>
           {annCell(l.kind === "-" ? null : l.new, "ann")}
-          <td className="ln" role="gridcell" aria-hidden="true" data-ln={l.new ?? undefined} onContextMenu={lnMenu}>
+          <td className="ln" role="gridcell" aria-hidden="true" data-pos={`${hi}:${li}`} onContextMenu={lnMenu}>
             {l.old ?? ""}
           </td>
-          <td className="ln ln2" role="gridcell" aria-hidden="true" data-ln={l.new ?? undefined} onContextMenu={lnMenu}>
+          <td className="ln ln2" role="gridcell" aria-hidden="true" data-pos={`${hi}:${li}`} onContextMenu={lnMenu}>
             {l.new ?? ""}
           </td>
           <td className="code" role="gridcell" id={cellId(hi, li)} aria-selected={selection && changed ? isSel(hi, li) : undefined}>
             {code(hi, { l, i: li })}
           </td>
         </tr>,
-        l.kind === "-" ? null : noteRow(`${hi}-${li}`, l.new, 3 + extra),
+        noteRow(`${hi}-${li}`, notesOf(l), 3 + extra),
       ];
     }),
   ]);
@@ -735,7 +742,7 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
     const owner = changed || which === "new";
     const cls = [kindCls(x.l), isSel(hi, x.i) ? "picked" : "", owner && isActive(hi, x.i) ? "active" : ""].filter(Boolean).join(" ");
     return [
-      <td key={`${which}-ln`} className={`ln ${cls}`} role="gridcell" aria-hidden="true" onMouseDown={picker(hi, x)} data-ln={x.l.new ?? undefined} onContextMenu={lnMenu}>
+      <td key={`${which}-ln`} className={`ln ${cls}`} role="gridcell" aria-hidden="true" onMouseDown={picker(hi, x)} data-pos={`${hi}:${x.i}`} onContextMenu={lnMenu}>
         {x.l[which] ?? ""}
       </td>,
       <td
@@ -762,7 +769,8 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
           {side(hi, r.left, "old")}
           {side(hi, r.right, "new")}
         </tr>,
-        noteRow(`${hi}-${k}`, r.right?.l.new, 4 + extra),
+        // Sous la rangée : les notes de la ligne de gauche (supprimée), puis de droite.
+        noteRow(`${hi}-${k}`, [...(r.left && r.left.l.kind === "-" ? notesOf(r.left.l) : []), ...notesOf(r.right?.l)], 4 + extra),
       ];
     }),
   ]);

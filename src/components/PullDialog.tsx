@@ -52,7 +52,7 @@ export const pullTerm = (kind: ProviderKind | null) => (kind === "gitlab" ? "mr"
 
 export function PullDialogHost() {
   const open = usePullDialog((s) => s.open);
-  return open ? <PullDialog key={open.id} path={open.path} initial={open.target} /> : null;
+  return open ? <PullDialog key={open.id} path={open.path} initial={open.target} from={open.source} /> : null;
 }
 
 /** Branches d'un remote, d'après les refs (pour la liste de la branche cible). */
@@ -63,7 +63,7 @@ function remoteBranches(refs: RefsInfo | null, remote: string): string[] {
     .map((r) => r.short.slice(prefix.length));
 }
 
-function PullDialog({ path, initial }: { path: string; initial?: PullTarget }) {
+function PullDialog({ path, initial, from }: { path: string; initial?: PullTarget; from?: string }) {
   const { t } = useTranslation();
   const close = usePullDialog((s) => s.close);
   const refs = useGraph((s) => s.graphs[path]?.refs ?? null);
@@ -71,11 +71,16 @@ function PullDialog({ path, initial }: { path: string; initial?: PullTarget }) {
   const binding = useProfiles((s) => s.repoProfiles[path]);
   const ref = useRef<HTMLFormElement>(null);
 
-  const head = refs?.headBranch ?? null;
+  // Branche de départ : celle demandée (menu d'une autre branche, glisser-déposer), sinon la courante.
+  const head = from ?? refs?.headBranch ?? null;
   const source = useMemo(() => (refs && head ? pullSource(refs, head) : null), [refs, head]);
   const remotes = refs?.remotes ?? [];
 
   const [targetRemote, setTargetRemote] = useState(initial?.remote ?? source?.remote ?? remotes[0]?.name ?? "");
+  /** Dépôt cible hors des remotes (`propriétaire/dépôt`, sur la même forge que la source) : le
+   *  dépôt d'origine d'un fork, par exemple. `null` : le dépôt du remote cible. */
+  const [otherRepo, setOtherRepo] = useState<string | null>(null);
+  const otherRepoOk = otherRepo !== null && /^[\w.-]+(\/[\w.-]+)+$/.test(otherRepo.trim());
   const [targetBranch, setTargetBranch] = useState(initial?.branch ?? "");
   const [branchTouched, setBranchTouched] = useState(!!initial?.branch);
   const [title, setTitle] = useState("");
@@ -141,7 +146,10 @@ function PullDialog({ path, initial }: { path: string; initial?: PullTarget }) {
     },
     [remotes, profiles, binding],
   );
-  const tgt = side(targetRemote);
+  const srcMark = side(source?.remote ?? null);
+  const tgt = otherRepo !== null ? (srcMark && otherRepoOk ? { ...srcMark, repo: otherRepo.trim() } : null) : side(targetRemote);
+  /** Nom de la cible : le remote, ou le dépôt saisi. */
+  const targetLabel = otherRepo !== null ? otherRepo.trim() || t("pr.otherRepo") : targetRemote;
   /** Pas de compte pour le remote cible, mais un autre profil en a un sur cette forge : de quoi
    *  l'associer au remote d'un clic (au lieu d'aller dans les profils). */
   const otherAccounts = useMemo(
@@ -153,10 +161,12 @@ function PullDialog({ path, initial }: { path: string; initial?: PullTarget }) {
   );
   /** Compte (et son profil) qui crée la PR / MR sur la forge. */
   const creator = useMemo(() => (tgt?.account ? (linkedAccounts(profiles).find((l) => l.account.id === tgt.account) ?? null) : null), [profiles, tgt?.account]);
-  const src = side(source?.remote ?? null);
-  const kind = tgt?.provider ?? null;
+  const src = srcMark;
+  // Dépôt saisi pas encore valable : la forge de la source (le titre ne change pas en cours de saisie).
+  const kind = tgt?.provider ?? (otherRepo !== null ? (srcMark?.provider ?? null) : null);
   const term = pullTerm(kind);
-  const branches = useMemo(() => remoteBranches(refs, targetRemote), [refs, targetRemote]);
+  // Dépôt hors des remotes : ses branches ne sont pas connues ici (saisie libre, branche par défaut lue sur la forge).
+  const branches = useMemo(() => (otherRepo !== null ? [] : remoteBranches(refs, targetRemote)), [refs, targetRemote, otherRepo]);
   /** Branche par défaut du dépôt distant (API de la forge, sinon main / master). */
   const [defaultBranch, setDefaultBranch] = useState<string | null>(null);
   /** Branches extraites récemment (reflog de HEAD), lues à l'ouverture. */
@@ -340,15 +350,17 @@ function PullDialog({ path, initial }: { path: string; initial?: PullTarget }) {
     ? t("pr.detached")
     : !source?.remote
       ? t("pr.noRemote")
-      : !tgt
-        ? t("pr.unknownProvider", { remote: targetRemote })
-        : !tgt.account
-          ? t("pr.noAccount", { provider: PROVIDER_NAMES[tgt.provider], remote: targetRemote })
-          : !src || src.provider !== tgt.provider || src.host !== tgt.host
-            ? t("pr.otherInstance", { source: source.remote, target: targetRemote })
-            : targetRemote === source.remote && targetBranch === source.remoteBranch
-              ? t("pr.sameBranch")
-              : null;
+      : otherRepo !== null && !otherRepoOk
+        ? t("pr.otherRepoInvalid")
+        : !tgt
+          ? t("pr.unknownProvider", { remote: targetLabel })
+          : !tgt.account
+            ? t("pr.noAccount", { provider: PROVIDER_NAMES[tgt.provider], remote: targetLabel })
+            : !src || src.provider !== tgt.provider || src.host !== tgt.host
+              ? t("pr.otherInstance", { source: source.remote, target: targetLabel })
+              : otherRepo === null && targetRemote === source.remote && targetBranch === source.remoteBranch
+                ? t(from ? "pr.sameBranchOf" : "pr.sameBranch", { branch: source.branch })
+                : null;
   const ready = !blocker && !!targetBranch.trim() && !!title.trim() && !busy;
   // Ce qui manque encore (hors `blocker`, dit en tête), à côté du bouton grisé.
   const why = busy || blocker ? null : !targetBranch.trim() ? t("pr.whyTarget") : !title.trim() ? t("pr.whyTitle") : null;
@@ -360,7 +372,7 @@ function PullDialog({ path, initial }: { path: string; initial?: PullTarget }) {
     const number = pullRef(kind, pull.number);
     const head = pull.existing ? t(`pr.exists_${term}`, { ref: number }) : t(`pr.created_${term}`, { ref: number });
     const text = [`${head} — ${pull.title}`, ...pull.warnings.map((w) => errorMessage(t, w))].join(" ");
-    const pctx = tgt?.url ? { remote: targetRemote, kind: tgt.provider, url: tgt.url, repo: tgt.repo, account: tgt.account } : null;
+    const pctx = tgt?.url ? { remote: otherRepo !== null ? (source?.remote ?? targetRemote) : targetRemote, kind: tgt.provider, url: tgt.url, repo: tgt.repo, account: tgt.account } : null;
     if (pctx) void usePullList.getState().ensure(pctx, true);
     useApp.getState().notify(text, pull.warnings.length > 0, [
       ...(pctx ? [{ label: t("pr.view"), onClick: () => usePullList.getState().show(path, pctx, pull.number) }] : []),
@@ -376,7 +388,11 @@ function PullDialog({ path, initial }: { path: string; initial?: PullTarget }) {
       // Sans suivi : vers le remote choisi, suivi configuré au passage ; avec (même disparu) :
       // vers sa branche suivie.
       const tracked = !!refs?.refs.find((r) => r.kind === "local" && r.short === source.branch && r.upstream);
-      const ok = await useOps.getState().push(path, false, tracked ? undefined : source.remote!);
+      // Une autre branche que la courante : poussée sans checkout.
+      const ok =
+        source.branch !== refs?.headBranch
+          ? await useOps.getState().pushBranch(path, source.branch)
+          : await useOps.getState().push(path, false, tracked ? undefined : source.remote!);
       if (!ok) {
         setBusy(null);
         return;
@@ -431,7 +447,7 @@ function PullDialog({ path, initial }: { path: string; initial?: PullTarget }) {
             <span title={t("pr.sourceHint")}>{source.branch}</span>
             <Icon name="arrow" size={13} />
             <span className="visually-hidden">{t("pr.into")}</span>
-            <span title={targetBranch ? `${targetRemote}/${targetBranch}` : targetRemote}>{targetBranch ? `${targetRemote}/${targetBranch}` : targetRemote}</span>
+            <span title={targetBranch ? `${targetLabel}/${targetBranch}` : targetLabel}>{targetBranch ? `${targetLabel}/${targetBranch}` : targetLabel}</span>
           </p>
         )}
         {/* Ce qui bloque, en tête : à régler avant de remplir le reste. */}
@@ -521,26 +537,55 @@ function PullDialog({ path, initial }: { path: string; initial?: PullTarget }) {
           <div className="dialog-col">
             <div className="pf-row pull-target">
               {/* Choix maison (thèmes de l'app) plutôt que <select> / <datalist> du système. */}
-              {remotes.length > 1 && (
+              {/* Les remotes, puis « Autre dépôt… » (le dépôt d'origine d'un fork…). */}
+              {remotes.length > 0 && (
                 <div className="input-field pull-remote">
                   <span>{t("pr.remote")}</span>
                   <Picker
                     label={t("pr.remote")}
                     disabled={!!busy}
-                    items={() =>
-                      remotes.map((r) => ({
+                    items={() => [
+                      ...remotes.map((r) => ({
                         label: r.name,
-                        checked: r.name === targetRemote,
+                        checked: otherRepo === null && r.name === targetRemote,
                         onClick: () => {
                           setTargetRemote(r.name);
+                          setOtherRepo(null);
                           setBranchTouched(false);
                         },
-                      }))
-                    }
+                      })),
+                      "sep" as const,
+                      {
+                        label: t("pr.otherRepo"),
+                        title: t("pr.otherRepoHint", { remote: source?.remote ?? "" }),
+                        checked: otherRepo !== null,
+                        onClick: () => {
+                          setOtherRepo((v) => v ?? "");
+                          setBranchTouched(false);
+                          requestAnimationFrame(() => document.getElementById("pull-other-repo")?.focus());
+                        },
+                      },
+                    ]}
                   >
-                    <span className="picker-text mono">{targetRemote}</span>
+                    <span className="picker-text mono">{otherRepo !== null ? t("pr.otherRepo") : targetRemote}</span>
                   </Picker>
                 </div>
+              )}
+              {otherRepo !== null && (
+                <label className="input-field pull-other-repo">
+                  <span>{t("pr.otherRepoLabel")}</span>
+                  <input
+                    id="pull-other-repo"
+                    className="pf-input mono"
+                    value={otherRepo}
+                    disabled={!!busy}
+                    placeholder={t("pr.otherRepoPlaceholder")}
+                    spellCheck={false}
+                    autoComplete="off"
+                    aria-invalid={!!otherRepo.trim() && !otherRepoOk}
+                    onChange={(e) => setOtherRepo(e.target.value)}
+                  />
+                </label>
               )}
               <ComboField
                 className="pull-branch"

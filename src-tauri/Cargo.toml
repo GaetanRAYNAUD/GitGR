@@ -31,6 +31,8 @@ tauri-plugin-window-state = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 serde_norway = "0.9.42"
+# `line_code` des commentaires GitLab sur une plage de lignes (SHA-1 du chemin).
+sha1 = "0.10"
 
 # Phrases de passe des clés SSH : trousseau de l'OS (Gestionnaire d'identification Windows,
 # Secret Service sous Linux, trousseau macOS).

@@ -35,6 +35,7 @@ import { checkoutRef, commitDropMenu, commitMenu, pickedDropMenu, pickedMenu, re
 import { startCommitDrag } from "./commitDrag";
 import { orderPicked } from "../../lib/multiSelect";
 import { Splitter } from "../Splitter";
+import { useMessageTip } from "./MessageTip";
 import { errorMessage } from "../../lib/errors";
 import { pullCtxKey, pullOfRef, usePullContexts, usePullList, type PullContext } from "../../store/pullList";
 import { pullRef } from "../../lib/pulls";
@@ -487,6 +488,8 @@ export function CommitGraph({ path, changes }: Props) {
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   const graph = useGraph((s) => s.graphs[path]);
   const select = useGraph((s) => s.select);
+  // Infobulle du titre d'un commit : en entier, avec ses liens cliquables.
+  const tip = useMessageTip(path);
   const loadMore = useGraph((s) => s.loadMore);
   const themeVersion = useThemeVersion();
   // Couleurs relues uniquement quand le thème change.
@@ -926,7 +929,12 @@ export function CommitGraph({ path, changes }: Props) {
         return <span key={col} />;
       case "message":
         return (
-          <span key={col} className="commit-msg" onMouseEnter={titleIfCut}>
+          <span
+            key={col}
+            className="commit-msg"
+            onMouseEnter={isWip || isStash ? titleIfCut : (e) => tip.enter(e, c.sha, c.subject)}
+            onMouseLeave={isWip || isStash ? undefined : tip.leave}
+          >
             {isStash && <Icon name="stash" size={13} className="stash-mark" />}
             {isWip && (
               <span className="wip-mark" aria-hidden="true">
@@ -1067,6 +1075,7 @@ export function CommitGraph({ path, changes }: Props) {
   return (
     <div className="graph-wrap" style={{ "--cols": cols } as React.CSSProperties}>
       {findBar}
+      {tip.node}
       {/* En-tête hors de la liste : ses boutons et poignées ne sont pas des options. */}
       <div className="graph-head-wrap" style={{ paddingRight: scrollbarW }}>
         <div

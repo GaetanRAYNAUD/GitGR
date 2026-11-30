@@ -1,12 +1,13 @@
-// Détail d'une exécution de CI, sous la liste de l'écran CI : ses jobs à gauche, le job choisi à
-// droite (étapes repliables et journal). Le premier job en échec (sinon en cours) est choisi
-// d'office, et son étape en échec dépliée. Une exécution en cours est relue toutes les 10 s
-// tant que la fenêtre est visible (GitHub : 5 000 requêtes / h ; GitLab.com : 2 000 / min) ;
+// Détail d'une exécution de CI, sous la liste de l'écran CI : ses jobs à gauche, rangés par état
+// (`CiGroups`, comme l'onglet Checks d'une PR / MR), le job choisi à droite (`CiJobPane` : étapes
+// repliables et journal, aussi dans l'onglet Checks). Le premier job en échec (sinon en cours)
+// est choisi d'office, et son étape en échec dépliée. Une exécution en cours est relue toutes les
+// 10 s tant que la fenêtre est visible (GitHub : 5 000 requêtes / h ; GitLab.com : 2 000 / min) ;
 // GitHub ne donne le journal d'un job qu'une fois le job fini.
 //
-// Clavier : ↑ / ↓ dans les jobs, Entrée va au journal ; Ctrl+F cherche dans le journal, Entrée
-// / F3 au suivant, Maj+Entrée / Maj+F3 au précédent. Échap remonte (cf. CiView). Un changement
-// d'état du job choisi est annoncé (lecteur d'écran).
+// Clavier : ↑ / ↓ dans les jobs (← / → replient les groupes), Entrée va au journal ; Ctrl+F
+// cherche dans le journal, Entrée / F3 au suivant, Maj+Entrée / Maj+F3 au précédent. Échap
+// remonte (cf. CiView). Un changement d'état du job choisi est annoncé (lecteur d'écran).
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -18,10 +19,12 @@ import type { CiJob, CiRun } from "../../lib/types";
 import { useApp } from "../../store/app";
 import { useLivePoll } from "../../lib/activity";
 import type { PullContext } from "../../store/pullList";
-import { type MenuItem, openContextMenu, useContextMenu } from "../ContextMenu";
+import { type MenuItem, useContextMenu } from "../ContextMenu";
 import { Icon } from "../Icon";
 import { CI_ICONS } from "./CiView";
-import { confirmAction, listKeys, RetryNotice } from "./viewKit";
+import { confirmAction, RetryNotice } from "./viewKit";
+import { CiGroups } from "./CiGroups";
+import { runTitle } from "../../store/ciRuns";
 
 /** Relecture d'une exécution en cours. */
 const POLL_MS = 10_000;
@@ -30,7 +33,7 @@ const SHOWN_LINES = 2000;
 
 export const isActiveState = (s: string) => s === "running" || s === "pending";
 
-const duration = (started: number, finished: number, now: number) => (started ? formatDuration(Math.max(0, (finished || now) - started)) : null);
+export const duration = (started: number, finished: number, now: number) => (started ? formatDuration(Math.max(0, (finished || now) - started)) : null);
 
 /** Choix d'office : le premier job en échec, sinon le premier en cours, sinon le premier. */
 function pickJob(jobs: CiJob[]): number | null {
@@ -56,26 +59,20 @@ export function plainLog(text: string): string {
     .join("\n");
 }
 
-export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContext; run: CiRun; focusLog: number; onChanged: () => void }) {
+export function CiRunDetail({ ctx, run, focusLog, onChanged, onClose }: { ctx: PullContext; run: CiRun; focusLog: number; onChanged: () => void; onClose?: () => void }) {
   const { t } = useTranslation();
   const [jobs, setJobs] = useState<CiJob[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [jobId, setJobId] = useState<number | null>(null);
-  const [log, setLog] = useState<{ job: number; text: string; truncated: boolean; cut?: boolean } | { job: number; error: string } | null>(null);
-  /** Étapes dépliées du job ; `touched` : choisies par l'utilisateur (sinon recalculées à
-   *  chaque relecture, pour suivre la section en cours). */
-  const [open, setOpen] = useState<{ job: number; set: Set<number>; touched: boolean } | null>(null);
-  const [more, setMore] = useState<Set<number>>(new Set());
-  const [query, setQuery] = useState("");
-  const [hit, setHit] = useState(0);
   const [tick, setTick] = useState(0);
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
-  const jobsRef = useRef<HTMLUListElement>(null);
-  const logRef = useRef<HTMLDivElement>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
-  /** Annonce d'un changement d'état du job choisi (région live). */
-  const [said, setSaid] = useState("");
-  const seen = useRef<{ id: number; state: string } | null>(null);
+  /** Entrée dans la liste des jobs : le journal prend le focus. */
+  const [toLog, setToLog] = useState(0);
+  /** Demande de focus du journal déjà servie : un autre job choisi ensuite ne le reprend pas. */
+  const served = useRef(0);
+  const wantLog = focusLog + toLog;
+  /** Taille du journal du job choisi (GitLab, en cours) : la relecture ralentit s'il ne bouge plus. */
+  const [logSize, setLogSize] = useState(-1);
   const jobState = (s: string) => t(`ci.jobState.${s}`, { defaultValue: s });
 
   // Jobs : à l'ouverture, puis à chaque relecture.
@@ -121,92 +118,12 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
 
   const job = jobs?.find((j) => j.id === jobId) ?? null;
   const jobActive = !!job && isActiveState(job.state);
-  useEffect(() => {
-    if (!job) return;
-    const prev = seen.current;
-    seen.current = { id: job.id, state: job.state };
-    if (prev && prev.id === job.id && prev.state !== job.state) setSaid(t("ci.job.stateChanged", { name: job.name, state: jobState(job.state) }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [job?.id, job?.state]);
   const active = isActiveState(run.state) || !!jobs?.some((j) => isActiveState(j.state));
 
   // Relecture toutes les 10 s tant que ça tourne, de moins en moins souvent si rien ne bouge
   // (états des jobs, et journal en cours chez GitLab), jamais fenêtre cachée ou inactive.
-  const logSize = log && "text" in log ? log.text.length : -1;
   const pollSignature = `${run.state}|${(jobs ?? []).map((j) => `${j.id}:${j.state}`).join(",")}|${ctx.kind === "gitlab" && jobActive ? logSize : ""}`;
   useLivePoll(active, POLL_MS, pollSignature, () => setTick((n) => n + 1));
-
-  // Journal du job choisi : GitHub une fois le job fini ; GitLab aussi en cours (relu à chaque
-  // relecture des jobs).
-  const logKey = job ? `${job.id}|${job.state}|${ctx.kind === "gitlab" && jobActive ? tick : 0}` : null;
-  useEffect(() => {
-    if (!job) return;
-    if (ctx.kind === "github" && jobActive) {
-      setLog({ job: job.id, error: "ci_log_pending" });
-      return;
-    }
-    if (job.state === "skipped" || job.state === "manual") {
-      setLog({ job: job.id, error: `ci_log_${job.state}` });
-      return;
-    }
-    let live = true;
-    api.ciJobLog(ctx.kind, ctx.url, ctx.account, ctx.repo, job.id).then(
-      (l) => live && setLog({ job: job.id, text: l.text, truncated: l.truncated, cut: l.cut }),
-      // Relecture en échec (réseau un instant coupé) : le journal déjà affiché reste.
-      (e) => live && setLog((cur) => (cur && cur.job === job.id && "text" in cur ? cur : { job: job.id, error: errorCode(e) })),
-    );
-    return () => {
-      live = false;
-    };
-    // `logKey` résume le job, son état et la relecture.
-  }, [logKey]);
-
-  const sections = useMemo(() => {
-    if (!job || !log || log.job !== job.id || !("text" in log)) return null;
-    return ctx.kind === "github" ? githubSections(log.text, job.steps, t("ci.log.whole")) : gitlabSections(log.text, t("ci.log.whole"), t("ci.log.start"), t("ci.log.end"));
-  }, [job, log, ctx.kind, t]);
-
-  // Étapes dépliées : choisies d'office à l'arrivée du journal d'un job, puis celles de l'utilisateur.
-  useEffect(() => {
-    if (!sections || !job || (open?.job === job.id && open.touched)) return;
-    const set = openByDefault(sections);
-    if (open?.job === job.id && [...set].every((i) => open.set.has(i)) && set.size === open.set.size) return;
-    setOpen({ job: job.id, set, touched: false });
-    // `open` relu ici sans en dépendre : seule l'arrivée d'un journal recalcule.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sections, job]);
-  const opened = open && job && open.job === job.id ? open.set : new Set<number>();
-  const toggle = (i: number) => job && setOpen({ job: job.id, set: new Set(opened.has(i) ? [...opened].filter((x) => x !== i) : [...opened, i]), touched: true });
-
-  // Suivi : en bas du journal avant une relecture, on y reste après.
-  const atBottom = useRef(true);
-  useEffect(() => {
-    const el = logRef.current;
-    if (el && atBottom.current && jobActive) el.scrollTop = el.scrollHeight;
-  }, [sections, jobActive]);
-
-  // Entrée dans la liste des exécutions : le journal prend le focus, dès qu'il est affiché (les
-  // jobs se lisent d'abord).
-  const focusDone = useRef(0);
-  useEffect(() => {
-    if (!focusLog || focusDone.current === focusLog || !logRef.current) return;
-    focusDone.current = focusLog;
-    logRef.current.focus();
-  }, [focusLog, job]);
-
-  const hits = useMemo(() => (sections ? findInLog(sections, query) : []), [sections, query]);
-  const hitSet = useMemo(() => new Set(hits.map(([a, b]) => `${a}:${b}`)), [hits]);
-  const current = hits.length ? hits[Math.min(hit, hits.length - 1)] : null;
-  const goHit = (dir: 1 | -1) => {
-    if (!hits.length) return;
-    const next = (Math.min(hit, hits.length - 1) + dir + hits.length) % hits.length;
-    setHit(next);
-    const [si, li] = hits[next];
-    if (job && !opened.has(si)) setOpen({ job: job.id, set: new Set([...opened, si]), touched: true });
-    // La ligne cherchée peut être avant celles affichées d'office : toutes affichées.
-    if (sections && sections[si].lines.length - li > SHOWN_LINES) setMore((m) => new Set([...m, si]));
-    requestAnimationFrame(() => document.getElementById(`ci-line-${si}-${li}`)?.scrollIntoView({ block: "center" }));
-  };
 
   const act = async (what: () => Promise<void>, done: string) => {
     try {
@@ -226,31 +143,201 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
       setJobs((list) => list && list.map((x) => (x.id === j.id ? { ...x, state: "pending", started: 0, finished: 0 } : x)));
     }, t("ci.job.retried", { name: j.name }));
   };
-  const copyLog = () => {
-    if (!log || !("text" in log)) return;
-    const text = plainLog(log.text);
-    void navigator.clipboard?.writeText(text).then(() => useApp.getState().notify(t("ci.log.copied")), () => useApp.getState().notify(t("ci.log.copyFailed")));
-  };
+  const failed = (jobs ?? []).filter((j) => j.state === "failure");
+  const retryFailed = () =>
+    void act(async () => {
+      await api.ciRetry(ctx.kind, ctx.url, ctx.account, ctx.repo, run.id);
+      setJobs((list) => list && list.map((x) => (x.state === "failure" ? { ...x, state: "pending", started: 0, finished: 0 } : x)));
+    }, t("ci.retried", { name: runTitle(t, run) }));
   const jobMenu = (j: CiJob): MenuItem[] => [
     { header: j.name },
     { label: t("ci.job.retry"), disabled: isActiveState(j.state), title: isActiveState(j.state) ? t("ci.job.retryRunning") : undefined, onClick: () => retryJob(j) },
     { label: t("ci.open", { provider: PROVIDER_NAMES[ctx.kind] }), disabled: !j.url, onClick: () => j.url && void api.openUrl(j.url) },
   ];
 
-  const list = jobs ?? [];
-  const at = Math.max(0, list.findIndex((j) => j.id === jobId));
-  const onJobsKey = listKeys(list.length, at, {
-    go: (i) => {
-      setJobId(list[i].id);
-      setQuery("");
-      document.getElementById(`ci-job-${i}`)?.scrollIntoView({ block: "nearest" });
-    },
-    enter: () => logRef.current?.focus(),
-    menu: () => {
-      const box = document.getElementById(`ci-job-${at}`)?.getBoundingClientRect();
-      if (box && list[at]) useContextMenu.getState().open(box.left + 12, box.bottom, jobMenu(list[at]));
-    },
-  });
+  if (error && !jobs) return <RetryNotice error={error} onRetry={() => setTick((n) => n + 1)} />;
+  if (!jobs) return <p className="muted pull-pad">{t("details.loading")}</p>;
+  if (!jobs.length) return <p className="muted pull-pad">{t("ci.job.none")}</p>;
+
+  return (
+    <div className="ci-detail">
+      <div className="ci-detail-side">
+        <div className="ci-detail-head">
+          <span className="ci-detail-title" title={runTitle(t, run)}>
+            {runTitle(t, run)}
+          </span>
+          {onClose && (
+            <button className="icon-btn sm" aria-label={t("ci.closeDetail")} title={`${t("ci.closeDetail")} (${t("keys.escape")})`} onClick={onClose}>
+              <Icon name="close" size={13} />
+            </button>
+          )}
+        </div>
+        <CiGroups
+          idPrefix={`ci-job-${run.id}`}
+          label={t("ci.job.list")}
+          items={jobs.map((j) => ({ key: String(j.id), name: j.name, state: j.state, prefix: j.stage, meta: duration(j.started, j.finished, now) }))}
+          selected={jobId === null ? null : String(jobId)}
+          onSelect={(k) => setJobId(Number(k))}
+          onEnter={() => setToLog((n) => n + 1)}
+          onMenu={(k, at) => {
+            const j = jobs.find((x) => String(x.id) === k);
+            if (j) useContextMenu.getState().open(at.x, at.y, jobMenu(j));
+          }}
+          stateLabel={jobState}
+          action={
+            failed.length > 0 && (
+              <button className="mini checks-retry" disabled={active} title={active ? t("ci.retryWhyRunning") : undefined} onClick={retryFailed}>
+                <Icon name="fetch" size={13} />
+                {t("ci.retryFailed", { count: failed.length })}
+              </button>
+            )
+          }
+        />
+      </div>
+      {job && (
+        <CiJobPane
+          key={job.id}
+          ctx={ctx}
+          job={job}
+          now={now}
+          tick={tick}
+          focusLog={wantLog > served.current ? wantLog : 0}
+          onLogFocused={() => (served.current = wantLog)}
+          onRetry={retryJob}
+          onLogSize={setLogSize}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Un job : son état, ses étapes repliables et son journal (couleurs ANSI, recherche), avec
+ *  « Relancer ce job », copier le journal et l'ouvrir sur la forge. Dans le détail d'une
+ *  exécution (écran CI) et dans l'onglet Checks d'une PR / MR. `tick` : relecture (le journal
+ *  d'un job GitLab en cours est relu à chaque fois). `focusLog` : le journal prend le focus
+ *  quand il change. */
+export function CiJobPane({
+  ctx,
+  job,
+  now,
+  tick,
+  focusLog,
+  onRetry,
+  onLogSize,
+  onLogFocused,
+}: {
+  ctx: PullContext;
+  job: CiJob;
+  now: number;
+  tick: number;
+  focusLog: number;
+  onRetry: (j: CiJob) => void;
+  onLogSize?: (size: number) => void;
+  /** Le journal a pris le focus demandé (`focusLog`) : la demande est servie. */
+  onLogFocused?: () => void;
+}) {
+  const { t } = useTranslation();
+  const [log, setLog] = useState<{ job: number; text: string; truncated: boolean; cut?: boolean } | { job: number; error: string } | null>(null);
+  /** Étapes dépliées du job ; `touched` : choisies par l'utilisateur (sinon recalculées à
+   *  chaque relecture, pour suivre la section en cours). */
+  const [open, setOpen] = useState<{ job: number; set: Set<number>; touched: boolean } | null>(null);
+  const [more, setMore] = useState<Set<number>>(new Set());
+  const [query, setQuery] = useState("");
+  const [hit, setHit] = useState(0);
+  const [retryTick, setRetryTick] = useState(0);
+  const logRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  /** Annonce d'un changement d'état du job (région live). */
+  const [said, setSaid] = useState("");
+  const seen = useRef<{ id: number; state: string } | null>(null);
+  const jobState = (s: string) => t(`ci.jobState.${s}`, { defaultValue: s });
+  const jobActive = isActiveState(job.state);
+  useEffect(() => {
+    const prev = seen.current;
+    seen.current = { id: job.id, state: job.state };
+    if (prev && prev.id === job.id && prev.state !== job.state) setSaid(t("ci.job.stateChanged", { name: job.name, state: jobState(job.state) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [job.id, job.state]);
+
+  // Journal : GitHub une fois le job fini ; GitLab aussi en cours (relu à chaque relecture).
+  const logKey = `${job.id}|${job.state}|${ctx.kind === "gitlab" && jobActive ? tick : 0}|${retryTick}`;
+  useEffect(() => {
+    if (ctx.kind === "github" && jobActive) {
+      setLog({ job: job.id, error: "ci_log_pending" });
+      return;
+    }
+    if (job.state === "skipped" || job.state === "manual") {
+      setLog({ job: job.id, error: `ci_log_${job.state}` });
+      return;
+    }
+    let live = true;
+    api.ciJobLog(ctx.kind, ctx.url, ctx.account, ctx.repo, job.id).then(
+      (l) => live && setLog({ job: job.id, text: l.text, truncated: l.truncated, cut: l.cut }),
+      // Relecture en échec (réseau un instant coupé) : le journal déjà affiché reste.
+      (e) => live && setLog((cur) => (cur && cur.job === job.id && "text" in cur ? cur : { job: job.id, error: errorCode(e) })),
+    );
+    return () => {
+      live = false;
+    };
+    // `logKey` résume le job, son état et la relecture.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [logKey]);
+  const size = log && "text" in log ? log.text.length : -1;
+  useEffect(() => onLogSize?.(size), [size, onLogSize]);
+
+  const sections = useMemo(() => {
+    if (!log || log.job !== job.id || !("text" in log)) return null;
+    return ctx.kind === "github" ? githubSections(log.text, job.steps, t("ci.log.whole")) : gitlabSections(log.text, t("ci.log.whole"), t("ci.log.start"), t("ci.log.end"));
+  }, [job, log, ctx.kind, t]);
+
+  // Étapes dépliées : choisies d'office à l'arrivée du journal d'un job, puis celles de l'utilisateur.
+  useEffect(() => {
+    if (!sections || (open?.job === job.id && open.touched)) return;
+    const set = openByDefault(sections);
+    if (open?.job === job.id && [...set].every((i) => open.set.has(i)) && set.size === open.set.size) return;
+    setOpen({ job: job.id, set, touched: false });
+    // `open` relu ici sans en dépendre : seule l'arrivée d'un journal recalcule.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sections, job]);
+  const opened = open && open.job === job.id ? open.set : new Set<number>();
+  const toggle = (i: number) => setOpen({ job: job.id, set: new Set(opened.has(i) ? [...opened].filter((x) => x !== i) : [...opened, i]), touched: true });
+
+  // Suivi : en bas du journal avant une relecture, on y reste après.
+  const atBottom = useRef(true);
+  useEffect(() => {
+    const el = logRef.current;
+    if (el && atBottom.current && jobActive) el.scrollTop = el.scrollHeight;
+  }, [sections, jobActive]);
+
+  // Le journal prend le focus quand on le demande (Entrée dans une liste), dès qu'il est là.
+  const focusDone = useRef(0);
+  useEffect(() => {
+    if (!focusLog || focusDone.current === focusLog || !logRef.current) return;
+    focusDone.current = focusLog;
+    logRef.current.focus();
+    onLogFocused?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusLog, job]);
+
+  const hits = useMemo(() => (sections ? findInLog(sections, query) : []), [sections, query]);
+  const hitSet = useMemo(() => new Set(hits.map(([a, b]) => `${a}:${b}`)), [hits]);
+  const current = hits.length ? hits[Math.min(hit, hits.length - 1)] : null;
+  const goHit = (dir: 1 | -1) => {
+    if (!hits.length) return;
+    const next = (Math.min(hit, hits.length - 1) + dir + hits.length) % hits.length;
+    setHit(next);
+    const [si, li] = hits[next];
+    if (!opened.has(si)) setOpen({ job: job.id, set: new Set([...opened, si]), touched: true });
+    // La ligne cherchée peut être avant celles affichées d'office : toutes affichées.
+    if (sections && sections[si].lines.length - li > SHOWN_LINES) setMore((m) => new Set([...m, si]));
+    requestAnimationFrame(() => document.getElementById(`ci-line-${si}-${li}`)?.scrollIntoView({ block: "center" }));
+  };
+
+  const copyLog = () => {
+    if (!log || !("text" in log)) return;
+    const text = plainLog(log.text);
+    void navigator.clipboard?.writeText(text).then(() => useApp.getState().notify(t("ci.log.copied")), () => useApp.getState().notify(t("ci.log.copyFailed")));
+  };
 
   const searchKey = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" || e.key === "F3") {
@@ -275,213 +362,168 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged }: { ctx: PullContex
     }
   };
 
-  if (error && !jobs) return <RetryNotice error={error} onRetry={() => setTick((n) => n + 1)} />;
-  if (!jobs) return <p className="muted pull-pad">{t("details.loading")}</p>;
-  if (!jobs.length) return <p className="muted pull-pad">{t("ci.job.none")}</p>;
-
   return (
-    <div className="ci-detail">
-      <ul
-        ref={jobsRef}
-        className="ci-jobs"
-        role="listbox"
-        tabIndex={0}
-        aria-label={t("ci.job.list")}
-        aria-activedescendant={`ci-job-${at}`}
-        onKeyDown={onJobsKey}
-      >
-        {list.map((j, i) => {
-          const d = duration(j.started, j.finished, now);
-          return (
-            <li
-              key={j.id}
-              id={`ci-job-${i}`}
-              role="option"
-              aria-selected={j.id === jobId}
-              aria-label={[j.stage, j.name, jobState(j.state), d].filter(Boolean).join(", ")}
-              className={j.id === jobId ? "ci-job on active" : "ci-job"}
-              onClick={() => {
-                setJobId(j.id);
-                setQuery("");
-              }}
-              onContextMenu={(e) => openContextMenu(e, jobMenu(j))}
-            >
-              <span className={`ci-dot ci-${j.state}`} title={jobState(j.state)}>
-                <Icon name={CI_ICONS[j.state] ?? "commit"} size={12} />
-              </span>
-              <span className="ci-job-name">
-                {j.stage && <span className="muted ci-job-stage">{j.stage} · </span>}
-                {j.name}
-              </span>
-              {d && <span className="muted ci-job-time">{d}</span>}
-            </li>
-          );
-        })}
-      </ul>
-      {job && (
-        <section className="ci-job-view" aria-label={t("ci.job.label", { name: job.name })}>
-          <div className="ci-job-head">
-            <span className={`pull-state ci-state ci-${job.state}`}>
-              <Icon name={CI_ICONS[job.state] ?? "commit"} size={12} />
-              {jobState(job.state)}
-            </span>
-            <span className="ci-job-title" title={job.name}>
-              {job.name}
-            </span>
-            {duration(job.started, job.finished, now) && <span className="muted ci-job-time">{duration(job.started, job.finished, now)}</span>}
-            <label className="search ci-log-search">
-              <Icon name="search" size={13} />
-              <input
-                ref={searchRef}
-                value={query}
-                placeholder={t("ci.log.searchHint")}
-                aria-label={t("ci.log.search")}
-                aria-keyshortcuts="Control+F"
-                disabled={!sections}
-                spellCheck={false}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setHit(0);
-                }}
-                onKeyDown={searchKey}
-              />
-            </label>
-            {/* Toujours là (vide sans recherche) : la première annonce n'est pas perdue. */}
-            <span className="muted ci-log-count" role="status">
-              {query.trim() ? (hits.length ? t("ci.log.hits", { at: Math.min(hit, hits.length - 1) + 1, count: hits.length }) : t("ci.log.noHit")) : ""}
-            </span>
-            {log && "truncated" in log && log.truncated && (
-              <span className="ci-trunc" title={t(log.cut ? "ci.log.cut" : "ci.log.truncated", { provider: PROVIDER_NAMES[ctx.kind] })} aria-label={t(log.cut ? "ci.log.cut" : "ci.log.truncated", { provider: PROVIDER_NAMES[ctx.kind] })} role="img">
-                <Icon name="alert" size={13} />
-              </span>
-            )}
-            <button
-              className="mini"
-              aria-disabled={jobActive || undefined}
-              aria-description={jobActive ? t("ci.job.retryRunning") : undefined}
-              title={jobActive ? t("ci.job.retryRunning") : undefined}
-              onClick={() => retryJob(job)}
-            >
-              <Icon name="fetch" size={13} />
-              {t("ci.job.retry")}
-            </button>
-            <button className="icon-btn" aria-label={t("ci.log.copy")} title={t("ci.log.copy")} disabled={!log || !("text" in log)} onClick={copyLog}>
-              <Icon name="copy" size={14} />
-            </button>
-            <button className="icon-btn" aria-label={t("ci.open", { provider: PROVIDER_NAMES[ctx.kind] })} title={t("ci.open", { provider: PROVIDER_NAMES[ctx.kind] })} disabled={!job.url} onClick={() => job.url && void api.openUrl(job.url)}>
-              <Icon name="external" size={14} />
-            </button>
-          </div>
-          <div
-            ref={logRef}
-            className="ci-log"
-            tabIndex={0}
-            role="region"
-            aria-label={t("ci.log.label", { name: job.name })}
-            onKeyDown={logKeyDown}
-            onScroll={(e) => {
-              const el = e.currentTarget;
-              atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+    <section className="ci-job-view" aria-label={t("ci.job.label", { name: job.name })}>
+      <div className="ci-job-head">
+        <span className={`pull-state ci-state ci-${job.state}`}>
+          <Icon name={CI_ICONS[job.state] ?? "commit"} size={12} />
+          {jobState(job.state)}
+        </span>
+        <span className="ci-job-title" title={job.name}>
+          {job.name}
+        </span>
+        {duration(job.started, job.finished, now) && <span className="muted ci-job-time">{duration(job.started, job.finished, now)}</span>}
+        <label className="search ci-log-search">
+          <Icon name="search" size={13} />
+          <input
+            ref={searchRef}
+            value={query}
+            placeholder={t("ci.log.searchHint")}
+            aria-label={t("ci.log.search")}
+            aria-keyshortcuts="Control+F"
+            disabled={!sections}
+            spellCheck={false}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setHit(0);
             }}
-          >
-            {log && log.job === job.id && "error" in log ? (
-              log.error === "ci_log_pending" ? (
-                <p className="muted pull-pad">
-                  {t("ci.log.pending")}{" "}
-                  {job.url && (
-                    <button className="link" onClick={() => void api.openUrl(job.url!)}>
-                      {t("ci.open", { provider: PROVIDER_NAMES[ctx.kind] })}
-                    </button>
-                  )}
-                </p>
-              ) : log.error === "ci_log_skipped" || log.error === "ci_log_manual" ? (
-                <p className="muted pull-pad">{t(`ci.log.${log.error === "ci_log_skipped" ? "skipped" : "manual"}`)}</p>
-              ) : (
-                <RetryNotice error={log.error} onRetry={() => setTick((n) => n + 1)} />
-              )
-            ) : !sections ? (
-              <p className="muted pull-pad">{t("ci.log.loading")}</p>
-            ) : (
-              <>
-                {log && "truncated" in log && log.truncated && <p className="muted ci-log-note">{t(log.cut ? "ci.log.cut" : "ci.log.truncated", { provider: PROVIDER_NAMES[ctx.kind] })}</p>}
-                {sections.map((s, si) => {
-                  const isOpen = opened.has(si);
-                  const lines = more.has(si) ? s.lines : s.lines.slice(-SHOWN_LINES);
-                  const hidden = s.lines.length - lines.length;
-                  return (
-                    <div key={si} className="ci-step">
-                      <button className="ci-step-head" aria-expanded={isOpen} onClick={() => toggle(si)}>
-                        <Icon name="chevron" size={12} className={isOpen ? "chev" : "chev closed"} />
-                        {s.state ? (
-                          <span className={`ci-dot ci-${s.state}`} title={jobState(s.state)}>
-                            <Icon name={CI_ICONS[s.state] ?? "commit"} size={11} />
-                          </span>
-                        ) : (
-                          sectionFailed(s) && (
-                            <span className="ci-dot ci-failure" title={t("ci.log.hasError")}>
-                              <Icon name="alert" size={11} />
-                            </span>
-                          )
-                        )}
-                        <span className="ci-step-name">{s.name}</span>
-                        <span className="visually-hidden">{s.state ? `, ${jobState(s.state)}` : sectionFailed(s) ? `, ${t("ci.log.hasError")}` : ""}</span>
-                        {s.duration !== undefined && <span className="muted ci-job-time">{formatDuration(s.duration)}</span>}
-                      </button>
-                      {isOpen && (
-                        <ol className="ci-lines mono">
-                          {hidden > 0 && (
-                            <li className="ci-more">
-                              <button className="link" onClick={() => setMore((m) => new Set([...m, si]))}>
-                                {t("ci.log.showEarlier", { count: hidden })}
-                              </button>
-                            </li>
-                          )}
-                          {lines.map((l, k) => {
-                            const li = k + hidden;
-                            const isHit = hitSet.has(`${si}:${li}`);
-                            const isError = l.kind === "error" || (!l.kind && isErrorLine(l));
-                            const isCurrent = !!current && current[0] === si && current[1] === li;
-                            return (
-                              <li
-                                key={l.n}
-                                id={`ci-line-${si}-${li}`}
-                                className={["ci-line", l.kind && `ci-line-${l.kind}`, isHit && "hit", isCurrent && "current"].filter(Boolean).join(" ")}
-                                aria-current={isCurrent || undefined}
-                              >
-                                <span className="ci-ln" aria-hidden="true">
-                                  {l.n}
-                                </span>
-                                <span className="ci-text">
-                                  {(isError || l.kind === "warning") && (
-                                    <span className={isError ? "ci-mark error" : "ci-mark warning"}>
-                                      <Icon name="alert" size={10} />
-                                      <span className="visually-hidden">{t(isError ? "ci.log.error" : "ci.log.warning")}</span>
-                                    </span>
-                                  )}
-                                  {ansiSegments(l.text).map((seg, j) => (
-                                    <span key={j} className={[seg.fg !== undefined && `ansi-${seg.fg}`, seg.bold && "ansi-bold"].filter(Boolean).join(" ") || undefined}>
-                                      {seg.text}
-                                    </span>
-                                  ))}
-                                </span>
-                              </li>
-                            );
-                          })}
-                          {s.lines.length === 0 && <li className="ci-line muted">{t("ci.log.emptyStep")}</li>}
-                        </ol>
+            onKeyDown={searchKey}
+          />
+        </label>
+        {/* Toujours là (vide sans recherche) : la première annonce n'est pas perdue. */}
+        <span className="muted ci-log-count" role="status">
+          {query.trim() ? (hits.length ? t("ci.log.hits", { at: Math.min(hit, hits.length - 1) + 1, count: hits.length }) : t("ci.log.noHit")) : ""}
+        </span>
+        {log && "truncated" in log && log.truncated && (
+          <span className="ci-trunc" title={t(log.cut ? "ci.log.cut" : "ci.log.truncated", { provider: PROVIDER_NAMES[ctx.kind] })} aria-label={t(log.cut ? "ci.log.cut" : "ci.log.truncated", { provider: PROVIDER_NAMES[ctx.kind] })} role="img">
+            <Icon name="alert" size={13} />
+          </span>
+        )}
+        <button
+          className="mini"
+          aria-disabled={jobActive || undefined}
+          aria-description={jobActive ? t("ci.job.retryRunning") : undefined}
+          title={jobActive ? t("ci.job.retryRunning") : undefined}
+          onClick={() => onRetry(job)}
+        >
+          <Icon name="fetch" size={13} />
+          {t("ci.job.retry")}
+        </button>
+        <button className="icon-btn" aria-label={t("ci.log.copy")} title={t("ci.log.copy")} disabled={!log || !("text" in log)} onClick={copyLog}>
+          <Icon name="copy" size={14} />
+        </button>
+        <button className="icon-btn" aria-label={t("ci.open", { provider: PROVIDER_NAMES[ctx.kind] })} title={t("ci.open", { provider: PROVIDER_NAMES[ctx.kind] })} disabled={!job.url} onClick={() => job.url && void api.openUrl(job.url)}>
+          <Icon name="external" size={14} />
+        </button>
+      </div>
+      <div
+        ref={logRef}
+        className="ci-log"
+        tabIndex={0}
+        role="region"
+        aria-label={t("ci.log.label", { name: job.name })}
+        onKeyDown={logKeyDown}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+        }}
+      >
+        {log && log.job === job.id && "error" in log ? (
+          log.error === "ci_log_pending" ? (
+            <p className="muted pull-pad">
+              {t("ci.log.pending")}{" "}
+              {job.url && (
+                <button className="link" onClick={() => void api.openUrl(job.url!)}>
+                  {t("ci.open", { provider: PROVIDER_NAMES[ctx.kind] })}
+                </button>
+              )}
+            </p>
+          ) : log.error === "ci_log_skipped" || log.error === "ci_log_manual" ? (
+            <p className="muted pull-pad">{t(`ci.log.${log.error === "ci_log_skipped" ? "skipped" : "manual"}`)}</p>
+          ) : (
+            <RetryNotice error={log.error} onRetry={() => setRetryTick((n) => n + 1)} />
+          )
+        ) : !sections ? (
+          <p className="muted pull-pad">{t("ci.log.loading")}</p>
+        ) : (
+          <>
+            {log && "truncated" in log && log.truncated && <p className="muted ci-log-note">{t(log.cut ? "ci.log.cut" : "ci.log.truncated", { provider: PROVIDER_NAMES[ctx.kind] })}</p>}
+            {sections.map((s, si) => {
+              const isOpen = opened.has(si);
+              const lines = more.has(si) ? s.lines : s.lines.slice(-SHOWN_LINES);
+              const hidden = s.lines.length - lines.length;
+              return (
+                <div key={si} className="ci-step">
+                  <button className="ci-step-head" aria-expanded={isOpen} onClick={() => toggle(si)}>
+                    <Icon name="chevron" size={12} className={isOpen ? "chev" : "chev closed"} />
+                    {s.state ? (
+                      <span className={`ci-dot ci-${s.state}`} title={jobState(s.state)}>
+                        <Icon name={CI_ICONS[s.state] ?? "commit"} size={11} />
+                      </span>
+                    ) : (
+                      sectionFailed(s) && (
+                        <span className="ci-dot ci-failure" title={t("ci.log.hasError")}>
+                          <Icon name="alert" size={11} />
+                        </span>
+                      )
+                    )}
+                    <span className="ci-step-name">{s.name}</span>
+                    <span className="visually-hidden">{s.state ? `, ${jobState(s.state)}` : sectionFailed(s) ? `, ${t("ci.log.hasError")}` : ""}</span>
+                    {s.duration !== undefined && <span className="muted ci-job-time">{formatDuration(s.duration)}</span>}
+                  </button>
+                  {isOpen && (
+                    <ol className="ci-lines mono">
+                      {hidden > 0 && (
+                        <li className="ci-more">
+                          <button className="link" onClick={() => setMore((m) => new Set([...m, si]))}>
+                            {t("ci.log.showEarlier", { count: hidden })}
+                          </button>
+                        </li>
                       )}
-                    </div>
-                  );
-                })}
-              </>
-            )}
-          </div>
-        </section>
-      )}
+                      {lines.map((l, k) => {
+                        const li = k + hidden;
+                        const isHit = hitSet.has(`${si}:${li}`);
+                        const isError = l.kind === "error" || (!l.kind && isErrorLine(l));
+                        const isCurrent = !!current && current[0] === si && current[1] === li;
+                        return (
+                          <li
+                            key={l.n}
+                            id={`ci-line-${si}-${li}`}
+                            className={["ci-line", l.kind && `ci-line-${l.kind}`, isHit && "hit", isCurrent && "current"].filter(Boolean).join(" ")}
+                            aria-current={isCurrent || undefined}
+                          >
+                            <span className="ci-ln" aria-hidden="true">
+                              {l.n}
+                            </span>
+                            <span className="ci-text">
+                              {(isError || l.kind === "warning") && (
+                                <span className={isError ? "ci-mark error" : "ci-mark warning"}>
+                                  <Icon name="alert" size={10} />
+                                  <span className="visually-hidden">{t(isError ? "ci.log.error" : "ci.log.warning")}</span>
+                                </span>
+                              )}
+                              {ansiSegments(l.text).map((seg, j) => (
+                                <span key={j} className={[seg.fg !== undefined && `ansi-${seg.fg}`, seg.bold && "ansi-bold"].filter(Boolean).join(" ") || undefined}>
+                                  {seg.text}
+                                </span>
+                              ))}
+                            </span>
+                          </li>
+                        );
+                      })}
+                      {s.lines.length === 0 && <li className="ci-line muted">{t("ci.log.emptyStep")}</li>}
+                    </ol>
+                  )}
+                </div>
+              );
+            })}
+          </>
+        )}
+      </div>
       <div role="status" className="visually-hidden">
         {said}
       </div>
-    </div>
+    </section>
   );
 }
 

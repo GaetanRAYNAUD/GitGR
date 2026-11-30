@@ -2,7 +2,7 @@
 // relectures, fils et checks ; les actions modifient l'état gardé en mémoire.
 
 import { mockDetails, mockDiff, mockHistory } from "./mockHistory";
-import type { FileChange, FileDiff, MergeBlocker, Person, ProviderKind, PullAction, PullDetail, PullList, PullSummary } from "./types";
+import type { FileChange, FileDiff, LineTarget, MergeBlocker, Person, ProviderKind, PullAction, PullComment, PullDetail, PullList, PullSummary, PullThread } from "./types";
 
 const person = (login: string, name: string, id: number): Person => ({ id, login, name, avatar: `mock:${login}` });
 const CAMILLE = person("camille.dupont", "Camille Dupont", 7);
@@ -12,6 +12,13 @@ const ZOE = person("zoe", "Zoé Leroy", 10);
 const ME_GITHUB = person("octo-demo", "Octo Démo", 1);
 
 const store = new Map<string, PullDetail[]>();
+/** Fil simulé sur une ligne ou une plage (côté ancienne version pour une ligne supprimée). */
+function lineThread(c: LineTarget, first: PullComment): PullThread {
+  const side = c.at.new == null ? "old" : "new";
+  const n = (x: LineTarget["at"]) => x.new ?? x.old ?? 0;
+  return { id: `l${Math.random()}`, resolvable: true, resolved: false, replyable: true, path: c.path, line: n(c.at), side, startLine: c.from ? n(c.from) : null, comments: [first] };
+}
+
 /** Actions reçues (lues par les tests e2e via `window`). */
 export const mockPullActions: { number: number; action: PullAction }[] = [];
 
@@ -73,10 +80,11 @@ function seed(path: string, kind: ProviderKind, url: string, repo: string): Pull
           comments: [{ id: "c2", author: MAX, body: "Pourquoi 8 couleurs et pas 10 ?", at: t - 5400 }],
         },
       ],
+      // Jobs des exécutions simulées (mockCiJobs) : leur journal se lit dans l'onglet Checks.
       checksList: [
-        { name: "build", state: "success", url: "https://ci.exemple.fr/1" },
-        { name: "test e2e", state: "pending", url: "https://ci.exemple.fr/2" },
-        { name: "lint", state: "failure", url: "https://ci.exemple.fr/4" },
+        { name: "lint", state: "success", url: "https://ci.exemple.fr/1", run: 300, job: 3001 },
+        { name: "build", state: "pending", url: "https://ci.exemple.fr/2", run: 301, job: 3011 },
+        { name: "test", state: "failure", url: "https://ci.exemple.fr/4", run: 300, job: 3002 },
       ],
       retry: [302],
       merge: { canMerge: false, blockers: ["approvals", "checks_pending"], methods: kind === "github" ? ["merge", "squash", "rebase"] : ["merge", "squash"], deleteBranch: true, autoMerge: false },
@@ -96,7 +104,8 @@ function seed(path: string, kind: ProviderKind, url: string, repo: string): Pull
         { author: me, state: "pending", at: null },
         { author: ZOE, state: "approved", at: t - 1800 },
       ],
-      checksList: [{ name: "build", state: "success", url: null }],
+      // Un statut d'une autre application : pas de journal dans GitGR.
+      checksList: [{ name: "qualité (sonar)", state: "success", url: "https://sonar.exemple.fr/p/gitgr" }],
       merge: { canMerge: true, blockers: [], methods: kind === "github" ? ["squash", "merge"] : ["merge", "squash"], deleteBranch: true, autoMerge: null },
     }),
     base(14, {
@@ -161,7 +170,7 @@ export function mockPullAct(kind: ProviderKind, url: string, repo: string, numbe
     case "lineComment":
       if (!action.body.trim()) throw "comment_empty";
       if (action.sha !== p.headSha) throw "pull_head_changed";
-      p.threads.push({ id: `l${p.threads.length + 10}`, resolvable: true, resolved: false, replyable: true, path: action.path, line: action.line, comments: [comment(action.body)] });
+      p.threads.push(lineThread(action, comment(action.body)));
       break;
     case "reply": {
       const th = p.threads.find((x) => x.id === action.thread);
@@ -180,6 +189,8 @@ export function mockPullAct(kind: ProviderKind, url: string, repo: string, numbe
       const r = p.reviews.find((x) => x.author.login === me.login);
       if (r) r.state = state;
       else p.reviews.push({ author: me, state, at: t });
+      if (action.comments?.length && action.sha !== p.headSha) throw "pull_head_changed";
+      for (const c of action.comments ?? []) p.threads.push(lineThread(c, comment(c.body)));
       if (action.body.trim()) p.threads.push({ id: `r${t}`, resolvable: false, resolved: false, replyable: false, path: null, line: null, comments: [comment(action.body)] });
       if (state === "approved") {
         p.review = "approved";

@@ -14,6 +14,11 @@ l'app affiche à la mise à jour).
 - **Dossier de projets** : ouvrir un dossier qui n'est pas un dépôt Git propose les dépôts de ses sous-dossiers, ouverts ensemble dans un groupe à son nom.
 - **macOS** : fenêtre native, avec les boutons rouge / jaune / vert et le plein écran.
 - **Accueil** : la version de GitGR s'affiche en bas à droite ; un clic ouvre « À propos ».
+- **Relecture de PR / MR** : commentaires sur une ligne supprimée ou sur plusieurs lignes, et relecture en brouillon (« Ajouter à la relecture ») publiée d'un coup avec l'approbation.
+- **PR / MR** : depuis une branche qui n'est pas la courante (clic droit, glisser-déposer), et vers un dépôt qui n'est pas un remote, comme le dépôt d'origine d'un fork.
+- **Checks d'une PR / MR** : le détail d'un job (étapes, journal, recherche, relance) s'ouvre à côté de la liste, comme dans l'écran CI ; l'écran CI range aussi les jobs par état, se ferme d'une croix et relance les jobs en échec d'un clic.
+- **Graphe** : l'infobulle du titre d'un commit montre ses liens (#12, !12, adresses, SHA), cliquables.
+- **Pipelines GitLab** : « Lancer… » propose les paramètres `spec:inputs` du `.gitlab-ci.yml`.
 
 ## [0.4.0] — 2026-11-29
 
