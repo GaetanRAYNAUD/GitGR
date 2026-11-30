@@ -7,17 +7,24 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { api, errorCode } from "../../lib/api";
 import { errorMessage } from "../../lib/errors";
 import { relativeTime } from "../../lib/format";
 import { pullRef } from "../../lib/pulls";
-import type { FileChange, FileDiff, MergeMethod, PullAction, PullCheck, PullDetail, PullThread } from "../../lib/types";
+import type { CiJob, FileChange, FileDiff, Hunk, MergeMethod, PullAction, PullCheck, PullDetail, PullThread } from "../../lib/types";
+import { hunkOf, noteKey, numberOf, rangeStarts, sideOf, type LineAt } from "../../lib/diffPos";
+import { reviewPayload, useDrafts, useReviewDrafts } from "../../store/reviewDrafts";
+import { Picker } from "../Picker";
+import { CiGroups } from "./CiGroups";
+import { CiJobPane, isActiveState } from "./CiRunDetail";
+import { useLivePoll } from "../../lib/activity";
 import type { PersonContext } from "../../store/avatars";
 import { useOps } from "../../store/ops";
 import { useGraph } from "../../store/graph";
 import { detailEntry, usePullList, type PullContext } from "../../store/pullList";
 import { Markdown } from "../Markdown";
-import { Icon, type IconName } from "../Icon";
+import { Icon } from "../Icon";
 import { PersonAvatar } from "../PersonAvatar";
 import { PullEdit } from "./PullEdit";
 import { DiffBody, DiffViewToggle, useEscape } from "./DiffBody";
@@ -27,7 +34,7 @@ import { ChangeCounts, FileList, FileViewToggle, StatusBadge } from "./FileList"
 import { useApp } from "../../store/app";
 import { checkoutPull } from "./PullsSection";
 import { CommitText } from "./CommitText";
-import { confirmAction, ctrlEnter, drafts, useDraft } from "./viewKit";
+import { confirmAction, ctrlEnter, drafts, RetryNotice, useDraft } from "./viewKit";
 import { fileMenu } from "./menus";
 import { openContextMenu } from "../ContextMenu";
 
@@ -237,6 +244,20 @@ function Conversation({
     if (ok && (action.type === "comment" || action.type === "review")) setText("");
     return ok;
   };
+  // Relecture en brouillon (commentaires sur des lignes) : publiée avec l'approbation, la
+  // demande de changements ou « Publier la relecture ».
+  const pending = useDrafts(ctx, d.number);
+  // Brouillons écrits sur une version précédente (poussée depuis) : pas publiés avec la relecture.
+  const stale = pending.some((c) => c.sha !== d.headSha);
+  const review = async (event: "approve" | "changes" | "comment") => {
+    if (stale && pending.length) {
+      useApp.getState().notify(t("prv.reviewStale"), true);
+      return;
+    }
+    const ok = await run({ type: "review", event, body: text, ...reviewPayload(pending) });
+    // Commentaires publiés, mais l'approbation (ou le texte) a échoué : rien à republier.
+    if (ok || detailEntry(usePullList.getState(), ctx, d.number)?.actionError?.startsWith("review_comments_published")) useReviewDrafts.getState().clear(ctx, d.number);
+  };
   const open = d.state === "open" || d.state === "draft";
 
   return (
@@ -305,19 +326,33 @@ function Conversation({
             aria-label={t("prv.comment")}
             title={t("prv.commentHint")}
           />
+          {pending.length > 0 && (
+            <p className="pull-review-pending" role="status">
+              <Icon name="comment" size={13} />
+              <span>{t("prv.reviewPending", { count: pending.length })}</span>
+              <button className="link" onClick={() => onShowFile(pending[0].path)}>
+                {t("prv.reviewShow")}
+              </button>
+            </p>
+          )}
           <div className="pull-compose-actions">
             {login && <span className="muted pull-as">{t("prv.as", { login })}</span>}
             <button className="btn" disabled={!!busy || !text.trim()} onClick={() => void run({ type: "comment", body: text })}>
               {busy === "comment" ? t("prv.sending") : t("prv.comment")}
             </button>
+            {pending.length > 0 && (
+              <button className="btn" disabled={!!busy} title={t("prv.publishReviewHint")} onClick={() => void review("comment")}>
+                {t("prv.publishReview", { count: pending.length })}
+              </button>
+            )}
             <span className="status-spacer" />
             {ctx.kind === "github" && !own && (
-              <button className="btn" disabled={!!busy || !text.trim()} title={t("prv.changesHint")} onClick={() => void run({ type: "review", event: "changes", body: text })}>
+              <button className="btn" disabled={!!busy || !text.trim()} title={t("prv.changesHint")} onClick={() => void review("changes")}>
                 {t("prv.requestChanges")}
               </button>
             )}
             {!own && (
-              <button className="btn primary" disabled={!!busy} onClick={() => void run({ type: "review", event: "approve", body: text })}>
+              <button className="btn primary" disabled={!!busy} onClick={() => void review("approve")}>
                 {busy === "review" ? t("prv.sending") : t("prv.approve")}
               </button>
             )}
@@ -371,7 +406,7 @@ function ThreadCard({
             <Icon name="file" size={13} />
             <span className="pull-thread-file">
               {th.path}
-              {th.line != null && `:${th.line}`}
+              {th.line != null && (th.startLine && th.startLine !== th.line ? `:${th.startLine}-${th.line}` : `:${th.line}`)}
             </span>
             {th.resolved && <span className="pull-resolved">{t("prv.resolved")}</span>}
           </button>
@@ -454,43 +489,78 @@ function ThreadActions({ path, ctx, d, th }: { path: string; ctx: PullContext; d
   );
 }
 
-/** Nouveau fil sur une ligne du diff : sous la ligne, Ctrl+Entrée envoie, Échap ferme (le texte
- *  reste en brouillon pour cette ligne), « Annuler » l'oublie. */
+/** Libellé d'une ligne : « 12 », ou « 12 (supprimée) » côté ancienne version. */
+function lineName(t: TFunction, at: LineAt): string {
+  return sideOf(at) === "old" ? t("prv.lineDeleted", { line: numberOf(at) }) : String(numberOf(at));
+}
+
+/** Nouveau fil sur une ligne (ou une plage qui finit sur elle) du diff : sous la ligne,
+ *  Ctrl+Entrée envoie, Échap ferme (le texte reste en brouillon pour cette ligne), « Annuler »
+ *  l'oublie. « Ajouter à la relecture » le garde pour une relecture publiée d'un coup. */
 function LineComposer({
   ctx,
   d,
   draft,
-  line,
+  at,
+  hunk,
   onSend,
+  onDraft,
   onClose,
 }: {
   ctx: PullContext;
   d: PullDetail;
   draft: string;
-  line: number;
-  onSend: (body: string) => Promise<boolean>;
+  at: LineAt;
+  hunk: Hunk | undefined;
+  onSend: (body: string, from: LineAt | null) => Promise<boolean>;
+  onDraft: (body: string, from: LineAt | null) => void;
   onClose: (keep: boolean) => void;
 }) {
   const { t } = useTranslation();
   const busy = usePullList((s) => detailEntry(s, ctx, d.number)?.busy ?? null);
   const [text, setText] = useDraft(draft);
+  const [from, setFrom] = useState<LineAt | null>(null);
+  const starts = useMemo(() => (hunk ? rangeStarts(hunk, at) : []), [hunk, at]);
   const login = ctx.account?.split("|").pop();
+  const what = from ? { key: "prv.rangeComment", from: numberOf(from), to: lineName(t, at) } : { key: "prv.lineComment", line: lineName(t, at) };
   const send = async () => {
     if (busy || !text.trim()) return;
-    if (await onSend(text)) {
+    if (await onSend(text, from)) {
       setText("");
       onClose(false);
     }
   };
+  const keep = () => {
+    if (busy || !text.trim()) return;
+    onDraft(text, from);
+    setText("");
+    onClose(false);
+  };
   return (
     <div className="diff-thread diff-compose">
+      {starts.length > 0 && (
+        <div className="diff-compose-range">
+          <span className="muted">{t("prv.rangeLabel")}</span>
+          <Picker
+            label={t("prv.rangeLabel")}
+            disabled={!!busy}
+            items={() => [
+              { label: t("prv.rangeOne", { line: lineName(t, at) }), checked: !from, onClick: () => setFrom(null) },
+              "sep",
+              ...starts.map((x) => ({ label: t("prv.rangeFrom", { line: numberOf(x) }), checked: !!from && numberOf(from) === numberOf(x), onClick: () => setFrom(x) })),
+            ]}
+          >
+            <span className="picker-text">{from ? t("prv.rangeFrom", { line: numberOf(from) }) : t("prv.rangeOne", { line: lineName(t, at) })}</span>
+          </Picker>
+        </div>
+      )}
       <textarea
         className="pf-input"
         rows={3}
         autoFocus
         value={text}
-        placeholder={t("prv.lineCommentPlaceholder", { line })}
-        aria-label={t("prv.lineComment", { line })}
+        placeholder={t(`${what.key}Placeholder`, what)}
+        aria-label={t(what.key, what)}
         title={t("prv.commentHint")}
         disabled={!!busy}
         onChange={(e) => setText(e.target.value)}
@@ -517,19 +587,15 @@ function LineComposer({
         >
           {t("confirm.cancel")}
         </button>
+        <button className="btn" disabled={!!busy || !text.trim()} title={t("prv.addToReviewHint")} onClick={keep}>
+          {t("prv.addToReview")}
+        </button>
         <button className="btn primary" disabled={!!busy || !text.trim()} onClick={() => void send()}>
           {busy === "lineComment" ? t("prv.sending") : t("prv.comment")}
         </button>
       </div>
     </div>
   );
-}
-
-/** Numéro de la ligne `n` (nouvelle version) dans l'ancienne : seulement pour une ligne de
- *  contexte, présente des deux côtés. */
-function oldLineOf(diff: FileDiff | null | undefined, n: number): number | undefined {
-  for (const h of diff?.hunks ?? []) for (const l of h.lines) if (l.new === n) return l.kind === " " ? (l.old ?? undefined) : undefined;
-  return undefined;
 }
 
 /** Brouillon : « marquez-la comme prête » seulement pour qui peut le faire. */
@@ -676,14 +742,16 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
   const act = usePullList((s) => s.act);
   // Erreur d'une action lancée depuis le diff (nouveau fil, réponse, résolution).
   const actionError = usePullList((s) => detailEntry(s, ctx, d.number)?.actionError ?? null);
-  /** Ligne (nouvelle version) où l'on écrit un nouveau fil. */
-  const [composing, setComposing] = useState<number | null>(null);
+  /** Ligne où l'on écrit un nouveau fil. */
+  const [composing, setComposing] = useState<LineAt | null>(null);
+  const pending = useDrafts(ctx, d.number);
+  const reviewBusy = usePullList((s) => detailEntry(s, ctx, d.number)?.busy ?? null);
   const bodyRef = useRef<HTMLDivElement>(null);
   /** Après l'envoi ou la fermeture de la saisie : retour à la grille du diff. */
   const backToGrid = () => requestAnimationFrame(() => bodyRef.current?.querySelector<HTMLElement>("[role=grid]")?.focus());
   useEffect(() => setComposing(null), [file]);
-  /** Commenter une ligne : la nouvelle version d'un fichier non supprimé, à la tête affichée. */
-  const canComment = !!head && !!file && file.status !== "D" && !!diff?.data && !diff.data.binary;
+  /** Commenter une ligne (ou une ligne supprimée) d'un fichier texte, à la tête affichée. */
+  const canComment = !!head && !!file && !!diff?.data && !diff.data.binary;
 
   useEffect(() => {
     let live = true;
@@ -734,21 +802,36 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
     return m;
   }, [d.threads]);
 
-  // Fils de relecture du fichier ouvert, sous leur ligne (nouvelle version) dans le diff.
+  // Fils de relecture du fichier ouvert, sous leur ligne dans le diff (côté ancienne version
+  // pour une ligne supprimée), puis les commentaires en attente de la relecture, puis la saisie.
   const notes = useMemo(() => {
-    const m = new Map<number, React.ReactNode>();
+    const m = new Map<string, React.ReactNode>();
     if (!file) return m;
-    const byLine = new Map<number, PullThread[]>();
-    for (const th of d.threads) if (th.path === file.path && th.line) byLine.set(th.line, [...(byLine.get(th.line) ?? []), th]);
-    const lines = new Set(byLine.keys());
-    if (composing != null) lines.add(composing);
-    for (const line of lines)
+    const byLine = new Map<string, PullThread[]>();
+    for (const th of d.threads)
+      if (th.path === file.path && th.line) {
+        const k = noteKey(th.side === "old" ? "old" : "new", th.line);
+        byLine.set(k, [...(byLine.get(k) ?? []), th]);
+      }
+    const mine = new Map<string, typeof pending>();
+    for (const c of pending)
+      if (c.path === file.path) {
+        const k = noteKey(sideOf(c.at), numberOf(c.at));
+        mine.set(k, [...(mine.get(k) ?? []), c]);
+      }
+    const composeKey = composing ? noteKey(sideOf(composing), numberOf(composing)) : null;
+    const keys = new Set([...byLine.keys(), ...mine.keys(), ...(composeKey ? [composeKey] : [])]);
+    for (const k of keys)
       m.set(
-        line,
+        k,
         <div className="diff-threads">
-          {(byLine.get(line) ?? []).map((th) => (
+          {(byLine.get(k) ?? []).map((th) => (
             <div key={th.id} className={th.resolved ? "diff-thread resolved" : "diff-thread"}>
-              {th.resolved && <span className="muted diff-thread-state">{t("prv.resolved")}</span>}
+              {(th.resolved || th.startLine) && (
+                <span className="muted diff-thread-state">
+                  {[th.startLine && th.startLine !== th.line ? t("prv.lines", { from: th.startLine, to: th.line }) : null, th.resolved ? t("prv.resolved") : null].filter(Boolean).join(" · ")}
+                </span>
+              )}
               {th.comments.map((c) => (
                 <div key={c.id} className="diff-thread-comment">
                   <strong>{c.author?.name ?? c.author?.login ?? "?"}</strong>
@@ -758,16 +841,30 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
               <ThreadActions path={path} ctx={ctx} d={d} th={th} />
             </div>
           ))}
-          {composing === line && head && (
+          {(mine.get(k) ?? []).map((c) => (
+            <div key={c.id} className="diff-thread draft">
+              <span className="diff-thread-state">
+                <span className="pull-draft-badge">{t("prv.draftBadge")}</span>
+                {c.from && <span className="muted"> {t("prv.lines", { from: numberOf(c.from), to: numberOf(c.at) })}</span>}
+              </span>
+              <Markdown text={c.body} className="pull-text" />
+              <div className="pull-thread-actions">
+                <button className="link" onClick={() => useReviewDrafts.getState().remove(ctx, d.number, c.id)}>
+                  {t("prv.draftRemove")}
+                </button>
+              </div>
+            </div>
+          ))}
+          {composing && composeKey === k && head && (
             <LineComposer
-              key={`${file.path}:${line}`}
+              key={`${file.path}:${k}`}
               ctx={ctx}
               d={d}
-              line={line}
-              draft={draftKey(path, ctx, d.number, `line:${file.path}:${line}`)}
-              onSend={(body) =>
-                act(ctx, d.number, { type: "lineComment", path: file.path, oldPath: file.oldPath ?? null, line, oldLine: oldLineOf(diff?.data, line) ?? null, sha: head, body })
-              }
+              at={composing}
+              hunk={diff?.data ? hunkOf(diff.data.hunks, composing) : undefined}
+              draft={draftKey(path, ctx, d.number, `line:${file.path}:${k}`)}
+              onSend={(body, from) => act(ctx, d.number, { type: "lineComment", path: file.path, oldPath: file.oldPath ?? null, at: composing, from, sha: head, body })}
+              onDraft={(body, from) => useReviewDrafts.getState().add(ctx, d.number, { path: file.path, oldPath: file.oldPath ?? null, at: composing, from, body: body.trim(), sha: head })}
               onClose={() => {
                 setComposing(null);
                 backToGrid();
@@ -777,7 +874,17 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
         </div>,
       );
     return m;
-  }, [d, file, t, composing, head, path, ctx, act, diff]);
+  }, [d, file, t, composing, head, path, ctx, act, diff, pending]);
+
+  /** Brouillons écrits sur une autre version de la PR / MR (poussée depuis) : leurs lignes ne
+   *  correspondent plus, on ne les publie pas. */
+  const stale = pending.some((c) => c.sha !== head);
+  /** Publie la relecture en brouillon (sans approbation : un commentaire de relecture). */
+  const publish = async () => {
+    if (stale) return;
+    const ok = await act(ctx, d.number, { type: "review", event: "comment", body: "", ...reviewPayload(pending) });
+    if (ok || detailEntry(usePullList.getState(), ctx, d.number)?.actionError?.startsWith("review_comments_published")) useReviewDrafts.getState().clear(ctx, d.number);
+  };
 
   if (error) return <p className="notice error">{errorMessage(t, error)}</p>;
   if (!files) return <p className="muted pull-pad">{t("prv.loading")}</p>;
@@ -811,6 +918,20 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
         )}
       </div>
       <div className="pull-file-diff">
+        {pending.length > 0 && (
+          <div className="pull-review-bar" role="status">
+            <Icon name="comment" size={13} />
+            <span>{t("prv.reviewBar", { count: pending.length })}</span>
+          {stale && <span className="muted">{t("prv.reviewStale")}</span>}
+            <span className="status-spacer" />
+            <button className="link" disabled={!!reviewBusy} onClick={() => useReviewDrafts.getState().clear(ctx, d.number)}>
+              {t("prv.discardReview")}
+            </button>
+            <button className="btn primary" disabled={!!reviewBusy || stale} title={stale ? t("prv.reviewStale") : t("prv.publishReviewHint")} onClick={() => void publish()}>
+              {reviewBusy === "review" ? t("prv.sending") : t("prv.publishReview", { count: pending.length })}
+            </button>
+          </div>
+        )}
         {file ? (
           <>
             <header className="diff-head">
@@ -831,7 +952,7 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
                 resetKey={file.path}
                 copyAs={file}
                 notes={notes}
-                lineMenu={canComment ? (line) => [{ label: t("prv.lineComment", { line }), onClick: () => setComposing(line) }] : undefined}
+                lineMenu={canComment ? (at) => [{ label: t("prv.lineComment", { line: lineName(t, at) }), onClick: () => setComposing(at) }] : undefined}
                 blame={file.status === "D" || !head ? undefined : { path, file: file.path, rev: head, beforeReveal: () => usePullList.getState().close(path) }}
               />
             </div>
@@ -844,75 +965,105 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
   );
 }
 
-/** Ordre des groupes : ce qui demande de l'attention d'abord ; les réussis et les ignorés /
- *  annulés repliés d'office. */
-const CHECK_GROUPS: PullCheck["state"][] = ["failure", "pending", "neutral", "success"];
-const CHECK_ICON: Record<PullCheck["state"], IconName> = { failure: "close", pending: "fetch", neutral: "minimize", success: "check" };
 
+/** Onglet Checks : à gauche les checks rangés par état (comme les jobs de l'écran CI), à droite
+ *  celui qu'on a choisi — étapes et journal quand c'est un job de GitHub Actions ou de GitLab
+ *  (le même panneau que l'écran CI), sinon le lien vers l'application qui l'a lancé. Le premier
+ *  en échec (sinon en cours) est choisi d'office. */
 function Checks({ ctx, d }: { ctx: PullContext; d: PullDetail }) {
   const { t } = useTranslation();
   const act = usePullList((s) => s.act);
   const busy = usePullList((s) => detailEntry(s, ctx, d.number)?.busy ?? null);
-  const [open, setOpen] = useState<Set<string>>(() => new Set(["failure", "pending"]));
+  const [sel, setSel] = useState<string | null>(null);
+  const [toLog, setToLog] = useState(0);
+  /** Demande de focus du journal déjà servie : un autre check choisi ensuite ne le reprend pas. */
+  const served = useRef(0);
   if (d.checksList.length === 0) return <p className="muted pull-pad">{t("prv.noChecks")}</p>;
-  const total = d.checksList.length;
-  const count = (s: PullCheck["state"]) => d.checksList.filter((c) => c.state === s).length;
-  const others = CHECK_GROUPS.filter((s) => s !== "success" && count(s) > 0).map((s) => t(`prv.checkGroup.${s}`, { count: count(s) }));
+  const keyed = d.checksList.map((c, i) => ({ c, key: `${c.name}|${c.job ?? i}` }));
+  const first = keyed.find((x) => x.c.state === "failure") ?? keyed.find((x) => x.c.state === "pending") ?? keyed[0];
+  const chosen = keyed.find((x) => x.key === sel) ?? first;
+  const failing = d.checksList.filter((c) => c.state === "failure").length;
   return (
-    <div className="pull-checks">
-      <div className="checks-summary">
-        <span className="checks-total">{t("prv.checksPassed", { ok: count("success"), total })}</span>
-        {others.length > 0 && <span className="muted">{others.join(" · ")}</span>}
-        {d.canUpdate && d.retry.length > 0 && count("failure") > 0 && (
-          <button className="mini checks-retry" disabled={!!busy} onClick={() => void act(ctx, d.number, { type: "retryFailed", runs: d.retry })}>
-            <Icon name="fetch" size={13} />
-            {busy === "retryFailed" ? t("prv.retrying") : t("prv.retryFailed")}
-          </button>
-        )}
+    <div className="ci-detail pull-checks">
+      <div className="ci-detail-side">
+        <CiGroups
+          idPrefix="check"
+          label={t("prv.tab.checks")}
+          items={keyed.map((x) => ({ key: x.key, name: x.c.name, state: x.c.state }))}
+          selected={chosen.key}
+          onSelect={setSel}
+          onEnter={() => setToLog((n) => n + 1)}
+          stateLabel={(s) => t(`prv.checks.${s}`)}
+          action={
+            d.canUpdate &&
+            d.retry.length > 0 &&
+            failing > 0 && (
+              <button className="mini checks-retry" disabled={!!busy} onClick={() => void act(ctx, d.number, { type: "retryFailed", runs: d.retry })}>
+                <Icon name="fetch" size={13} />
+                {busy === "retryFailed" ? t("prv.retrying") : t("prv.retryFailed")}
+              </button>
+            )
+          }
+        />
       </div>
-      <div className="checks-bar" role="img" aria-label={t("prv.checksCount", { ok: count("success"), total })}>
-        {CHECK_GROUPS.map((s) => count(s) > 0 && <span key={s} className={`checks-seg ${s}`} style={{ flex: count(s) }} />)}
-      </div>
-      {CHECK_GROUPS.filter((s) => count(s) > 0).map((s) => {
-        const shown = open.has(s);
-        return (
-          <section key={s} className="checks-group">
-            <button
-              className="checks-group-h"
-              aria-expanded={shown}
-              onClick={() =>
-                setOpen((prev) => {
-                  const next = new Set(prev);
-                  if (!next.delete(s)) next.add(s);
-                  return next;
-                })
-              }
-            >
-              <Icon name="chevron" size={12} className={shown ? "chev" : "chev closed"} />
-              {t(`prv.checkGroupTitle.${s}`, { count: count(s) })}
-            </button>
-            {shown && (
-              <ul>
-                {d.checksList
-                  .filter((c) => c.state === s)
-                  .map((c, i) => (
-                    <li key={`${c.name}-${i}`} className="checks-row">
-                      <span className={`check-icon ${c.state}`}>
-                        {c.state === "pending" ? <span className="check-spinner" role="img" aria-label={t("prv.checks.pending")} /> : <Icon name={CHECK_ICON[c.state]} size={14} />}
-                      </span>
-                      <span className="pull-check-name">{c.name}</span>
-                      {c.url && (
-                        <button className="mini" onClick={() => void api.openUrl(c.url!).catch(() => {})}>
-                          {t("prv.logs")}
-                        </button>
-                      )}
-                    </li>
-                  ))}
-              </ul>
-            )}
-          </section>
-        );
-      })}
+      <CheckPane key={chosen.key} ctx={ctx} check={chosen.c} focusLog={toLog > served.current ? toLog : 0} onLogFocused={() => (served.current = toLog)} />
     </div>
   );
+}
+
+/** Le check choisi : son job (étapes, journal) lu sur la forge, relu tant qu'il tourne. */
+function CheckPane({ ctx, check, focusLog, onLogFocused }: { ctx: PullContext; check: PullCheck; focusLog: number; onLogFocused: () => void }) {
+  const { t } = useTranslation();
+  const [jobs, setJobs] = useState<CiJob[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  const { run, job: jobId } = check;
+  useEffect(() => {
+    if (!run || !jobId) return;
+    let live = true;
+    api.ciJobs(ctx.kind, ctx.url, ctx.account, ctx.repo, run).then(
+      (list) => {
+        if (!live) return;
+        setJobs(list);
+        setError(null);
+        setNow(Math.floor(Date.now() / 1000));
+      },
+      (e) => live && setError(errorCode(e)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [ctx.kind, ctx.url, ctx.account, ctx.repo, run, jobId, tick]);
+  const job = jobs?.find((j) => j.id === jobId) ?? null;
+  const active = !!job && isActiveState(job.state);
+  useLivePoll(active, 10_000, job ? `${job.id}:${job.state}` : "", () => setTick((n) => n + 1));
+  if (!run || !jobId)
+    return (
+      <section className="ci-job-view checks-external" aria-label={check.name}>
+        <p className="muted pull-pad">{t("prv.checkExternal", { name: check.name })}</p>
+        {check.url && (
+          <p className="pull-pad">
+            <button className="btn" onClick={() => void api.openUrl(check.url!).catch(() => {})}>
+              <Icon name="external" size={13} />
+              {t("prv.checkOpen")}
+            </button>
+          </p>
+        )}
+      </section>
+    );
+  if (error && !jobs) return <RetryNotice error={error} onRetry={() => setTick((n) => n + 1)} />;
+  if (!job) return <p className="muted pull-pad">{jobs ? t("prv.checkGone") : t("details.loading")}</p>;
+  const retry = async (j: CiJob) => {
+    if (isActiveState(j.state)) return;
+    try {
+      await api.ciRetryJob(ctx.kind, ctx.url, ctx.account, ctx.repo, j.id);
+      useApp.getState().notify(t("ci.job.retried", { name: j.name }));
+      setJobs((list) => list && list.map((x) => (x.id === j.id ? { ...x, state: "pending", started: 0, finished: 0 } : x)));
+      setTick((n) => n + 1);
+    } catch (e) {
+      useApp.setState({ error: errorCode(e) });
+    }
+  };
+  return <CiJobPane ctx={ctx} job={job} now={now} tick={tick} focusLog={focusLog} onLogFocused={onLogFocused} onRetry={(j) => void retry(j)} />;
 }

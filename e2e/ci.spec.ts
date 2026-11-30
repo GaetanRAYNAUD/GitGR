@@ -89,11 +89,25 @@ test("détail d'une exécution : jobs, étape en échec dépliée, journal en co
   // Entrée sur l'exécution en échec (la 2e) : ses jobs, le job en échec choisi d'office.
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
-  const jobs = view.getByRole("listbox", { name: "Jobs de l’exécution" });
-  await expect(jobs.getByRole("option")).toHaveCount(2);
-  await expect(jobs.getByRole("option", { selected: true })).toHaveAttribute("aria-label", /test, En échec/);
+  // Jobs rangés par état, comme l'onglet Checks : en échec ouvert, réussis repliés.
+  const jobs = view.getByRole("tree", { name: "Jobs de l’exécution" });
+  await expect(view.locator(".ci-detail .checks-total")).toHaveText("1 / 2 réussis");
+  await expect(jobs.getByRole("treeitem", { name: "En échec (1)" })).toHaveAttribute("aria-expanded", "true");
+  await expect(jobs.getByRole("treeitem", { name: "Réussis (1)" })).toHaveAttribute("aria-expanded", "false");
+  await expect(jobs.getByRole("treeitem", { selected: true })).toHaveAttribute("aria-label", /test, En échec/);
+  await expect(view.getByRole("button", { name: "Relancer le job en échec" })).toBeVisible();
+  // Entrée sur l'exécution : le journal a le focus. Un autre job choisi ensuite au clavier : le
+  // focus reste dans la liste (le journal ne le reprend pas).
+  await expect(view.getByRole("region", { name: "Journal du job test" })).toBeFocused();
+  await jobs.focus();
+  await page.keyboard.press("End");
+  await expect(jobs).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowDown");
+  await expect(jobs.getByRole("treeitem", { selected: true })).toHaveAttribute("aria-label", /lint, Réussi/);
+  await expect(jobs).toBeFocused();
+  await jobs.getByRole("treeitem", { name: /^test, / }).click();
   const log = view.getByRole("region", { name: "Journal du job test" });
-  await expect(log).toBeFocused();
   // Sections du journal (GitLab) : celles qui contiennent une erreur dépliées et marquées ;
   // couleurs ANSI ; ce qui suit la dernière section : « Fin du job ».
   await expect(log.getByRole("button", { name: /Executing step_script/ })).toHaveAttribute("aria-expanded", "true");
@@ -105,6 +119,7 @@ test("détail d'une exécution : jobs, étape en échec dépliée, journal en co
   await expect(log.getByRole("button", { name: /Install/ })).toContainText("55 s");
 
   // Recherche (Ctrl+F depuis le journal) : sur le résultat (étape repliée ouverte au besoin).
+  await log.focus();
   await page.keyboard.press("Control+f");
   const search = view.getByRole("textbox", { name: "Chercher dans le journal" });
   await expect(search).toBeFocused();
@@ -126,6 +141,11 @@ test("détail d'une exécution : jobs, étape en échec dépliée, journal en co
   await page.keyboard.press("ArrowDown");
   await expect(log).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect(jobs).toHaveCount(0);
+  await expect(list).toBeFocused();
+  // La croix ferme aussi le détail, et rend le focus à la liste.
+  await page.keyboard.press("Enter");
+  await view.getByRole("button", { name: "Fermer le détail de l’exécution" }).click();
   await expect(jobs).toHaveCount(0);
   await expect(list).toBeFocused();
 
@@ -159,7 +179,7 @@ test("CI dans la barre latérale et le graphe : pastille sur les commits, sectio
   await failed.click();
   const view = page.getByRole("region", { name: "Exécutions de CI" });
   await expect(view.getByRole("listbox", { name: "Exécutions, la plus récente d’abord" }).getByRole("option", { selected: true })).toHaveAttribute("aria-label", "CI, En échec");
-  await expect(view.getByRole("listbox", { name: "Jobs de l’exécution" })).toBeVisible();
+  await expect(view.getByRole("tree", { name: "Jobs de l’exécution" })).toBeVisible();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(view).toHaveCount(0);
@@ -272,6 +292,6 @@ test("exécutions de CI : un clic ouvre les jobs, colonnes nommées", async ({ p
   await expect(view.locator(".ci-head")).toContainText("Déclencheur");
   const list = view.getByRole("listbox", { name: "Exécutions, la plus récente d’abord" });
   await list.getByRole("option", { name: "CI, En échec" }).click();
-  await expect(view.getByRole("listbox", { name: "Jobs de l’exécution" })).toBeVisible();
+  await expect(view.getByRole("tree", { name: "Jobs de l’exécution" })).toBeVisible();
   await expect(view.getByRole("button", { name: "Ouvrir sur GitLab" })).toBeVisible();
 });

@@ -40,7 +40,7 @@ const SUBJECTS = [
   "docs: mise à jour du README",
   "feat(profiles): sélecteur de profil",
   "test: dépôts temporaires pour le log",
-  "chore: mise à jour des dépendances",
+  "chore: mise à jour des dépendances (!12)",
   "fix(ui): défilement de la liste des commits",
   "perf: rendu virtualisé des lignes",
   "feat(i18n): traductions anglaises",

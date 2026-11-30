@@ -319,7 +319,19 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
                 ))}
               </ul>
               </ResizableBlock>
-              {openedRun && ctx && <CiRunDetail key={openedRun.id} ctx={ctx} run={openedRun} focusLog={focusLog} onChanged={() => setReload((n) => n + 1)} />}
+              {openedRun && ctx && (
+                <CiRunDetail
+                  key={openedRun.id}
+                  ctx={ctx}
+                  run={openedRun}
+                  focusLog={focusLog}
+                  onChanged={() => setReload((n) => n + 1)}
+                  onClose={() => {
+                    setOpened(null);
+                    listRef.current?.focus();
+                  }}
+                />
+              )}
             </>
           )}
         </>

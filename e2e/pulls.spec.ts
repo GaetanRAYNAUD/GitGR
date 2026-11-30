@@ -264,3 +264,49 @@ test("relecteurs, assignés et étiquettes : liste préchargée à l'ouverture d
   await d.getByRole("button", { name: "Abandonner" }).click();
   await expect(d).toHaveCount(0);
 });
+
+test("MR depuis une branche qui n'est pas la courante, et vers un dépôt hors des remotes (fork)", async ({ page }) => {
+  await seed(page, true);
+  await expect(page.locator(".branch-chip-label")).toHaveText("main");
+  // Clic droit sur feature/profils (pas la courante) : une MR depuis elle.
+  await branch(page, "profils").click({ button: "right" });
+  await menu(page).getByRole("menuitem", { name: "Créer une merge request depuis feature/profils…" }).click();
+  const d = dialog(page);
+  await expect(d.locator(".pull-route")).toHaveText(/feature\/profils.*origin\/main/);
+  await expect(d.getByText("feature/profils sera d’abord poussée vers origin.")).toBeVisible();
+
+  // Autre dépôt : le dépôt d'origine d'un fork, sur la même forge.
+  await d.getByRole("button", { name: /^Remote cible/ }).click();
+  await page.getByRole("menuitemradio", { name: "Autre dépôt…" }).click();
+  const repo = d.getByRole("textbox", { name: "Dépôt cible" });
+  await expect(repo).toBeFocused();
+  await repo.fill("amont");
+  await expect(d.getByText("Indiquez le dépôt cible sous la forme propriétaire/dépôt.")).toBeVisible();
+  await repo.fill("amont/gitgr");
+  await expect(d.locator(".pull-route")).toHaveText(/feature\/profils.*amont\/gitgr\/main/);
+  await d.getByLabel("Titre").fill("Profils");
+  await d.getByRole("button", { name: "Créer la merge request" }).click();
+  await expect(dialog(page)).toHaveCount(0);
+  const sent = await page.evaluate(() => (window as unknown as { __mockPulls: { sourceRepo: string; sourceBranch: string; targetRepo: string; targetBranch: string }[] }).__mockPulls);
+  expect(sent.map(({ sourceRepo, sourceBranch, targetRepo, targetBranch }) => ({ sourceRepo, sourceBranch, targetRepo, targetBranch }))).toEqual([
+    { sourceRepo: "demo/gitgr", sourceBranch: "feature/profils", targetRepo: "amont/gitgr", targetBranch: "main" },
+  ]);
+  // Poussée sans changer de branche.
+  await expect(page.locator(".branch-chip-label")).toHaveText("main");
+  await expect(remoteBranch(page, "profils")).toBeVisible();
+});
+
+test("glisser une branche locale (pas la courante) sur une distante : MR de l'une vers l'autre", async ({ page }) => {
+  await seed(page, true);
+  const from = branch(page, "profils");
+  const to = remoteBranch(page, "main");
+  const a = (await from.boundingBox())!;
+  const b = (await to.boundingBox())!;
+  await page.mouse.move(a.x + 20, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x + 40, a.y + a.height / 2 + 10);
+  await page.mouse.move(b.x + 20, b.y + b.height / 2);
+  await page.mouse.up();
+  await menu(page).getByRole("menuitem", { name: "Créer une merge request de feature/profils vers origin/main…" }).click();
+  await expect(dialog(page).locator(".pull-route")).toHaveText(/feature\/profils.*origin\/main/);
+});

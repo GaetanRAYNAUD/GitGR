@@ -50,25 +50,35 @@ export function pullTermOf(path: string, refs: RefsInfo, remote: string | null):
 }
 
 /** PR / MR depuis le menu d'une branche : sur la courante, vers la cible par défaut ; sur une
- *  autre (distante, ou locale qui suit une distante), de la courante vers celle-ci. */
-function pullItems(t: TFunction, path: string, r: GitRef, refs: RefsInfo | null): MenuItem[] {
+ *  autre (distante, ou locale qui suit une distante), de la courante vers celle-ci ; sur une
+ *  autre locale, aussi depuis elle. `from` : la branche de départ (glisser-déposer d'une
+ *  branche qui n'est pas la courante), la courante sinon. */
+function pullItems(t: TFunction, path: string, r: GitRef, refs: RefsInfo | null, from?: string): MenuItem[] {
   const head = refs?.headBranch;
-  if (!refs || !head) return [];
+  const start = from ?? head;
+  if (!refs || !start) return [];
   const show = usePullDialog.getState().show;
-  if (r.kind === "local" && r.short === head) {
-    const term = pullTermOf(path, refs, pullSource(refs, head)?.remote ?? null);
-    return term ? [{ label: t(`pr.menuCreate_${term}`), onClick: () => show(path) }] : [];
+  const own = start === head ? undefined : start;
+  if (r.kind === "local" && r.short === start) {
+    const term = pullTermOf(path, refs, pullSource(refs, start)?.remote ?? null);
+    return term ? [{ label: own ? t(`pr.menuCreateFrom_${term}`, { source: start }) : t(`pr.menuCreate_${term}`), onClick: () => show(path, undefined, own) }] : [];
   }
   const target = pullTargetOf(refs, r);
-  const source = pullSource(refs, head);
+  const source = pullSource(refs, start);
   const term = target && pullTermOf(path, refs, target.remote);
-  // Pas vers la branche suivie par la courante : ce serait elle-même.
-  if (!target || !term || (source && source.remote === target.remote && source.remoteBranch === target.branch)) return [];
+  // Une autre branche locale : une PR / MR depuis elle aussi (vers la cible par défaut).
+  const fromIt: MenuItem[] =
+    !from && r.kind === "local" && r.short !== head && pullTermOf(path, refs, pullSource(refs, r.short)?.remote ?? null)
+      ? [{ label: t(`pr.menuCreateFrom_${pullTermOf(path, refs, pullSource(refs, r.short)?.remote ?? null)}`, { source: r.short }), onClick: () => show(path, undefined, r.short) }]
+      : [];
+  // Pas vers la branche que suit la branche de départ : ce serait elle-même.
+  if (!target || !term || (source && source.remote === target.remote && source.remoteBranch === target.branch)) return fromIt;
   return [
     {
-      label: t(`pr.menuTo_${term}`, { source: head, target: `${target.remote}/${target.branch}` }),
-      onClick: () => show(path, target),
+      label: t(`pr.menuTo_${term}`, { source: start, target: `${target.remote}/${target.branch}` }),
+      onClick: () => show(path, target, own),
     },
+    ...fromIt,
   ];
 }
 
@@ -399,7 +409,8 @@ export function branchDropMenu(t: TFunction, path: string, source: GitRef, targe
     if (target.short !== head && !(await ops.checkout(path, target.short))) return;
     await ops.rebaseOnto(path, source);
   };
-  const pulls = source.kind === "local" && source.short === head ? pullItems(t, path, target, refs) : [];
+  // Une branche locale glissée sur une autre : la PR / MR de l'une vers l'autre (courante ou non).
+  const pulls = source.kind === "local" ? pullItems(t, path, target, refs, source.short) : [];
   const items: MenuItem[] = [];
   if (target.kind === "local")
     items.push({ label: t("menu.mergeInto", { source: source.short, branch: target.short }), disabled: !!why, title: why ?? first(target.short), onClick: () => void merge() });

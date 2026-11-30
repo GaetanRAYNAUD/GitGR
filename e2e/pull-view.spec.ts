@@ -93,13 +93,24 @@ test("section Merge requests : filtres, étiquettes des branches, vue de suivi",
   await view(page).getByRole("tab", { name: /Checks/ }).click();
   // Groupés par état : en cours ouvert, réussis repliés.
   await expect(view(page).locator(".checks-total")).toHaveText("1 / 3 réussis");
-  await expect(view(page).locator(".checks-row")).toHaveCount(2);
-  await expect(view(page).locator(".check-spinner")).toHaveCount(1);
-  await view(page).getByRole("button", { name: "Réussis (1)" }).click();
-  await expect(view(page).locator(".checks-row")).toHaveCount(3);
+  const tree = view(page).getByRole("tree", { name: "Checks" });
+  await expect(tree.locator(".ci-job")).toHaveCount(2);
+  await expect(tree.locator(".check-spinner")).toHaveCount(1);
+  // Le premier en échec choisi d'office : son journal à droite, comme dans l'écran CI.
+  await expect(tree.getByRole("treeitem", { selected: true })).toHaveAttribute("aria-label", /^test, /);
+  await expect(view(page).getByRole("region", { name: "Journal du job test" })).toContainText("npm test");
+  await tree.getByRole("treeitem", { name: "Réussis (1)" }).click();
+  await expect(tree.locator(".ci-job")).toHaveCount(3);
+  // Au clavier : ↓ jusqu'à « lint », son journal suit.
+  await tree.focus();
+  await page.keyboard.press("End");
+  await expect(tree.getByRole("treeitem", { selected: true })).toHaveAttribute("aria-label", /^lint, /);
+  // Le groupe de l'élément choisi se replie quand même.
+  await tree.getByRole("treeitem", { name: "Réussis (1)" }).click();
+  await expect(tree.getByRole("treeitem", { name: "Réussis (1)" })).toHaveAttribute("aria-expanded", "false");
   // Relancer les jobs en échec : le check repasse en cours.
   await view(page).getByRole("button", { name: "Relancer les jobs en échec" }).click();
-  await expect(view(page).locator(".check-spinner")).toHaveCount(2);
+  await expect(tree.locator(".check-spinner")).toHaveCount(2);
   await expect(view(page).getByRole("button", { name: "Relancer les jobs en échec" })).toHaveCount(0);
 
   // Échap revient au graphe.
@@ -270,8 +281,8 @@ test("commenter une ligne du diff, puis répondre au fil depuis le diff", async 
   await view(page).locator(".pull-file-list .file-row").first().click();
   const body = view(page).locator(".pull-file-diff .diff-body");
   // Clic droit sur le numéro d'une ligne de la nouvelle version : « Commenter la ligne N ».
-  const ln = body.locator("td.ln2[data-ln]").first();
-  const n = await ln.getAttribute("data-ln");
+  const ln = body.locator("td.ln2").filter({ hasText: /\d/ }).first();
+  const n = (await ln.innerText()).trim();
   await ln.click({ button: "right" });
   await page.getByRole("menu").getByRole("menuitem", { name: `Commenter la ligne ${n}` }).click();
   const box = body.getByRole("textbox", { name: `Commenter la ligne ${n}` });
@@ -287,8 +298,8 @@ test("commenter une ligne du diff, puis répondre au fil depuis le diff", async 
   await box.press("Control+Enter");
   await expect(box).toHaveCount(0);
   await expect(body.locator(".diff-thread", { hasText: "Pourquoi ce choix ?" })).toBeVisible();
-  const sent = (await actions(page)).find((a) => a.action.type === "lineComment") as unknown as { action: { line: number; sha: string } };
-  expect(sent.action.line).toBe(Number(n));
+  const sent = (await actions(page)).find((a) => a.action.type === "lineComment") as unknown as { action: { at: { new: number }; sha: string } };
+  expect(sent.action.at.new).toBe(Number(n));
   // Le fil se répond et se résout depuis le diff.
   const thread = body.locator(".diff-thread", { hasText: "Pourquoi ce choix ?" });
   await thread.getByRole("button", { name: "Répondre" }).click();
@@ -305,4 +316,67 @@ test("barre d'outils : « MR » ouvre la création d'une merge request", async (
   await expect(tool).toHaveAttribute("title", "Créer une merge request…");
   await tool.click();
   await expect(page.getByRole("dialog").filter({ hasText: "merge request" }).first()).toBeVisible();
+});
+
+test("infobulle du titre dans le graphe : !12 cliquable ouvre la MR", async ({ page }) => {
+  await seed(page);
+  const msg = page.locator(".commit-msg", { hasText: "chore: mise à jour des dépendances (!12)" }).first();
+  await msg.scrollIntoViewIfNeeded();
+  await msg.hover();
+  const tip = page.getByRole("tooltip");
+  await expect(tip).toHaveText("chore: mise à jour des dépendances (!12)");
+  // La souris va dans l'infobulle sans la fermer, et le lien ouvre la MR dans GitGR.
+  await tip.hover();
+  await tip.getByRole("button", { name: "!12" }).click();
+  await expect(view(page)).toContainText("Rendu du graphe sur canvas");
+  await expect(tip).toHaveCount(0);
+});
+
+test("ligne supprimée, plage de lignes, relecture en brouillon publiée d'un coup", async ({ page }) => {
+  await seed(page);
+  // !13 : de max, à relire par camille.dupont (on ne peut pas approuver sa propre MR).
+  await item(page, "!13").click();
+  await view(page).getByRole("tab", { name: "Fichiers" }).click();
+  await view(page).locator(".pull-file-list .file-row").first().click();
+  const body = view(page).locator(".pull-file-diff .diff-body");
+  // Ligne supprimée : numéro de l'ancienne version, côté gauche.
+  const deleted = body.locator("tr.del td.ln").first();
+  const old = (await deleted.innerText()).trim();
+  await deleted.click({ button: "right" });
+  await page.getByRole("menu").getByRole("menuitem", { name: `Commenter la ligne ${old} (supprimée)` }).click();
+  const box = body.getByRole("textbox", { name: `Commenter la ligne ${old} (supprimée)` });
+  await box.fill("Pourquoi retirer ça ?");
+  await body.getByRole("button", { name: "Ajouter à la relecture" }).click();
+  await expect(body.locator(".diff-thread.draft", { hasText: "Pourquoi retirer ça ?" })).toContainText("En attente");
+  await expect(view(page).locator(".pull-review-bar")).toContainText("1 commentaire en attente");
+
+  // Plage : la deuxième ligne ajoutée, depuis la première.
+  const added = body.locator("tr.add td.ln2");
+  const first = (await added.nth(0).innerText()).trim();
+  const second = (await added.nth(1).innerText()).trim();
+  await added.nth(1).click({ button: "right" });
+  await page.getByRole("menu").getByRole("menuitem", { name: `Commenter la ligne ${second}` }).click();
+  await body.getByRole("button", { name: /^Lignes commentées/ }).click();
+  await page.getByRole("menuitemradio", { name: `Depuis la ligne ${first}` }).click();
+  const range = body.getByRole("textbox", { name: `Commenter les lignes ${first} à ${second}` });
+  await range.fill("Ce bloc");
+  await body.getByRole("button", { name: "Ajouter à la relecture" }).click();
+  await expect(view(page).locator(".pull-review-bar")).toContainText("2 commentaires en attente");
+
+  // Publiée avec l'approbation, depuis la discussion.
+  await view(page).getByRole("tab", { name: "Discussion" }).click();
+  await expect(view(page).locator(".pull-review-pending")).toContainText("2 commentaires en attente");
+  await view(page).getByRole("button", { name: "Approuver" }).click();
+  await expect(view(page).locator(".pull-review-pending")).toHaveCount(0);
+  const review = (await actions(page)).find((a) => a.action.type === "review") as unknown as {
+    action: { event: string; comments: { at: { old: number | null; new: number | null }; from: { new: number } | null; body: string }[] };
+  };
+  expect(review.action.event).toBe("approve");
+  expect(review.action.comments.map((c) => [c.at.old, c.at.new, c.from?.new ?? null, c.body])).toEqual([
+    [Number(old), null, null, "Pourquoi retirer ça ?"],
+    [null, Number(second), Number(first), "Ce bloc"],
+  ]);
+  // Les fils publiés apparaissent sous leurs lignes.
+  await view(page).getByRole("tab", { name: "Fichiers" }).click();
+  await expect(body.locator(".diff-thread", { hasText: "Ce bloc" })).toContainText(`Lignes ${first} à ${second}`);
 });

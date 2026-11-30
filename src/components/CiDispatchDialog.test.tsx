@@ -6,7 +6,7 @@ import { useCiDispatch } from "../store/ciRuns";
 import { useGraph } from "../store/graph";
 import { useProfiles } from "../store/profiles";
 import { REPO_A } from "../test/utils";
-import { CiDispatchHost, parseVariables } from "./CiDispatchDialog";
+import { CiDispatchHost, parseList, parseVariables, typedInput } from "./CiDispatchDialog";
 import { ContextMenuHost } from "./ContextMenu";
 
 /** Dépôt simulé avec un remote GitHub et un compte pour lui. */
@@ -28,6 +28,39 @@ describe("variables d'un pipeline", () => {
   });
 });
 
+describe("paramètres spec:inputs (GitLab)", () => {
+  const input = (kind: string) => ({ name: "x", description: "", kind, required: false, default: null, options: [] });
+  it("listes : virgules ou JSON ; valeurs typées", () => {
+    expect(parseList("a, b,,c ")).toEqual(["a", "b", "c"]);
+    expect(parseList('["a", 2]')).toEqual(["a", 2]);
+    expect(parseList("[pas du json")).toBeNull();
+    expect(parseList("")).toEqual([]);
+    expect(typedInput(input("boolean"), "true")).toBe(true);
+    expect(typedInput(input("number"), "2,5")).toBe(2.5);
+    expect(typedInput(input("array"), "a,b")).toEqual(["a", "b"]);
+    expect(typedInput(input("choice"), "prod")).toBe("prod");
+  });
+});
+
+describe("<CiDispatchDialog /> (GitLab)", () => {
+  it("les spec:inputs du .gitlab-ci.yml, envoyés typés, seulement ceux qui changent, avec les variables", async () => {
+    await useGraph.getState().refresh(REPO_A);
+    const dispatch = vi.spyOn(api, "ciDispatch");
+    useProfiles.setState({
+      profiles: [{ id: "p", name: "Boulot", userName: "D", userEmail: "d@x.fr", sshKey: null, rules: ["gitlab.exemple.fr"], color: 1, accounts: [{ id: "gitlab|https://gitlab.exemple.fr|camille", kind: "gitlab", url: "https://gitlab.exemple.fr", login: "camille", name: null }] }],
+    } as never);
+    render(<CiDispatchHost />);
+    useCiDispatch.getState().show(REPO_A, "origin", "main");
+    await screen.findByRole("dialog", { name: "Lancer un pipeline" });
+    await screen.findByText("Environnement de déploiement");
+    await userEvent.type(screen.getByRole("textbox", { name: /hosts/ }), "a, b");
+    await userEvent.type(screen.getByRole("textbox", { name: /^Variables/ }), "LEVEL=minor");
+    await userEvent.click(screen.getByRole("button", { name: "Lancer" }));
+    await waitFor(() => expect(dispatch).toHaveBeenCalled());
+    expect(dispatch.mock.calls[0].slice(4)).toEqual(["", "main", { hosts: ["a", "b"] }, { LEVEL: "minor" }]);
+  });
+});
+
 describe("<CiDispatchDialog /> (GitHub)", () => {
   it("workflow de la branche, ses paramètres, puis le lancement avec leurs valeurs", async () => {
     await githubRepo();
@@ -44,7 +77,7 @@ describe("<CiDispatchDialog /> (GitHub)", () => {
     await userEvent.type(screen.getByRole("textbox", { name: /note/ }), "Correctifs");
     await userEvent.click(screen.getByRole("button", { name: "Lancer" }));
     await waitFor(() => expect(dispatch).toHaveBeenCalled());
-    expect(dispatch.mock.calls[0].slice(4)).toEqual(["release.yml", "main", { level: "patch", dry: "true", note: "Correctifs" }]);
+    expect(dispatch.mock.calls[0].slice(4)).toEqual(["release.yml", "main", { level: "patch", dry: "true", note: "Correctifs" }, undefined]);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
