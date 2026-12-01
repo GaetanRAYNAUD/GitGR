@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chipsByCommit, fitChips, goneBranches, recentBranches, refSections, refTree, sectionLabel } from "./refs";
+import { chipsByCommit, fitChips, folderHolds, goneBranches, recentBranches, refSections, refTree, sectionLabel } from "./refs";
 import type { GitRef, RefsInfo } from "./types";
 
 const ref = (kind: GitRef["kind"], short: string, target: string): GitRef => ({
@@ -166,5 +166,19 @@ describe("goneBranches", () => {
     };
     expect(goneBranches(refs).map((r) => r.short)).toEqual(["alpha", "zeta"]);
     expect(goneBranches(null)).toEqual([]);
+  });
+});
+
+describe("folderHolds", () => {
+  it("trouve la branche courante dans un dossier, à toute profondeur, locale seulement", () => {
+    const tree = refTree([ref("local", "feature/ui/menu", "a"), ref("local", "feature/api", "b"), ref("local", "fix/x", "c")]);
+    const feature = tree.find((n) => n.type === "folder" && n.path === "feature")!;
+    const fix = tree.find((n) => n.type === "folder" && n.path === "fix")!;
+    expect(folderHolds(feature, "feature/ui/menu")).toBe(true);
+    expect(folderHolds(fix, "feature/ui/menu")).toBe(false);
+    expect(folderHolds(feature, null)).toBe(false);
+    // Une distante du même nom ne compte pas.
+    const remote = refTree([ref("remote", "origin/feature/api", "b")]);
+    expect(remote.some((n) => folderHolds(n, "origin/feature/api"))).toBe(false);
   });
 });

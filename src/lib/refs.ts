@@ -107,6 +107,13 @@ export type RefNode =
   | { type: "folder"; name: string; /** Chemin du dossier (`feature`, `feature/ui`). */ path: string; children: RefNode[]; count: number }
   | { type: "ref"; name: string; ref: GitRef };
 
+/** Le dossier contient-il (à n'importe quelle profondeur) la branche locale `branch` ? */
+export function folderHolds(node: RefNode, branch: string | null | undefined): boolean {
+  if (!branch) return false;
+  if (node.type === "ref") return node.ref.kind === "local" && node.ref.short === branch;
+  return node.children.some((c) => folderHolds(c, branch));
+}
+
 /** Range les refs en arborescence selon les `/` de leur nom (`feature/a`, `feature/b` →
  *  dossier `feature`). Dossiers d'abord, puis refs, chacun par ordre alphabétique. */
 export function refTree(items: GitRef[], label: (r: GitRef) => string = sectionLabel): RefNode[] {
