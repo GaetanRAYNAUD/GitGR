@@ -1,0 +1,61 @@
+---
+import { marked } from "marked";
+import Base from "../layouts/Base.astro";
+import Commit from "../components/Commit.astro";
+import Icon from "../components/Icon.astro";
+import { readChangelog } from "../lib/changelog";
+import { latestRelease, REPO_URL } from "../lib/release";
+import { date, route, sectionTitle, t, type Lang } from "../i18n";
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const s = t(lang);
+const release = await latestRelease();
+// Une version déjà dans CHANGELOG.md mais pas encore publiée (release en brouillon) attend.
+const published = (v: string) => v.localeCompare(release.version, undefined, { numeric: true }) <= 0;
+const versions = readChangelog().filter((v) => published(v.version));
+const md = (text: string) => marked.parseInline(text) as string;
+---
+
+<Base lang={lang} page="changelog" title={s.meta.changelog}>
+  <div class="wrap">
+    <Commit first>
+      <div class="chips commit-head">
+        <a class="chip" href={route(lang, "download")}><Icon name="check" />main</a>
+      </div>
+      <h1 class="page-title">{s.changelog.title}</h1>
+      <p class="lede">{s.changelog.intro}</p>
+      {s.changelog.notice && <p class="notice" lang="en">{s.changelog.notice}</p>}
+    </Commit>
+    {
+      versions.map((v, i) => (
+        <Commit as="article" id={`v${v.version}`} class="version" last={i === versions.length - 1} color={6}>
+          <div class="chips commit-head">
+            <a class="chip tag" href={`#v${v.version}`}>
+              <Icon name="tag" />v{v.version}
+            </a>
+            <span class="meta">
+              <time datetime={v.date}>{date(v.date, lang)}</time>
+            </span>
+            <a class="meta" href={`${REPO_URL}/releases/tag/v${v.version}`}>{s.changelog.onGithub}</a>
+          </div>
+          <h2>GitGR {v.version}</h2>
+          <div lang="fr">
+            {v.sections.map((sec) => (
+              <>
+                {sec.title && <h3 lang={lang}>{sectionTitle(sec.title, lang)}</h3>}
+                <ul>
+                  {sec.items.map((item) => (
+                    <li set:html={md(item)} />
+                  ))}
+                </ul>
+              </>
+            ))}
+          </div>
+        </Commit>
+      ))
+    }
+  </div>
+</Base>

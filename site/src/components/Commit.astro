@@ -1,0 +1,41 @@
+---
+// Une section du journal : un commit sur sa voie. `main` passe toujours dans la gouttière ; une
+// section « sur branche » part de main (en haut), porte son nœud sur la voie de sa couleur et y
+// revient (en bas), comme une branche fusionnée dans le graphe de l'app.
+interface Props {
+  /** Couleur de voie (0 à 7, `--g0` à `--g7`). */
+  color?: number;
+  onBranch?: boolean;
+  head?: boolean;
+  first?: boolean;
+  last?: boolean;
+  id?: string;
+  class?: string;
+  /** Balise de la section (article pour une version du changelog). */
+  as?: "section" | "article" | "div";
+}
+const { color = 0, onBranch = false, head = false, first = false, last = false, id, class: cls, as: Tag = "section" } = Astro.props;
+---
+
+<Tag class:list={["commit", { "on-branch": onBranch, first, last }, cls]} id={id} style={`--c: var(--g${color})`}>
+  <div class="gutter" aria-hidden="true">
+    <span class="lane main"></span>
+    {
+      onBranch && (
+        <>
+          <svg class="curve fork" viewBox="0 0 112 40" preserveAspectRatio="none">
+            <path d="M44 0C44 24 80 16 80 40" />
+          </svg>
+          <span class="lane branch" />
+          <svg class="curve merge" viewBox="0 0 112 40" preserveAspectRatio="none">
+            <path d="M80 0C80 24 44 16 44 40" />
+          </svg>
+        </>
+      )
+    }
+    <span class:list={["node", { head }]}></span>
+  </div>
+  <div class="commit-body">
+    <slot />
+  </div>
+</Tag>
