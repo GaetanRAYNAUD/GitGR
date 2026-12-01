@@ -236,7 +236,14 @@ export function PullView({ path, ctx, number }: { path: string; ctx: PullContext
           d={d}
           own={ownPull(ctx, d)}
           draftKey={draftKey(path, ctx, d.number, "review")}
-          onClose={() => setFinishing(false)}
+          onClose={() => {
+            setFinishing(false);
+            // Le bouton qui l'a ouverte a pu disparaître (relecture envoyée) : le focus revient à
+            // l'onglet plutôt que de tomber sur la page.
+            requestAnimationFrame(() => {
+              if (document.activeElement === document.body) document.getElementById(`pull-tab-${tab}`)?.focus();
+            });
+          }}
           onDiscard={() => void discardReview(ctx, d.number)}
         />
       )}
