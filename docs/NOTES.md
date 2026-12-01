@@ -34,6 +34,10 @@ Voir [FAIT.md](FAIT.md).
 
 Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont notées dans [FAIT.md](FAIT.md), à la fin de chaque partie.
 
+### Étape 4 — branches et réseau
+
+- [ ] **Dossier de la branche courante marqué** (retour testeur du 01/12) : dans la barre latérale, le dossier (`feature/`, `fix/`…) qui contient la branche courante prend une couleur, même replié, pour retrouver sa branche d'un coup d'œil.
+
 ### Étape 5 — profils
 
 - [ ] **Où garder les secrets (phrases de passe des clés, tokens, autres mots de passe)** : au choix, le **trousseau du système** (comme aujourd'hui, retrouvé au redémarrage) ou **la mémoire de l'application seulement** (jamais écrit sur le disque, oublié à la fermeture : redemandé à chaque lancement, au premier usage). Réglage global, avec éventuellement une exception par secret. Tant qu'il n'est pas configuré, l'app **demande le choix au premier usage** (première phrase de passe ou premier token saisi), avec une explication courte des deux options. À prévoir : l'askpass (`askpass.rs`) lit aujourd'hui le trousseau — en mémoire, il faudra que le processus principal lui donne la phrase (canal local, jamais une variable d'environnement ni un fichier) ; un trousseau indisponible (Linux sans Secret Service) propose d'office la mémoire.
@@ -42,6 +46,7 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 
 - [ ] **Page de téléchargement** sur https://git.gaetanraynaud.fr (liens vers `releases/latest`).
 - [ ] **macOS : vraie gestion des fenêtres** (retour testeur du 30/11 ; fait, cf. [FAIT.md](FAIT.md), **pas testé** faute de Mac) ; reste : vérifier sur un Mac (position des boutons, plein écran, double-clic), double-clic sur la barre selon le réglage du système (« Réduire » ou « Zoom »), menu de l'app propre à GitGR.
+- [ ] **macOS : barre de titre hors plein écran** (retour testeur du 01/12, capture) : fenêtre normale, les boutons rouge / jaune / vert sont plus haut que les onglets et le logo (pas centrés verticalement sur la barre), ce qui donne une barre bizarre ; en plein écran c'est bon. Aligner les boutons sur le centre de la barre (position `trafficLightPosition` ou hauteur de la barre) et vérifier la place réservée à gauche.
 
 ### Étape 8 — historique avancé
 
