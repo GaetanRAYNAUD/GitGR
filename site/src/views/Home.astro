@@ -1,0 +1,88 @@
+---
+import Base from "../layouts/Base.astro";
+import Commit from "../components/Commit.astro";
+import DownloadCta from "../components/DownloadCta.astro";
+import Icon from "../components/Icon.astro";
+import Shot from "../components/Shot.astro";
+import { latestRelease, REPO_URL } from "../lib/release";
+import { date, fill, route, size, t, type Lang } from "../i18n";
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const s = t(lang);
+const release = await latestRelease();
+const setup = release.assets.find((a) => a.kind === "setup");
+const f = s.features;
+const features = [
+  { key: "profiles", shot: "profils", color: 1 },
+  { key: "graph", shot: "graphe", color: 2 },
+  { key: "forges", shot: "pr", color: 3 },
+  { key: "conflicts", shot: "conflits", color: 4 },
+] as const;
+const facts = f.light.facts
+  .map(([k, v]) => [k, fill(v, { size: setup ? size(setup.size, lang) : "" })])
+  .filter(([, v]) => v);
+---
+
+<Base lang={lang} page="home" title={s.meta.home}>
+  <div class="wrap">
+    <Commit head first class="head-commit">
+      <div class="chips commit-head">
+        <span class="chip"><Icon name="check" />main</span>
+        <a class="chip tag" href={`${route(lang, "changelog")}#v${release.version}`}><Icon name="tag" />{release.tag}</a>
+        <span class="meta">{release.sha} · {date(release.date, lang)}</span>
+      </div>
+      <h1>{s.head.title}</h1>
+      <p class="pitch">{s.head.pitch}</p>
+      <DownloadCta lang={lang} release={release} />
+      <p class="free">
+        {s.head.free} <a href={`${route(lang, "changelog")}#v${release.version}`}>{fill(s.head.news, { v: release.version })}</a>
+      </p>
+    </Commit>
+
+    {
+      features.map((feat, i) => (
+        <Commit onBranch color={feat.color}>
+          <h2 class="row-title">
+            <span class="chip" style={`--chip: var(--g${feat.color})`}>
+              <Icon name="branch" />
+              {f[feat.key].branch}
+            </span>
+            {f[feat.key].title}
+          </h2>
+          <p class="commit-text">{f[feat.key].text}</p>
+          <Shot name={feat.shot} lang={lang} alt={f[feat.key].alt} eager={i === 0} />
+        </Commit>
+      ))
+    }
+
+    <Commit onBranch color={5}>
+      <h2 class="row-title">
+        <span class="chip" style="--chip: var(--g5)"><Icon name="branch" />{f.light.branch}</span>
+        {f.light.title}
+      </h2>
+      <p class="commit-text">{f.light.text}</p>
+      <dl class="facts">
+        {
+          facts.map(([k, v]) => (
+            <div>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))
+        }
+      </dl>
+    </Commit>
+
+    <Commit last class="close-commit">
+      <h2>{fill(s.close.title, { v: release.version })}</h2>
+      <p class="commit-text">{s.close.text}</p>
+      <div class="close-actions">
+        <DownloadCta lang={lang} release={release} />
+        <a class="btn" href={REPO_URL}><Icon name="github" />GitHub</a>
+      </div>
+    </Commit>
+  </div>
+</Base>

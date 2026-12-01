@@ -1,0 +1,78 @@
+---
+import Base from "../layouts/Base.astro";
+import Commit from "../components/Commit.astro";
+import Icon from "../components/Icon.astro";
+import { latestRelease, REPO_URL, type Os } from "../lib/release";
+import { OS_NAME, date, fill, kindLabel, route, size, t, type Lang } from "../i18n";
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const s = t(lang);
+const d = s.download;
+const release = await latestRelease();
+// Le paquet principal d'abord, puis les formats les plus courants.
+const KIND_ORDER = ["setup", "appimage", "deb", "rpm", "dmg"];
+const groups = (["windows", "linux", "mac"] as Os[])
+  .map((os) => ({ os, assets: release.assets.filter((a) => a.os === os).sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind)) }))
+  .filter((g) => g.assets.length);
+---
+
+<Base lang={lang} page="download" title={`${s.meta.download} ${release.version}`}>
+  <div class="wrap">
+    <Commit head first class="page-head">
+      <div class="chips commit-head">
+        <span class="chip"><Icon name="check" />main</span>
+        <a class="chip tag" href={release.url}><Icon name="tag" />{release.tag}</a>
+        <span class="meta">{release.sha} · {fill(d.published, { d: date(release.date, lang) })}</span>
+      </div>
+      <h1 class="page-title">{fill(d.title, { v: release.version })}</h1>
+      <p class="lede">{d.git}</p>
+
+      <div class="os-groups">
+        {
+          groups.map((g) => (
+            <section class:list={["os-group", g.os]} aria-labelledby={`os-${g.os}`}>
+              <div class="os-head">
+                <h2 id={`os-${g.os}`}>{OS_NAME[g.os]}</h2>
+                <span class="badge yours">{d.yours}</span>
+                {g.os === "mac" && (
+                  <span class="badge warn">
+                    <Icon name="alert" />
+                    {s.dl.untested}
+                  </span>
+                )}
+              </div>
+              {g.assets.map((a) => (
+                <div class:list={["asset", { main: a.main }]}>
+                  <div class="asset-name">
+                    <strong>{kindLabel(a, lang)}</strong>
+                    <span class="mono">{a.name}</span>
+                    <small>{d.hints[a.kind]}</small>
+                  </div>
+                  <span class="asset-size">{size(a.size, lang)}</span>
+                  <a class="btn small" href={a.url} download aria-label={`${s.dl.shortButton} ${a.name}`}>
+                    <Icon name="download" />
+                    {s.dl.shortButton}
+                  </a>
+                </div>
+              ))}
+              <div class="install">
+                {d.install[g.os]}
+                {g.os === "mac" && <pre><code>xattr -cr /Applications/GitGR.app</code></pre>}
+              </div>
+            </section>
+          ))
+        }
+      </div>
+
+    </Commit>
+    <Commit last class="after-commit">
+      <p class="after-files">
+        <a href={`${route(lang, "changelog")}#v${release.version}`}>{fill(d.notes, { v: release.version })}</a>
+        <a href={`${REPO_URL}/releases`}>{d.older}</a>
+      </p>
+    </Commit>
+  </div>
+</Base>
