@@ -1,4 +1,5 @@
 // Zone de commit : résumé (compteur de caractères), description, amend, « pousser après »,
+// « ignorer les hooks » (`--no-verify`),
 // l'identité du commit (nom et e-mail réels, juste au-dessus du bouton), bouton. Pendant un
 // merge / rebase arrêté sur des conflits : bandeau Continuer / Annuler.
 
@@ -186,6 +187,16 @@ export function CommitBox({ path, onStash }: { path: string; onStash?: () => voi
             onChange={(e) => setUi(path, { ...ui, pushAfterCommit: e.target.checked })}
           />
           {t("commit.pushAfter")}
+        </label>
+        <label title={t("commit.skipHooksHint")}>
+          <input
+            type="checkbox"
+            checked={!!ui.skipHooks}
+            disabled={busy}
+            aria-description={t("commit.skipHooksHint")}
+            onChange={(e) => setUi(path, { ...ui, skipHooks: e.target.checked })}
+          />
+          {t("commit.skipHooks")}
         </label>
       </div>
       {/* L'identité du commit, toujours à la même place : nom et e-mail que git va écrire. */}

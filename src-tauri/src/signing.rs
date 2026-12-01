@@ -380,12 +380,12 @@ pub(crate) mod tests {
         set_identity(p, identity(Signing::Gpg(Some("0000DEADBEEF0000".into()))));
         std::fs::write(p.join("b.txt"), "1").unwrap();
         run(Some(p), &["add", "b.txt"]).unwrap();
-        assert_eq!(crate::worktree::commit(p, "b", false).unwrap_err(), "sign_failed");
+        assert_eq!(crate::worktree::commit(p, "b", false, false).unwrap_err(), "sign_failed");
 
         // « Ne pas signer » l'emporte sur commit.gpgsign de la config.
         run(Some(p), &["config", "commit.gpgsign", "true"]).unwrap();
         set_identity(p, identity(Signing::Off));
-        crate::worktree::commit(p, "b", false).unwrap();
+        crate::worktree::commit(p, "b", false, false).unwrap();
         assert!(!raw_head(p).contains("SIGNATURE"));
         set_identity(p, None);
         stop_agent(home.path());
@@ -459,7 +459,7 @@ fatal: failed to write commit object"));
         set_identity(p, identity(Signing::Ssh(format!("{key}-absente"))));
         std::fs::write(p.join("c.txt"), "1").unwrap();
         run(Some(p), &["add", "c.txt"]).unwrap();
-        assert_eq!(crate::worktree::commit(p, "c", false).unwrap_err(), "sign_failed");
+        assert_eq!(crate::worktree::commit(p, "c", false, false).unwrap_err(), "sign_failed");
         set_identity(p, None);
     }
 }

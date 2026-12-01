@@ -1,5 +1,6 @@
 // « Ce qui part au push / arrive au pull » : les commits entre HEAD et sa branche suivie, et
-// leurs fichiers cumulés avec le diff de chacun, avant de pousser ou de tirer. Ouverte à la
+// leurs fichiers cumulés avec le diff de chacun, avant de pousser ou de tirer (branche pas
+// encore poussée : depuis la branche par défaut du remote). Ouverte à la
 // place du graphe par les badges ↑ / ↓ de la barre d'outils. Pour ↓, d'après la branche
 // suivie telle qu'au dernier fetch (bouton Fetch pour la relire).
 //
@@ -126,9 +127,11 @@ export function RangeView({ path, direction }: { path: string; direction: RangeD
   }, [path, data, files, focus, file, ignoreWs, full, diffReload]);
 
   const ops = useOps.getState();
-  const upstream = summary?.upstream ?? "";
+  // Branche pas encore poussée : comptée depuis la branche par défaut du remote.
+  const base = !summary?.upstream && direction === "push" ? (summary?.pushBase ?? null) : null;
+  const upstream = summary?.upstream ?? base ?? "";
   const count = data?.commits.length ?? 0;
-  const title = data ? t(`range.${direction}Title`, { count, upstream }) : t(`range.${direction}Label`);
+  const title = data ? t(base ? "range.pushTitleNew" : `range.${direction}Title`, { count, upstream }) : t(`range.${direction}Label`);
   const commits = data?.commits ?? [];
   // Ligne 0 : toute la plage ; ligne i + 1 : le commit i.
   const at = focus ? Math.max(0, commits.findIndex((c) => c.sha === focus)) + 1 : 0;

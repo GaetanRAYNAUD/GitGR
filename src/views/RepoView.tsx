@@ -383,7 +383,11 @@ function Tools({ path, changes }: { path: string; changes: number }) {
     ? tool("push", "cloud", actions.push.run, { title: t("publish.buttonHint"), label: t("publish.button") })
     : tool("push", "push", actions.push.run, {
         why: pushWhy,
-        title: data?.upstream ? t("repo.pushHint", { upstream: data.upstream }) : t("repo.pushHintNew"),
+        title: data?.upstream
+          ? t("repo.pushHint", { upstream: data.upstream })
+          : data?.pushBase
+            ? t("repo.pushHintNewBase", { base: data.pushBase, count: data.ahead })
+            : t("repo.pushHintNew"),
         name: data?.ahead ? t("repo.pushName", { count: data.ahead }) : undefined,
         badge: data?.ahead,
         onBadge: () => showRange(path, "push"),

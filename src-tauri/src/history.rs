@@ -707,12 +707,27 @@ pub struct RangeChanges {
 
 const RANGE_LIMIT: u32 = 500;
 
-/// Commits et fichiers qui partent au push (`direction = "push"` : branche suivie..HEAD) ou
-/// arrivent au pull (`"pull"` : HEAD..branche suivie).
+/// Commits et fichiers qui partent au push (`direction = "push"` : branche suivie..HEAD, ou
+/// branche de base..HEAD sans branche suivie) ou arrivent au pull (`"pull"` : HEAD..branche suivie).
 pub fn range_changes(path: &Path, direction: &str) -> Result<RangeChanges, String> {
     check_dir(path)?;
     let head = run(Some(path), &["rev-parse", "-q", "--verify", "HEAD^{commit}"])?;
-    let upstream = run(Some(path), &["rev-parse", "-q", "--verify", "@{upstream}^{commit}"]).map_err(|_| "no_upstream".to_string())?;
+    // Branche pas encore poussée : au push, ses commits depuis la branche par défaut du remote
+    // (même base que l'avance du résumé, `git::push_base`).
+    // Une branche suivie disparue du serveur n'en fait pas une branche neuve.
+    let configured = || {
+        run(Some(path), &["symbolic-ref", "-q", "--short", "HEAD"])
+            .is_ok_and(|b| run(Some(path), &["config", "--get", &format!("branch.{b}.remote")]).is_ok())
+    };
+    let upstream = run(Some(path), &["rev-parse", "-q", "--verify", "@{upstream}^{commit}"])
+        .or_else(|e| match (direction, configured()) {
+            ("push", false) => match crate::git::push_base(path) {
+                Some(base) => run(Some(path), &["rev-parse", "-q", "--verify", &format!("refs/remotes/{base}^{{commit}}")]),
+                None => Err(e),
+            },
+            _ => Err(e),
+        })
+        .map_err(|_| "no_upstream".to_string())?;
     check_sha(&head)?;
     check_sha(&upstream)?;
     let (from, tip) = match direction {

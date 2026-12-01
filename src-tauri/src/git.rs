@@ -356,7 +356,93 @@ fn git_command() -> Command {
             None => cmd.env_remove(key),
         };
     }
+    if let Some(path) = login_path() {
+        cmd.env("PATH", path);
+    }
     cmd
+}
+
+/// PATH donné à git (et donc à ses hooks) hors Windows : celui du shell de connexion de
+/// l'utilisateur, puis celui de l'app. Lancée depuis le Finder ou un lanceur de bureau, l'app
+/// n'a qu'un PATH minimal (`/usr/bin:/bin:/usr/sbin:/sbin` sous macOS), sans Homebrew, nvm,
+/// Volta… : un hook husky n'y trouve pas `npm`. Lu une fois (`$SHELL -ilc`, 5 s au plus), à
+/// chaud dès le démarrage (`warm_login_path`). `None` sous Windows, ou si le shell ne répond pas.
+fn login_path() -> Option<&'static str> {
+    static PATH: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        if cfg!(windows) {
+            return None;
+        }
+        // Le PATH de l'app, déjà débarrassé des entrées de l'AppImage.
+        let own = appimage_env_fixes()
+            .iter()
+            .find(|(k, _)| k == "PATH")
+            .map(|(_, v)| v.clone().unwrap_or_default())
+            .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default());
+        // Sans `SHELL` (rare) : zsh, le shell par défaut de macOS.
+        let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).or_else(|| cfg!(target_os = "macos").then(|| "/bin/zsh".to_string()))?;
+        let login = shell_path(&shell)?;
+        let appdir = std::env::var("APPDIR").unwrap_or_default();
+        Some(merge_paths(&login, &own, appdir.trim_end_matches('/')))
+    })
+    .as_deref()
+}
+
+/// Lit le PATH à la sortie de `<shell> -ilc` (profils et rc chargés, comme dans un terminal).
+fn shell_path(shell: &str) -> Option<String> {
+    const MARK: &str = "__GITGR_PATH__";
+    let mut child = Command::new(shell)
+        .args(["-ilc", &format!("echo {MARK}; printenv PATH")])
+        .env("DISABLE_AUTO_UPDATE", "true")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    // Sortie lue à côté : un rc bavard (plus qu'un tampon de pipe) ne bloque pas le shell.
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut out = String::new();
+        std::io::Read::read_to_string(&mut stdout, &mut out).ok().map(|_| out)
+    });
+    let start = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if start.elapsed() < std::time::Duration::from_secs(5) => std::thread::sleep(std::time::Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    let out = reader.join().ok()??;
+    let after = out.split(MARK).nth(1)?;
+    after.lines().map(str::trim).find(|l| !l.is_empty()).map(str::to_string)
+}
+
+/// PATH du shell d'abord, puis les entrées de l'app qu'il n'a pas ; sans doublon, sans entrée
+/// vide ni entrée dans `appdir` (AppImage).
+fn merge_paths(login: &str, own: &str, appdir: &str) -> String {
+    let inside = |e: &str| !appdir.is_empty() && (e == appdir || e.starts_with(&format!("{appdir}/")));
+    let mut seen = std::collections::HashSet::new();
+    login
+        .split(':')
+        .chain(own.split(':'))
+        .filter(|e| !e.is_empty() && !inside(e) && seen.insert(e.to_string()))
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
+/// Lit le PATH du shell de connexion en arrière-plan dès le démarrage, pour que la première
+/// commande git n'attende pas le shell.
+pub fn warm_login_path() {
+    if !cfg!(windows) {
+        std::thread::spawn(|| {
+            login_path();
+        });
+    }
 }
 
 /// Lancée depuis une AppImage, l'app reçoit un environnement qui pointe vers les
@@ -807,6 +893,29 @@ pub struct RepoSummary {
     pub remote_url: Option<String>,
     /// Dernier fetch (date de `FETCH_HEAD`, en secondes depuis 1970) ; `None` : jamais.
     pub last_fetch: Option<u64>,
+    /// Branche sans branche suivie : la branche par défaut du remote (`origin/main`…) d'où
+    /// `ahead` est compté, les commits qui partiront au premier push.
+    pub push_base: Option<String>,
+}
+
+/// Branche de base d'une branche pas encore poussée : la branche par défaut du remote où elle
+/// partira (même choix que `branches::push_branch` : `origin`, sinon le premier remote), telle
+/// qu'au dernier fetch : `<remote>/HEAD`, à défaut `<remote>/main` ou `<remote>/master`. `None`
+/// sans remote.
+pub fn push_base(path: &Path) -> Option<String> {
+    let remotes: Vec<String> = run(Some(path), &["remote"]).ok()?.lines().map(str::to_string).collect();
+    let remote = remotes.iter().find(|r| *r == "origin").or(remotes.first())?.clone();
+    // `symbolic-ref` plutôt que `rev-parse --abbrev-ref` : ce dernier rendrait
+    // `remotes/origin/main` si une branche locale s'appelle `origin/main`.
+    if let Ok(full) = run(Some(path), &["symbolic-ref", "-q", &format!("refs/remotes/{remote}/HEAD")]) {
+        if let Some(b) = full.strip_prefix("refs/remotes/").filter(|b| !b.is_empty() && *b != format!("{remote}/HEAD")) {
+            return Some(b.to_string());
+        }
+    }
+    ["main", "master"]
+        .iter()
+        .map(|b| format!("{remote}/{b}"))
+        .find(|b| run(Some(path), &["rev-parse", "-q", "--verify", &format!("refs/remotes/{b}^{{commit}}")]).is_ok())
 }
 
 /// Résumé rapide de l'état du dépôt, lu depuis `git status --porcelain=v2 --branch`.
@@ -819,6 +928,13 @@ pub fn summary(path: &Path) -> Result<RepoSummary, String> {
     let mut s = parse_status(&out);
     s.remote_url = run(Some(path), &["remote", "get-url", "origin"]).ok();
     s.last_fetch = last_fetch(path);
+    // Branche pas encore poussée : ses commits depuis la branche par défaut du remote.
+    if s.upstream.is_none() && s.branch.is_some() && s.head.is_some() {
+        if let Some(base) = push_base(path) {
+            s.ahead = run(Some(path), &["rev-list", "--count", &format!("refs/remotes/{base}..HEAD")]).ok().and_then(|n| n.parse().ok()).unwrap_or(0);
+            s.push_base = Some(base);
+        }
+    }
     Ok(s)
 }
 
@@ -1252,5 +1368,70 @@ pub(crate) mod tests {
         let s = summary(a.path()).unwrap();
         assert_eq!(s.upstream.as_deref(), Some("origin/main"));
         assert_eq!((s.ahead, s.behind), (2, 1));
+        assert_eq!(s.push_base, None);
+    }
+
+    #[test]
+    fn login_path_comes_first_without_duplicates() {
+        let login = "/opt/homebrew/bin:/Users/u/.nvm/versions/node/v22/bin:/usr/bin:/bin";
+        let own = "/usr/bin:/bin:/usr/sbin:/sbin";
+        assert_eq!(merge_paths(login, own, ""), "/opt/homebrew/bin:/Users/u/.nvm/versions/node/v22/bin:/usr/bin:/bin:/usr/sbin:/sbin");
+        // AppImage : ses entrées restent dehors, même venues du shell.
+        assert_eq!(merge_paths("/tmp/.mount_x/usr/bin::/usr/local/bin", "/usr/bin", "/tmp/.mount_x"), "/usr/local/bin:/usr/bin");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn shell_path_reads_the_path_after_the_marker() {
+        // Un « shell » qui écrit du bruit (rc bavard) avant ce qu'on lui demande.
+        let dir = tempfile::tempdir().unwrap();
+        let sh = dir.path().join("fake-shell");
+        std::fs::write(&sh, "#!/bin/sh\necho 'Bienvenue'\nPATH=/opt/x/bin:/usr/bin\nexport PATH\nshift\nexec /bin/sh -c \"$1\"\n").unwrap();
+        std::fs::set_permissions(&sh, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        assert_eq!(shell_path(sh.to_str().unwrap()).as_deref(), Some("/opt/x/bin:/usr/bin"));
+        assert_eq!(shell_path("/nonexistent/shell"), None);
+    }
+
+    #[test]
+    fn unpushed_branch_counts_commits_since_the_remote_default_branch() {
+        let remote = tempfile::tempdir().unwrap();
+        run(Some(remote.path()), &["init", "-q", "--bare", "-b", "main"]).unwrap();
+        let a = temp_repo();
+        let url = remote.path().to_string_lossy().to_string();
+        run(Some(a.path()), &["remote", "add", "origin", &url]).unwrap();
+        commit_file(a.path(), "f.txt", "1");
+        run(Some(a.path()), &["push", "-q", "-u", "origin", "main"]).unwrap();
+
+        // Sans `origin/HEAD` (pas de clone) : `origin/main`.
+        run(Some(a.path()), &["switch", "-q", "-c", "feat/x"]).unwrap();
+        commit_file(a.path(), "g.txt", "1");
+        commit_file(a.path(), "h.txt", "1");
+        let s = summary(a.path()).unwrap();
+        assert_eq!((s.upstream.as_deref(), s.push_base.as_deref(), s.ahead), (None, Some("origin/main"), 2));
+        let r = crate::history::range_changes(a.path(), "push").unwrap();
+        assert_eq!(r.commits.len(), 2);
+        assert_eq!(crate::history::range_changes(a.path(), "pull").unwrap_err(), "no_upstream");
+
+        // `origin/HEAD` l'emporte : la branche par défaut du remote, quel que soit son nom.
+        run(Some(a.path()), &["push", "-q", "origin", "main:develop"]).unwrap();
+        run(Some(a.path()), &["fetch", "-q"]).unwrap();
+        run(Some(a.path()), &["remote", "set-head", "origin", "develop"]).unwrap();
+        assert_eq!(push_base(a.path()).as_deref(), Some("origin/develop"));
+        // Une branche locale nommée comme la distante ne brouille pas le nom.
+        run(Some(a.path()), &["branch", "origin/develop", "main"]).unwrap();
+        assert_eq!(push_base(a.path()).as_deref(), Some("origin/develop"));
+
+        // Branche suivie disparue du serveur : ce n'est pas une branche neuve.
+        run(Some(a.path()), &["push", "-q", "-u", "origin", "feat/x"]).unwrap();
+        run(Some(a.path()), &["push", "-q", "origin", "--delete", "feat/x"]).unwrap();
+        run(Some(a.path()), &["fetch", "-q", "--prune"]).unwrap();
+        assert_eq!(crate::history::range_changes(a.path(), "push").unwrap_err(), "no_upstream");
+
+        // Sans remote : pas de base, pas d'avance.
+        let lone = temp_repo();
+        commit_file(lone.path(), "f.txt", "1");
+        run(Some(lone.path()), &["switch", "-q", "-c", "feat/y"]).unwrap();
+        let s = summary(lone.path()).unwrap();
+        assert_eq!((s.push_base, s.ahead), (None, 0));
     }
 }

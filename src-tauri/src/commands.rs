@@ -428,8 +428,8 @@ pub async fn discard_lines(path: String, file: String, lines: Vec<LineRef>, fing
 }
 
 #[tauri::command]
-pub async fn commit(path: String, message: String, amend: bool) -> Result<String, String> {
-    worktree::commit(Path::new(&path), &message, amend).map_err(classify)
+pub async fn commit(path: String, message: String, amend: bool, no_verify: Option<bool>) -> Result<String, String> {
+    worktree::commit(Path::new(&path), &message, amend, no_verify.unwrap_or(false)).map_err(classify)
 }
 
 #[tauri::command]

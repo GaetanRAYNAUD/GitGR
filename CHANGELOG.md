@@ -7,6 +7,17 @@ l'app affiche à la mise à jour).
 
 ## Non publié
 
+### Nouveautés et améliorations
+
+- **Push** : la pastille compte aussi les commits d'une branche pas encore poussée, depuis la branche par défaut du remote, et la liste « Ce qui part au push » les montre.
+- **Commit** : case « Ignorer les hooks » pour commiter sans lancer les hooks pre-commit et commit-msg (`--no-verify`), mémorisée par dépôt.
+- **Indexation** : indexer le fichier qu'on relit ouvre le suivant à indexer ; le dernier reste affiché.
+- **Barre latérale** : le dossier de la branche courante est en bleu, comme la puce de la branche.
+
+### Corrections
+
+- **macOS et Linux** : les hooks git (husky…) trouvent `npm`, `node` et les autres outils du terminal quand GitGR est lancée depuis le Finder ou le menu des applications.
+
 ## [0.5.1] — 2026-12-01
 
 ### Nouveautés et améliorations

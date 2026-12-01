@@ -102,7 +102,7 @@ describe("<CommitBox />", () => {
     expect(screen.getByText("6 / 72")).toBeInTheDocument();
     const spy = vi.spyOn(api, "commit");
     await userEvent.click(button);
-    expect(spy).toHaveBeenCalledWith(REPO_B, "fix: x", false);
+    expect(spy).toHaveBeenCalledWith(REPO_B, "fix: x", false, false);
   });
 
   it("Ctrl+Entrée commite ; rien d'indexé : bouton désactivé avec explication", async () => {

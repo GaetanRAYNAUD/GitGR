@@ -1,0 +1,54 @@
+// Commit et push d'une branche neuve, dans la vraie app : hook qui échoue puis « Ignorer les
+// hooks » (`--no-verify`), pastille Push d'une branche pas encore poussée.
+
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, git, launchApp, test } from "./app";
+
+test("hook pre-commit qui échoue : erreur affichée ; « Ignorer les hooks » commite quand même", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  const hooks = join(mine, ".git", "hooks");
+  mkdirSync(hooks, { recursive: true });
+  // Comme husky sans `npm` dans le PATH.
+  writeFileSync(join(hooks, "pre-commit"), "#!/bin/sh\necho 'npm: command not found' >&2\nexit 127\n", { mode: 0o755 });
+  sandbox.write(mine, "n.txt", "nouveau\n");
+  git(mine, "add", "n.txt");
+  const start = git(mine, "rev-parse", "HEAD");
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    await page.getByPlaceholder("Résumé").fill("ajout de n");
+    await page.getByRole("button", { name: /^Commiter/ }).click();
+    await expect(page.getByRole("alert")).toContainText("npm: command not found");
+    expect(git(mine, "rev-parse", "HEAD")).toBe(start);
+
+    await page.getByRole("checkbox", { name: "Ignorer les hooks" }).check();
+    await page.getByRole("button", { name: /^Commiter/ }).click();
+    await expect.poll(() => git(mine, "log", "-1", "--format=%s")).toBe("ajout de n");
+  } finally {
+    await app.close();
+  }
+});
+
+test("branche pas encore poussée : la pastille Push compte ses commits depuis origin/main", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  git(mine, "switch", "-q", "-c", "feat/neuve");
+  sandbox.commit(mine, "a.txt", "a\n", "feat: a");
+  sandbox.commit(mine, "b.txt", "b\n", "feat: b");
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    const push = page.getByRole("button", { name: "Push, 2 commits à pousser" });
+    await expect(push).toBeVisible();
+    await expect(push).toHaveAttribute("title", /2 commits depuis origin\/main/);
+    // La liste de ce qui part au push : les deux commits de la branche.
+    await page.getByTitle("Voir les 2 commits qui partent au push").click();
+    const list = page.getByRole("listbox", { name: "2 commits" });
+    await expect(list.getByRole("option", { name: "feat: b" })).toBeVisible();
+    await expect(list.getByRole("option", { name: "feat: a" })).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});

@@ -14,7 +14,6 @@ import { useDismiss } from "../../lib/useDismiss";
 import { useTreeNav } from "../../lib/treeNav";
 import { useApp } from "../../store/app";
 import { useGraph } from "../../store/graph";
-import { useHeadColor } from "../../store/headColor";
 import { useOps } from "../../store/ops";
 import { useProfiles } from "../../store/profiles";
 import { usePublishDialog } from "../../store/publish";
@@ -132,7 +131,6 @@ export function RefsSidebar({ path }: { path: string }) {
     if (!(await reveal(path, r.target))) setMissing(r.name);
   };
 
-  const headColor = useHeadColor((s) => s.colors[path]);
   const remoteNames = useMemo(() => (refs?.remotes ?? []).map((x) => x.name), [refs]);
   const localNames = useMemo(() => new Set((refs?.refs ?? []).filter((x) => x.kind === "local").map((x) => x.short)), [refs]);
 
@@ -225,7 +223,7 @@ export function RefsSidebar({ path }: { path: string }) {
       const key = `${section}/${n.path}`;
       const open = q !== "" || !ui.collapsed.includes(key);
       const flip = () => setUi(path, { ...ui, collapsed: toggle(ui.collapsed, key) });
-      // Dossier de la branche courante : teinté de sa couleur dans le graphe, pour la retrouver.
+      // Dossier de la branche courante : teinté de l'accent, comme la puce de la branche.
       const holdsHead = folderHolds(n, refs?.headBranch);
       return (
         <li key={key}>
@@ -238,7 +236,7 @@ export function RefsSidebar({ path }: { path: string }) {
             data-ti={`folder:${key}`}
             data-ti-parent={parent}
             title={holdsHead ? `${n.path}\n${t("sidebar.holdsCurrent", { branch: refs?.headBranch })}` : n.path}
-            style={{ "--depth": depth, ...(holdsHead && headColor ? { "--folder-color": headColor } : {}) } as React.CSSProperties}
+            style={{ "--depth": depth } as React.CSSProperties}
             onClick={flip}
             onContextMenu={(e) => openContextMenu(e, [{ label: t(open ? "sidebar.collapse" : "sidebar.expand"), onClick: flip }])}
           >
