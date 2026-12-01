@@ -7,6 +7,14 @@ l'app affiche à la mise à jour).
 
 ## Non publié
 
+### Nouveautés et améliorations
+
+- **Barre latérale** : le dossier qui contient la branche courante (`feature/`, `fix/`…) prend la couleur de la branche dans le graphe, même replié.
+
+### Corrections
+
+- **macOS** : Échap ferme une fenêtre ou un menu sans faire sortir du plein écran ; boutons rouge / jaune / vert centrés dans la barre.
+
 ## [0.5.0] — 2026-12-01
 
 ### Nouveautés et améliorations

@@ -16,6 +16,7 @@ import { commitDate, initials } from "../../lib/format";
 import { layoutGraph, PALETTE_SIZE, SIDE_COLOR, type GraphLayout } from "../../lib/graph";
 import { clamp, colKey, LIMITS, useLayoutValue } from "../../lib/layout";
 import { branchColorRules, chipFixedColor, customColors, fixedColorsByCommit, laneCss } from "../../lib/branchColors";
+import { useHeadColor } from "../../store/headColor";
 import { chipsByCommit, fitChips, type ChipSize, type RefChip } from "../../lib/refs";
 import type { BranchColorRule, Commit, GitRef, GraphColumn, RefsInfo, StashEntry } from "../../lib/types";
 import { stashLabel } from "../../lib/stashes";
@@ -543,6 +544,16 @@ export function CommitGraph({ path, changes }: Props) {
   const fixed = useMemo(() => fixedColorsByCommit(rules, graph?.refs ?? null), [rules, graph?.refs]);
   const layout = useMemo(() => layoutGraph(commits, fixed), [commits, fixed]);
   const palette = useMemo(() => [...readPalette(), ...customColors(rules)], [themeVersion, rules]);
+  // Couleur de la branche courante (celle de sa puce) : la barre latérale en teinte son dossier.
+  const headBranch = graph?.refs?.headBranch ?? null;
+  const headRow = head ? commits.findIndex((c) => c.sha === head) : -1;
+  const headLane = headRow >= 0 ? layout.rows[headRow]?.color : undefined;
+  useEffect(() => {
+    const index = headBranch ? (chipFixedColor(rules, "local", headBranch) ?? headLane) : undefined;
+    useHeadColor.getState().set(path, index === undefined ? undefined : laneCss(index, customColors(rules)));
+    // `rules` est recalculé à chaque rendu : sa forme JSON suffit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path, headBranch, headLane, JSON.stringify(rules)]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const sideColor = useMemo(() => readSideColor(), [themeVersion]);
   // eslint-disable-next-line react-hooks/exhaustive-deps

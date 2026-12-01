@@ -1443,6 +1443,26 @@ h2 {
   color: var(--text);
 }
 
+/* Dossier qui contient la branche courante : fond teinté de la couleur de sa colonne dans le
+   graphe (l'accent sans graphe encore dessiné), icône de cette couleur, nom lisible. */
+.side-folder.holds-head {
+  --folder-color: var(--accent);
+  color: var(--text);
+  background: color-mix(in srgb, var(--folder-color) 18%, transparent);
+}
+
+.side-folder.holds-head:hover {
+  background: color-mix(in srgb, var(--folder-color) 26%, transparent);
+}
+
+.side-folder.holds-head .ico:not(.chev) {
+  color: var(--folder-color);
+}
+
+.side-folder.holds-head.sel {
+  background: color-mix(in srgb, var(--folder-color) 18%, var(--sel));
+}
+
 /* Le libellé passe avant la méta (↑ ↓, branche et date d'un stash) : la méta se raccourcit
    d'abord. */
 .side-label {

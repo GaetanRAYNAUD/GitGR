@@ -76,8 +76,11 @@ fn create_main_window(app: &tauri::App) -> tauri::Result<()> {
             .decorations(true)
             .title_bar_style(tauri::TitleBarStyle::Overlay)
             .hidden_title(true)
-            // Centrés dans la barre de 40 px de l'app.
-            .traffic_light_position(tauri::LogicalPosition::new(14.0, 13.0));
+            // Centrés dans la barre de 40 px de l'app. Chez tao, `y` n'est pas le haut des boutons :
+            // la zone des boutons fait `y` + leur hauteur, et ils gardent leur place en bas de
+            // cette zone. Avec 13, ils étaient centrés vers 9 pt (retour du 01/12, capture) ;
+            // 24 les descend d'autant, vers le milieu de la barre (20 pt). À vérifier sur un Mac.
+            .traffic_light_position(tauri::LogicalPosition::new(14.0, 24.0));
     }
     builder.build()?;
     Ok(())

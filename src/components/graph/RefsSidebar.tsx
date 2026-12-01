@@ -7,13 +7,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { parseRemote, profileColor, remoteProfile } from "../../lib/profiles";
 import { PROVIDER_NAMES, remoteAccount, remoteInstance, remoteOwner, remoteProvider } from "../../lib/providers";
-import { goneBranches, refSections, refTree, splitRemoteBranch, type RefNode, type RefSection } from "../../lib/refs";
+import { folderHolds, goneBranches, refSections, refTree, splitRemoteBranch, type RefNode, type RefSection } from "../../lib/refs";
 import type { GitRef, RemoteInfo, RepoUi } from "../../lib/types";
 import { LAYOUT, sectionKey, useWidthStyle } from "../../lib/layout";
 import { useDismiss } from "../../lib/useDismiss";
 import { useTreeNav } from "../../lib/treeNav";
 import { useApp } from "../../store/app";
 import { useGraph } from "../../store/graph";
+import { useHeadColor } from "../../store/headColor";
 import { useOps } from "../../store/ops";
 import { useProfiles } from "../../store/profiles";
 import { usePublishDialog } from "../../store/publish";
@@ -131,6 +132,7 @@ export function RefsSidebar({ path }: { path: string }) {
     if (!(await reveal(path, r.target))) setMissing(r.name);
   };
 
+  const headColor = useHeadColor((s) => s.colors[path]);
   const remoteNames = useMemo(() => (refs?.remotes ?? []).map((x) => x.name), [refs]);
   const localNames = useMemo(() => new Set((refs?.refs ?? []).filter((x) => x.kind === "local").map((x) => x.short)), [refs]);
 
@@ -223,17 +225,20 @@ export function RefsSidebar({ path }: { path: string }) {
       const key = `${section}/${n.path}`;
       const open = q !== "" || !ui.collapsed.includes(key);
       const flip = () => setUi(path, { ...ui, collapsed: toggle(ui.collapsed, key) });
+      // Dossier de la branche courante : teinté de sa couleur dans le graphe, pour la retrouver.
+      const holdsHead = folderHolds(n, refs?.headBranch);
       return (
         <li key={key}>
           <button
-            className="side-item side-folder"
+            className={holdsHead ? "side-item side-folder holds-head" : "side-item side-folder"}
             role="treeitem"
             aria-level={depth + 2}
             aria-expanded={open}
+            aria-description={holdsHead ? t("sidebar.holdsCurrent", { branch: refs?.headBranch }) : undefined}
             data-ti={`folder:${key}`}
             data-ti-parent={parent}
-            title={n.path}
-            style={{ "--depth": depth } as React.CSSProperties}
+            title={holdsHead ? `${n.path}\n${t("sidebar.holdsCurrent", { branch: refs?.headBranch })}` : n.path}
+            style={{ "--depth": depth, ...(holdsHead && headColor ? { "--folder-color": headColor } : {}) } as React.CSSProperties}
             onClick={flip}
             onContextMenu={(e) => openContextMenu(e, [{ label: t(open ? "sidebar.collapse" : "sidebar.expand"), onClick: flip }])}
           >
