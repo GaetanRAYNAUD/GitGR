@@ -43,7 +43,7 @@ const facts = f.light.facts
     </Commit>
 
     {
-      features.map((feat) => (
+      features.map((feat, i) => (
         <Commit onBranch color={feat.color}>
           <h2 class="row-title">
             <span class="chip" style={`--chip: var(--g${feat.color})`}>
@@ -53,7 +53,7 @@ const facts = f.light.facts
             {f[feat.key].title}
           </h2>
           <p class="commit-text">{f[feat.key].text}</p>
-          <Shot name={feat.shot} lang={lang} alt={f[feat.key].alt} />
+          <Shot name={feat.shot} lang={lang} alt={f[feat.key].alt} eager={i === 0} />
         </Commit>
       ))
     }
