@@ -7,6 +7,8 @@ l'app affiche à la mise à jour).
 
 ## Non publié
 
+## [0.5.0] — 2026-12-01
+
 ### Nouveautés et améliorations
 
 - **Releases** : un clic dans la section « Releases » ouvre la release dans GitGR : notes, tag et commit, auteur, fichiers joints (taille et téléchargements chez GitHub) et commits depuis la release précédente. On y modifie le nom, les notes, le brouillon ou la pré-version, on publie un brouillon ou on supprime la release ; « Ouvrir dans le navigateur » reste au clic droit.
