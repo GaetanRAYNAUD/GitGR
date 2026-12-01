@@ -17,6 +17,7 @@ import { pullCtxKey, type PullContext } from "../../store/pullList";
 import { useCiView } from "../../store/range";
 import { openContextMenu, type MenuItem } from "../ContextMenu";
 import { Icon } from "../Icon";
+import { AccountAlert } from "./AccountAlert";
 import { ResizableBlock } from "../Splitter";
 import { CI_ICONS } from "./CiView";
 import { useCommitWhen } from "./viewKit";
@@ -36,7 +37,11 @@ function runMenu(t: TFunction, path: string, ctx: PullContext, r: CiRun): MenuIt
     { label: t("ci.open"), disabled: !r.url, onClick: () => r.url && void api.openUrl(r.url).catch(() => {}) },
     {
       label: t("ci.showCommit"),
-      onClick: () => void useGraph.getState().reveal(path, r.sha).then((ok) => ok || useApp.getState().notify(t("ci.notInGraph"))),
+      onClick: () =>
+        void useGraph
+          .getState()
+          .reveal(path, r.sha)
+          .then((ok) => ok || useApp.getState().notify(t("ci.notInGraph"))),
     },
   ];
 }
@@ -77,30 +82,36 @@ export function CiSection({ path, contexts, query, ui }: { path: string; context
 
   return (
     <div className="side-group">
-      <button
-        className="section-h section-btn"
-        role="treeitem"
-        aria-level={1}
-        aria-expanded={open}
-        data-ti={`section:${CI_SECTION}`}
-        onClick={toggleOpen}
-        onContextMenu={(e) =>
-          openContextMenu(e, [
-            { label: t("ci.showAll"), onClick: () => showAll() },
-            { label: t(withAccount[0].kind === "gitlab" ? "ci.dispatch.openPipeline" : "ci.dispatch.open"), onClick: () => useCiDispatch.getState().show(path, withAccount[0].remote) },
-            { label: t("ci.refresh"), onClick: () => withAccount.forEach((c) => void ensure(c, true)) },
-            "sep",
-            { label: t(open ? "sidebar.collapse" : "sidebar.expand"), onClick: toggleOpen },
-            { label: t("sidebar.hideSection"), onClick: () => setUi(path, { ...ui, hidden: [...ui.hidden, CI_SECTION] }) },
-          ])
-        }
-      >
-        <Icon name="chevron" size={13} className={open ? "chev" : "chev closed"} />
-        <span className="section-icon">
-          <Icon name="ci" size={15} />
-        </span>
-        <span className="section-name">{name}</span>
-      </button>
+      <div className="section-h pulls-head">
+        <button
+          className="section-btn pulls-toggle"
+          role="treeitem"
+          aria-level={1}
+          aria-expanded={open}
+          data-ti={`section:${CI_SECTION}`}
+          onClick={toggleOpen}
+          onContextMenu={(e) =>
+            openContextMenu(e, [
+              { label: t("ci.showAll"), onClick: () => showAll() },
+              {
+                label: t(withAccount[0].kind === "gitlab" ? "ci.dispatch.openPipeline" : "ci.dispatch.open"),
+                onClick: () => useCiDispatch.getState().show(path, withAccount[0].remote),
+              },
+              { label: t("ci.refresh"), onClick: () => withAccount.forEach((c) => void ensure(c, true)) },
+              "sep",
+              { label: t(open ? "sidebar.collapse" : "sidebar.expand"), onClick: toggleOpen },
+              { label: t("sidebar.hideSection"), onClick: () => setUi(path, { ...ui, hidden: [...ui.hidden, CI_SECTION] }) },
+            ])
+          }
+        >
+          <Icon name="chevron" size={13} className={open ? "chev" : "chev closed"} />
+          <span className="section-icon">
+            <Icon name="ci" size={15} />
+          </span>
+          <span className="section-name">{name}</span>
+        </button>
+        <AccountAlert path={path} contexts={withAccount} errors={groups.map((g) => g.entry?.error)} />
+      </div>
       {open && (
         <ResizableBlock layoutKey={sectionKey(CI_SECTION)} label={t("layout.section", { name })} className="side-content">
           {loading && !loaded && (

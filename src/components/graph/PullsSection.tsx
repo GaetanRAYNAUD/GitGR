@@ -13,7 +13,7 @@ import { onRadioGroupKeyDown, radioTabIndex } from "../../lib/radioKeys";
 import type { PullSummary, RepoUi } from "../../lib/types";
 import { useApp } from "../../store/app";
 import { useOps } from "../../store/ops";
-import { useProfiles } from "../../store/profiles";
+import { AccountAlert, openRemoteAccounts } from "./AccountAlert";
 import { accountLogin, filterPulls, pullCtxKey, usePullList, type PullContext, type PullFilter } from "../../store/pullList";
 import { openContextMenu, type MenuItem } from "../ContextMenu";
 import { Icon } from "../Icon";
@@ -45,7 +45,10 @@ export function PullMarks({ pull }: { pull: PullSummary }) {
 export function pullMenu(t: TFunction, path: string, ctx: PullContext, pull: PullSummary): MenuItem[] {
   return [
     { label: t("prv.menu.view"), onClick: () => usePullList.getState().show(path, ctx, pull.number) },
-    { label: t("prv.menu.checkout", { branch: pull.fork ? `${ctx.kind === "gitlab" ? "mr" : "pr"}/${pull.number}` : pull.sourceBranch }), onClick: () => checkoutPull(path, ctx, pull) },
+    {
+      label: t("prv.menu.checkout", { branch: pull.fork ? `${ctx.kind === "gitlab" ? "mr" : "pr"}/${pull.number}` : pull.sourceBranch }),
+      onClick: () => checkoutPull(path, ctx, pull),
+    },
     "sep",
     { label: t("pr.open"), onClick: () => void api.openUrl(pull.url).catch(() => {}) },
     { label: t("pr.copy"), onClick: () => void navigator.clipboard?.writeText(pull.url).catch(() => {}) },
@@ -95,18 +98,27 @@ export function PullsSection({ path, contexts, query, ui }: { path: string; cont
     return (
       <div className="side-group pulls-group">
         <div className="section-h pulls-head">
-          <button className="section-btn pulls-toggle" role="treeitem" aria-level={1} aria-expanded={open} data-ti={`section:${PULLS_SECTION}`} onClick={toggleOpen} onContextMenu={headMenu}>
+          <button
+            className="section-btn pulls-toggle"
+            role="treeitem"
+            aria-level={1}
+            aria-expanded={open}
+            data-ti={`section:${PULLS_SECTION}`}
+            onClick={toggleOpen}
+            onContextMenu={headMenu}
+          >
             <Icon name="chevron" size={13} className={open ? "chev" : "chev closed"} />
             <span className="section-icon">
               <Icon name="pr" size={15} />
             </span>
             <span className="section-name">{name}</span>
           </button>
+          <AccountAlert path={path} contexts={contexts} errors={[]} />
         </div>
         {open && (
           <p className="side-empty pulls-invite">
             {t("prv.noAccountShort", { provider: PROVIDER_NAMES[contexts[0].kind] })}{" "}
-            <button className="link" onClick={() => useProfiles.getState().openPage()}>
+            <button className="link" onClick={() => openRemoteAccounts(path, contexts[0])}>
               {t("pr.manageAccounts")}
             </button>
           </p>
@@ -118,7 +130,15 @@ export function PullsSection({ path, contexts, query, ui }: { path: string; cont
   return (
     <div className="side-group pulls-group">
       <div className="section-h pulls-head">
-        <button className="section-btn pulls-toggle" role="treeitem" aria-level={1} aria-expanded={open} data-ti={`section:${PULLS_SECTION}`} onClick={toggleOpen} onContextMenu={headMenu}>
+        <button
+          className="section-btn pulls-toggle"
+          role="treeitem"
+          aria-level={1}
+          aria-expanded={open}
+          data-ti={`section:${PULLS_SECTION}`}
+          onClick={toggleOpen}
+          onContextMenu={headMenu}
+        >
           <Icon name="chevron" size={13} className={open ? "chev" : "chev closed"} />
           <span className="section-icon">
             <Icon name="pr" size={15} />
@@ -126,6 +146,7 @@ export function PullsSection({ path, contexts, query, ui }: { path: string; cont
           <span className="section-name">{name}</span>
           <span className="section-count">{total}</span>
         </button>
+        <AccountAlert path={path} contexts={contexts} errors={groups.map((g) => g.entry?.error)} />
         <button
           className={loading ? "icon-btn pulls-refresh running" : "icon-btn pulls-refresh"}
           aria-label={t("prv.refresh")}
@@ -141,7 +162,14 @@ export function PullsSection({ path, contexts, query, ui }: { path: string; cont
           {/* Choix exclusif : un seul arrêt de tabulation, flèches pour changer. */}
           <div className="pull-filters" role="radiogroup" aria-label={t("prv.filter")} onKeyDown={onRadioGroupKeyDown}>
             {FILTERS.map((f) => (
-              <button key={f} className={filter === f ? "on" : undefined} role="radio" aria-checked={filter === f} tabIndex={radioTabIndex(filter === f, false, true)} onClick={() => setFilter(f)}>
+              <button
+                key={f}
+                className={filter === f ? "on" : undefined}
+                role="radio"
+                aria-checked={filter === f}
+                tabIndex={radioTabIndex(filter === f, false, true)}
+                onClick={() => setFilter(f)}
+              >
                 {t(`prv.filters.${f}`)}
               </button>
             ))}
@@ -152,7 +180,7 @@ export function PullsSection({ path, contexts, query, ui }: { path: string; cont
               {!ctx.account ? (
                 <p className="side-empty">
                   {t("prv.noAccount", { provider: PROVIDER_NAMES[ctx.kind], remote: ctx.remote })}{" "}
-                  <button className="link" onClick={() => useProfiles.getState().openPage()}>
+                  <button className="link" onClick={() => openRemoteAccounts(path, ctx)}>
                     {t("pr.manageAccounts")}
                   </button>
                 </p>

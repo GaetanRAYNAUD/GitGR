@@ -71,8 +71,10 @@ test("stash partiel de deux fichiers sur trois, et sa ligne dans le graphe sous 
     const panel = page.getByRole("complementary", { name: "Modifications en cours" });
     await panel.getByRole("button", { name: "Stash…" }).click();
     const dialog = page.getByRole("dialog", { name: "Mettre de côté des fichiers" });
-    await dialog.getByRole("checkbox", { name: /a\.txt/ }).check();
-    await dialog.getByRole("checkbox", { name: /neuf\.txt/ }).check();
+    // Tous cochés d'office : on garde b.txt.
+    await expect(dialog.getByRole("checkbox", { name: /a\.txt/ })).toBeChecked();
+    await expect(dialog.getByRole("checkbox", { name: /neuf\.txt/ })).toBeChecked();
+    await dialog.getByRole("checkbox", { name: /b\.txt/ }).uncheck();
     await dialog.getByRole("textbox").fill("a et neuf");
     await dialog.getByRole("button", { name: "Mettre de côté" }).click();
     await expect(panel).not.toContainText("neuf.txt");

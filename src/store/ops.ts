@@ -152,6 +152,8 @@ const queues: Record<string, Promise<unknown>> = {};
 const settings = () => useApp.getState().settings;
 /** Auto-stash du dépôt : son propre choix (menu de l'onglet), sinon celui des réglages. */
 const autoStash = (path: string) => useApp.getState().repoUi[path]?.autoStash ?? settings().autoStash ?? true;
+/** « Ignorer les hooks » de la zone de commit : vaut aussi pour les commits de merge. */
+const noVerify = (path: string) => !!useApp.getState().repoUi[path]?.skipHooks;
 const currentBranch = (path: string) =>
   useGraph.getState().graphs[path]?.refs?.headBranch ?? useApp.getState().summaries[path]?.data?.branch ?? null;
 
@@ -726,7 +728,7 @@ export const useOps = create<OpsStore>((set, get) => {
     async mergeInto(path, ref) {
       const label = currentBranch(path);
       if (!label) return fail("detached_head");
-      const out = await exec(path, ["operation", "merge"], () => api.mergeBranch(path, ref.name, autoStash(path)));
+      const out = await exec(path, ["operation", "merge"], () => api.mergeBranch(path, ref.name, autoStash(path), noVerify(path)));
       if (!out.ok) return fail(out.error);
       report(out.value, label);
       if (!out.value.conflicts) {
@@ -842,7 +844,7 @@ export const useOps = create<OpsStore>((set, get) => {
     async pull(path, strategy) {
       const mode = strategy ?? settings().pullStrategy ?? "ff-only";
       const branch = currentBranch(path) ?? "HEAD";
-      const out = await exec(path, ["pull", "pull"], () => api.pull(path, mode, autoStash(path)));
+      const out = await exec(path, ["pull", "pull"], () => api.pull(path, mode, autoStash(path), noVerify(path)));
       if (!out.ok && out.error === "not_fast_forward") {
         const pick = await useDialogs.getState().choose({
           title: t("pull.divergedTitle"),
@@ -864,7 +866,7 @@ export const useOps = create<OpsStore>((set, get) => {
       const current = currentBranch(path);
       const source = branch ?? current;
       if (!source) return fail("detached_head");
-      const out = await exec(path, ["pull", "pull"], () => api.pullFrom(path, remote, source, mode, autoStash(path)));
+      const out = await exec(path, ["pull", "pull"], () => api.pullFrom(path, remote, source, mode, autoStash(path), noVerify(path)));
       if (!out.ok && out.error === "not_fast_forward") {
         const pick = await useDialogs.getState().choose({
           title: t("pull.divergedTitle"),

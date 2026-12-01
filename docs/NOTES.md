@@ -38,10 +38,6 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 
 - [ ] **Où garder les secrets (phrases de passe des clés, tokens, autres mots de passe)** : au choix, le **trousseau du système** (comme aujourd'hui, retrouvé au redémarrage) ou **la mémoire de l'application seulement** (jamais écrit sur le disque, oublié à la fermeture : redemandé à chaque lancement, au premier usage). Réglage global, avec éventuellement une exception par secret. Tant qu'il n'est pas configuré, l'app **demande le choix au premier usage** (première phrase de passe ou premier token saisi), avec une explication courte des deux options. À prévoir : l'askpass (`askpass.rs`) lit aujourd'hui le trousseau — en mémoire, il faudra que le processus principal lui donne la phrase (canal local, jamais une variable d'environnement ni un fichier) ; un trousseau indisponible (Linux sans Secret Service) propose d'office la mémoire.
 
-### Étape 6 — providers
-
-- [ ] **Bug : token expiré ou compte absent non signalés dans la barre latérale** (retour du 01/12) : dans les sections qui lisent la forge (PR / MR, Issues, CI, Releases), un token expiré ou révoqué doit s'afficher en alerte dans l'en-tête de la section (pas seulement une erreur dans la liste dépliée) ; sans compte connecté pour le remote, un bouton invite à en connecter un. Les deux mènent à la gestion des comptes GitHub / GitLab (Profils et comptes › Comptes, sur le profil du remote).
-
 ### Étape 8 — historique avancé
 
 - [ ] **Bisect visuel** (fait, cf. [FAIT.md](FAIT.md)) ; commande de test (`git bisect run`), sortie en direct et interruption, termes personnalisés : faits, cf. [FAIT.md](FAIT.md) ; reste : marques de bisect sur les commits hors des pages chargées.
@@ -61,8 +57,6 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 - [ ] **Résolution de conflits** (vue 3 panneaux, baguette, fichier suivant, fichiers binaires et supprimés d'un côté, ouverture d'office : fait, cf. [FAIT.md](FAIT.md)) ; reste : déplacer une ligne du résultat par glisser-déposer d'une ligne entière (aujourd'hui : le glisser-déposer de texte du navigateur, et Alt+↑ / Alt+↓). Légende des couleurs : faite (à droite de l'en-tête, passe à la ligne quand il manque de place).
 - [ ] Rebase interactif visuel (fait, cf. [FAIT.md](FAIT.md)) ; action « edit » : faite, cf. [FAIT.md](FAIT.md) ; message commun des commits réunis : fait, cf. [FAIT.md](FAIT.md) ; reste : plage contenant des merges (`--rebase-merges`).
 - [ ] Submodules, Git LFS.
-- [ ] **Bug : sélection de texte impossible sur les lignes modifiées du diff** (retour testeur du 01/12) : dans le diff d'une modification en cours, on ne peut sélectionner (pour copier) que les lignes inchangées ; sur une ligne ajoutée ou supprimée, la sélection de lignes à indexer prend le dessus. Les deux doivent cohabiter (par exemple : glisser dans le texte sélectionne du texte, la marge ou Espace sélectionnent des lignes). Lecture du retour à confirmer avec le testeur.
-- [ ] **Stash : tous les fichiers cochés d'office** (retour testeur du 30/11) : dans la fenêtre « Stash… » (bouton à côté de « Commiter »), les fichiers doivent être cochés à l'ouverture (on décoche ceux qu'on garde), sauf ceux en conflit.
 
 ### Étape 11 — agents
 

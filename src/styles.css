@@ -2677,6 +2677,14 @@ h2 {
   cursor: pointer;
 }
 
+/* Dans le texte d'une ligne modifiée : glisser sélectionne du texte (un clic, la ligne). */
+.diff-table.selectable tr.add td.code,
+.diff-table.selectable tr.del td.code,
+.diff-table.selectable td.code.add,
+.diff-table.selectable td.code.del {
+  cursor: text;
+}
+
 .diff-table.selectable tr.add:hover,
 .diff-table.selectable tr.del:hover {
   filter: brightness(1.15);
@@ -5916,9 +5924,19 @@ p.pf-account-keys.bad,
   min-height: 24px;
 }
 
-.pulls-refresh {
+.pulls-refresh,
+.account-alert {
   width: 24px;
   height: 24px;
+}
+
+/* Compte à connecter : discret ; token refusé : rouge (`danger-text`). */
+.account-alert:not(.danger-text) {
+  color: var(--muted);
+}
+
+.account-alert:not(.danger-text):hover {
+  color: var(--text);
 }
 
 .icon-btn.running .ico {

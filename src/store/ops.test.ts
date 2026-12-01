@@ -90,8 +90,21 @@ describe("checkout", () => {
     const pull = vi.spyOn(api, "pull");
     expect(await ops().checkoutRemote(REPO_A, "origin/fix/ssh-agent")).toBe(true);
     expect(refs(REPO_A).headBranch).toBe("fix/ssh-agent");
-    expect(pull).toHaveBeenCalledWith(REPO_A, "ff-only", true);
+    expect(pull).toHaveBeenCalledWith(REPO_A, "ff-only", true, false);
     expect(local(REPO_A, "fix/ssh-agent")?.behind).toBe(0);
+  });
+
+  it("« Ignorer les hooks » coché : pull et merge sans hooks (--no-verify)", async () => {
+    await open(REPO_A);
+    useApp.setState({ repoUi: { [REPO_A]: { collapsed: [], hidden: [], skipHooks: true } } });
+    const pull = vi.spyOn(api, "pull").mockResolvedValue({ conflicts: false, stashConflict: false, stopped: false } as never);
+    const merge = vi.spyOn(api, "mergeBranch").mockResolvedValue({ conflicts: false, stashConflict: false, stopped: false } as never);
+    await ops().pull(REPO_A, "merge");
+    expect(pull).toHaveBeenCalledWith(REPO_A, "merge", true, true);
+    const feature = refs(REPO_A).refs.find((r) => r.kind === "local" && r.short !== refs(REPO_A).headBranch)!;
+    await ops().mergeInto(REPO_A, feature);
+    expect(merge).toHaveBeenCalledWith(REPO_A, feature.name, true, true);
+    useApp.setState({ repoUi: {} });
   });
 
   it("déjà sur la locale (en retard) : seulement le pull", async () => {
@@ -112,7 +125,7 @@ describe("checkout", () => {
     const pull = vi.spyOn(api, "pull");
     await ops().checkoutRemote(REPO_A, "origin/fix/ssh-agent");
     expect(pull).not.toHaveBeenCalled();
-    expect(pullFrom).toHaveBeenCalledWith(REPO_A, "origin", "fix/ssh-agent", "ff-only", true);
+    expect(pullFrom).toHaveBeenCalledWith(REPO_A, "origin", "fix/ssh-agent", "ff-only", true, false);
     expect(local(REPO_A, "fix/ssh-agent")?.upstream).toBeNull();
   });
 
@@ -251,7 +264,7 @@ describe("réseau", () => {
     const done = ops().push(REPO_C, false, "client");
     expect(await answer("pull")).toBe("Push refusé");
     await done;
-    expect(pull).toHaveBeenCalledWith(REPO_C, "client", "main", "ff-only", true);
+    expect(pull).toHaveBeenCalledWith(REPO_C, "client", "main", "ff-only", true, false);
   });
 
   it("pousser vers tous les remotes : un échec n'empêche pas les autres, et il est nommé", async () => {

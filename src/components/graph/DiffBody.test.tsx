@@ -60,7 +60,10 @@ describe("<DiffBody /> côte à côte", () => {
     const toggle = vi.fn();
     render(<DiffBody data={data} selection={{ selected: new Set(["0:3"]), toggle, extend: vi.fn(), all: vi.fn() }} />);
     const b = screen.getByRole("gridcell", { name: /Ajout, ligne 2 :\s*B/ });
+    // Dans le texte : la ligne est prise au relâchement, sans texte sélectionné.
     fireEvent.mouseDown(b);
+    expect(toggle).not.toHaveBeenCalled();
+    fireEvent.mouseUp(b);
     expect(toggle).toHaveBeenCalledWith(0, 3, false);
     expect(b).toHaveClass("picked");
     expect(b).toHaveAttribute("aria-selected", "true");

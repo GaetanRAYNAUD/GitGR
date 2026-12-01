@@ -1719,7 +1719,9 @@
     "hideSection": "Masquer cette section",
     "clearFilter": "Effacer le filtre",
     "noMatch": "Aucune branche, aucun tag ni stash ne contient « {{query}} ».",
-    "holdsCurrent": "Contient la branche courante, {{branch}}"
+    "holdsCurrent": "Contient la branche courante, {{branch}}",
+    "accountReconnect": "Reconnecter le compte {{provider}} du remote {{remote}}.",
+    "accountConnect": "Connecter un compte {{provider}}"
   },
   "staging": {
     "stashFile": "Mettre de côté (stash)…",
@@ -1837,7 +1839,7 @@
     "pushAfter": "Pousser après le commit",
     "pushAfterHint": "Mémorisé pour ce dépôt",
     "skipHooks": "Ignorer les hooks",
-    "skipHooksHint": "Commiter sans lancer les hooks pre-commit et commit-msg (--no-verify). Mémorisé pour ce dépôt",
+    "skipHooksHint": "Commiter et merger sans lancer les hooks pre-commit, pre-merge-commit et commit-msg (--no-verify). Mémorisé pour ce dépôt",
     "needSummary": "Écrivez un résumé pour commiter.",
     "shortcutHint": "Ctrl+Entrée pour commiter.",
     "as": "Commit en tant que",

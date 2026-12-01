@@ -574,23 +574,36 @@ fn upstream_of(path: &Path, branch: &str) -> Option<(String, String)> {
 
 /// Tire la branche courante depuis sa branche distante. `strategy` : "ff-only" (avance
 /// rapide uniquement, `not_fast_forward` si les branches ont divergé), "merge" ou "rebase".
+#[cfg(test)]
 pub fn pull(path: &Path, strategy: &str, auto_stash: bool) -> Result<OpResult, String> {
-    pull_source(path, strategy, auto_stash, None)
+    pull_source(path, strategy, auto_stash, None, false)
+}
+
+/// Comme [`pull`] ; `no_verify` : commit de merge sans les hooks pre-merge-commit et
+/// commit-msg (« Ignorer les hooks » de la zone de commit).
+pub fn pull_with(path: &Path, strategy: &str, auto_stash: bool, no_verify: bool) -> Result<OpResult, String> {
+    pull_source(path, strategy, auto_stash, None, no_verify)
 }
 
 /// Tire la branche `branch` du remote `remote` dans la branche courante (« Tirer depuis… »),
 /// sans toucher à la branche distante suivie.
+#[cfg(test)]
 pub fn pull_from(path: &Path, remote: &str, branch: &str, strategy: &str, auto_stash: bool) -> Result<OpResult, String> {
+    pull_from_with(path, remote, branch, strategy, auto_stash, false)
+}
+
+/// Comme [`pull_from`], avec `no_verify` (cf. [`pull_with`]).
+pub fn pull_from_with(path: &Path, remote: &str, branch: &str, strategy: &str, auto_stash: bool, no_verify: bool) -> Result<OpResult, String> {
     check_dir(path)?;
     if !remotes(path).iter().any(|r| r == remote) {
         return Err("remote_not_found".into());
     }
     check_branch_name(path, branch)?;
-    pull_source(path, strategy, auto_stash, Some((remote, &format!("refs/heads/{branch}"))))
+    pull_source(path, strategy, auto_stash, Some((remote, &format!("refs/heads/{branch}"))), no_verify)
 }
 
 /// `source` : remote et ref à tirer ; absente : la branche distante suivie.
-fn pull_source(path: &Path, strategy: &str, auto_stash: bool, source: Option<(&str, &str)>) -> Result<OpResult, String> {
+fn pull_source(path: &Path, strategy: &str, auto_stash: bool, source: Option<(&str, &str)>, no_verify: bool) -> Result<OpResult, String> {
     check_dir(path)?;
     let mode = match strategy {
         "ff-only" => "--ff-only",
@@ -607,6 +620,10 @@ fn pull_source(path: &Path, strategy: &str, auto_stash: bool, source: Option<(&s
         return Err("operation_in_progress".into());
     }
     let mut pull_args = vec!["pull", "-q", mode, "--no-edit"];
+    // Seul le merge crée un commit qui passe par les hooks (le rebase les saute déjà).
+    if no_verify && mode == "--no-rebase" {
+        pull_args.push("--no-verify");
+    }
     let mut fetch_args = vec!["fetch", "-q", remote.as_str()];
     if let Some((remote, source_ref)) = source {
         pull_args.extend([remote, source_ref]);
@@ -722,7 +739,13 @@ fn run_stoppable(path: &Path, args: &[&str]) -> Result<OpResult, String> {
 
 /// Fusionne la branche `full` (`refs/heads/x` ou `refs/remotes/origin/x`) dans la branche
 /// courante, avec l'auto-stash ; avance rapide quand c'est possible, sinon commit de merge.
+#[cfg(test)]
 pub fn merge_branch(path: &Path, full: &str, auto_stash: bool) -> Result<OpResult, String> {
+    merge_branch_with(path, full, auto_stash, false)
+}
+
+/// Comme [`merge_branch`] ; `no_verify` : sans les hooks pre-merge-commit et commit-msg.
+pub fn merge_branch_with(path: &Path, full: &str, auto_stash: bool, no_verify: bool) -> Result<OpResult, String> {
     check_dir(path)?;
     check_branch_ref(path, full)?;
     let branch = current_branch(path).ok_or("detached_head")?;
@@ -732,7 +755,12 @@ pub fn merge_branch(path: &Path, full: &str, auto_stash: bool) -> Result<OpResul
     if operation(path).is_some() {
         return Err("operation_in_progress".into());
     }
-    with_autostash(path, auto_stash, &branch, || run_stoppable(path, &["merge", "--no-edit", full]))
+    let mut args = vec!["merge", "--no-edit"];
+    if no_verify {
+        args.push("--no-verify");
+    }
+    args.push(full);
+    with_autostash(path, auto_stash, &branch, || run_stoppable(path, &args))
 }
 
 /// Rejoue les commits de la branche courante sur la branche `full`, avec l'auto-stash.
@@ -2227,6 +2255,29 @@ mod tests {
         assert_eq!(read(p, "a.txt"), "local\n");
         assert_eq!(merge_branch(p, "refs/heads/main", true).unwrap_err(), "same_branch");
         assert_eq!(merge_branch(p, "refs/tags/x", true).unwrap_err(), "branch_not_found");
+    }
+
+    #[test]
+    fn merge_can_skip_the_hooks() {
+        let repo = temp_repo();
+        let p = repo.path();
+        commit_file(p, "a.txt", "a\n");
+        git(p, &["switch", "-q", "-c", "feature"]);
+        commit_file(p, "b.txt", "b\n");
+        git(p, &["switch", "-q", "main"]);
+        commit_file(p, "c.txt", "c\n");
+        // Hook commit-msg qui échoue toujours (husky sans `npm`) : le merge est annulé.
+        let hooks = p.join(".git").join("hooks");
+        std::fs::create_dir_all(&hooks).unwrap();
+        std::fs::write(hooks.join("commit-msg"), "#!/bin/sh\necho 'npm: command not found' >&2\nexit 127\n").unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(hooks.join("commit-msg"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let before = git(p, &["rev-parse", "HEAD"]);
+        assert!(merge_branch(p, "refs/heads/feature", false).is_err());
+        assert_eq!(git(p, &["rev-parse", "HEAD"]), before);
+        assert_eq!(operation(p), None);
+        assert_eq!(merge_branch_with(p, "refs/heads/feature", false, true).unwrap(), OpResult::default());
+        assert_eq!(git(p, &["rev-list", "--parents", "-n", "1", "HEAD"]).split_whitespace().count(), 3);
     }
 
     #[test]
