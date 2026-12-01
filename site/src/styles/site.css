@@ -975,6 +975,11 @@ a.chip:hover {
     font-size: 24px;
   }
 
+  /* Après la puce, la première ligne se remplit (balance y laisserait un mot seul). */
+  .row-title {
+    text-wrap: wrap;
+  }
+
   .head-commit .pitch {
     font-size: 16px;
   }
