@@ -11,19 +11,16 @@ l'app affiche à la mise à jour).
 
 ### Nouveautés et améliorations
 
-- **Releases** : un clic dans la section « Releases » ouvre la release dans GitGR : notes, tag et commit, auteur, fichiers joints (taille et téléchargements chez GitHub) et commits depuis la release précédente. On y modifie le nom, les notes, le brouillon ou la pré-version, on publie un brouillon ou on supprime la release ; « Ouvrir dans le navigateur » reste au clic droit.
-- **Relecture de PR / MR** : « Terminer la relecture » ouvre une fenêtre, comme sur GitHub : un message, la décision (commenter, approuver, demander des changements) et l'envoi des commentaires en attente d'un coup. Ces commentaires sont gardés au redémarrage et comptés sur l'onglet Fichiers ; un « + » au survol d'un numéro de ligne (ou la touche C) ouvre la saisie.
-- **Checks et écran CI** : en-têtes alignés, commit de l'exécution affiché, Échap revient du journal à la liste des jobs.
-- **Graphe** : les colonnes Graphe et Message se règlent à la souris ou au clavier, et un trait discret dans l'en-tête montre où saisir chaque colonne.
-- **Branches disparues du serveur** : « Supprimer les branches disparues du serveur… » (clic droit sur la section Local ou sur une de ces branches, palette de commandes) les supprime d'un coup, après confirmation pour celles qui ne sont pas fusionnées.
+- **Releases** : un clic dans la section « Releases » ouvre la release dans GitGR : notes, tag et commit, auteur, fichiers joints (taille et téléchargements chez GitHub) et commits depuis la release précédente. On y modifie le nom, les notes, le brouillon ou la pré-version, on publie un brouillon ou on supprime la release.
+- **Relecture de PR / MR** : commentaires sur une ligne supprimée ou sur plusieurs lignes, mis en attente puis envoyés d'un coup par « Terminer la relecture », comme sur GitHub, avec un message et la décision (commenter, approuver, demander des changements). Les commentaires en attente sont gardés au redémarrage ; un « + » au survol d'un numéro de ligne (ou la touche C) ouvre la saisie.
+- **PR / MR** : création depuis une branche qui n'est pas la courante (clic droit, glisser-déposer), et vers un dépôt qui n'est pas un remote, comme le dépôt d'origine d'un fork.
+- **Checks et écran CI** : le détail d'un job (étapes, journal, recherche, relance) s'ouvre à côté de la liste, jobs rangés par état, relance des jobs en échec d'un clic, commit de l'exécution affiché ; Échap revient du journal à la liste.
+- **Pipelines GitLab** : « Lancer… » propose les paramètres `spec:inputs` du `.gitlab-ci.yml`.
 - **Dossier de projets** : ouvrir un dossier qui n'est pas un dépôt Git propose les dépôts de ses sous-dossiers, ouverts ensemble dans un groupe à son nom.
+- **Branches disparues du serveur** : « Supprimer les branches disparues du serveur… » (clic droit sur la section Local ou sur une de ces branches, palette de commandes) les supprime d'un coup, après confirmation pour celles qui ne sont pas fusionnées.
+- **Graphe** : colonnes Graphe et Message réglables à la souris ou au clavier ; l'infobulle du titre d'un commit montre ses liens (#12, !12, adresses, SHA), cliquables.
 - **macOS** : fenêtre native, avec les boutons rouge / jaune / vert et le plein écran.
 - **Accueil** : la version de GitGR s'affiche en bas à droite ; un clic ouvre « À propos ».
-- **Relecture de PR / MR** : commentaires sur une ligne supprimée ou sur plusieurs lignes, et relecture en brouillon (« Ajouter à la relecture ») publiée d'un coup avec l'approbation.
-- **PR / MR** : depuis une branche qui n'est pas la courante (clic droit, glisser-déposer), et vers un dépôt qui n'est pas un remote, comme le dépôt d'origine d'un fork.
-- **Checks d'une PR / MR** : le détail d'un job (étapes, journal, recherche, relance) s'ouvre à côté de la liste, comme dans l'écran CI ; l'écran CI range aussi les jobs par état, se ferme d'une croix et relance les jobs en échec d'un clic.
-- **Graphe** : l'infobulle du titre d'un commit montre ses liens (#12, !12, adresses, SHA), cliquables.
-- **Pipelines GitLab** : « Lancer… » propose les paramètres `spec:inputs` du `.gitlab-ci.yml`.
 
 ## [0.4.0] — 2026-11-29
 
