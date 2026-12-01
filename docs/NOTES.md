@@ -68,6 +68,10 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 - [ ] Submodules, Git LFS.
 - [ ] **Bug : sélection de texte impossible sur les lignes modifiées du diff** (retour testeur du 01/12) : dans le diff d'une modification en cours, on ne peut sélectionner (pour copier) que les lignes inchangées ; sur une ligne ajoutée ou supprimée, la sélection de lignes à indexer prend le dessus. Les deux doivent cohabiter (par exemple : glisser dans le texte sélectionne du texte, la marge ou Espace sélectionnent des lignes). Lecture du retour à confirmer avec le testeur.
 - [ ] **Stash : tous les fichiers cochés d'office** (retour testeur du 30/11) : dans la fenêtre « Stash… » (bouton à côté de « Commiter »), les fichiers doivent être cochés à l'ouverture (on décoche ceux qu'on garde), sauf ceux en conflit.
+- [ ] **Branche active : dossier en bleu** (retour testeur du 01/12) : dans la barre latérale, le dossier qui contient la branche active (`feat/` pour `feat/x`) prend la même couleur que la branche, y compris quand il est replié.
+- [ ] **Push : pastille même sans branche distante** (retour testeur du 01/12) : le bouton Push affiche le nombre de commits non poussés aussi quand la branche n'a pas encore d'upstream (commits absents de toutes les branches distantes, ou depuis la branche de base).
+- [ ] **Bug : hooks husky qui échouent sous macOS** (retour testeur du 01/12) : `.husky/pre-commit: line 2: npm: command not found`. Lancée depuis le Finder, l'app hérite d'un PATH minimal (`/usr/bin:/bin:/usr/sbin:/sbin`), sans Homebrew ni nvm. À corriger : au démarrage sous macOS (et Linux hors terminal), reprendre le PATH du shell de connexion de l'utilisateur (`$SHELL -ilc` et lecture de `PATH`, comme `fix-path-env`) pour les commandes git. Ajouter aussi une option « Ignorer les hooks » (`--no-verify`) au commit, à côté de « Amend ».
+- [ ] **Indexer le fichier relu : passer au suivant** (retour testeur du 01/12) : quand on indexe le fichier affiché dans le diff, la sélection passe au prochain fichier non indexé, pour enchaîner relecture puis indexation ; si c'était le dernier, elle reste sur lui.
 
 ### Étape 11 — agents
 
