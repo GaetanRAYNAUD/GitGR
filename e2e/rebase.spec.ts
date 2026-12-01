@@ -81,3 +81,29 @@ test("rebase interactif : le message du commit réuni se voit et se modifie", as
   expect(steps[0]).toMatchObject({ action: "pick", message: "Les deux ensemble" });
   expect(steps[1]).toMatchObject({ action: "squash", message: null });
 });
+
+test("rebase interactif : une ligne glissée à la souris change de place, Échap rend l'ordre", async ({ page }) => {
+  await page.goto("/");
+  await openNextRepo(page, "GitGR");
+  await graph(page).getByRole("option").nth(4).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Rebase interactif à partir d’ici…" }).click();
+  const view = page.getByRole("region", { name: "Rebase interactif" });
+  const rows = view.getByRole("listbox", { name: "Commits à rejouer, du plus ancien au plus récent" }).getByRole("option");
+  const first = (await rows.nth(0).getAttribute("aria-label"))!;
+  const second = (await rows.nth(1).getAttribute("aria-label"))!;
+
+  await rows.nth(0).locator(".rebase-grip").dragTo(rows.nth(1));
+  await expect(rows.nth(0)).toHaveAttribute("aria-label", second);
+  await expect(rows.nth(1)).toHaveAttribute("aria-label", first);
+
+  // Échap pendant le glisser : l'ordre d'avant revient.
+  const box = (await rows.nth(0).locator(".rebase-grip").boundingBox())!;
+  const to = (await rows.nth(1).boundingBox())!;
+  await page.mouse.move(box.x + 4, box.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 20, to.y + to.height / 2, { steps: 5 });
+  await expect(rows.nth(0)).toHaveAttribute("aria-label", first);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(rows.nth(0)).toHaveAttribute("aria-label", second);
+});

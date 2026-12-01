@@ -8,19 +8,20 @@
 // clics), X pour l'écarter, la baguette quand le conflit se résout mot à mot, ↺ pour revenir
 // au départ. Un clic sur une ligne d'un côté la prend seule (ordre des clics) ; une ligne se
 // glisse aussi dans le résultat. Le résultat reste éditable directement (Alt+↑ / Alt+↓
-// déplacent des lignes). Clavier : F7 / Maj+F7 vont au conflit à régler suivant / précédent
+// déplacent des lignes ; à la souris, une ligne se glisse par son numéro). Clavier : F7 / Maj+F7 vont au conflit à régler suivant / précédent
 // (Alt+F7 : toutes les modifications), Alt+← / Alt+→ prennent un côté pour la modification
 // courante, Ctrl+S enregistre ; dans une colonne, ↑ / ↓ passent d'une ligne à l'autre (un
 // seul arrêt de tabulation par colonne). « Enregistrer » écrit le fichier, le marque résolu,
 // puis ouvre le fichier en conflit suivant. Les noms des côtés suivent l'opération en cours
 // (merge, rebase, cherry-pick, revert) : pendant un rebase, « nous » est la branche de base.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as KeyEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as KeyEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { api, errorCode } from "../../lib/api";
 import type { ConflictSides } from "../../lib/types";
 import { BinaryPreview } from "./BinaryPreview";
-import { moveLines, parseConflicts, sideDiff } from "../../lib/conflicts";
+import { dropIndex, moveLineTo, moveLines, parseConflicts, sideDiff } from "../../lib/conflicts";
+
 import { errorMessage } from "../../lib/errors";
 import {
   acceptAll,
@@ -140,6 +141,79 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
   }, []);
   /** Ligne qui porte l'arrêt de tabulation de chaque colonne (`modification:côté`). */
   const [roving, setRoving] = useState<Record<string, number>>({});
+  /** Ligne glissée vers un résultat : où elle tomberait (modification, point d'insertion). */
+  const [lineDrop, setLineDrop] = useState<{ n: number; at: number } | null>(null);
+  /** Un glisser vient de finir : le clic qui suit le relâchement ne prend pas la ligne. */
+  const dragged = useRef(false);
+  /** Glisser une ligne vers le résultat d'une modification (`only` : celle-là seulement), déposée
+   *  entre deux de ses lignes (`drop`). Événements pointer : le glisser-déposer HTML5 est pris par
+   *  Tauri sous Windows. Échap annule. */
+  const startDrag = (e: React.PointerEvent<HTMLElement>, only: number | null, drop: (n: number, at: number) => void) => {
+    if (e.button !== 0) return;
+    const view = viewRef.current;
+    const [x0, y0] = [e.clientX, e.clientY];
+    let started = false;
+    let target: { n: number; at: number } | null = null;
+    const over = (x: number, y: number) => {
+      const box = document.elementFromPoint(x, y)?.closest<HTMLElement>(".mresult");
+      const n = Number(box?.closest<HTMLElement>(".mchange")?.id.replace("mchange-", "") ?? NaN);
+      if (!box || Number.isNaN(n) || (only !== null && n !== only)) return null;
+      return { n, at: dropIndex([...box.querySelectorAll(".mres-line")].map((el) => el.getBoundingClientRect()), y) };
+    };
+    const move = (m: PointerEvent) => {
+      if (!started && Math.abs(m.clientX - x0) < 4 && Math.abs(m.clientY - y0) < 4) return;
+      started = true;
+      view?.classList.add("line-dragging");
+      target = over(m.clientX, m.clientY);
+      const next = target;
+      setLineDrop((d) => (d?.n === next?.n && d?.at === next?.at ? d : next));
+    };
+    const end = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", end);
+      window.removeEventListener("keydown", key, true);
+      view?.classList.remove("line-dragging");
+      setLineDrop(null);
+    };
+    const up = () => {
+      const to = target;
+      end();
+      if (!started) return;
+      dragged.current = true;
+      setTimeout(() => (dragged.current = false));
+      if (to) drop(to.n, to.at);
+    };
+    const key = (k: KeyboardEvent) => {
+      if (k.key !== "Escape") return;
+      k.preventDefault();
+      k.stopPropagation();
+      end();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", end);
+    window.addEventListener("keydown", key, true);
+  };
+  /** Ligne du résultat glissée par son numéro, dans le même résultat. */
+  const startLineDrag = (e: React.PointerEvent<HTMLElement>, n: number, j: number) => {
+    e.preventDefault();
+    startDrag(e, n, (_, to) =>
+      set(n, (x) => {
+        const moved = moveLineTo(x.result, j, to);
+        return moved ? { ...x, result: moved, edited: true, picks: [] } : x;
+      }),
+    );
+  };
+  /** Ligne d'un côté glissée dans le résultat d'une modification : copiée là où elle tombe. */
+  const startSideDrag = (e: React.PointerEvent<HTMLElement>, text: string) =>
+    startDrag(e, null, (n, at) =>
+      set(n, (x) => {
+        const result = [...x.result];
+        result.splice(Math.min(at, result.length), 0, text);
+        return { ...x, result, edited: true, picks: [] };
+      }),
+    );
   const operation = useWork((s) => s.repos[path]?.status?.operation);
   const conflicted = useWork((s) => s.repos[path]?.status?.conflicted);
   const files = useMemo(() => (conflicted ?? []).map((f) => f.path), [conflicted]);
@@ -459,9 +533,8 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
                     tabIndex: j === stop ? 0 : -1,
                     onFocus: () => setRoving((r) => (r[rk] === j ? r : { ...r, [rk]: j })),
                     title: t("conflict.pickHint"),
-                    draggable: true,
-                    onDragStart: (e: DragEvent) => e.dataTransfer.setData("text/plain", `${l.text}\n`),
-                    onClick: () => set(n, (x) => togglePickLine(c, x, side, j)),
+                    onPointerDown: (e: React.PointerEvent<HTMLElement>) => startSideDrag(e, l.text),
+                    onClick: () => !dragged.current && set(n, (x) => togglePickLine(c, x, side, j)),
                     onKeyDown: (e: KeyEvent) => {
                       if (e.key === " " || e.key === "Enter") {
                         e.preventDefault();
@@ -547,11 +620,21 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
           <div className="mcell mcell-center">
             <div className="mresult">
               {/* Lignes fantômes sous le champ : elles passent à la ligne comme lui, et chaque
-                  numéro reste en face de sa ligne (les côtés passent aussi à la ligne). */}
+                  numéro reste en face de sa ligne (les côtés passent aussi à la ligne). Le numéro
+                  se glisse pour déplacer sa ligne (au clavier : Alt+↑ / Alt+↓ dans le champ). */}
               <div className="mres-lines" aria-hidden="true">
                 {(s.result.length ? s.result : [""]).map((line, j) => (
-                  <div key={j} className="mres-line">
-                    <span className="ln">{s.result.length ? m + j : ""}</span>
+                  <div
+                    key={j}
+                    className={`mres-line${lineDrop?.n === n && lineDrop.at === j ? " drop-before" : ""}${lineDrop?.n === n && lineDrop.at === s.result.length && j === s.result.length - 1 ? " drop-after" : ""}`}
+                  >
+                    <span
+                      className={s.result.length > 1 ? "ln mres-grip" : "ln"}
+                      title={s.result.length > 1 ? t("conflict.dragLine") : undefined}
+                      onPointerDown={s.result.length > 1 ? (e) => startLineDrag(e, n, j) : undefined}
+                    >
+                      {s.result.length ? m + j : ""}
+                    </span>
                     <span className="mres-ghost">{line || " "}</span>
                   </div>
                 ))}

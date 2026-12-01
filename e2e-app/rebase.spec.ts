@@ -102,3 +102,31 @@ test("rebase interactif : réunir deux commits avec un message choisi", async ({
     await app.close();
   }
 });
+
+test("rebase interactif : deux commits inversés en glissant une ligne à la souris", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  for (const name of ["x", "y"]) sandbox.commit(mine, `${name}.txt`, `${name}\n`, `ajout de ${name}`);
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    await page.getByRole("listbox", { name: "Historique des commits" }).getByRole("option", { name: /^ajout de x/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Rebase interactif à partir d’ici…" }).click();
+    const view = page.getByRole("region", { name: "Rebase interactif" });
+    const rows = view.getByRole("listbox").getByRole("option");
+    await expect(rows).toHaveCount(2);
+    const from = (await rows.nth(1).locator(".rebase-grip").boundingBox())!;
+    const to = (await rows.nth(0).boundingBox())!;
+    await page.mouse.move(from.x + 4, from.y + 4);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 4, from.y - 6, { steps: 2 });
+    await page.mouse.move(to.x + 20, to.y + to.height / 2, { steps: 5 });
+    await page.mouse.up();
+    await expect(rows.nth(0)).toHaveAttribute("aria-label", /^ajout de y/);
+    await view.getByRole("button", { name: "Lancer le rebase" }).click();
+    await expect(page.getByText("Rebase de main terminé.")).toBeVisible();
+    expect(git(mine, "log", "--format=%s", "-n", "2").split("\n")).toEqual(["ajout de x", "ajout de y"]);
+  } finally {
+    await app.close();
+  }
+});

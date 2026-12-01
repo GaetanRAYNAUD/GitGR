@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { moveLines, parseConflicts } from "./conflicts";
+import { dropIndex, moveLineTo, moveLines, parseConflicts } from "./conflicts";
 
 const FILE = ["un", "<<<<<<< HEAD", "deux ici", "=======", "deux là-bas", "trois là-bas", ">>>>>>> sujet", "quatre", ""].join("\n");
 
@@ -30,6 +30,24 @@ describe("conflits", () => {
     expect(moveLines("a\nb\nc", 0, 3, 1)).toEqual({ text: "c\na\nb", start: 2, end: 5 });
     expect(moveLines("a\nb", 0, 0, -1)).toBeNull();
     expect(moveLines("a\nb", 2, 2, 1)).toBeNull();
+  });
+
+  it("glisse une ligne entière avant une autre, ou à la fin", () => {
+    expect(moveLineTo(["a", "b", "c"], 2, 0)).toEqual(["c", "a", "b"]);
+    expect(moveLineTo(["a", "b", "c"], 0, 3)).toEqual(["b", "c", "a"]);
+    expect(moveLineTo(["a", "b", "c"], 0, 2)).toEqual(["b", "a", "c"]);
+    // Déposée juste avant ou juste après elle-même : rien ne bouge.
+    expect(moveLineTo(["a", "b", "c"], 1, 1)).toBeNull();
+    expect(moveLineTo(["a", "b", "c"], 1, 2)).toBeNull();
+    expect(moveLineTo(["a"], 3, 0)).toBeNull();
+  });
+
+  it("point d'insertion sous le pointeur : selon le milieu des lignes", () => {
+    const rows = [
+      { top: 0, bottom: 20 },
+      { top: 20, bottom: 40 },
+    ];
+    expect([dropIndex(rows, 5), dropIndex(rows, 15), dropIndex(rows, 35), dropIndex(rows, 99)]).toEqual([0, 1, 2, 2]);
   });
 });
 

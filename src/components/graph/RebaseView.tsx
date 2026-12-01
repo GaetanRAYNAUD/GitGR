@@ -1,5 +1,5 @@
 // Rebase interactif, ouvert à la place du graphe : les commits de la branche courante depuis
-// une base, du plus ancien au plus récent. On les réordonne (glisser-déposer, Alt+↑ / Alt+↓),
+// une base, du plus ancien au plus récent. On les réordonne (glisser à la souris, Alt+↑ / Alt+↓),
 // on choisit leur sort (garder, renommer, réunir au précédent, réunir sans son message,
 // retirer : touches P, R, S, F, D comme dans `git rebase -i`), puis on lance le rebase.
 //
@@ -106,9 +106,54 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
   const setAction = (i: number, action: RebaseAction) => setRows((rs) => rs && rs.map((r, k) => (k === i ? { ...r, action } : r)));
   const move = (from: number, to: number) => {
     if (to < 0 || to >= list.length) return;
-    setRows((rs) => rs && moveRow(rs, from, to));
-    setAt(to);
+    moveTo(from, to);
     scrollRow(`rb-${to}`);
+  };
+  /** Déplace une ligne sans faire défiler (glisser à la souris). */
+  const moveTo = (from: number, to: number) => {
+    setRows((rs) => rs && to >= 0 && to < rs.length ? moveRow(rs, from, to) : rs);
+    setAt(to);
+  };
+  /** Glisser une ligne pour la déplacer (événements pointer : le glisser-déposer HTML5 est pris
+   *  par Tauri sous Windows). Pas depuis un bouton ni le message ; Échap rend l'ordre d'avant. */
+  const startRowDrag = (e: React.PointerEvent<HTMLElement>, i: number) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest("button, textarea, input, select, a")) return;
+    const before = rows;
+    const [x0, y0] = [e.clientX, e.clientY];
+    let from: number | null = null;
+    const move = (m: PointerEvent) => {
+      if (from === null && Math.abs(m.clientX - x0) < 4 && Math.abs(m.clientY - y0) < 4) return;
+      if (from === null) {
+        from = i;
+        setDragging(i);
+        document.body.classList.add("row-dragging");
+      }
+      const over = document.elementFromPoint(m.clientX, m.clientY)?.closest<HTMLElement>(".rebase-row");
+      const to = over ? Number(over.id.replace("rb-", "")) : NaN;
+      if (Number.isNaN(to) || to === from) return;
+      moveTo(from, to);
+      from = to;
+      setDragging(to);
+    };
+    const end = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      window.removeEventListener("keydown", key, true);
+      document.body.classList.remove("row-dragging");
+      setDragging(null);
+    };
+    const key = (k: KeyboardEvent) => {
+      if (k.key !== "Escape") return;
+      k.preventDefault();
+      k.stopPropagation();
+      if (from !== null) setRows(before);
+      end();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    window.addEventListener("keydown", key, true);
   };
   const actionMenu = (i: number, el: HTMLElement) =>
     openMenuBelow(
@@ -198,26 +243,7 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
                 aria-label={`${r.subject}, ${t(`rebase.actions.${r.action}`)}`}
                 aria-description={[into && t("rebase.into", { sha: into.sha.slice(0, 7) }), r.pushed && t("rebase.pushed"), r.sha.slice(0, 7), when(r.time)].filter(Boolean).join(", ")}
                 className={["rebase-row", `act-${r.action}`, i === cur && "on active", dragging === i && "dragging"].filter(Boolean).join(" ")}
-                draggable
-                onDragStart={(e) => {
-                  // Sélection de texte dans le message : pas un déplacement de ligne.
-                  if ((e.target as HTMLElement).closest?.("textarea")) {
-                    e.preventDefault();
-                    return;
-                  }
-                  setDragging(i);
-                  e.dataTransfer.effectAllowed = "move";
-                  e.dataTransfer.setData("text/plain", r.sha);
-                }}
-                onDragEnd={() => setDragging(null)}
-                onDragOver={(e) => {
-                  if (dragging === null) return;
-                  e.preventDefault();
-                  if (dragging !== i) {
-                    move(dragging, i);
-                    setDragging(i);
-                  }
-                }}
+                onPointerDown={(e) => startRowDrag(e, i)}
                 onClick={() => setAt(i)}
               >
                 <span className="rebase-grip" aria-hidden="true">

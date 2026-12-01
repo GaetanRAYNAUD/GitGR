@@ -19,9 +19,11 @@ l'app affiche à la mise à jour).
 - **Graphe** : clic droit sur une branche ou un tag › « Mettre en avant ses commits dans le graphe » ; les autres commits sont estompés.
 - **Bisect** : le bandeau liste les commits marqués ; un clic va au commit, même loin dans l'historique.
 - **Relecture de PR / MR** : les images modifiées s'affichent avant / après, comme dans le diff d'un commit.
+- **Conflits** : une ligne du résultat se déplace à la souris en glissant son numéro.
 
 ### Corrections
 
+- **Conflits et rebase interactif** : glisser une ligne à la souris marche aussi sous Windows (une ligne d'un côté vers le résultat, une ligne du rebase pour la déplacer).
 - **Filtre par auteur** : un auteur sans e-mail est retrouvé par son nom.
 
 - **macOS et Linux** : les hooks git (husky…) trouvent `npm`, `node` et les autres outils du terminal quand GitGR est lancée depuis le Finder ou le menu des applications.

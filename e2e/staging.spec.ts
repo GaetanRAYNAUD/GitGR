@@ -325,6 +325,19 @@ test("résoudre un conflit en 3 panneaux : baguette, » puis «, lignes une à u
   await edit.press("Control+End");
   await edit.press("Alt+ArrowUp");
   await expect(edit).toHaveValue("deux là-bas\ndeux ici");
+  // À la souris : la ligne glissée par son numéro, déposée au-dessus de la première.
+  const grips = c2.locator(".mres-line .mres-grip");
+  await grips.nth(1).dragTo(c2.locator(".mres-line").first(), { targetPosition: { x: 10, y: 2 } });
+  await expect(edit).toHaveValue("deux ici\ndeux là-bas");
+  await expect(c2.locator(".mres-line.drop-before, .mres-line.drop-after")).toHaveCount(0);
+  // Déposée sous la dernière ligne.
+  await grips.nth(0).dragTo(c2.locator(".mres-line").last(), { targetPosition: { x: 10, y: 14 } });
+  await expect(edit).toHaveValue("deux là-bas\ndeux ici");
+  // Une ligne d'un côté glissée dans le résultat : copiée là où elle tombe, sans être prise.
+  await c2.getByRole("checkbox", { name: "deux ici" }).dragTo(c2.locator(".mres-line").first(), { targetPosition: { x: 10, y: 2 } });
+  await expect(edit).toHaveValue("deux ici\ndeux là-bas\ndeux ici");
+  await expect(c2.getByRole("checkbox", { name: "deux ici" })).toHaveAttribute("aria-checked", "false");
+  await edit.fill("deux là-bas\ndeux ici");
 
   // Retour au départ, puis lignes prises une à une, dans l'ordre des clics.
   await c2.getByRole("button", { name: "Revenir au départ pour cette modification" }).click();
