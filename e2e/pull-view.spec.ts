@@ -370,20 +370,33 @@ test("ligne supprimée, plage de lignes, relecture en brouillon publiée d'un co
   await item(page, "!13").click();
   await view(page).getByRole("tab", { name: /Fichiers/ }).click();
   await expect(view(page).locator(".pull-review-bar")).toContainText("2 commentaires en attente");
+  // « Terminer la relecture » ouvre la fenêtre : message, décision, envoi.
+  await view(page).locator(".pull-review-bar").getByRole("button", { name: "Terminer la relecture (2)" }).click();
+  let finish = page.getByRole("dialog", { name: "Terminer la relecture" });
+  await expect(finish.getByRole("textbox", { name: "Message de la relecture" })).toBeFocused();
   // Abandonner demande confirmation (ici : on garde).
-  await view(page).locator(".pull-review-bar").getByRole("button", { name: "Abandonner la relecture" }).click();
+  await finish.getByRole("button", { name: "Abandonner les 2 commentaires" }).click();
   await page.getByRole("alertdialog", { name: "Abandonner les 2 commentaires en attente ?" }).getByRole("button", { name: "Retour" }).click();
   await expect(view(page).locator(".pull-review-bar")).toBeVisible();
 
-  // Publiée avec l'approbation, depuis la discussion : le bouton le dit.
+  // Depuis la discussion : le même bouton remplace « Approuver » ; GitLab n'a pas de demande
+  // de changements.
   await view(page).getByRole("tab", { name: "Discussion" }).click();
   await expect(view(page).locator(".pull-review-pending")).toContainText("2 commentaires en attente");
-  await view(page).getByRole("button", { name: "Approuver et publier (2)" }).click();
+  await expect(view(page).getByRole("button", { name: "Approuver", exact: true })).toHaveCount(0);
+  await view(page).getByRole("button", { name: "Terminer la relecture (2)" }).click();
+  finish = page.getByRole("dialog", { name: "Terminer la relecture" });
+  await expect(finish.getByRole("radio")).toHaveCount(2);
+  await finish.getByRole("radio", { name: /^Approuver/ }).check();
+  await finish.getByRole("textbox", { name: "Message de la relecture" }).fill("Bien vu, deux remarques.");
+  await finish.getByRole("button", { name: "Envoyer la relecture" }).click();
+  await expect(finish).toHaveCount(0);
   await expect(view(page).locator(".pull-review-pending")).toHaveCount(0);
   const review = (await actions(page)).find((a) => a.action.type === "review") as unknown as {
     action: { event: string; comments: { at: { old: number | null; new: number | null }; from: { new: number } | null; body: string }[] };
   };
   expect(review.action.event).toBe("approve");
+  expect((review.action as unknown as { body: string }).body).toBe("Bien vu, deux remarques.");
   expect(review.action.comments.map((c) => [c.at.old, c.at.new, c.from?.new ?? null, c.body])).toEqual([
     [Number(old), null, null, "Pourquoi retirer ça ?"],
     [null, Number(second), Number(first), "Ce bloc"],
@@ -391,4 +404,49 @@ test("ligne supprimée, plage de lignes, relecture en brouillon publiée d'un co
   // Les fils publiés apparaissent sous leurs lignes.
   await view(page).getByRole("tab", { name: "Fichiers" }).click();
   await expect(body.locator(".diff-thread", { hasText: "Ce bloc" })).toContainText(`Lignes ${first} à ${second}`);
+});
+
+test("terminer la relecture : demander des changements exige un message (GitHub)", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    const state = {
+      repos: [],
+      session: { openTabs: [], active: null },
+      settings: { theme: "system", language: "system" },
+      profiles: [{ id: "p", name: "Perso", userName: "Demo", userEmail: "d@x.fr", sshKey: null, rules: ["github.com"], color: 2, accounts: [{ id: "github|https://github.com|octo-demo", kind: "github", url: "https://github.com", login: "octo-demo", name: null }] }],
+    };
+    localStorage.setItem("gitgr.mock-state", JSON.stringify(state));
+  });
+  await page.reload();
+  await page.evaluate(async () => {
+    const { useApp } = await import("/src/store/app.ts");
+    await useApp.getState().openPath("C:/Users/demo/Projects/site-web");
+  });
+  await item(page, "#13").click();
+  await view(page).getByRole("tab", { name: "Fichiers" }).click();
+  const body = view(page).locator(".pull-file-diff .diff-body");
+  await body.locator("tr.add td.ln2").first().click({ button: "right" });
+  await page.getByRole("menu").getByRole("menuitem", { name: /^Commenter la ligne/ }).click();
+  await body.getByRole("textbox", { name: /^Commenter la ligne/ }).fill("À revoir");
+  await body.getByRole("button", { name: "Ajouter à la relecture" }).click();
+  await view(page).locator(".pull-review-bar").getByRole("button", { name: "Terminer la relecture (1)" }).click();
+  const finish = page.getByRole("dialog", { name: "Terminer la relecture" });
+  await expect(finish.getByRole("radio")).toHaveCount(3);
+  await finish.getByRole("radio", { name: /^Demander des changements/ }).check();
+  await expect(finish.getByText("Dites ce qui doit changer.")).toBeVisible();
+  // Bouton seulement `aria-disabled` (il reste atteignable, avec sa raison) : rien ne part.
+  await expect(finish.getByRole("button", { name: "Envoyer la relecture" })).toHaveAttribute("aria-disabled", "true");
+  await finish.getByRole("button", { name: "Envoyer la relecture" }).click({ force: true });
+  await expect(finish).toBeVisible();
+  // Échap ferme sans rien envoyer ; le message tapé revient à la réouverture.
+  await finish.getByRole("textbox", { name: "Message de la relecture" }).fill("Renommer la variable");
+  await page.keyboard.press("Escape");
+  await expect(finish).toHaveCount(0);
+  await view(page).locator(".pull-review-bar").getByRole("button", { name: "Terminer la relecture (1)" }).click();
+  await expect(finish.getByRole("textbox", { name: "Message de la relecture" })).toHaveValue("Renommer la variable");
+  await finish.getByRole("radio", { name: /^Demander des changements/ }).check();
+  await finish.getByRole("textbox", { name: "Message de la relecture" }).press("Control+Enter");
+  await expect(finish).toHaveCount(0);
+  const sent = (await actions(page)).filter((a) => a.action.type === "review").pop() as unknown as { action: { event: string; body: string; comments: unknown[] } };
+  expect([sent.action.event, sent.action.body, sent.action.comments.length]).toEqual(["changes", "Renommer la variable", 1]);
 });
