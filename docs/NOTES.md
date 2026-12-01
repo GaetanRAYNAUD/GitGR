@@ -38,6 +38,10 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 
 - [ ] **Où garder les secrets (phrases de passe des clés, tokens, autres mots de passe)** : au choix, le **trousseau du système** (comme aujourd'hui, retrouvé au redémarrage) ou **la mémoire de l'application seulement** (jamais écrit sur le disque, oublié à la fermeture : redemandé à chaque lancement, au premier usage). Réglage global, avec éventuellement une exception par secret. Tant qu'il n'est pas configuré, l'app **demande le choix au premier usage** (première phrase de passe ou premier token saisi), avec une explication courte des deux options. À prévoir : l'askpass (`askpass.rs`) lit aujourd'hui le trousseau — en mémoire, il faudra que le processus principal lui donne la phrase (canal local, jamais une variable d'environnement ni un fichier) ; un trousseau indisponible (Linux sans Secret Service) propose d'office la mémoire.
 
+### Étape 6 — providers
+
+- [ ] **Bug : token expiré ou compte absent non signalés dans la barre latérale** (retour du 01/12) : dans les sections qui lisent la forge (PR / MR, Issues, CI, Releases), un token expiré ou révoqué doit s'afficher en alerte dans l'en-tête de la section (pas seulement une erreur dans la liste dépliée) ; sans compte connecté pour le remote, un bouton invite à en connecter un. Les deux mènent à la gestion des comptes GitHub / GitLab (Profils et comptes › Comptes, sur le profil du remote).
+
 ### Étape 7 — distribution
 
 - [ ] **Page de téléchargement** sur https://git.gaetanraynaud.fr (liens vers `releases/latest`).
