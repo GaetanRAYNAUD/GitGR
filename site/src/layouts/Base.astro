@@ -1,0 +1,98 @@
+---
+import "../styles/site.css";
+import Icon from "../components/Icon.astro";
+import { REPO_URL } from "../lib/release";
+import { other, route, t, type Lang, type Page } from "../i18n";
+
+interface Props {
+  lang: Lang;
+  page: Page;
+  title: string;
+}
+const { lang, page, title } = Astro.props;
+const s = t(lang);
+const alt = other(lang);
+const canonical = new URL(route(lang, page), Astro.site);
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={s.meta.description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="alternate" hreflang={lang} href={canonical} />
+    <link rel="alternate" hreflang={alt} href={new URL(route(alt, page), Astro.site)} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={s.meta.description} />
+    <meta property="og:image" content={new URL(`/captures/graphe-${lang}-dark.png`, Astro.site)} />
+    <meta name="theme-color" content="#121418" />
+    <script is:inline>
+      // Thème : le choix enregistré, sinon celui du système (avant le premier rendu).
+      (() => {
+        let saved = null;
+        try {
+          saved = localStorage.getItem("gitgr-theme");
+        } catch {}
+        const light = saved ? saved === "light" : matchMedia("(prefers-color-scheme: light)").matches;
+        document.documentElement.dataset.theme = light ? "light" : "dark";
+        // Système du visiteur : il choisit le bouton Télécharger et le groupe mis en avant.
+        const ua = navigator.userAgent;
+        const platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+        const mobile = /Android|iPhone|iPad|iPod/i.test(ua) || (navigator.userAgentData && navigator.userAgentData.mobile);
+        const os = mobile ? "other" : /win/i.test(platform) ? "windows" : /mac/i.test(platform) ? "mac" : /linux|x11|cros|bsd/i.test(platform + ua) ? "linux" : "other";
+        document.documentElement.dataset.os = os;
+      })();
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#contenu">{s.nav.skip}</a>
+    <header class="topbar">
+      <nav class="wrap" aria-label={s.nav.label}>
+        <a class="brand" href={route(lang, "home")} aria-current={page === "home" ? "page" : undefined}>
+          <img src="/favicon.svg" alt="" width="26" height="26" />GitGR
+        </a>
+        <a class="navlink" href={route(lang, "download")} aria-current={page === "download" ? "page" : undefined}>{s.nav.download}</a>
+        <a class="navlink" href={route(lang, "changelog")} aria-current={page === "changelog" ? "page" : undefined}>{s.nav.changelog}</a>
+        <span class="spacer"></span>
+        <a class="navlink" href={route(alt, page)} hreflang={alt} lang={alt}>
+          <Icon name="globe" /><span class="label-long">{s.nav.lang}</span><span class="visually-hidden">{s.nav.langShort}</span>
+        </a>
+        <a class="navlink source-link" href={REPO_URL}><Icon name="github" /><span class="label-long">GitHub</span><span class="visually-hidden">{s.nav.source}</span></a>
+        <button class="iconbtn theme-toggle" type="button" data-to-dark={s.theme.toDark} data-to-light={s.theme.toLight} aria-label={s.theme.toLight}>
+          <Icon name="moon" class="moon" /><Icon name="sun" class="sun" />
+        </button>
+      </nav>
+    </header>
+    <main id="contenu" tabindex="-1">
+      <slot />
+    </main>
+    <footer class="footer">
+      <div class="wrap">
+        <span>{s.footer.made}</span>
+        <a href={`${REPO_URL}/blob/main/LICENSE`}>{s.footer.license}</a>
+        <a href={REPO_URL}>{s.nav.source}</a>
+        <a href={`${REPO_URL}/issues`}>{s.close.issues}</a>
+      </div>
+    </footer>
+    <script is:inline>
+      // Bascule de thème : retenue pour les visites suivantes.
+      (() => {
+        const btn = document.querySelector(".theme-toggle");
+        const root = document.documentElement;
+        const label = () => btn.setAttribute("aria-label", root.dataset.theme === "light" ? btn.dataset.toDark : btn.dataset.toLight);
+        label();
+        btn.addEventListener("click", () => {
+          root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light";
+          try {
+            localStorage.setItem("gitgr-theme", root.dataset.theme);
+          } catch {}
+          label();
+        });
+      })();
+    </script>
+  </body>
+</html>

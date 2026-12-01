@@ -1,0 +1,42 @@
+---
+// Bouton « Télécharger pour <système> » : une variante par système, la bonne affichée selon
+// `data-os` (posé sur <html> avant le rendu, cf. Base.astro). Sans JavaScript : Windows.
+// Sur un téléphone ou un système inconnu : renvoi vers la page Télécharger.
+import Icon from "./Icon.astro";
+import { OS_NAME, fill, route, size, t, type Lang } from "../i18n";
+import type { Release } from "../lib/release";
+
+interface Props {
+  lang: Lang;
+  release: Release;
+}
+const { lang, release } = Astro.props;
+const s = t(lang);
+const mains = release.assets.filter((a) => a.main);
+---
+
+<div class="cta">
+  {
+    mains.map((a) => (
+      <div class:list={["for-os", a.os]}>
+        <a class="btn primary" href={a.url} download>
+          <Icon name="download" />
+          {fill(s.dl.button, { os: OS_NAME[a.os] })}
+        </a>
+        <span class="cta-file">
+          <span>
+            <span class="mono">{a.name}</span> · {size(a.size, lang)}
+            {a.os === "mac" && <> · {s.dl.untested}</>}
+          </span>
+          <a href={route(lang, "download")}>{s.head.others}</a>
+        </span>
+      </div>
+    ))
+  }
+  <div class="for-os other">
+    <a class="btn primary" href={route(lang, "download")}>
+      <Icon name="download" />
+      {s.dl.shortButton} GitGR {release.version}
+    </a>
+  </div>
+</div>

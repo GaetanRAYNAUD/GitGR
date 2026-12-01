@@ -6,7 +6,7 @@ Client Git de bureau visuel, léger et fluide — multi-profils, multi-dépôts 
 
 ## Présentation (textes réutilisables)
 
-Site : https://git.gaetanraynaud.fr (à venir : page de téléchargement des installateurs).
+Site : https://git.gaetanraynaud.fr (présentation, téléchargement, changelog).
 
 Description courte (application OAuth GitHub, fiches de store, métadonnées des installateurs) :
 
@@ -130,6 +130,18 @@ src-tauri/src/       backend Rust (tests dans un module `tests` en bas de chaque
 4. Relire le brouillon sur la page Releases et le publier : les apps installées proposent alors la mise à jour.
 
 Secrets nécessaires : `TAURI_SIGNING_PRIVATE_KEY` et `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (clé de l'updater, `npm run tauri -- signer generate`, clé publique dans `tauri.conf.json`), `RELEASE_DEPLOY_KEY` (clé de déploiement en écriture, en exception du ruleset de `main`).
+
+## Site
+
+`site/` : site statique [Astro](https://astro.build) publié sur GitHub Pages par le workflow **Site** (`site.yml`), à chaque release publiée et à chaque changement de `site/` ou de `CHANGELOG.md` sur `main`. Le build lit la dernière release publiée (liens de téléchargement, tailles) et `CHANGELOG.md`.
+
+```bash
+cd site
+npm install
+npm run dev          # http://localhost:4321
+```
+
+Les captures de l'app (`site/public/captures/`) se refont avec `npm run captures` dans `site/`, pendant que `npm run dev` tourne à la racine (interface simulée).
 
 ## Windows : avertissement SmartScreen
 

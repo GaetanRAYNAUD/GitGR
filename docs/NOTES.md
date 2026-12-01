@@ -44,7 +44,7 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 
 ### Étape 7 — distribution
 
-- [ ] **Page de téléchargement** sur https://git.gaetanraynaud.fr (liens vers `releases/latest`).
+- [ ] **Site** (fait, cf. [FAIT.md](FAIT.md)) ; reste : domaine personnalisé `git.gaetanraynaud.fr` à configurer (DNS + Réglages › Pages, source « GitHub Actions »).
 - [ ] **macOS : vraie gestion des fenêtres** (retour testeur du 30/11 ; fait, cf. [FAIT.md](FAIT.md), **pas testé** faute de Mac) ; reste : vérifier sur un Mac (position des boutons, plein écran, double-clic), double-clic sur la barre selon le réglage du système (« Réduire » ou « Zoom »), menu de l'app propre à GitGR. Retours du 01/12 (boutons trop hauts hors plein écran, Échap qui sortait du plein écran en fermant une fenêtre) : corrigés, cf. FAIT.md, **à vérifier sur un Mac**.
 
 ### Étape 8 — historique avancé

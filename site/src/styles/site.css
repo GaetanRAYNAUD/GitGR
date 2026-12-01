@@ -1,0 +1,980 @@
+/* Site de GitGR : le monde visuel de l'app (« L'Établi », DESIGN.md), à l'échelle d'un site.
+   Couleurs uniquement par jetons : les valeurs sont celles de src/styles.css. */
+
+@import "@fontsource-variable/inter";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/500.css";
+
+:root {
+  color-scheme: dark;
+  --bg: #121418;
+  --side: #14161b;
+  --panel: #181b21;
+  --panel2: #1e222a;
+  --hover: #252a33;
+  --sel: #22314b;
+  --border: #2a2f39;
+  --border-strong: #363c49;
+  --text: #e7e9ee;
+  --muted: #a3a9b5;
+  --faint: #878e9b;
+  --accent: #3b7bf0;
+  --accent-text: #ffffff;
+  --accent-fill: color-mix(in srgb, var(--accent) 80%, var(--bg));
+  --link: #7fb0ff;
+  --g0: #5b95ff;
+  --g1: #f0913f;
+  --g2: #2bbcae;
+  --g3: #b588f2;
+  --g4: #e8618c;
+  --g5: #9ccc4a;
+  --g6: #e8c547;
+  --g7: #4fc3e8;
+  --add: #4cc38a;
+  --mod: #e8b84a;
+  --del: #f06a6a;
+
+  --font: "Inter Variable", Inter, "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+  --gutter: 112px;
+  --x0: 44px;
+  --x1: 80px;
+  --node-top: 30px;
+  --measure: 64ch;
+}
+
+/* Thème clair : choisi par la bascule, ou celui du système sans choix enregistré. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #eceef2;
+  --side: #f4f5f8;
+  --panel: #ffffff;
+  --panel2: #f6f7f9;
+  --hover: #e4e7ed;
+  --sel: #dce7ff;
+  --border: #dcdfe5;
+  --border-strong: #c9cdd5;
+  --text: #191c22;
+  --muted: #4c5361;
+  --faint: #5f6674;
+  --accent: #2f6fe0;
+  --accent-fill: var(--accent);
+  --link: #2459c4;
+  --g0: #2d6be0;
+  --g1: #c25e0c;
+  --g2: #0b8a7f;
+  --g3: #7d4fd0;
+  --g4: #c43a6a;
+  --g5: #5a8a12;
+  --g6: #a07800;
+  --g7: #1a87b0;
+  --add: #16794a;
+  --mod: #946200;
+  --del: #c62f2f;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--bg);
+  scrollbar-color: var(--border-strong) var(--bg);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 15px/1.6 var(--font);
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+  color: var(--text);
+}
+
+a {
+  color: var(--link);
+  font-weight: 600;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, var(--link) 45%, transparent);
+}
+
+a:hover {
+  text-decoration-color: currentColor;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+code,
+.mono {
+  font-family: var(--mono);
+  font-size: 0.86em;
+}
+
+:not(pre) > code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  text-wrap: balance;
+  font-weight: 700;
+}
+
+p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip {
+  position: absolute;
+  left: 16px;
+  top: -60px;
+  z-index: 10;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--accent-fill);
+  color: var(--accent-text);
+}
+
+.skip:focus {
+  top: 8px;
+}
+
+.wrap {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 0 32px;
+}
+
+/* ---------------------------------------------------------------- */
+/* Barre du haut                                                     */
+/* ---------------------------------------------------------------- */
+
+.topbar {
+  border-bottom: 1px solid var(--border);
+}
+
+.topbar .wrap {
+  height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-right: 20px;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.brand img {
+  width: 26px;
+  height: 26px;
+}
+
+.navlink {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.navlink:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.navlink[aria-current="page"] {
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--accent);
+  border-radius: 0;
+}
+
+.topbar .spacer {
+  flex: 1;
+}
+
+.iconbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+}
+
+.iconbtn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.theme-toggle .sun,
+:root[data-theme="light"] .theme-toggle .moon {
+  display: none;
+}
+
+:root[data-theme="light"] .theme-toggle .sun {
+  display: block;
+}
+
+/* ---------------------------------------------------------------- */
+/* Puces de refs (comme dans le graphe)                              */
+/* ---------------------------------------------------------------- */
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.chip {
+  --chip: var(--g0);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--chip) 55%, transparent);
+  background: color-mix(in srgb, var(--chip) 20%, transparent);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+a.chip:hover {
+  background: color-mix(in srgb, var(--chip) 30%, transparent);
+}
+
+.chip .icon {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2;
+}
+
+.chip.tag {
+  --chip: var(--g6);
+}
+
+.meta {
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+/* ---------------------------------------------------------------- */
+/* Boutons                                                           */
+/* ---------------------------------------------------------------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel2);
+  color: var(--text);
+  font: 600 15px/1 var(--font);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background: var(--hover);
+}
+
+.btn.primary {
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
+  color: var(--accent-text);
+}
+
+.btn.primary:hover {
+  border-color: color-mix(in srgb, var(--accent-fill) 88%, var(--text));
+  background: color-mix(in srgb, var(--accent-fill) 88%, var(--text));
+}
+
+.btn.small {
+  height: 34px;
+  padding: 0 12px;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+/* Une variante du bouton par système ; Windows sans JavaScript. */
+.for-os {
+  display: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+:root:not([data-os]) .for-os.windows,
+:root[data-os="windows"] .for-os.windows,
+:root[data-os="linux"] .for-os.linux,
+:root[data-os="mac"] .for-os.mac,
+:root[data-os="other"] .for-os.other {
+  display: flex;
+}
+
+.cta-file {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.cta-file .mono {
+  color: var(--text);
+}
+
+.cta-file a {
+  font-size: 13px;
+}
+
+/* ---------------------------------------------------------------- */
+/* Le journal : chaque section est un commit sur sa voie             */
+/* ---------------------------------------------------------------- */
+
+.commit {
+  --c: var(--g0);
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--gutter) minmax(0, 1fr);
+}
+
+.gutter {
+  position: relative;
+}
+
+.gutter > * {
+  position: absolute;
+}
+
+.lane {
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+}
+
+.lane.main {
+  left: var(--x0);
+  top: 0;
+  bottom: 0;
+  background: var(--g0);
+}
+
+.commit.first .lane.main {
+  top: var(--node-top);
+}
+
+.commit.last .lane.main {
+  bottom: auto;
+  height: var(--node-top);
+}
+
+/* Commit seul (page Télécharger) : un nœud, sans voie. */
+.commit.first.last .lane.main {
+  display: none;
+}
+
+.lane.branch {
+  left: var(--x1);
+  top: 40px;
+  bottom: 40px;
+  background: var(--c);
+  transform-origin: top;
+}
+
+.curve {
+  left: 0;
+  width: var(--gutter);
+  height: 40px;
+  overflow: visible;
+  fill: none;
+  stroke: var(--c);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.curve.fork {
+  top: 0;
+}
+
+.curve.merge {
+  bottom: 0;
+}
+
+.node {
+  top: var(--node-top);
+  left: var(--x0);
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: 0 0 0 4px var(--bg);
+  transform: translate(-50%, -50%);
+}
+
+.commit.on-branch .node {
+  left: var(--x1);
+}
+
+.node.head {
+  width: 24px;
+  height: 24px;
+  background: var(--bg);
+  border: 3px solid var(--g0);
+}
+
+.node.head::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: var(--g0);
+}
+
+.commit-body {
+  min-width: 0;
+  padding: 14px 0 88px;
+}
+
+.commit.on-branch .commit-body {
+  padding-top: 52px;
+  padding-bottom: 96px;
+}
+
+.commit.on-branch .gutter {
+  --node-top: 66px;
+}
+
+.commit-head {
+  margin-bottom: 14px;
+}
+
+.commit-body h2 {
+  font-size: 28px;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  margin-bottom: 12px;
+}
+
+.commit-body > p,
+.commit-text {
+  max-width: var(--measure);
+  color: var(--muted);
+  font-size: 16px;
+}
+
+/* Défilement : les voies se dessinent à l'arrivée d'une section, si le navigateur sait
+   lier une animation au défilement. Sinon (ou mouvement réduit), elles sont là d'emblée. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .lane.branch {
+      animation: draw linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 35%;
+    }
+
+    .commit.on-branch .node {
+      animation: pop linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 60%;
+    }
+  }
+}
+
+@keyframes draw {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes pop {
+  from {
+    scale: 0.3;
+    opacity: 0;
+  }
+}
+
+/* ---------------------------------------------------------------- */
+/* Tête : le commit HEAD                                             */
+/* ---------------------------------------------------------------- */
+
+.head-commit .commit-body {
+  padding-top: 18px;
+  padding-bottom: 104px;
+}
+
+.head-commit .gutter {
+  --node-top: 30px;
+}
+
+.head-commit h1 {
+  max-width: 18ch;
+  margin: 22px 0 18px;
+  font-size: clamp(34px, 4.6vw, 52px);
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+}
+
+.head-commit .pitch {
+  max-width: 56ch;
+  color: var(--muted);
+  font-size: 18px;
+}
+
+.head-commit .cta {
+  margin-top: 32px;
+}
+
+.free {
+  margin-top: 18px;
+  color: var(--faint);
+  font-size: 14px;
+}
+
+/* ---------------------------------------------------------------- */
+/* Captures de l'app                                                 */
+/* ---------------------------------------------------------------- */
+
+.shot {
+  margin: 32px 0 0;
+  max-width: 1040px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--panel);
+}
+
+.shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.shot .light,
+:root[data-theme="light"] .shot .dark {
+  display: none;
+}
+
+:root[data-theme="light"] .shot .light {
+  display: block;
+}
+
+/* ---------------------------------------------------------------- */
+/* Faits (Léger et rapide) : lignes de 36px, comme une liste de l'app */
+/* ---------------------------------------------------------------- */
+
+.facts {
+  max-width: 720px;
+  margin: 28px 0 0;
+  border-top: 1px solid var(--border);
+}
+
+.facts div {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 16px;
+  min-height: 40px;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+}
+
+.facts dt {
+  color: var(--faint);
+  font-size: 14px;
+}
+
+.facts dd {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+/* ---------------------------------------------------------------- */
+/* Pages Télécharger et Changelog                                    */
+/* ---------------------------------------------------------------- */
+
+.page-title {
+  font-size: clamp(30px, 3.6vw, 40px);
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  margin: 20px 0 10px;
+}
+
+.lede {
+  max-width: var(--measure);
+  color: var(--muted);
+  font-size: 16px;
+}
+
+.os-groups {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Le système du visiteur passe en tête, marqué et avec le seul bouton plein. */
+:root[data-os="windows"] .os-group.windows,
+:root[data-os="linux"] .os-group.linux,
+:root[data-os="mac"] .os-group.mac {
+  order: -1;
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+.os-group .yours {
+  display: none;
+}
+
+:root[data-os="windows"] .os-group.windows .yours,
+:root[data-os="linux"] .os-group.linux .yours,
+:root[data-os="mac"] .os-group.mac .yours {
+  display: inline-flex;
+}
+
+:root[data-os="windows"] .os-group.windows .asset.main .btn,
+:root[data-os="linux"] .os-group.linux .asset.main .btn,
+:root[data-os="mac"] .os-group.mac .asset.main .btn {
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
+  color: var(--accent-text);
+}
+
+.os-group {
+  max-width: 880px;
+  margin-top: 28px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.os-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.os-head h2 {
+  font-size: 16px;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.badge .icon {
+  width: 13px;
+  height: 13px;
+  margin-right: 4px;
+}
+
+.badge.warn {
+  background: color-mix(in srgb, var(--mod) 14%, transparent);
+  border-color: color-mix(in srgb, var(--mod) 45%, transparent);
+}
+
+.asset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.asset:hover {
+  background: var(--hover);
+}
+
+.asset-name {
+  min-width: 0;
+}
+
+.asset-name strong {
+  display: block;
+  font-size: 15px;
+}
+
+.asset-name .mono {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.asset-name small {
+  display: block;
+  color: var(--faint);
+  font-size: 13px;
+}
+
+.asset-size {
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.install {
+  padding: 12px 16px 14px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.install pre {
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font: 13px/1.5 var(--mono);
+  overflow-x: auto;
+}
+
+.after-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin-top: 24px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* Changelog */
+.notice {
+  margin-top: 10px;
+  color: var(--faint);
+  font-size: 14px;
+}
+
+.version h2 {
+  font-size: 24px;
+}
+
+.version h3 {
+  margin: 22px 0 8px;
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.version ul {
+  max-width: 78ch;
+  margin: 0;
+  padding: 0 0 0 18px;
+  color: var(--muted);
+}
+
+.version li {
+  margin: 6px 0;
+}
+
+.version li::marker {
+  color: var(--faint);
+}
+
+.version li strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.version .commit-body {
+  padding-bottom: 56px;
+}
+
+/* ---------------------------------------------------------------- */
+/* Pied de page                                                      */
+/* ---------------------------------------------------------------- */
+
+.footer {
+  border-top: 1px solid var(--border);
+  color: var(--faint);
+  font-size: 13.5px;
+}
+
+.footer .wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  align-items: center;
+  min-height: 64px;
+}
+
+.footer a {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+/* ---------------------------------------------------------------- */
+/* Étroit : une seule voie, les branches se replient sur main          */
+/* ---------------------------------------------------------------- */
+
+@media (max-width: 900px) {
+  .wrap {
+    padding: 0 20px;
+  }
+
+  .navlink .label-long {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  :root {
+    --gutter: 36px;
+    --x0: 12px;
+    --x1: 12px;
+  }
+
+  .wrap {
+    padding: 0 16px;
+  }
+
+  .brand {
+    margin-right: 6px;
+  }
+
+  .navlink {
+    padding: 0 8px;
+  }
+
+  .lane.branch,
+  .curve {
+    display: none;
+  }
+
+  .commit.on-branch .commit-body {
+    padding-top: 24px;
+    padding-bottom: 64px;
+  }
+
+  .commit.on-branch .gutter {
+    --node-top: 38px;
+  }
+
+  .commit-body h2 {
+    font-size: 24px;
+  }
+
+  .head-commit .pitch {
+    font-size: 16px;
+  }
+
+  .shot {
+    margin-top: 22px;
+    border-radius: 8px;
+  }
+
+  .facts div {
+    grid-template-columns: 1fr;
+    gap: 0;
+    padding: 8px 0;
+  }
+
+  .asset {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .asset-size {
+    display: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .topbar .source-link {
+    display: none;
+  }
+}
+
+.close-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px 24px;
+  margin-top: 28px;
+}
