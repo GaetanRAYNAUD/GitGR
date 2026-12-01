@@ -1,7 +1,7 @@
 // Section « Releases » de la barre latérale : les releases GitHub / GitLab des remotes qui ont
 // un compte (30 plus récentes), avec leur état (brouillon, pré-version, à venir, la dernière) et
-// leur date. Clic : la page de la release ; clic droit : copier le lien, montrer le tag dans le
-// graphe. Repliée d'office : rien n'est lu tant qu'elle n'est pas dépliée.
+// leur date. Clic : la release à la place du graphe (cf. ReleaseView) ; clic droit : l'ouvrir dans
+// le navigateur, copier le lien, montrer le tag dans le graphe. Repliée d'office : rien n'est lu tant qu'elle n'est pas dépliée.
 
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
@@ -24,10 +24,11 @@ export const RELEASES_SECTION = "releases";
  *  sont par leur clé), pour ne rien lire chez qui ne s'en sert pas. */
 const OPEN_MARK = "releases:open";
 
-function releaseMenu(t: TFunction, path: string, r: ReleaseSummary): MenuItem[] {
+function releaseMenu(t: TFunction, path: string, ctx: PullContext, r: ReleaseSummary): MenuItem[] {
   const tag = useGraph.getState().graphs[path]?.refs?.refs.find((x) => x.kind === "tag" && x.short === r.tag);
   return [
     { header: r.name },
+    { label: t("releases.view"), onClick: () => useReleases.getState().show(path, ctx, r) },
     { label: t("releases.open"), onClick: () => void api.openUrl(r.url).catch(() => {}) },
     { label: t("pr.copy"), onClick: () => void navigator.clipboard?.writeText(r.url).catch(() => {}) },
     "sep",
@@ -45,6 +46,7 @@ export function ReleasesSection({ path, contexts, query, ui }: { path: string; c
   const { when: whenOf, full } = useCommitWhen();
   const setUi = useApp((s) => s.setRepoUi);
   const lists = useReleases((s) => s.lists);
+  const opened = useReleases((s) => s.open[path]);
   const ensure = useReleases((s) => s.ensure);
   const withAccount = contexts.filter((c) => c.account);
   const expanded = ui.collapsed.includes(OPEN_MARK);
@@ -123,10 +125,12 @@ export function ReleasesSection({ path, contexts, query, ui }: { path: string; c
                 {items.map((r) => {
                   const state = r === latest ? t("releases.latest") : r.state === "published" ? null : t(`releases.state.${r.state}`);
                   const when = r.at ? whenOf(r.at) : null;
+                  const on = !!opened && opened.id === r.id && pullCtxKey(opened.ctx) === pullCtxKey(ctx);
                   return (
                     <li key={`${r.tag}|${r.url}`} role="none">
                       <button
-                        className={r.state === "draft" ? "side-item release-item draft" : "side-item release-item"}
+                        className={["side-item release-item", r.state === "draft" && "draft", on && "sel"].filter(Boolean).join(" ")}
+                        aria-selected={on}
                         role="treeitem"
                         aria-level={2}
                         data-ti={`release:${pullCtxKey(ctx)}:${r.tag}`}
@@ -135,8 +139,8 @@ export function ReleasesSection({ path, contexts, query, ui }: { path: string; c
                         aria-label={r.name}
                         aria-description={[state, r.name !== r.tag ? r.tag : null, when, r.author].filter(Boolean).join(", ")}
                         title={[r.name !== r.tag ? r.tag : null, r.at ? full(r.at) : null, r.author ? t("releases.by", { author: r.author }) : null, t("releases.openHint")].filter(Boolean).join("\n")}
-                        onClick={() => void api.openUrl(r.url).catch(() => {})}
-                        onContextMenu={(e) => openContextMenu(e, releaseMenu(t, path, r))}
+                        onClick={() => useReleases.getState().show(path, ctx, r)}
+                        onContextMenu={(e) => openContextMenu(e, releaseMenu(t, path, ctx, r))}
                       >
                         <span className="side-label">{r.name}</span>
                         {state && <span className={r === latest ? "release-state latest" : "release-state"}>{state}</span>}

@@ -698,7 +698,7 @@
   "releases": {
     "section": "Releases",
     "open": "Open the release",
-    "openHint": "Click: open the release page",
+    "openHint": "Click: the release (notes, files, commits)",
     "showTag": "Show tag {{tag}} in the graph",
     "tagMissing": "Tag {{tag}} isn’t in this repository (not fetched yet?).",
     "refresh": "Refresh",
@@ -711,7 +711,63 @@
       "prerelease": "pre-release",
       "upcoming": "upcoming",
       "published": "published"
-    }
+    },
+    "view": "View release"
+  },
+  "releaseView": {
+    "label": "Release {{name}}",
+    "refresh": "Reload the release",
+    "state": {
+      "latest": "Latest",
+      "published": "Published",
+      "draft": "Draft",
+      "prerelease": "Pre-release",
+      "upcoming": "Upcoming"
+    },
+    "by": {
+      "published": "Published by {{name}} {{when}}",
+      "draft": "Draft created by {{name}} {{when}}"
+    },
+    "at": {
+      "published": "Published {{when}}",
+      "draft": "Draft created {{when}}"
+    },
+    "tagMissingShort": "not in this clone",
+    "showCommit": "Show this commit in the graph",
+    "edit": "Edit",
+    "editLabel": "Edit release {{name}}",
+    "draftField": "Draft (visible only to you)",
+    "publish": "Publish",
+    "publishing": "Publishing…",
+    "publishConfirmTitle": "Publish {{name}}?",
+    "publishConfirmBody": "The release becomes visible to everyone on {{provider}}.",
+    "published": "Release {{name}} published.",
+    "delete": "Delete",
+    "deleting": "Deleting…",
+    "deleteHint": "Delete the release from {{provider}} (the tag stays)",
+    "deleteConfirmTitle": "Delete release {{name}}?",
+    "deleteConfirmBody": "It disappears from {{provider}} for everyone, with its notes and attached files. Tag {{tag}} stays, on the remote and locally. This can’t be undone.",
+    "deleted": "Release {{name}} deleted.",
+    "forget": "Remove it from the list",
+    "noNotes": "No notes.",
+    "assets": "Attached files",
+    "noAssets": "No attached files.",
+    "assetHint": "Open in the browser: {{url}}",
+    "source": "Source code ({{name}})",
+    "downloads_one": "{{n}} download",
+    "downloads_other": "{{n}} downloads",
+    "commitsSince_one": "{{count}} commit since {{previous}}",
+    "commitsSince_other": "{{count}} commits since {{previous}}",
+    "commitsFirst_one": "{{count}} commit (first tag)",
+    "commitsFirst_other": "{{count}} commits (first tag)",
+    "notes": "Notes",
+    "onlySources": "No attached files: only the source archives the forge generates.",
+    "commits": "Commits",
+    "commitsNoTag": "Tag {{tag}} isn’t in this clone: its commits can’t be read.",
+    "fetchTags": "Fetch",
+    "commitsError": "Couldn’t read the commits: {{error}}",
+    "saveKeys": "Ctrl+Enter to save",
+    "otherOp": "Another operation is running on this repository."
   },
   "release": {
     "menu": "Create release…",
@@ -2189,7 +2245,8 @@
     "undo_local_changes": "Pending changes touch the same files: commit or stash them, then try again.",
     "retry": "Retry",
     "openProfiles": "Profiles and accounts…",
-    "review_busy": "Another action on this request is in progress: try again in a moment."
+    "review_busy": "Another action on this request is in progress: try again in a moment.",
+    "release_not_found": "This release no longer exists on the server (deleted?)."
   },
   "profiles": {
     "title": "Profiles",

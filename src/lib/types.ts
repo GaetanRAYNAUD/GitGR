@@ -550,6 +550,8 @@ export interface CreatedRelease {
 
 /** Une release du dépôt (section « Releases »). */
 export interface ReleaseSummary {
+  /** Pour lire, modifier ou supprimer la release : numéro (GitHub), tag (GitLab). */
+  id: string;
   name: string;
   tag: string;
   url: string;
@@ -558,6 +560,43 @@ export interface ReleaseSummary {
   /** Secondes Unix. */
   at: number | null;
   author: string | null;
+}
+
+/** Un fichier joint à une release, ou une archive des sources (`source`). */
+export interface ReleaseAsset {
+  name: string;
+  url: string;
+  /** Octets (GitHub seulement). */
+  size: number | null;
+  /** Téléchargements (GitHub seulement). */
+  downloads: number | null;
+  source: boolean;
+}
+
+/** Une release, pour sa vue de détail (src-tauri/src/releases.rs). */
+export interface ReleaseDetail {
+  id: string;
+  name: string;
+  tag: string;
+  url: string;
+  state: ReleaseSummary["state"];
+  at: number | null;
+  author: Person | null;
+  /** Pré-version (GitHub), même pour un brouillon (`state` dit alors « draft »). */
+  prerelease: boolean;
+  /** Notes, en Markdown. */
+  body: string;
+  /** Commit du tag selon la forge (GitLab seulement). */
+  commit: string | null;
+  assets: ReleaseAsset[];
+}
+
+/** Ce que « Modifier » enregistre (brouillon / pré-version : GitHub seulement). */
+export interface ReleaseEdit {
+  name: string;
+  body: string;
+  draft: boolean;
+  prerelease: boolean;
 }
 
 /** Versions d'un fichier en conflit présentes dans l'index (tailles ; `null` : absente). */

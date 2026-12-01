@@ -4,7 +4,7 @@
 use crate::git::run;
 use crate::history::check_dir;
 use crate::providers::Kind;
-use crate::pulls::{check_repo, message, project, refused, request, text, Method};
+use crate::pulls::{check_repo, enc, message, parse_person, project, refused, request, text, Method, Person};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -164,6 +164,9 @@ const LIST_LIMIT: u32 = 30;
 #[derive(Serialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ReleaseSummary {
+    /// Identifiant pour lire, modifier ou supprimer la release : son numéro (GitHub, seul moyen
+    /// d'atteindre un brouillon), son tag (GitLab).
+    pub id: String,
     pub name: String,
     pub tag: String,
     pub url: String,
@@ -192,6 +195,7 @@ pub fn list(kind: Kind, api: &str, token: &str, repo: &str) -> Result<Vec<Releas
             let name = text(v, "name").filter(|n| !n.trim().is_empty()).unwrap_or_else(|| tag.clone());
             Some(match kind {
                 Kind::GitHub => ReleaseSummary {
+                    id: v["id"].as_u64().map(|n| n.to_string()).unwrap_or_else(|| tag.clone()),
                     state: if v["draft"].as_bool() == Some(true) {
                         "draft"
                     } else if v["prerelease"].as_bool() == Some(true) {
@@ -207,6 +211,7 @@ pub fn list(kind: Kind, api: &str, token: &str, repo: &str) -> Result<Vec<Releas
                     tag,
                 },
                 Kind::GitLab => ReleaseSummary {
+                    id: tag.clone(),
                     state: if v["upcoming_release"].as_bool() == Some(true) { "upcoming" } else { "published" }.into(),
                     at: time(&v["released_at"]).or_else(|| time(&v["created_at"])),
                     url: text(&v["_links"], "self").unwrap_or_default(),
@@ -217,6 +222,174 @@ pub fn list(kind: Kind, api: &str, token: &str, repo: &str) -> Result<Vec<Releas
             })
         })
         .collect())
+}
+
+/// État d'une release tel que l'interface l'affiche.
+fn state_of(kind: Kind, v: &Value) -> &'static str {
+    match kind {
+        Kind::GitHub if v["draft"].as_bool() == Some(true) => "draft",
+        Kind::GitHub if v["prerelease"].as_bool() == Some(true) => "prerelease",
+        Kind::GitLab if v["upcoming_release"].as_bool() == Some(true) => "upcoming",
+        _ => "published",
+    }
+}
+
+/// Un fichier joint à une release, ou une archive des sources (`source`).
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseAsset {
+    pub name: String,
+    /// Lien de téléchargement, ouvert dans le navigateur.
+    pub url: String,
+    /// Octets (GitHub ; GitLab ne la donne pas).
+    pub size: Option<u64>,
+    /// Téléchargements (GitHub seulement).
+    pub downloads: Option<u64>,
+    pub source: bool,
+}
+
+/// Une release, pour la vue de détail.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseDetail {
+    pub id: String,
+    pub name: String,
+    pub tag: String,
+    pub url: String,
+    pub state: String,
+    pub at: Option<i64>,
+    pub author: Option<Person>,
+    /// Pré-version (GitHub), même quand c'est aussi un brouillon (`state` dit alors « draft »).
+    pub prerelease: bool,
+    /// Notes, en Markdown.
+    pub body: String,
+    /// Commit du tag selon la forge (GitLab) ; GitHub ne le donne pas (le tag local fait foi).
+    pub commit: Option<String>,
+    pub assets: Vec<ReleaseAsset>,
+}
+
+/// Chemin de la release `id` dans l'API (numéro chez GitHub, tag encodé chez GitLab).
+fn release_path(kind: Kind, repo: &str, id: &str) -> Result<String, String> {
+    check_repo(repo)?;
+    match kind {
+        Kind::GitHub if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) => Err("release_not_found".into()),
+        Kind::GitHub => Ok(format!("{}/releases/{id}", project(kind, repo))),
+        Kind::GitLab => {
+            check_tag(id)?;
+            Ok(format!("{}/releases/{}", project(kind, repo), enc(id)))
+        }
+    }
+}
+
+fn release_refused(status: u16) -> String {
+    if status == 404 { "release_not_found".into() } else { refused(status) }
+}
+
+fn parse_detail(kind: Kind, v: &Value) -> Option<ReleaseDetail> {
+    let tag = text(v, "tag_name")?;
+    let name = text(v, "name").filter(|n| !n.trim().is_empty()).unwrap_or_else(|| tag.clone());
+    let time = |v: &Value| v.as_str().and_then(crate::pull_view::iso_time);
+    let source = |name: String, url: String| ReleaseAsset { name, url, size: None, downloads: None, source: true };
+    Some(match kind {
+        Kind::GitHub => {
+            let url = text(v, "html_url").unwrap_or_default();
+            let mut assets: Vec<ReleaseAsset> = v["assets"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|a| Some(ReleaseAsset { name: text(a, "name")?, url: text(a, "browser_download_url")?, size: a["size"].as_u64(), downloads: a["download_count"].as_u64(), source: false }))
+                .collect();
+            // Archives des sources : liens de la page web, pas de l'API (qui demanderait le jeton).
+            if let Some(base) = url.find("/releases/").map(|i| &url[..i]) {
+                for ext in ["zip", "tar.gz"] {
+                    assets.push(source(format!("{tag}.{ext}"), format!("{base}/archive/refs/tags/{}.{ext}", enc(&tag))));
+                }
+            }
+            ReleaseDetail {
+                id: v["id"].as_u64().map(|n| n.to_string()).unwrap_or_default(),
+                state: state_of(kind, v).into(),
+                at: time(&v["published_at"]).or_else(|| time(&v["created_at"])),
+                author: parse_person(kind, &v["author"]),
+                prerelease: v["prerelease"].as_bool() == Some(true),
+                body: text(v, "body").unwrap_or_default(),
+                commit: None,
+                assets,
+                url,
+                name,
+                tag,
+            }
+        }
+        Kind::GitLab => {
+            let links = v["assets"]["links"].as_array().into_iter().flatten().filter_map(|a| {
+                let url = text(a, "direct_asset_url").or_else(|| text(a, "url"))?;
+                Some(ReleaseAsset { name: text(a, "name").unwrap_or_else(|| url.clone()), url, size: None, downloads: None, source: false })
+            });
+            let sources = v["assets"]["sources"].as_array().into_iter().flatten().filter_map(|a| Some(source(format!("{tag}.{}", text(a, "format")?), text(a, "url")?)));
+            ReleaseDetail {
+                id: tag.clone(),
+                state: state_of(kind, v).into(),
+                at: time(&v["released_at"]).or_else(|| time(&v["created_at"])),
+                author: parse_person(kind, &v["author"]),
+                prerelease: false,
+                body: text(v, "description").unwrap_or_default(),
+                commit: text(&v["commit"], "id"),
+                assets: links.chain(sources).collect(),
+                url: text(&v["_links"], "self").unwrap_or_default(),
+                name,
+                tag,
+            }
+        }
+    })
+}
+
+/// Une release du dépôt.
+pub fn detail(kind: Kind, api: &str, token: &str, repo: &str, id: &str) -> Result<ReleaseDetail, String> {
+    let r = request(kind, api, &release_path(kind, repo, id)?, token, Method::Get)?;
+    if !(200..300).contains(&r.status) {
+        return Err(release_refused(r.status));
+    }
+    parse_detail(kind, &r.json).ok_or("provider_unexpected".into())
+}
+
+/// Ce que « Modifier » enregistre.
+#[derive(serde::Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseEdit {
+    pub name: String,
+    pub body: String,
+    /// GitHub seulement (ignorés chez GitLab).
+    pub draft: bool,
+    pub prerelease: bool,
+}
+
+/// Modifie la release ; rend la release relue.
+pub fn update(kind: Kind, api: &str, token: &str, repo: &str, id: &str, edit: &ReleaseEdit) -> Result<ReleaseDetail, String> {
+    let path = release_path(kind, repo, id)?;
+    let r = match kind {
+        Kind::GitHub => {
+            let mut body = json!({ "body": edit.body, "draft": edit.draft, "prerelease": edit.prerelease });
+            // `name` est une chaîne chez GitHub (jamais `null`) : vide, il n'est pas envoyé et reste
+            // tel quel (l'interface envoie le tag à la place d'un nom effacé).
+            if !edit.name.trim().is_empty() {
+                body["name"] = json!(edit.name.trim());
+            }
+            request(kind, api, &path, token, Method::Patch(&body))?
+        }
+        Kind::GitLab => request(kind, api, &path, token, Method::Put(&json!({ "name": edit.name.trim(), "description": edit.body })))?,
+    };
+    if !(200..300).contains(&r.status) {
+        return Err(release_refused(r.status));
+    }
+    parse_detail(kind, &r.json).ok_or("provider_unexpected".into())
+}
+
+/// Supprime la release (le tag reste, sur le dépôt distant comme en local).
+pub fn delete(kind: Kind, api: &str, token: &str, repo: &str, id: &str) -> Result<(), String> {
+    let r = request(kind, api, &release_path(kind, repo, id)?, token, Method::Delete)?;
+    if !(200..300).contains(&r.status) {
+        return Err(release_refused(r.status));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -267,6 +440,59 @@ mod tests {
         let gl = list(Kind::GitLab, &url, "t", "o/r").unwrap();
         assert!(requests.recv().unwrap().starts_with("GET /projects/o%2Fr/releases?per_page=30 "));
         assert_eq!((gl[0].state.as_str(), gl[0].url.as_str(), gl[0].author.as_deref()), ("upcoming", "https://gl/v3", Some("zoe")));
+    }
+
+    #[test]
+    fn reads_a_release_on_github_and_gitlab() {
+        let (url, requests) = crate::providers::tests::serve(vec![
+            (
+                200,
+                r#"{"id":77,"tag_name":"v1.0.0","name":"Un","draft":false,"prerelease":true,"published_at":"2026-11-01T00:00:00Z","html_url":"https://github.com/o/r/releases/tag/v1.0.0","body":"- a","author":{"id":3,"login":"max","avatar_url":"https://a/3"},
+                   "assets":[{"name":"app.msi","browser_download_url":"https://github.com/o/r/releases/download/v1.0.0/app.msi","size":2048,"download_count":12}]}"#,
+            ),
+            (
+                200,
+                r#"{"tag_name":"v2","name":"","description":null,"released_at":"2026-11-02T00:00:00Z","_links":{"self":"https://gl/r/v2"},"commit":{"id":"abc"},"author":{"id":5,"username":"zoe"},
+                   "assets":{"links":[{"name":"bin","url":"https://gl/l","direct_asset_url":"https://gl/d"}],"sources":[{"format":"zip","url":"https://gl/s.zip"}]}}"#,
+            ),
+            (404, "{}"),
+        ]);
+        let gh = detail(Kind::GitHub, &url, "t", "o/r", "77").unwrap();
+        assert!(requests.recv().unwrap().starts_with("GET /repos/o/r/releases/77 "));
+        assert_eq!((gh.id.as_str(), gh.state.as_str(), gh.body.as_str(), gh.author.as_ref().map(|p| p.login.as_str())), ("77", "prerelease", "- a", Some("max")));
+        assert!(gh.prerelease);
+        assert_eq!(gh.assets[0], ReleaseAsset { name: "app.msi".into(), url: "https://github.com/o/r/releases/download/v1.0.0/app.msi".into(), size: Some(2048), downloads: Some(12), source: false });
+        // Archives des sources, liens de la page web.
+        assert_eq!(gh.assets.iter().filter(|a| a.source).map(|a| a.url.as_str()).collect::<Vec<_>>(), ["https://github.com/o/r/archive/refs/tags/v1.0.0.zip", "https://github.com/o/r/archive/refs/tags/v1.0.0.tar.gz"]);
+        let gl = detail(Kind::GitLab, &url, "t", "g/p", "v2").unwrap();
+        assert!(requests.recv().unwrap().starts_with("GET /projects/g%2Fp/releases/v2 "));
+        assert_eq!((gl.id.as_str(), gl.name.as_str(), gl.body.as_str(), gl.commit.as_deref()), ("v2", "v2", "", Some("abc")));
+        assert_eq!(gl.assets.iter().map(|a| (a.name.as_str(), a.url.as_str(), a.source)).collect::<Vec<_>>(), [("bin", "https://gl/d", false), ("v2.zip", "https://gl/s.zip", true)]);
+        assert_eq!(detail(Kind::GitHub, &url, "t", "o/r", "77").unwrap_err(), "release_not_found");
+        // Un numéro GitHub, rien d'autre ne part dans l'URL.
+        assert_eq!(detail(Kind::GitHub, &url, "t", "o/r", "../x").unwrap_err(), "release_not_found");
+    }
+
+    #[test]
+    fn updates_and_deletes_a_release() {
+        let (url, requests) = crate::providers::tests::serve(vec![
+            (200, r#"{"id":77,"tag_name":"v1","name":null,"draft":false,"html_url":"https://g/r/releases/tag/v1"}"#),
+            (200, r#"{"tag_name":"v2","name":"Deux","_links":{"self":"https://gl/v2"}}"#),
+            (204, ""),
+            (403, "{}"),
+        ]);
+        let edit = ReleaseEdit { name: " ".into(), body: "Notes".into(), draft: false, prerelease: false };
+        let gh = update(Kind::GitHub, &url, "t", "o/r", "77", &edit).unwrap();
+        let r = requests.recv().unwrap();
+        assert!(r.starts_with("PATCH /repos/o/r/releases/77 "), "{r}");
+        assert!(!r.contains(r#""name""#) && r.contains(r#""draft":false"#), "{r}");
+        assert_eq!(gh.name, "v1");
+        update(Kind::GitLab, &url, "t", "g/p", "v2", &ReleaseEdit { name: "Deux".into(), ..edit.clone() }).unwrap();
+        let r = requests.recv().unwrap();
+        assert!(r.starts_with("PUT /projects/g%2Fp/releases/v2 ") && r.contains(r#""description":"Notes""#), "{r}");
+        delete(Kind::GitHub, &url, "t", "o/r", "77").unwrap();
+        assert!(requests.recv().unwrap().starts_with("DELETE /repos/o/r/releases/77 "));
+        assert_eq!(delete(Kind::GitHub, &url, "t", "o/r", "77").unwrap_err(), "pull_forbidden");
     }
 
     #[test]

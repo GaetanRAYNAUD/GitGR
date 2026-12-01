@@ -9,6 +9,7 @@ l'app affiche à la mise à jour).
 
 ### Nouveautés et améliorations
 
+- **Releases** : un clic dans la section « Releases » ouvre la release dans GitGR : notes, tag et commit, auteur, fichiers joints (taille et téléchargements chez GitHub) et commits depuis la release précédente. On y modifie le nom, les notes, le brouillon ou la pré-version, on publie un brouillon ou on supprime la release ; « Ouvrir dans le navigateur » reste au clic droit.
 - **Relecture de PR / MR** : « Terminer la relecture » ouvre une fenêtre, comme sur GitHub : un message, la décision (commenter, approuver, demander des changements) et l'envoi des commentaires en attente d'un coup. Ces commentaires sont gardés au redémarrage et comptés sur l'onglet Fichiers ; un « + » au survol d'un numéro de ligne (ou la touche C) ouvre la saisie.
 - **Checks et écran CI** : en-têtes alignés, commit de l'exécution affiché, Échap revient du journal à la liste des jobs.
 - **Graphe** : les colonnes Graphe et Message se règlent à la souris ou au clavier, et un trait discret dans l'en-tête montre où saisir chaque colonne.

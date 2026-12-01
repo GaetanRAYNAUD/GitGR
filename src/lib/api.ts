@@ -104,6 +104,8 @@ import type { CiJob, CiLog,
   Pull,
   PullAction,
   ReleaseSummary,
+  ReleaseDetail,
+  ReleaseEdit,
   PullDetail,
   PullDraft,
   PullList,
@@ -427,6 +429,12 @@ export interface Api {
   createRelease(kind: ProviderKind, url: string, account: string | null, request: NewRelease): Promise<CreatedRelease>;
   /** Releases du dépôt, les plus récentes d'abord (30 au plus). */
   listReleases(kind: ProviderKind, url: string, account: string | null, repo: string): Promise<ReleaseSummary[]>;
+  /** Une release ; `id` : numéro (GitHub) ou tag (GitLab). */
+  releaseDetail(kind: ProviderKind, url: string, account: string | null, repo: string, id: string): Promise<ReleaseDetail>;
+  /** Modifie une release ; rend la release relue. */
+  updateRelease(kind: ProviderKind, url: string, account: string | null, repo: string, id: string, edit: ReleaseEdit): Promise<ReleaseDetail>;
+  /** Supprime une release (le tag reste). */
+  deleteRelease(kind: ProviderKind, url: string, account: string | null, repo: string, id: string): Promise<void>;
   /** Personnes et étiquettes du dépôt en cache (sinon celles des autres dépôts du même
    *  propriétaire, `fromOwner`) ; `null` : rien de connu. Ne demande rien au provider. */
   cachedPullOptions(kind: ProviderKind, url: string, repo: string): Promise<PullOptions | null>;
@@ -508,6 +516,42 @@ export interface Api {
 
 /** Dernier fetch simulé par dépôt (secondes). */
 const mockLastFetch = new Map<string, number>();
+/** Releases du backend simulé, par forge et dépôt (modifiées par les actions de la vue). */
+const mockReleaseLists = new Map<string, ReleaseDetail[]>();
+function mockReleaseList(kind: ProviderKind, repo: string): ReleaseDetail[] {
+  const key = `${kind}|${repo}`;
+  let list = mockReleaseLists.get(key);
+  if (list) return list;
+  const day = 86_400;
+  const now = Math.floor(Date.now() / 1000);
+  const gh = kind === "github";
+  const link = (tag: string) => (gh ? `https://github.com/${repo}/releases/tag/${tag}` : `https://gitlab.com/${repo}/-/releases/${tag}`);
+  const sources = (tag: string) =>
+    ["zip", "tar.gz"].map((ext) => ({ name: `${tag}.${ext}`, url: gh ? `https://github.com/${repo}/archive/refs/tags/${tag}.${ext}` : `https://gitlab.com/${repo}/-/archive/${tag}/${tag}.${ext}`, size: null, downloads: null, source: true }));
+  const file = (tag: string, name: string, size: number, downloads: number) => ({ name, url: `${link(tag).replace("/tag/", "/download/")}/${name}`, size: gh ? size : null, downloads: gh ? downloads : null, source: false });
+  const camille = { id: 1, login: "camille.dupont", name: "Camille Dupont" };
+  const sam = { id: 2, login: "sam.leroy", name: "Sam Leroy" };
+  list = [
+    { id: gh ? "104" : "v0.9.0-rc.1", name: "v0.9.0-rc.1", tag: "v0.9.0-rc.1", url: link("v0.9.0-rc.1"), state: "prerelease", at: now - 2 * day, author: sam, prerelease: true, body: "Version de test : **ne pas déployer**.\n\n- Recherche dans l’historique d’un fichier\n- Correctif du rebase interactif (#12)", commit: gh ? null : "8a3c45c", assets: [file("v0.9.0-rc.1", "GitGR_0.9.0-rc.1_x64-setup.exe", 7_340_032, 3), ...sources("v0.9.0-rc.1")] },
+    {
+      id: gh ? "103" : "v0.8.0",
+      name: "GitGR 0.8.0",
+      tag: "v0.8.0",
+      url: link("v0.8.0"),
+      state: "published",
+      at: now - 12 * day,
+      author: camille,
+      prerelease: false,
+      body: "### Nouveautés\n\n- **Graphe** : rendu virtualisé, fluide sur 100 000 commits\n- **Profils** : choix du profil par dépôt\n\n### Corrections\n\n- Le fetch ne se bloque plus sur un remote injoignable",
+      commit: gh ? null : "238d75b",
+      assets: [file("v0.8.0", "GitGR_0.8.0_x64-setup.exe", 7_210_496, 412), file("v0.8.0", "GitGR_0.8.0_x64_fr-FR.msi", 6_815_744, 96), file("v0.8.0", "GitGR_0.8.0_amd64.AppImage", 82_313_216, 57), file("v0.8.0", "latest.json", 1_843, 9_871), ...sources("v0.8.0")],
+    },
+    { id: gh ? "102" : "v0.7.0", name: "v0.7.0", tag: "v0.7.0", url: link("v0.7.0"), state: "published", at: now - 40 * day, author: camille, prerelease: false, body: "", commit: gh ? null : "0e79b4f", assets: sources("v0.7.0") },
+  ];
+  mockReleaseLists.set(key, list);
+  return list;
+}
+
 /** Releases créées par le backend simulé (lues par les tests e2e). */
 const mockReleases: (NewRelease & { kind: ProviderKind })[] = [];
 
@@ -700,6 +744,9 @@ const tauriApi: Api = {
   releaseDraft: (path, tag) => invoke("release_draft", { path, tag }),
   createRelease: (kind, url, account, request) => invoke("create_release", { kind, url, account, request }),
   listReleases: (kind, url, account, repo) => invoke("list_releases", { kind, url, account, repo }),
+  releaseDetail: (kind, url, account, repo, id) => invoke("release_detail", { kind, url, account, repo, id }),
+  updateRelease: (kind, url, account, repo, id, edit) => invoke("update_release", { kind, url, account, repo, id, edit }),
+  deleteRelease: (kind, url, account, repo, id) => invoke("delete_release", { kind, url, account, repo, id }),
   cachedPullOptions: (kind, url, repo) => invoke("cached_pull_options", { kind, url, repo }),
   refreshPullOptions: (kind, url, repo, account) => invoke("refresh_pull_options", { kind, url, repo, account }),
   listPulls: (kind, url, repo, account) => invoke("list_pulls", { kind, url, repo, account }),
@@ -1650,22 +1697,55 @@ const mockApi: Api = {
     await mockDelay();
     if (!account) throw "account_missing";
     mockReleases.push({ kind, ...request });
+    const tag = request.tag;
+    mockReleaseList(kind, request.repo).unshift({
+      id: kind === "github" ? String(900 + mockReleases.length) : tag,
+      name: request.name.trim() || tag,
+      tag,
+      url: kind === "github" ? `https://github.com/${request.repo}/releases/tag/${tag}` : `https://gitlab.com/${request.repo}/-/releases/${tag}`,
+      state: kind === "github" && request.draft ? "draft" : kind === "github" && request.prerelease ? "prerelease" : "published",
+      at: Math.floor(Date.now() / 1000),
+      author: { id: 1, login: "camille.dupont", name: "Camille Dupont" },
+      prerelease: kind === "github" && request.prerelease,
+      body: request.body,
+      commit: null,
+      assets: [],
+    });
     const url = kind === "github" ? `https://github.com/${request.repo}/releases/tag/${request.tag}` : `https://gitlab.com/${request.repo}/-/releases/${request.tag}`;
     return { url, warnings: kind === "gitlab" && request.draft ? ["release_draft_unsupported"] : [] };
   },
   async listReleases(kind, _url, account, repo) {
     await mockDelay();
     if (!account) throw "account_missing";
-    const day = 86_400;
-    const now = Math.floor(Date.now() / 1000);
-    const link = (tag: string) => (kind === "github" ? `https://github.com/${repo}/releases/tag/${tag}` : `https://gitlab.com/${repo}/-/releases/${tag}`);
-    const created = mockReleases.filter((r) => r.repo === repo).map((r) => ({ name: r.name.trim() || r.tag, tag: r.tag, url: link(r.tag), state: r.draft ? ("draft" as const) : ("published" as const), at: now, author: null }));
-    return [
-      ...created.reverse(),
-      { name: "v0.9.0-rc.1", tag: "v0.9.0-rc.1", url: link("v0.9.0-rc.1"), state: "prerelease" as const, at: now - 2 * day, author: "sam.leroy" },
-      { name: "GitGR 0.8.0", tag: "v0.8.0", url: link("v0.8.0"), state: "published" as const, at: now - 12 * day, author: "camille.dupont" },
-      { name: "v0.7.0", tag: "v0.7.0", url: link("v0.7.0"), state: "published" as const, at: now - 40 * day, author: "camille.dupont" },
-    ];
+    return mockReleaseList(kind, repo).map(({ id, name, tag, url, state, at, author }) => ({ id, name, tag, url, state, at, author: author?.login ?? null }));
+  },
+  async releaseDetail(kind, _url, account, repo, id) {
+    await mockDelay();
+    if (!account) throw "account_missing";
+    const r = mockReleaseList(kind, repo).find((x) => x.id === id);
+    if (!r) throw "release_not_found";
+    return structuredClone(r);
+  },
+  async updateRelease(kind, _url, account, repo, id, edit) {
+    await mockDelay();
+    if (!account) throw "account_missing";
+    const r = mockReleaseList(kind, repo).find((x) => x.id === id);
+    if (!r) throw "release_not_found";
+    r.name = edit.name.trim() || r.tag;
+    r.body = edit.body;
+    if (kind === "github") {
+      r.state = edit.draft ? "draft" : edit.prerelease ? "prerelease" : "published";
+      r.prerelease = edit.prerelease;
+    }
+    return structuredClone(r);
+  },
+  async deleteRelease(kind, _url, account, repo, id) {
+    await mockDelay();
+    if (!account) throw "account_missing";
+    const list = mockReleaseList(kind, repo);
+    const i = list.findIndex((x) => x.id === id);
+    if (i < 0) throw "release_not_found";
+    list.splice(i, 1);
   },
   async ciRuns(_kind, _url, account, _repo, branch, sha) {
     await mockDelay();
