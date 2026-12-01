@@ -582,6 +582,8 @@ export interface ReleaseDetail {
   state: ReleaseSummary["state"];
   at: number | null;
   author: Person | null;
+  /** Pré-version (GitHub), même pour un brouillon (`state` dit alors « draft »). */
+  prerelease: boolean;
   /** Notes, en Markdown. */
   body: string;
   /** Commit du tag selon la forge (GitLab seulement). */

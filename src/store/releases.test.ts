@@ -6,7 +6,7 @@ import { latestRelease, releaseKey, useReleases } from "./releases";
 const ctx: PullContext = { remote: "origin", kind: "github", url: "https://github.com", repo: "o/r", account: "github|https://github.com|demo" };
 const other: PullContext = { ...ctx, remote: "fork", repo: "o/fork" };
 const summary = (id: string, state: ReleaseSummary["state"] = "published", at = 0): ReleaseSummary => ({ id, name: `v${id}`, tag: `v${id}`, url: "", state, at, author: null });
-const detail = (id: string, patch: Partial<ReleaseDetail> = {}): ReleaseDetail => ({ id, name: `v${id}`, tag: `v${id}`, url: "", state: "published", at: 0, author: null, body: "", commit: null, assets: [], ...patch });
+const detail = (id: string, patch: Partial<ReleaseDetail> = {}): ReleaseDetail => ({ id, name: `v${id}`, tag: `v${id}`, url: "", state: "published", at: 0, author: null, prerelease: false, body: "", commit: null, assets: [], ...patch });
 const entry = (list: ReleaseSummary[]) => ({ list, loading: false, error: null, at: 0 });
 
 describe("releases", () => {

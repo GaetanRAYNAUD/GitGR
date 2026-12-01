@@ -766,7 +766,8 @@
     "commitsNoTag": "Tag {{tag}} isn’t in this clone: its commits can’t be read.",
     "fetchTags": "Fetch",
     "commitsError": "Couldn’t read the commits: {{error}}",
-    "saveKeys": "Ctrl+Enter to save"
+    "saveKeys": "Ctrl+Enter to save",
+    "otherOp": "Another operation is running on this repository."
   },
   "release": {
     "menu": "Create release…",

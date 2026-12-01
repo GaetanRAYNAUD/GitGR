@@ -259,6 +259,8 @@ pub struct ReleaseDetail {
     pub state: String,
     pub at: Option<i64>,
     pub author: Option<Person>,
+    /// Pré-version (GitHub), même quand c'est aussi un brouillon (`state` dit alors « draft »).
+    pub prerelease: bool,
     /// Notes, en Markdown.
     pub body: String,
     /// Commit du tag selon la forge (GitLab) ; GitHub ne le donne pas (le tag local fait foi).
@@ -308,6 +310,7 @@ fn parse_detail(kind: Kind, v: &Value) -> Option<ReleaseDetail> {
                 state: state_of(kind, v).into(),
                 at: time(&v["published_at"]).or_else(|| time(&v["created_at"])),
                 author: parse_person(kind, &v["author"]),
+                prerelease: v["prerelease"].as_bool() == Some(true),
                 body: text(v, "body").unwrap_or_default(),
                 commit: None,
                 assets,
@@ -327,6 +330,7 @@ fn parse_detail(kind: Kind, v: &Value) -> Option<ReleaseDetail> {
                 state: state_of(kind, v).into(),
                 at: time(&v["released_at"]).or_else(|| time(&v["created_at"])),
                 author: parse_person(kind, &v["author"]),
+                prerelease: false,
                 body: text(v, "description").unwrap_or_default(),
                 commit: text(&v["commit"], "id"),
                 assets: links.chain(sources).collect(),
@@ -364,8 +368,11 @@ pub fn update(kind: Kind, api: &str, token: &str, repo: &str, id: &str, edit: &R
     let r = match kind {
         Kind::GitHub => {
             let mut body = json!({ "body": edit.body, "draft": edit.draft, "prerelease": edit.prerelease });
-            // Nom vide : la forge affiche le tag (un nom « » resterait vide).
-            body["name"] = if edit.name.trim().is_empty() { Value::Null } else { json!(edit.name.trim()) };
+            // `name` est une chaîne chez GitHub (jamais `null`) : vide, il n'est pas envoyé et reste
+            // tel quel (l'interface envoie le tag à la place d'un nom effacé).
+            if !edit.name.trim().is_empty() {
+                body["name"] = json!(edit.name.trim());
+            }
             request(kind, api, &path, token, Method::Patch(&body))?
         }
         Kind::GitLab => request(kind, api, &path, token, Method::Put(&json!({ "name": edit.name.trim(), "description": edit.body })))?,
@@ -453,6 +460,7 @@ mod tests {
         let gh = detail(Kind::GitHub, &url, "t", "o/r", "77").unwrap();
         assert!(requests.recv().unwrap().starts_with("GET /repos/o/r/releases/77 "));
         assert_eq!((gh.id.as_str(), gh.state.as_str(), gh.body.as_str(), gh.author.as_ref().map(|p| p.login.as_str())), ("77", "prerelease", "- a", Some("max")));
+        assert!(gh.prerelease);
         assert_eq!(gh.assets[0], ReleaseAsset { name: "app.msi".into(), url: "https://github.com/o/r/releases/download/v1.0.0/app.msi".into(), size: Some(2048), downloads: Some(12), source: false });
         // Archives des sources, liens de la page web.
         assert_eq!(gh.assets.iter().filter(|a| a.source).map(|a| a.url.as_str()).collect::<Vec<_>>(), ["https://github.com/o/r/archive/refs/tags/v1.0.0.zip", "https://github.com/o/r/archive/refs/tags/v1.0.0.tar.gz"]);
@@ -477,7 +485,7 @@ mod tests {
         let gh = update(Kind::GitHub, &url, "t", "o/r", "77", &edit).unwrap();
         let r = requests.recv().unwrap();
         assert!(r.starts_with("PATCH /repos/o/r/releases/77 "), "{r}");
-        assert!(r.contains(r#""name":null"#) && r.contains(r#""draft":false"#), "{r}");
+        assert!(!r.contains(r#""name""#) && r.contains(r#""draft":false"#), "{r}");
         assert_eq!(gh.name, "v1");
         update(Kind::GitLab, &url, "t", "g/p", "v2", &ReleaseEdit { name: "Deux".into(), ..edit.clone() }).unwrap();
         let r = requests.recv().unwrap();

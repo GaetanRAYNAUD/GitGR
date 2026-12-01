@@ -88,7 +88,7 @@ export function ReleaseView({ path, open }: { path: string; open: OpenRelease })
   const publish = async () => {
     if (!d || busy) return;
     if (!(await confirmAction(t("releaseView.publishConfirmTitle", { name: d.name }), t("releaseView.publishConfirmBody", { provider }), t("releaseView.publish")))) return;
-    if (await save("publish", { name: d.name === d.tag ? "" : d.name, body: d.body, draft: false, prerelease: false })) useApp.getState().notify(t("releaseView.published", { name: d.name }));
+    if (await save("publish", { name: d.name, body: d.body, draft: false, prerelease: d.prerelease })) useApp.getState().notify(t("releaseView.published", { name: d.name }));
   };
   const remove = async () => {
     if (!d || busy) return;
@@ -102,7 +102,11 @@ export function ReleaseView({ path, open }: { path: string; open: OpenRelease })
       useReleases.getState().forget(path, ctx, id);
       useApp.getState().notify(t("releaseView.deleted", { name: d.name }));
     } catch (e) {
-      setError(errorCode(e));
+      // Déjà supprimée ailleurs : retirée ici aussi.
+      if (errorCode(e) === "release_not_found") {
+        returnFocus();
+        useReleases.getState().forget(path, ctx, id);
+      } else setError(errorCode(e));
     } finally {
       setBusy(null);
     }
@@ -298,7 +302,7 @@ function ReleaseCommits({ path, tag, local, onReveal }: { path: string; tag: str
         <p className="muted release-block-empty">
           {local ? t("releaseView.commitsError", { error: errorMessage(t, draft?.error ?? "") }) : t("releaseView.commitsNoTag", { tag })}{" "}
           {!local && (
-            <button type="button" className="link" aria-disabled={fetching || undefined} onClick={() => !fetching && void useOps.getState().fetch(path)}>
+            <button type="button" className="link" aria-disabled={fetching || undefined} title={fetching ? t("releaseView.otherOp") : undefined} onClick={() => !fetching && void useOps.getState().fetch(path)}>
               {t("releaseView.fetchTags")}
             </button>
           )}
@@ -345,8 +349,8 @@ function ReleaseEditForm({ d, github, busy, error, onCancel, onSave }: { d: Rele
   const [name, setName] = useState(initialName);
   const [body, setBody] = useState(d.body);
   const [draft, setDraft] = useState(d.state === "draft");
-  const [prerelease, setPrerelease] = useState(d.state === "prerelease");
-  const dirty = name !== initialName || body !== d.body || draft !== (d.state === "draft") || prerelease !== (d.state === "prerelease");
+  const [prerelease, setPrerelease] = useState(d.prerelease);
+  const dirty = name !== initialName || body !== d.body || draft !== (d.state === "draft") || prerelease !== d.prerelease;
   useEffect(() => {
     releaseEditing.dirty = dirty;
   }, [dirty]);
@@ -361,7 +365,8 @@ function ReleaseEditForm({ d, github, busy, error, onCancel, onSave }: { d: Rele
     onCancel();
   };
   const save = () => {
-    if (!busy) onSave({ name: name.trim(), body, draft, prerelease });
+    // Nom effacé : celui du tag, comme la forge l'affiche.
+    if (!busy) onSave({ name: name.trim() || d.tag, body, draft, prerelease });
   };
   return (
     <form
