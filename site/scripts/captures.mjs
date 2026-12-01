@@ -176,6 +176,17 @@ const SCREENS = {
   },
 };
 
+/** Hauteur utile par écran (la page des profils laisse le bas vide) : capture coupée là. */
+const HEIGHT = { profils: 560 };
+
+/** Détail de chaque écran pour les petits écrans (`<écran>-<langue>-<thème>-detail.png`). */
+const DETAIL = {
+  graphe: { x: 240, y: 98, width: 860, height: 520 },
+  pr: { x: 240, y: 98, width: 860, height: 600 },
+  profils: { x: 470, y: 60, width: 810, height: 440 },
+  conflits: { x: 240, y: 98, width: 860, height: 360 },
+};
+
 mkdirSync(OUT, { recursive: true });
 const only = process.argv.slice(2);
 const browser = await chromium.launch();
@@ -188,7 +199,8 @@ try {
         if (only.length && !only.includes(name)) continue;
         await go(page);
         const file = join(OUT, `${name}-${lang}-${theme}.png`);
-        await page.screenshot({ path: file });
+        await page.screenshot({ path: file, clip: { x: 0, y: 0, width: VIEWPORT.width, height: HEIGHT[name] ?? VIEWPORT.height } });
+        await page.screenshot({ path: file.replace(/\.png$/, "-detail.png"), clip: DETAIL[name] });
         console.log(file);
       }
       await context.close();

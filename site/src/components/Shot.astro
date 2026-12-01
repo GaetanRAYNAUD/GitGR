@@ -1,18 +1,34 @@
 ---
 // Capture de l'app (site/scripts/captures.mjs), dans la langue de la page et suivant le thème.
+// Sur petit écran, un détail de l'écran (lisible à 390px) ; un clic ouvre la capture entière.
 import type { Lang } from "../i18n";
 
+type Name = "graphe" | "pr" | "profils" | "conflits";
 interface Props {
-  name: "graphe" | "pr" | "profils" | "conflits";
+  name: Name;
   lang: Lang;
   alt: string;
-  eager?: boolean;
 }
-const { name, lang, alt, eager = false } = Astro.props;
-const loading = eager ? "eager" : "lazy";
+const { name, lang, alt } = Astro.props;
+// Dimensions des fichiers (cf. HEIGHT et DETAIL dans captures.mjs).
+const FULL: Record<Name, [number, number]> = { graphe: [1440, 900], pr: [1440, 900], profils: [1440, 560], conflits: [1440, 900] };
+const DETAIL: Record<Name, [number, number]> = { graphe: [860, 520], pr: [860, 600], profils: [810, 440], conflits: [860, 360] };
+const [w, h] = FULL[name];
+const [dw, dh] = DETAIL[name];
 ---
 
 <figure class="shot">
-  <img class="dark" src={`/captures/${name}-${lang}-dark.png`} alt={alt} width="1440" height="900" loading={loading} decoding="async" />
-  <img class="light" src={`/captures/${name}-${lang}-light.png`} alt={alt} width="1440" height="900" loading="lazy" decoding="async" />
+  {
+    (["dark", "light"] as const).map((theme) => {
+      const base = `/captures/${name}-${lang}-${theme}`;
+      return (
+        <a class={theme} href={`${base}.png`}>
+          <picture>
+            <source media="(max-width: 720px)" srcset={`${base}-detail.png`} width={dw} height={dh} />
+            <img src={`${base}.png`} alt={alt} width={w} height={h} loading="lazy" decoding="async" />
+          </picture>
+        </a>
+      );
+    })
+  }
 </figure>

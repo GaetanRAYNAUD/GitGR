@@ -5,7 +5,7 @@ import Commit from "../components/Commit.astro";
 import Icon from "../components/Icon.astro";
 import { readChangelog } from "../lib/changelog";
 import { latestRelease, REPO_URL } from "../lib/release";
-import { date, route, sectionTitle, t, type Lang } from "../i18n";
+import { date, sectionTitle, t, type Lang } from "../i18n";
 
 interface Props {
   lang: Lang;
@@ -22,9 +22,6 @@ const md = (text: string) => marked.parseInline(text) as string;
 <Base lang={lang} page="changelog" title={s.meta.changelog}>
   <div class="wrap">
     <Commit first>
-      <div class="chips commit-head">
-        <a class="chip" href={route(lang, "download")}><Icon name="check" />main</a>
-      </div>
       <h1 class="page-title">{s.changelog.title}</h1>
       <p class="lede">{s.changelog.intro}</p>
       {s.changelog.notice && <p class="notice" lang="en">{s.changelog.notice}</p>}
@@ -39,7 +36,7 @@ const md = (text: string) => marked.parseInline(text) as string;
             <span class="meta">
               <time datetime={v.date}>{date(v.date, lang)}</time>
             </span>
-            <a class="meta" href={`${REPO_URL}/releases/tag/v${v.version}`}>{s.changelog.onGithub}</a>
+            <a class="meta-link" href={`${REPO_URL}/releases/tag/v${v.version}`}>{s.changelog.onGithub}</a>
           </div>
           <h2>GitGR {v.version}</h2>
           <div lang="fr">

@@ -21,7 +21,7 @@ const groups = (["windows", "linux", "mac"] as Os[])
 
 <Base lang={lang} page="download" title={`${s.meta.download} ${release.version}`}>
   <div class="wrap">
-    <Commit head first last>
+    <Commit head first class="page-head">
       <div class="chips commit-head">
         <span class="chip"><Icon name="check" />main</span>
         <a class="chip tag" href={release.url}><Icon name="tag" />{release.tag}</a>
@@ -67,6 +67,8 @@ const groups = (["windows", "linux", "mac"] as Os[])
         }
       </div>
 
+    </Commit>
+    <Commit last class="after-commit">
       <p class="after-files">
         <a href={`${route(lang, "changelog")}#v${release.version}`}>{fill(d.notes, { v: release.version })}</a>
         <a href={`${REPO_URL}/releases`}>{d.older}</a>
