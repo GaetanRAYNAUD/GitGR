@@ -13,6 +13,8 @@ interface Props {
 const { lang, release } = Astro.props;
 const s = t(lang);
 const mains = release.assets.filter((a) => a.main);
+// Systèmes sans paquet principal dans cette release : renvoi vers la page Télécharger.
+const missing = (["windows", "linux", "mac"] as const).filter((os) => !mains.some((a) => a.os === os));
 ---
 
 <div class="cta">
@@ -33,7 +35,7 @@ const mains = release.assets.filter((a) => a.main);
       </div>
     ))
   }
-  <div class="for-os other">
+  <div class:list={["for-os", "other", ...missing]}>
     <a class="btn primary" href={route(lang, "download")}>
       <Icon name="download" />
       {s.dl.shortButton} GitGR {release.version}
