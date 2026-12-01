@@ -99,6 +99,23 @@ export function moveLines(text: string, selStart: number, selEnd: number, dir: -
   return { text: rest.join("\n"), start: selStart + delta, end: selEnd + delta };
 }
 
+/** Déplace la ligne `from` d'une liste avant la ligne `to` (`to` = longueur : à la fin), par
+ *  glisser-déposer ; `null` si elle reste à sa place. */
+export function moveLineTo(lines: string[], from: number, to: number): string[] | null {
+  if (from < 0 || from >= lines.length || to < 0 || to > lines.length || to === from || to === from + 1) return null;
+  const out = [...lines];
+  const [line] = out.splice(from, 1);
+  out.splice(to > from ? to - 1 : to, 0, line);
+  return out;
+}
+
+/** Point d'insertion sous `y` parmi des lignes (haut et bas de chacune) : avant la première ligne
+ *  dont le milieu est plus bas, sinon à la fin. */
+export function dropIndex(rows: { top: number; bottom: number }[], y: number): number {
+  const k = rows.findIndex((r) => y < (r.top + r.bottom) / 2);
+  return k < 0 ? rows.length : k;
+}
+
 /** Ligne d'un côté d'un bloc comparé à une référence (version commune, ou l'autre côté sans
  *  elle) : inchangée, ajoutée, modifiée, ou supprimée (ligne de la référence absente ici). */
 export interface SideLine {

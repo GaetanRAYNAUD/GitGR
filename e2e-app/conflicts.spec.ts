@@ -72,3 +72,41 @@ test("merge lancé depuis GitGR qui s'arrête en conflit : la résolution s'ouvr
     await app.close();
   }
 });
+
+test("résultat d'un conflit : une ligne glissée par son numéro change de place", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  git(mine, "switch", "-q", "-c", "sujet");
+  sandbox.commit(mine, "a.txt", "sujet un\nsujet deux\n", "sujet");
+  git(mine, "switch", "-q", "main");
+  sandbox.commit(mine, "a.txt", "main un\nmain deux\n", "main");
+  try {
+    git(mine, "merge", "-q", "sujet");
+  } catch {
+    // Conflit attendu.
+  }
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    const conflicts = page.getByRole("complementary", { name: "Modifications en cours" }).getByRole("listbox", { name: "Conflits" });
+    await conflicts.getByRole("option").filter({ hasText: "a.txt" }).click();
+    const view = page.getByRole("region", { name: "Résolution du conflit de a.txt" });
+    const change = view.getByRole("group", { name: /^Conflit 1/ });
+    await change.getByRole("button", { name: /^Mettre .* dans le résultat$/ }).first().click();
+    const edit = change.getByRole("textbox");
+    await expect(edit).toHaveValue("main un\nmain deux");
+    // Souris : la deuxième ligne, prise par son numéro, déposée au-dessus de la première.
+    const from = (await change.locator(".mres-line .mres-grip").nth(1).boundingBox())!;
+    const to = (await change.locator(".mres-line").first().boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2, from.y - 4, { steps: 3 });
+    await page.mouse.move(to.x + 10, to.y + 2, { steps: 4 });
+    await expect(change.locator(".mres-line.drop-before")).toHaveCount(1);
+    await page.mouse.up();
+    await expect(edit).toHaveValue("main deux\nmain un");
+    await expect(change.locator(".mres-line.drop-before")).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});

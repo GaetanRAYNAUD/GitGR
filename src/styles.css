@@ -8257,6 +8257,30 @@ body.commit-dragging * {
   display: flex;
 }
 
+/* Numéro d'une ligne du résultat : se glisse pour déplacer la ligne ; repère d'accent où elle
+   tomberait (au-dessus d'une ligne, ou sous la dernière). */
+.mres-line .mres-grip {
+  cursor: grab;
+}
+
+.mres-line .mres-grip:hover {
+  color: var(--text);
+}
+
+.mresult.dragging,
+.mresult.dragging * {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.mres-line.drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.mres-line.drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
 .mres-ghost {
   flex: 1;
   min-width: 0;

@@ -19,6 +19,7 @@ l'app affiche à la mise à jour).
 - **Graphe** : clic droit sur une branche ou un tag › « Mettre en avant ses commits dans le graphe » ; les autres commits sont estompés.
 - **Bisect** : le bandeau liste les commits marqués ; un clic va au commit, même loin dans l'historique.
 - **Relecture de PR / MR** : les images modifiées s'affichent avant / après, comme dans le diff d'un commit.
+- **Conflits** : une ligne du résultat se déplace à la souris en glissant son numéro.
 
 ### Corrections
 

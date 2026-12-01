@@ -8,7 +8,7 @@
 // clics), X pour l'écarter, la baguette quand le conflit se résout mot à mot, ↺ pour revenir
 // au départ. Un clic sur une ligne d'un côté la prend seule (ordre des clics) ; une ligne se
 // glisse aussi dans le résultat. Le résultat reste éditable directement (Alt+↑ / Alt+↓
-// déplacent des lignes). Clavier : F7 / Maj+F7 vont au conflit à régler suivant / précédent
+// déplacent des lignes ; à la souris, une ligne se glisse par son numéro). Clavier : F7 / Maj+F7 vont au conflit à régler suivant / précédent
 // (Alt+F7 : toutes les modifications), Alt+← / Alt+→ prennent un côté pour la modification
 // courante, Ctrl+S enregistre ; dans une colonne, ↑ / ↓ passent d'une ligne à l'autre (un
 // seul arrêt de tabulation par colonne). « Enregistrer » écrit le fichier, le marque résolu,
@@ -20,7 +20,8 @@ import { useTranslation } from "react-i18next";
 import { api, errorCode } from "../../lib/api";
 import type { ConflictSides } from "../../lib/types";
 import { BinaryPreview } from "./BinaryPreview";
-import { moveLines, parseConflicts, sideDiff } from "../../lib/conflicts";
+import { dropIndex, moveLineTo, moveLines, parseConflicts, sideDiff } from "../../lib/conflicts";
+
 import { errorMessage } from "../../lib/errors";
 import {
   acceptAll,
@@ -140,6 +141,52 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
   }, []);
   /** Ligne qui porte l'arrêt de tabulation de chaque colonne (`modification:côté`). */
   const [roving, setRoving] = useState<Record<string, number>>({});
+  /** Ligne du résultat glissée par son numéro : où elle tomberait (modification, point d'insertion). */
+  const [lineDrop, setLineDrop] = useState<{ n: number; at: number } | null>(null);
+  /** Glisser une ligne du résultat par son numéro, entre deux lignes du même résultat. Événements
+   *  pointer : le glisser-déposer HTML5 est pris par Tauri sous Windows. Échap annule. */
+  const startLineDrag = (e: React.PointerEvent<HTMLElement>, n: number, j: number) => {
+    const box = e.currentTarget.closest<HTMLElement>(".mresult");
+    if (e.button !== 0 || !box) return;
+    e.preventDefault();
+    const [x0, y0] = [e.clientX, e.clientY];
+    let at: number | null = null;
+    const atY = (y: number) => dropIndex([...box.querySelectorAll(".mres-line")].map((el) => el.getBoundingClientRect()), y);
+    const move = (m: PointerEvent) => {
+      if (at === null && Math.abs(m.clientX - x0) < 4 && Math.abs(m.clientY - y0) < 4) return;
+      at = atY(m.clientY);
+      const next = at;
+      box.classList.add("dragging");
+      setLineDrop((d) => (d?.n === n && d.at === next ? d : { n, at: next }));
+    };
+    const end = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", end);
+      window.removeEventListener("keydown", key, true);
+      box.classList.remove("dragging");
+      setLineDrop(null);
+    };
+    const up = () => {
+      const to = at;
+      end();
+      if (to === null) return;
+      set(n, (x) => {
+        const moved = moveLineTo(x.result, j, to);
+        return moved ? { ...x, result: moved, edited: true, picks: [] } : x;
+      });
+    };
+    const key = (k: KeyboardEvent) => {
+      if (k.key !== "Escape") return;
+      k.preventDefault();
+      k.stopPropagation();
+      end();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", end);
+    window.addEventListener("keydown", key, true);
+  };
   const operation = useWork((s) => s.repos[path]?.status?.operation);
   const conflicted = useWork((s) => s.repos[path]?.status?.conflicted);
   const files = useMemo(() => (conflicted ?? []).map((f) => f.path), [conflicted]);
@@ -547,11 +594,21 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
           <div className="mcell mcell-center">
             <div className="mresult">
               {/* Lignes fantômes sous le champ : elles passent à la ligne comme lui, et chaque
-                  numéro reste en face de sa ligne (les côtés passent aussi à la ligne). */}
+                  numéro reste en face de sa ligne (les côtés passent aussi à la ligne). Le numéro
+                  se glisse pour déplacer sa ligne (au clavier : Alt+↑ / Alt+↓ dans le champ). */}
               <div className="mres-lines" aria-hidden="true">
                 {(s.result.length ? s.result : [""]).map((line, j) => (
-                  <div key={j} className="mres-line">
-                    <span className="ln">{s.result.length ? m + j : ""}</span>
+                  <div
+                    key={j}
+                    className={`mres-line${lineDrop?.n === n && lineDrop.at === j ? " drop-before" : ""}${lineDrop?.n === n && lineDrop.at === s.result.length && j === s.result.length - 1 ? " drop-after" : ""}`}
+                  >
+                    <span
+                      className={s.result.length > 1 ? "ln mres-grip" : "ln"}
+                      title={s.result.length > 1 ? t("conflict.dragLine") : undefined}
+                      onPointerDown={s.result.length > 1 ? (e) => startLineDrag(e, n, j) : undefined}
+                    >
+                      {s.result.length ? m + j : ""}
+                    </span>
                     <span className="mres-ghost">{line || " "}</span>
                   </div>
                 ))}
