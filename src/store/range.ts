@@ -5,11 +5,12 @@
 
 import { create } from "zustand";
 import { useIssues } from "./issues";
+import { useReleases } from "./releases";
 import type { RangeDirection } from "../lib/types";
 
 /** Ferme toutes les vues ouvertes à la place du graphe pour ce dépôt. */
 export function closeCenterViews(path: string) {
-  for (const view of [useRangeView, useReflogView, useSearchView, useFileHistoryView, useBlameView, useConflictView, useRebaseView, useCiView, useIssues]) {
+  for (const view of [useRangeView, useReflogView, useSearchView, useFileHistoryView, useBlameView, useConflictView, useRebaseView, useCiView, useIssues, useReleases]) {
     view.getState().close(path);
   }
 }
