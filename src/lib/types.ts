@@ -670,6 +670,8 @@ export interface BisectTerms {
 
 /** Un auteur de l'historique (filtre du graphe, src-tauri/src/history.rs). */
 export interface Author {
+  /** Pour `authorCommits` : l'e-mail, ou `<>` suivi du nom quand il n'y en a pas. */
+  id: string;
   name: string;
   email: string;
   count: number;

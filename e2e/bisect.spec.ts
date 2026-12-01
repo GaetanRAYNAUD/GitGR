@@ -22,10 +22,16 @@ test("bisect : un mauvais, un bon, des verdicts jusqu'au premier mauvais commit,
   await expect(page.locator(".branch-chip-label")).toHaveText("HEAD détachée");
   await expect(graph(page).locator(".bisect-mark.current")).toHaveCount(1);
   await expect(graph(page).locator(".commit-row.dim").first()).toBeVisible();
+  // Les commits marqués, dans le bandeau : un clic va au commit.
+  const marks = banner(page).getByRole("group", { name: "Commits marqués" });
+  await expect(marks.getByRole("button")).toHaveText([/^mauvais [0-9a-f]{7}$/, /^bon [0-9a-f]{7}$/]);
+  await graph(page).getByRole("option").first().click();
+  await marks.getByRole("button", { name: /^bon / }).click();
+  await expect(graph(page).getByRole("option", { selected: true }).locator(".bisect-mark.good")).toHaveCount(1);
 
   // Toujours « Bon » : le mauvais connu finit par être le premier.
   for (let i = 0; i < 8 && !(await banner(page).textContent())?.includes("terminé"); i++) {
-    await banner(page).getByRole("button", { name: "Bon" }).click();
+    await banner(page).getByRole("button", { name: "Bon", exact: true }).click();
     await expect(banner(page).getByRole("button", { name: /^(Arrêter|Terminer)$/ })).toBeEnabled();
   }
   await expect(banner(page)).toContainText("est le premier mauvais commit");

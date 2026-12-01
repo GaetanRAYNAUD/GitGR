@@ -147,6 +147,8 @@ export function mockDetails(path: string, sha: string): CommitDetails {
   if (rand() < 0.2) files.push({ status: "R", path: "src/lib/lanes.ts", oldPath: "src/lib/old-lanes.ts" });
   // Une image modifiée dans le commit le plus récent (aperçu des binaires dans le diff).
   if (mockHistory(path).commits[0]?.sha === sha) files.push({ status: "M", path: "docs/logo.png", oldPath: null });
+  // Un très long diff dans le deuxième commit (diff virtualisé).
+  if (mockHistory(path).commits[1]?.sha === sha) files.push({ status: "M", path: "package-lock.json", oldPath: null });
   return {
     sha: c.sha,
     parents: c.parents,
@@ -177,15 +179,31 @@ export function mockBlobPreview(side: BlobSide): BlobPreview | null {
 export function mockAuthors(path: string): Author[] {
   const by = new Map<string, Author>();
   for (const c of mockHistory(path).commits) {
-    const a = by.get(c.email) ?? { name: c.author, email: c.email, count: 0 };
+    const a = by.get(c.email) ?? { id: c.email || `<>${c.author}`, name: c.author, email: c.email, count: 0 };
     a.count++;
     by.set(c.email, a);
   }
   return [...by.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
+/** Très long diff (6 000 lignes en 30 blocs), pour la virtualisation. */
+function mockBigDiff(sha: string): FileDiff {
+  const hunks = Array.from({ length: 30 }, (_, b) => {
+    const start = 1 + b * 300;
+    const lines = Array.from({ length: 200 }, (_, i): FileDiff["hunks"][number]["lines"][number] => {
+      const n = start + i;
+      if (i % 10 === 4) return { kind: "-", old: n, new: null, text: `    "node_modules/paquet-${b}-${i}": { "version": "1.${i}.0" },` };
+      if (i % 10 === 5) return { kind: "+", old: null, new: n, text: `    "node_modules/paquet-${b}-${i}": { "version": "2.${i}.0" },` };
+      return { kind: " ", old: n, new: n, text: `    "node_modules/paquet-${b}-${i}": { "version": "1.0.${i}" },` };
+    });
+    return { header: `@@ -${start},200 +${start},200 @@ bloc ${b + 1}`, lines };
+  });
+  return { binary: false, truncated: false, fingerprint: `${sha}:big`, hunks };
+}
+
 export function mockDiff(sha: string, file: string): FileDiff {
   if (file.endsWith(".png")) return { binary: true, truncated: false, hunks: [], fingerprint: "bin" };
+  if (file === "package-lock.json") return mockBigDiff(sha);
   const rand = rng(hash(sha + file));
   const start = 1 + Math.floor(rand() * 40);
   return {

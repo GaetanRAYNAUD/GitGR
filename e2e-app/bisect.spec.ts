@@ -24,7 +24,7 @@ test("bisect : mauvais puis bon au clic droit, verdicts dans le bandeau, premier
       if ((await banner.textContent())?.includes("terminé")) break;
       const bug = git(mine, "show", "HEAD:v.txt").startsWith("bug");
       const before = (await banner.textContent()) ?? "";
-      await banner.getByRole("button", { name: bug ? "Mauvais" : "Bon" }).click();
+      await banner.getByRole("button", { name: bug ? "Mauvais" : "Bon", exact: true }).click();
       // Le bandeau change (commit suivant, ou trouvé) une fois le checkout fait : pas avant,
       // sinon le fichier lu serait encore celui du commit précédent.
       await expect(banner).not.toHaveText(before);

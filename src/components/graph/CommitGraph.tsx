@@ -9,7 +9,7 @@ import { useLivePoll } from "../../lib/activity";
 import { CI_ICONS } from "./CiView";
 import { useGraphFind } from "../../store/graphFind";
 import { useBisect } from "../../store/bisect";
-import { AuthorFilter } from "./AuthorFilter";
+import { AuthorFilter, authorIdOf } from "./AuthorFilter";
 import { api, errorCode } from "../../lib/api";
 import { useTranslation } from "react-i18next";
 import { commitDate, initials } from "../../lib/format";
@@ -767,7 +767,7 @@ export function CommitGraph({ path, changes }: Props) {
     if (pickedSet.has(c.sha)) return pickedMenu(t, path, orderPicked(graph.commits, picked ?? []), graph.refs);
     select(path, c.sha);
     return [
-      { label: t("authorFilter.byAuthor", { name: c.author || c.email }), onClick: () => useGraphFind.getState().showAuthors(path, [c.email]) },
+      { label: t("authorFilter.byAuthor", { name: c.author || c.email }), onClick: () => useGraphFind.getState().showAuthors(path, [authorIdOf(c.author, c.email)]) },
       "sep",
       ...commitMenu(t, path, c.sha, graph.refs),
     ];
@@ -984,7 +984,7 @@ export function CommitGraph({ path, changes }: Props) {
         <AuthorFilter path={path} selected={authorEmails} />
       ) : findSet ? (
         <span className="graph-find-set" title={findSet.label}>
-          {t("graphFind.setLabel", { label: findSet.label })}
+          {t(findSet.kind === "ref" ? "graphFind.refLabel" : "graphFind.setLabel", { label: findSet.label })}
         </span>
       ) : (
       <input

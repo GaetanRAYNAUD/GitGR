@@ -10,11 +10,17 @@ import type { Author } from "../../lib/types";
 import { useGraphFind } from "../../store/graphFind";
 import { MultiPicker, type PickOption } from "../MultiPicker";
 
-/** Auteurs, avec l'e-mail de l'identité du dépôt (s'il y en a une) en tête. */
-export function authorOptions(authors: Author[], me: string | null, commits: (n: number) => string, you = "vous"): PickOption[] {
-  const mine = me?.toLowerCase();
-  const sorted = mine ? [...authors.filter((a) => a.email.toLowerCase() === mine), ...authors.filter((a) => a.email.toLowerCase() !== mine)] : authors;
-  return sorted.map((a) => ({ id: a.email, label: a.name || a.email, detail: `${a.email}${mine && a.email.toLowerCase() === mine ? ` (${you})` : ""} · ${commits(a.count)}` }));
+/** Identifiant d'un auteur pour le filtre (cf. `Author.id`) : son e-mail, ou `<>` suivi de son
+ *  nom quand il n'en a pas. */
+export const authorIdOf = (name: string, email: string) => (email.trim() ? email : `<>${name}`);
+
+/** Auteurs, avec l'e-mail de l'identité du dépôt (s'il y en a une) en tête ; un auteur sans
+ *  e-mail est repéré par son nom (`id`). */
+export function authorOptions(authors: Author[], me: string | null, commits: (n: number) => string, you = "vous", noEmail = "sans e-mail"): PickOption[] {
+  const mine = me?.toLowerCase() || undefined;
+  const isMe = (a: Author) => !!mine && a.email.toLowerCase() === mine;
+  const sorted = mine ? [...authors.filter(isMe), ...authors.filter((a) => !isMe(a))] : authors;
+  return sorted.map((a) => ({ id: a.id, label: a.name || a.email, detail: `${a.email || noEmail}${isMe(a) ? ` (${you})` : ""} · ${commits(a.count)}` }));
 }
 
 export function AuthorFilter({ path, selected }: { path: string; selected: string[] }) {
@@ -42,7 +48,7 @@ export function AuthorFilter({ path, selected }: { path: string; selected: strin
   }, [loaded]);
 
   const options = useMemo(
-    () => (data && "authors" in data ? authorOptions(data.authors, data.me, (n) => t("authorFilter.commits", { count: n }), t("authorFilter.you")) : []),
+    () => (data && "authors" in data ? authorOptions(data.authors, data.me, (n) => t("authorFilter.commits", { count: n }), t("authorFilter.you"), t("authorFilter.noEmail")) : []),
     [data, t],
   );
 

@@ -113,6 +113,8 @@ pub fn search_changes(path: &Path, text: &str, regex: bool, file: Option<&str>) 
 #[derive(Serialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Author {
+    /// Identifiant pour [`author_commits`] : l'e-mail, ou `<>` suivi du nom quand il n'y en a pas.
+    pub id: String,
     pub name: String,
     pub email: String,
     /// Nombre de commits.
@@ -120,7 +122,7 @@ pub struct Author {
 }
 
 /// Auteurs de l'historique (toutes branches, `.mailmap` appliqué), du plus actif au moins actif ;
-/// regroupés par e-mail (sans casse), avec le nom le plus fréquent.
+/// regroupés par e-mail (sans casse), avec le nom le plus fréquent ; sans e-mail, par nom.
 pub fn authors(path: &Path) -> Result<Vec<Author>, String> {
     check_dir(path)?;
     let out = match run(Some(path), &["log", "--exclude=refs/stash", "--exclude=refs/notes/*", "--all", "--format=%aN%x1f%aE"]) {
@@ -132,7 +134,10 @@ pub fn authors(path: &Path) -> Result<Vec<Author>, String> {
     let mut by_email: std::collections::HashMap<String, (u32, String, std::collections::HashMap<String, u32>)> = Default::default();
     for line in out.lines() {
         let Some((name, email)) = line.split_once('\x1f') else { continue };
-        let e = by_email.entry(email.to_lowercase()).or_insert_with(|| (0, email.to_string(), Default::default()));
+        // Sans e-mail : un auteur par nom (sinon tous ceux sans adresse seraient réunis).
+        // Sans casse, comme le filtre (`-i`).
+        let key = if email.trim().is_empty() { format!("{NO_EMAIL}{}", name.to_lowercase()) } else { email.to_lowercase() };
+        let e = by_email.entry(key).or_insert_with(|| (0, email.to_string(), Default::default()));
         e.0 += 1;
         *e.2.entry(name.to_string()).or_default() += 1;
     }
@@ -140,7 +145,8 @@ pub fn authors(path: &Path) -> Result<Vec<Author>, String> {
         .into_values()
         .map(|(count, email, names)| {
             let name = names.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map(|(n, _)| n).unwrap_or_default();
-            Author { name, email, count }
+            let id = if email.trim().is_empty() { format!("{NO_EMAIL}{name}") } else { email.clone() };
+            Author { id, name, email, count }
         })
         .collect();
     list.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
@@ -150,17 +156,41 @@ pub fn authors(path: &Path) -> Result<Vec<Author>, String> {
 /// Au plus, commits d'auteurs renvoyés pour le filtre du graphe.
 const AUTHOR_LIMIT: u32 = 50_000;
 
-/// SHA des commits (toutes branches) dont l'auteur a l'un de ces e-mails (sans casse).
-pub fn author_commits(path: &Path, emails: &[String]) -> Result<Vec<String>, String> {
+/// Début de l'identifiant d'un auteur sans e-mail (suivi de son nom) : une adresse lue entre
+/// `<` et `>` ne peut pas le contenir.
+const NO_EMAIL: &str = "<>";
+
+/// Texte à chercher tel quel dans une expression régulière de base (celle de `--author`).
+fn regex_literal(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        if matches!(ch, '\\' | '.' | '[' | ']' | '*' | '^' | '$') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// SHA des commits (toutes branches) de ces auteurs (identifiants de [`Author`]) : par e-mail
+/// (sans casse), ou par nom pour un auteur sans e-mail.
+pub fn author_commits(path: &Path, ids: &[String]) -> Result<Vec<String>, String> {
     check_dir(path)?;
-    let emails: Vec<&String> = emails.iter().filter(|e| !e.trim().is_empty()).collect();
-    if emails.is_empty() {
+    let ids: Vec<&str> = ids.iter().map(|e| e.trim()).filter(|e| !e.is_empty() && *e != NO_EMAIL).collect();
+    if ids.is_empty() {
         return Ok(vec![]);
     }
     let limit = format!("--max-count={AUTHOR_LIMIT}");
-    // `<e-mail>` en texte fixe : pas une partie d'une autre adresse.
-    let patterns: Vec<String> = emails.iter().map(|e| format!("--author=<{}>", e.trim())).collect();
-    let mut args: Vec<&str> = vec!["log", "--exclude=refs/stash", "--exclude=refs/notes/*", "--all", "-F", "-i", "--format=%H", &limit];
+    // `<e-mail>` : pas une partie d'une autre adresse ; sans e-mail, l'identité entière `Nom <>`.
+    let patterns: Vec<String> = ids
+        .iter()
+        .map(|id| match id.strip_prefix(NO_EMAIL) {
+            Some(name) => format!("--author=^{} <>$", regex_literal(name)),
+            None => format!("--author=<{}>", regex_literal(id)),
+        })
+        .collect();
+    // Expression de base imposée : `grep.patternType` de l'utilisateur changerait le sens des motifs.
+    let mut args: Vec<&str> = vec!["log", "--exclude=refs/stash", "--exclude=refs/notes/*", "--all", "--basic-regexp", "-i", "--format=%H", &limit];
     args.extend(patterns.iter().map(String::as_str));
     match run(Some(path), &args) {
         Ok(out) => Ok(out.lines().map(str::to_string).filter(|l| !l.is_empty()).collect()),
@@ -236,6 +266,24 @@ pub fn file_commits(path: &Path, file: &str) -> Result<Vec<String>, String> {
         Err(e) if e.contains("does not have any commits") || e.contains("bad default revision") => Ok(vec![]),
         Err(e) => Err(e),
     }
+}
+
+/// Commits d'une branche (ou d'un tag) : tous ceux qu'elle contient, pour la mettre en avant dans
+/// le graphe (les autres estompés). `full` : nom complet de la ref (`refs/heads/…`).
+pub fn ref_commits(path: &Path, full: &str) -> Result<Vec<String>, String> {
+    check_dir(path)?;
+    if !full.starts_with("refs/") || full.contains("..") {
+        return Err("ref_not_found".into());
+    }
+    let limit = format!("--max-count={}", 50_000);
+    let out = run(Some(path), &["log", "--format=%H", &limit, "--end-of-options", full, "--"]).map_err(|e| {
+        if e.contains("unknown revision") || e.contains("bad revision") || e.contains("ambiguous argument") {
+            "ref_not_found".to_string()
+        } else {
+            e
+        }
+    })?;
+    Ok(out.lines().map(str::to_string).filter(|l| !l.is_empty()).collect())
 }
 
 /// Sortie de `log -z --name-status` avec un `\x1e` en tête de chaque commit : l'en-tête
@@ -1226,6 +1274,58 @@ mod tests {
         assert_eq!(got, want);
         assert_eq!(author_commits(p, &["al@x.fr".into()]).unwrap().len(), 1);
         assert!(author_commits(p, &[]).unwrap().is_empty());
+        // Points et crochets pris tels quels, même si l'utilisateur préfère les expressions étendues.
+        assert!(author_commits(p, &["alice@x?fr".into(), "al.ce@x.fr".into()]).unwrap().is_empty());
+        run(Some(p), &["config", "grep.patternType", "extended"]).unwrap();
+        commit("Plus", "a+b@x.fr", "5");
+        assert_eq!(author_commits(p, &["a+b@x.fr".into()]).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn commits_of_a_branch() {
+        let repo = crate::git::tests::temp_repo();
+        let p = repo.path();
+        crate::git::tests::commit_file(p, "a.txt", "1");
+        let base = run(Some(p), &["rev-parse", "HEAD"]).unwrap();
+        run(Some(p), &["switch", "-q", "-c", "autre"]).unwrap();
+        crate::git::tests::commit_file(p, "b.txt", "1");
+        let mine = run(Some(p), &["rev-parse", "HEAD"]).unwrap();
+        run(Some(p), &["switch", "-q", "-"]).unwrap();
+        crate::git::tests::commit_file(p, "c.txt", "1");
+        let got = ref_commits(p, "refs/heads/autre").unwrap();
+        assert_eq!(got[0], mine);
+        assert!(got.contains(&base));
+        assert_eq!(got.len().to_string(), run(Some(p), &["rev-list", "--count", "autre"]).unwrap().trim());
+        assert_eq!(ref_commits(p, "refs/heads/absente").unwrap_err(), "ref_not_found");
+        assert_eq!(ref_commits(p, "--all").unwrap_err(), "ref_not_found");
+    }
+
+    #[test]
+    fn authors_without_email_are_found_by_name() {
+        let repo = crate::git::tests::temp_repo();
+        let p = repo.path();
+        let commit = |name: &str, email: &str, file: &str| {
+            std::fs::write(p.join(file), file).unwrap();
+            run(Some(p), &["add", file]).unwrap();
+            run(Some(p), &["-c", &format!("user.name={name}"), "-c", &format!("user.email={email}"), "commit", "-qm", file]).unwrap();
+            run(Some(p), &["rev-parse", "HEAD"]).unwrap()
+        };
+        let z1 = commit("Zoé [dev]", "", "1");
+        commit("Yann", "", "2");
+        let z2 = commit("Zoé [dev]", "", "3");
+        commit("Zoé [dev] bis", "", "4");
+        let z3 = commit("zoé [DEV]", "", "5");
+        let list = authors(p).unwrap();
+        // Des auteurs distincts, pas un seul « sans e-mail » ; la casse du nom ne compte pas.
+        assert_eq!(list.len(), 3);
+        let zoe = list.iter().find(|a| a.name == "Zoé [dev]").unwrap();
+        assert_eq!((zoe.count, zoe.id.as_str()), (3, "<>Zoé [dev]"));
+        let mut got = author_commits(p, &[zoe.id.clone()]).unwrap();
+        got.sort();
+        let mut want = vec![z1, z2, z3];
+        want.sort();
+        assert_eq!(got, want);
+        assert!(author_commits(p, &["<>".into()]).unwrap().is_empty());
     }
 
     #[test]

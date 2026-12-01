@@ -31,6 +31,7 @@ import { PersonAvatar } from "../PersonAvatar";
 import { PullEdit } from "./PullEdit";
 import { DiffBody, DiffViewToggle, useEscape } from "./DiffBody";
 import { DiffStats } from "./DiffStats";
+import { commitSides } from "./BinaryPreview";
 import { BackButton, DiffPath } from "./DiffView";
 import { ChangeCounts, FileList, FileViewToggle, StatusBadge } from "./FileList";
 import { useApp } from "../../store/app";
@@ -772,6 +773,8 @@ function MergeBox({ path, ctx, d, term }: { path: string; ctx: PullContext; d: P
 function Files({ path, ctx, d, want, onFinish }: { path: string; ctx: PullContext; d: PullDetail; want: { file: string; n: number } | null; onFinish: () => void }) {
   const { t } = useTranslation();
   const [files, setFiles] = useState<FileChange[] | null>(null);
+  /** Ancêtre commun (avant des fichiers) : l'aperçu des images le lit à cette version. */
+  const [base, setBase] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [file, setFile] = useState<FileChange | null>(null);
   const [diff, setDiff] = useState<{ data: FileDiff | null; error: string | null } | null>(null);
@@ -797,6 +800,7 @@ function Files({ path, ctx, d, want, onFinish }: { path: string; ctx: PullContex
   useEffect(() => {
     let live = true;
     setFiles(null);
+    setBase(null);
     setError(null);
     if (!head) {
       setError("pull_head_missing");
@@ -805,8 +809,10 @@ function Files({ path, ctx, d, want, onFinish }: { path: string; ctx: PullContex
     (async () => {
       try {
         await api.ensurePullHead(path, ctx.remote, ctx.kind, d.number, head);
-        const list = await api.pullFiles(path, target, head);
-        if (live) setFiles(list);
+        const [list, from] = await Promise.all([api.pullFiles(path, target, head), api.pullBase(path, target, head).catch(() => null)]);
+        if (!live) return;
+        setFiles(list);
+        setBase(from);
       } catch (e) {
         if (live) setError(errorCode(e));
       }
@@ -1018,6 +1024,7 @@ function Files({ path, ctx, d, want, onFinish }: { path: string; ctx: PullContex
                 lineMenu={canComment ? (at) => [{ label: t("prv.lineComment", { line: lineName(t, at) }), onClick: () => setComposing(at) }] : undefined}
                 onComment={canComment ? setComposing : undefined}
                 blame={file.status === "D" || !head ? undefined : { path, file: file.path, rev: head, beforeReveal: () => usePullList.getState().close(path) }}
+                binarySides={head && base ? commitSides(path, file, head, base) : undefined}
               />
             </div>
           </>

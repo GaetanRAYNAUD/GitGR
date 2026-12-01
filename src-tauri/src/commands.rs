@@ -217,10 +217,10 @@ pub async fn repo_authors(path: String) -> Result<Vec<history::Author>, String> 
     history::authors(Path::new(&path)).map_err(classify)
 }
 
-/// SHA des commits de ces auteurs (e-mails), toutes branches.
+/// SHA des commits de ces auteurs (identifiants : e-mail, ou nom sans e-mail), toutes branches.
 #[tauri::command]
-pub async fn author_commits(path: String, emails: Vec<String>) -> Result<Vec<String>, String> {
-    history::author_commits(Path::new(&path), &emails).map_err(classify)
+pub async fn author_commits(path: String, ids: Vec<String>) -> Result<Vec<String>, String> {
+    history::author_commits(Path::new(&path), &ids).map_err(classify)
 }
 
 #[tauri::command]
@@ -603,6 +603,12 @@ pub async fn cherry_pick_to_branch(path: String, branch: String, shas: Vec<Strin
 #[tauri::command]
 pub async fn file_commits(path: String, file: String) -> Result<Vec<String>, String> {
     history::file_commits(Path::new(&path), &file).map_err(classify)
+}
+
+/// Commits d'une branche ou d'un tag (nom complet), pour la mettre en avant dans le graphe.
+#[tauri::command]
+pub async fn ref_commits(path: String, full: String) -> Result<Vec<String>, String> {
+    history::ref_commits(Path::new(&path), &full).map_err(classify)
 }
 
 #[tauri::command]
@@ -1406,6 +1412,12 @@ pub async fn ensure_pull_head(path: String, remote: String, kind: String, number
 #[tauri::command]
 pub async fn pull_files(path: String, target: String, head: String) -> Result<Vec<history::FileChange>, String> {
     crate::pull_view::files(Path::new(&path), &target, &head)
+}
+
+/// Ancêtre commun de la cible et de la tête d'une PR / MR (avant des fichiers dans le diff).
+#[tauri::command]
+pub async fn pull_base(path: String, target: String, head: String) -> Result<String, String> {
+    crate::pull_view::base(Path::new(&path), &target, &head)
 }
 
 #[tauri::command]

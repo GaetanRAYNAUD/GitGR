@@ -222,7 +222,7 @@ interface Props {
   /** Commenter une ligne (relecture d'une PR / MR) : « + » au survol de son numéro, touche C sur
    *  la ligne active. */
   onComment?: (at: LineAt) => void;
-  /** Ouvrir le fichier dans l'éditeur (bouton à côté de « Afficher quand même » d'un gros diff). */
+  /** Ouvrir le fichier dans l'éditeur (bouton sous un diff tronqué, trop long). */
   onOpenEditor?: () => void;
 }
 
@@ -274,6 +274,7 @@ function HunkHeader({
   hi,
   cols,
   id,
+  item,
   hunkActions,
   onCopy,
 }: {
@@ -281,12 +282,14 @@ function HunkHeader({
   hi: number;
   cols: number;
   id: string;
+  /** Clé de la rangée (mesure des hauteurs du diff virtualisé). */
+  item: string;
   hunkActions?: (hunk: number) => ReactNode;
   onCopy?: (hunk: number) => void;
 }) {
   const { t } = useTranslation();
   return (
-    <tr className="diff-hunk" id={id} role="row">
+    <tr className="diff-hunk" id={id} role="row" data-item={item}>
       <td colSpan={cols} role="gridcell">
         <div className="hunk-head">
           <span className="hunk-title">{h.header}</span>
@@ -368,8 +371,58 @@ function LineText({ segments, text, mark }: { segments?: Segment[]; text: string
 
 const PAGE = 20;
 
-/** Au-delà de ce nombre de lignes, le diff attend « Afficher quand même ». */
-export const BIG_DIFF = 5000;
+/** Au-delà de ce nombre de lignes, seules les rangées proches de la vue sont rendues (des
+ *  milliers de rangées figent la fenêtre) ; en dessous, tout est rendu. */
+export const VIRTUAL_FROM = 1500;
+/** Marge rendue au-dessus et au-dessous de la vue (px), pour un défilement sans trou. */
+const OVERSCAN = 800;
+/** Hauteur supposée d'une rangée pas encore mesurée (px). */
+const ROW_GUESS = 20;
+
+/** Une rangée du diff : l'en-tête d'un bloc, une ligne (en ligne : `line`, son rang dans le
+ *  bloc) ou une rangée côte à côte (`row`, son rang dans `splitRows`). Ses notes la suivent. */
+export interface DiffItem {
+  hunk: number;
+  line?: number;
+  row?: number;
+}
+
+/** Rangées dans l'ordre d'affichage, et le rang de chaque ligne (`hunk:line`) et en-tête
+ *  (`h<hunk>`) parmi elles. */
+export function diffItems(
+  data: FileDiff | undefined,
+  split: { left?: Indexed; right?: Indexed }[][] | null,
+): { items: DiffItem[]; index: Map<string, number> } {
+  const items: DiffItem[] = [];
+  const index = new Map<string, number>();
+  data?.hunks.forEach((h, hunk) => {
+    index.set(`h${hunk}`, items.length);
+    items.push({ hunk });
+    if (split)
+      split[hunk].forEach((r, row) => {
+        for (const x of [r.left, r.right]) if (x && !index.has(lineKey(hunk, x.i))) index.set(lineKey(hunk, x.i), items.length);
+        items.push({ hunk, row });
+      });
+    else
+      h.lines.forEach((_, line) => {
+        index.set(lineKey(hunk, line), items.length);
+        items.push({ hunk, line });
+      });
+  });
+  return { items, index };
+}
+
+/** Rang de la première rangée dont le bas dépasse `y` (la dernière au-delà) ; `tops` : haut de
+ *  chaque rangée, puis le bas de la dernière. */
+export function rowAt(tops: ArrayLike<number>, y: number): number {
+  let [lo, hi] = [0, Math.max(0, tops.length - 2)];
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (tops[mid + 1] <= y) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
 
 export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onRetry, resetKey, blame, mark, copyAs, binarySides, notes, lineMenu, onComment, onOpenEditor }: Props) {
   const { t } = useTranslation();
@@ -407,16 +460,43 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
   const order = useMemo(() => lineOrder(data), [data]);
   // Numéros et positions de chaque ligne (menu des numéros, commentaires de relecture).
   const positions = useMemo(() => data?.hunks.map(linePositions) ?? [], [data]);
+  const splitMode = mode === "split";
+  const splitList = useMemo(() => (splitMode ? (data?.hunks.map(splitRows) ?? []) : null), [data, splitMode]);
+  const { items, index: itemIndex } = useMemo(() => diffItems(data, splitList), [data, splitList]);
+  const total = useMemo(() => data?.hunks.reduce((n, h) => n + h.lines.length, 0) ?? 0, [data]);
+  const virtual = !!data && !data.binary && total > VIRTUAL_FROM;
+  // Hauteur mesurée de chaque rangée rendue (avec ses notes), par clé ; `measured` relance le
+  // calcul des positions quand elle change. Une rangée jamais rendue vaut la moyenne mesurée.
+  const heights = useRef(new Map<string, number>());
+  const guess = useRef(ROW_GUESS);
+  const [measured, setMeasured] = useState(0);
+  const itemKey = (it: DiffItem) => `${splitMode ? "s" : "i"}${it.hunk}:${it.line ?? it.row ?? "h"}`;
+  /** Diff et mode des hauteurs mesurées : un autre fichier ou mode les oublie. */
+  const heightsOf = useRef<{ data?: FileDiff; split: boolean }>({ split: false });
+  const tops = useMemo(() => {
+    if (heightsOf.current.data !== data || heightsOf.current.split !== splitMode) {
+      heightsOf.current = { data, split: splitMode };
+      heights.current = new Map();
+      guess.current = ROW_GUESS;
+    }
+    const out = new Float64Array(items.length + 1);
+    if (!virtual) return out;
+    items.forEach((it, k) => (out[k + 1] = out[k] + (heights.current.get(itemKey(it)) ?? guess.current)));
+    return out;
+    // `measured` : nouvelles hauteurs dans `heights`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, virtual, measured, data, splitMode]);
+  // Partie visible du diff, en px depuis le haut de la table.
+  const [view, setView] = useState({ top: 0, height: 1000 });
   // Ligne active (rang dans `order`), -1 tant que la grille n'a pas eu le focus. Gardée,
   // rebornée, quand le diff change après une indexation : on continue au même endroit.
   const [active, setActive] = useState(-1);
-  // Très gros diff : pas rendu d'office (des milliers de lignes figent la fenêtre) ; « Afficher
-  // quand même » le montre pour ce fichier-là (`resetKey`).
-  const [bigShown, setBigShown] = useState<string | null>(null);
   const anchor = useRef(-1);
   // Anneau de la ligne active : au clavier seulement, pas après un clic.
   const [kbd, setKbd] = useState(false);
-  const scrollTo = useRef<string | null>(null);
+  /** Rangée à faire voir après le rendu : l'élément `id`, ou, pas encore rendu (diff
+   *  virtualisé), la rangée `item`. */
+  const scrollTo = useRef<{ id: string; item: number; head?: boolean; tries?: number } | null>(null);
   // Focus donné par un clic sur une ligne : elle est déjà active, onFocus n'en choisit pas d'autre.
   const pointerFocus = useRef(false);
   /** Ligne prise par le dernier simple clic dans le texte (un double-clic la rend). */
@@ -435,17 +515,85 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
   }, [data]);
 
   useLayoutEffect(() => {
-    const id = scrollTo.current;
+    const want = scrollTo.current;
     scrollTo.current = null;
     const table = tableRef.current;
     const box = table?.closest<HTMLElement>(".diff-body");
-    const el = id ? document.getElementById(id) : null;
-    if (!box || !el) return;
-    const row = el.closest("tr") ?? el;
-    const r = row.getBoundingClientRect();
+    if (!box || !table || !want) return;
+    const el = document.getElementById(want.id);
     const b = box.getBoundingClientRect();
-    if (r.top < b.top) box.scrollTop -= b.top - r.top;
-    else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom;
+    if (el) {
+      const r = (el.closest("tr") ?? el).getBoundingClientRect();
+      // En-tête de bloc (F7) : en haut de la vue s'il est dans son dernier tiers, pour voir ses lignes.
+      if (r.top < b.top || (want.head && r.bottom > b.bottom - b.height / 3)) box.scrollTop -= b.top - r.top;
+      else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom;
+      return;
+    }
+    // Rangée hors de la partie rendue : sa position estimée ; le défilement la fait rendre, et
+    // le rendu suivant la cale exactement (la demande est gardée quelques rendus).
+    if (!virtual || want.item < 0 || want.item >= items.length || (want.tries ?? 0) >= 5) return;
+    scrollTo.current = { ...want, tries: (want.tries ?? 0) + 1 };
+    const at = table.getBoundingClientRect().top - b.top + box.scrollTop;
+    const [top, bottom] = [at + tops[want.item], at + tops[want.item + 1]];
+    if (top < box.scrollTop || want.head) box.scrollTop = top;
+    else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight;
+  });
+
+  // Diff virtualisé : suit le défilement et la taille de la zone du diff.
+  useEffect(() => {
+    const table = tableRef.current;
+    const box = table?.closest<HTMLElement>(".diff-body");
+    if (!virtual || !table) return;
+    // Hors d'une zone de diff qui défile : tout est rendu.
+    if (!box) return setView({ top: 0, height: Infinity });
+    let frame = 0;
+    const read = () => {
+      frame = 0;
+      const at = table.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+      const next = { top: box.scrollTop - at, height: box.clientHeight };
+      setView((v) => (v.top === next.top && v.height === next.height ? v : next));
+    };
+    const later = () => {
+      if (!frame) frame = requestAnimationFrame(read);
+    };
+    read();
+    box.addEventListener("scroll", later, { passive: true });
+    const ro = new ResizeObserver(later);
+    ro.observe(box);
+    return () => {
+      box.removeEventListener("scroll", later);
+      ro.disconnect();
+      cancelAnimationFrame(frame);
+    };
+    // La table change d'élément avec le mode (en ligne / côte à côte) ; un autre fichier peut
+    // arriver à une autre position sans événement de défilement.
+  }, [virtual, splitMode, data]);
+
+  // Hauteurs des rangées rendues (une rangée et ses notes) : les positions se corrigent.
+  useLayoutEffect(() => {
+    const body = tableRef.current?.tBodies[0];
+    if (!virtual || !body) return;
+    const seen = new Map<string, number>();
+    for (const tr of body.querySelectorAll<HTMLElement>("tr[data-item]")) {
+      const k = tr.dataset.item!;
+      seen.set(k, (seen.get(k) ?? 0) + tr.getBoundingClientRect().height);
+    }
+    let changed = false;
+    let [sum, n] = [0, 0];
+    for (const [k, h] of seen) {
+      // Hauteur nulle : diff caché (onglet en arrière-plan), rien à apprendre.
+      if (h <= 0) continue;
+      if (!k.endsWith(":h")) [sum, n] = [sum + h, n + 1];
+      if (Math.abs((heights.current.get(k) ?? -1) - h) > 0.5) {
+        heights.current.set(k, h);
+        changed = true;
+      }
+    }
+    if (n && Math.abs(sum / n - guess.current) > 0.5 && heights.current.size < items.length) {
+      guess.current = sum / n;
+      changed = true;
+    }
+    if (changed) setMeasured((m) => m + 1);
   });
 
   // Texte cherché (recherche dans les modifications) : le diff s'ouvre sur la première ligne
@@ -460,10 +608,10 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
     if (k < 0) return;
     setActive(k);
     anchor.current = k;
-    scrollTo.current = `${uid}-l${order[k].hunk}-${order[k].line}`;
+    scrollTo.current = { id: `${uid}-l${order[k].hunk}-${order[k].line}`, item: itemIndex.get(lineKey(order[k].hunk, order[k].line)) ?? -1 };
     // `mark` est rendu par `markKey` (nouvelle expression à chaque recherche).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, order, markKey, uid]);
+  }, [data, order, markKey, uid, itemIndex]);
 
   if (error) {
     return (
@@ -485,22 +633,6 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
       </Delayed>
     );
   if (data.binary) return binarySides ? <BinaryPreview sides={binarySides} /> : <p className="muted">{t("diff.binary")}</p>;
-  const total = data.hunks.reduce((n, h) => n + h.lines.length, 0);
-  if (total > BIG_DIFF && bigShown !== (resetKey ?? "")) {
-    return (
-      <div className="notice big-diff" role="status">
-        <span>{t("diff.big", { count: total })}</span>
-        <button type="button" className="btn sm notice-action" onClick={() => setBigShown(resetKey ?? "")}>
-          {t("diff.showAnyway")}
-        </button>
-        {onOpenEditor && (
-          <button type="button" className="btn sm notice-action" onClick={onOpenEditor}>
-            {t("menu.openInEditor")}
-          </button>
-        )}
-      </div>
-    );
-  }
   if (data.hunks.length === 0) {
     if (data.truncated) return <p className="muted">{t("diff.tooBig")}</p>;
     if (ignoreWs)
@@ -525,7 +657,7 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
   const isActive = (hi: number, li: number) => !!activeRef && activeRef.hunk === hi && activeRef.line === li;
   const lineAt = (r: LineRef) => data.hunks[r.hunk]?.lines[r.line];
 
-  const go = (j: number, extend: boolean, target?: string) => {
+  const go = (j: number, extend: boolean, hunkHead?: boolean) => {
     if (!order.length) return;
     const k = Math.max(0, Math.min(order.length - 1, j));
     const from = cur < 0 ? k : cur;
@@ -536,7 +668,10 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
       anchor.current = k;
     }
     setActive(k);
-    scrollTo.current = target ?? cellId(order[k].hunk, order[k].line);
+    const { hunk, line } = order[k];
+    scrollTo.current = hunkHead
+      ? { id: hunkId(hunk), item: itemIndex.get(`h${hunk}`) ?? -1, head: true }
+      : { id: cellId(hunk, line), item: itemIndex.get(lineKey(hunk, line)) ?? -1 };
   };
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTableElement>) => {
@@ -561,7 +696,7 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
       e.preventDefault();
       const k = hunkJump(data, order, cur, e.shiftKey);
       // L'en-tête du bloc reste en vue avec sa première ligne.
-      if (k >= 0) go(k, false, hunkId(order[k].hunk));
+      if (k >= 0) go(k, false, true);
       return;
     }
     if (!activeRef) return;
@@ -761,39 +896,36 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
     const keys = [l.new != null ? noteKey("new", l.new) : null, l.old != null && l.kind !== "+" ? noteKey("old", l.old) : null];
     return keys.flatMap((k) => (k && notes.has(k) ? [<Fragment key={k}>{notes.get(k)}</Fragment>] : []));
   };
-  const noteRow = (key: string, nodes: ReactNode[], cols: number) =>
+  const noteRow = (key: string, nodes: ReactNode[], cols: number, item: string) =>
     nodes.length ? (
-      <tr key={`note-${key}`} role="row" className="diff-note">
+      <tr key={`note-${key}`} role="row" className="diff-note" data-item={item}>
         <td colSpan={cols} role="gridcell">
           {nodes}
         </td>
       </tr>
     ) : null;
 
-  const inline = data.hunks.map((h, hi) => [
-    <HunkHeader key={`h${hi}`} h={h} hi={hi} cols={3 + extra} id={hunkId(hi)} hunkActions={hunkActions} onCopy={copyAs ? copyHunk : undefined} />,
-    ...h.lines.flatMap((l, li) => {
-      if (li === 0) prev = null;
-      const changed = l.kind !== " ";
-      const cls = [kindCls(l), isSel(hi, li) ? "picked" : "", isActive(hi, li) ? "active" : ""].filter(Boolean).join(" ");
-      return [
-        <tr key={`${hi}-${li}`} role="row" className={cls || undefined} onMouseDown={picker(hi, { l, i: li })}>
-          {annCell(l.kind === "-" ? null : l.new, "ann")}
-          <td className="ln" role="gridcell" aria-hidden="true" data-pos={`${hi}:${li}`} onContextMenu={lnMenu}>
-            {l.old ?? ""}
-          </td>
-          <td className="ln ln2" role="gridcell" aria-hidden="true" data-pos={`${hi}:${li}`} onContextMenu={lnMenu}>
-            {addButton(positions[hi]?.[li])}
-            {l.new ?? ""}
-          </td>
-          <td className="code" role="gridcell" id={cellId(hi, li)} aria-selected={selection && changed ? isSel(hi, li) : undefined}>
-            {code(hi, { l, i: li })}
-          </td>
-        </tr>,
-        noteRow(`${hi}-${li}`, notesOf(l), 3 + extra),
-      ];
-    }),
-  ]);
+  const inlineRow = (hi: number, li: number, item: string) => {
+    const l = data.hunks[hi].lines[li];
+    const changed = l.kind !== " ";
+    const cls = [kindCls(l), isSel(hi, li) ? "picked" : "", isActive(hi, li) ? "active" : ""].filter(Boolean).join(" ");
+    return [
+      <tr key={`${hi}-${li}`} role="row" data-item={item} className={cls || undefined} onMouseDown={picker(hi, { l, i: li })}>
+        {annCell(l.kind === "-" ? null : l.new, "ann")}
+        <td className="ln" role="gridcell" aria-hidden="true" data-pos={`${hi}:${li}`} onContextMenu={lnMenu}>
+          {l.old ?? ""}
+        </td>
+        <td className="ln ln2" role="gridcell" aria-hidden="true" data-pos={`${hi}:${li}`} onContextMenu={lnMenu}>
+          {addButton(positions[hi]?.[li])}
+          {l.new ?? ""}
+        </td>
+        <td className="code" role="gridcell" id={cellId(hi, li)} aria-selected={selection && changed ? isSel(hi, li) : undefined}>
+          {code(hi, { l, i: li })}
+        </td>
+      </tr>,
+      noteRow(`${hi}-${li}`, notesOf(l), 3 + extra, item),
+    ];
+  };
 
   const side = (hi: number, x: Indexed | undefined, which: "old" | "new") => {
     if (!x)
@@ -824,21 +956,54 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
     ];
   };
 
-  const split = data.hunks.map((h, hi) => [
-    <HunkHeader key={`h${hi}`} h={h} hi={hi} cols={4 + extra} id={hunkId(hi)} hunkActions={hunkActions} onCopy={copyAs ? copyHunk : undefined} />,
-    ...splitRows(h).flatMap((r, k) => {
-      if (k === 0) prev = null;
+  const splitRow = (hi: number, k: number, item: string) => {
+    const r = splitList![hi][k];
+    return [
+      <tr key={`${hi}-${k}`} role="row" data-item={item}>
+        {annCell(r.right?.l.new, "ann")}
+        {side(hi, r.left, "old")}
+        {side(hi, r.right, "new")}
+      </tr>,
+      // Sous la rangée : les notes de la ligne de gauche (supprimée), puis de droite.
+      noteRow(`${hi}-${k}`, [...(r.left && r.left.l.kind === "-" ? notesOf(r.left.l) : []), ...notesOf(r.right?.l)], 4 + extra, item),
+    ];
+  };
+
+  // Rangées rendues : toutes, ou (diff virtualisé) celles proches de la vue, entre deux cales
+  // de la hauteur de ce qui n'est pas rendu.
+  const cols = (splitMode ? 4 : 3) + extra;
+  const first = virtual ? Math.max(0, Math.min(items.length - 1, rowAt(tops, view.top - OVERSCAN))) : 0;
+  const end = virtual ? Math.min(items.length, rowAt(tops, view.top + view.height + OVERSCAN) + 1) : items.length;
+  const spacer = (key: string, height: number) =>
+    height > 0 ? (
+      <tr key={key} className="diff-spacer" aria-hidden="true" style={{ height }}>
+        <td colSpan={cols} />
+      </tr>
+    ) : null;
+  // Marge de blame : le nom du commit sur la première ligne rendue de chaque bloc.
+  const rows = items.slice(first, end).flatMap((it) => {
+    const key = itemKey(it);
+    if (it.line === undefined && it.row === undefined) {
+      prev = null;
       return [
-        <tr key={`${hi}-${k}`} role="row">
-          {annCell(r.right?.l.new, "ann")}
-          {side(hi, r.left, "old")}
-          {side(hi, r.right, "new")}
-        </tr>,
-        // Sous la rangée : les notes de la ligne de gauche (supprimée), puis de droite.
-        noteRow(`${hi}-${k}`, [...(r.left && r.left.l.kind === "-" ? notesOf(r.left.l) : []), ...notesOf(r.right?.l)], 4 + extra),
+        <HunkHeader
+          key={`h${it.hunk}`}
+          h={data.hunks[it.hunk]}
+          hi={it.hunk}
+          cols={cols}
+          id={hunkId(it.hunk)}
+          item={key}
+          hunkActions={hunkActions}
+          onCopy={copyAs ? copyHunk : undefined}
+        />,
       ];
-    }),
-  ]);
+    }
+    return it.row !== undefined ? splitRow(it.hunk, it.row, key) : inlineRow(it.hunk, it.line!, key);
+  });
+  const body = [spacer("top", virtual ? tops[first] : 0), ...rows, spacer("bottom", virtual ? tops[items.length] - tops[end] : 0)];
+  /** La ligne active est-elle rendue (sinon pas de descendant actif à annoncer) ? */
+  const activeItem = activeRef ? (itemIndex.get(lineKey(activeRef.hunk, activeRef.line)) ?? -1) : -1;
+  const activeShown = activeItem >= first && activeItem < end;
 
   const cls = ["diff-table", mode === "split" ? "split" : "", selection ? "selectable" : "", kbd ? "kbd" : "", margin ? "annotated" : ""].filter(Boolean).join(" ");
   const grid = {
@@ -849,7 +1014,7 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
     "aria-label": t("diff.lines"),
     "aria-description": [t(selection ? "diff.keysSelect" : "diff.keys"), margin ? t("diff.keysBlame") : null, onComment ? t("diff.keysComment") : null].filter(Boolean).join(" "),
     "aria-multiselectable": selection ? true : undefined,
-    "aria-activedescendant": activeRef ? cellId(activeRef.hunk, activeRef.line) : undefined,
+    "aria-activedescendant": activeRef && activeShown ? cellId(activeRef.hunk, activeRef.line) : undefined,
     style: { "--ln-ch": lnDigits } as React.CSSProperties,
     onKeyDown,
     onFocus: (e: React.FocusEvent<HTMLTableElement>) => {
@@ -874,7 +1039,7 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
             <col className="col-ln" />
             <col className="col-code" />
           </colgroup>
-          <tbody>{split}</tbody>
+          <tbody>{body}</tbody>
         </table>
         {/* Séparateur entre les deux versions : sa position est la limite gauche des numéros de droite. */}
         <Splitter
@@ -894,14 +1059,23 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
       </div>
     ) : (
       <table {...grid}>
-        <tbody>{inline}</tbody>
+        <tbody>{body}</tbody>
       </table>
     );
   return (
     <>
       {annotate && blame?.unavailable && <p className="muted diff-note">{blame.unavailable}</p>}
       {table}
-      {data.truncated && <p className="notice diff-truncated">{t("diff.truncated")}</p>}
+      {data.truncated && (
+        <p className="notice diff-truncated">
+          <span>{t("diff.truncated")}</span>
+          {onOpenEditor && (
+            <button type="button" className="btn sm notice-action" onClick={onOpenEditor}>
+              {t("menu.openInEditor")}
+            </button>
+          )}
+        </p>
+      )}
     </>
   );
 }

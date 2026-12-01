@@ -246,6 +246,7 @@ export function refMenu(t: TFunction, path: string, r: GitRef, refs: RefsInfo | 
   const pullGroup: MenuItem[] = pulls.length ? ["sep", ...pulls] : [];
   // Le nom une fois, en tête ; les actions dessous parlent de « elle ».
   const header: MenuItem = { header: r.short };
+  const highlight: MenuItem = { label: t("graphFind.refMenu"), title: t("graphFind.refMenuHint"), onClick: () => void showRefInGraph(path, r) };
   const detached: MenuItem = {
     label: t("menu.short.detached"),
     disabled: r.target === refs?.head && !head,
@@ -307,6 +308,7 @@ export function refMenu(t: TFunction, path: string, r: GitRef, refs: RefsInfo | 
           ] as MenuItem[])
         : []),
       "sep",
+      highlight,
       ...colors,
       copyName,
     ];
@@ -360,6 +362,7 @@ export function refMenu(t: TFunction, path: string, r: GitRef, refs: RefsInfo | 
           ] as MenuItem[])
         : []),
       "sep",
+      highlight,
       ...colors,
       copyName,
     ];
@@ -382,6 +385,7 @@ export function refMenu(t: TFunction, path: string, r: GitRef, refs: RefsInfo | 
         },
     { label: t("menu.short.delete"), danger: true, onClick: () => void ops.deleteTag(path, r.short) },
     "sep",
+    highlight,
     copyName,
   ];
 }
@@ -766,6 +770,21 @@ export function openRebaseFrom(path: string, sha: string) {
   const c = useGraph.getState().graphs[path]?.commits.find((x) => x.sha === sha);
   const parent = c?.parents[0] ?? null;
   useRebaseView.getState().show(path, c ? parent : `${sha}^`, sha.slice(0, 7));
+}
+
+/** Met en avant dans le graphe les commits d'une branche ou d'un tag (tous ceux qu'elle
+ *  contient) ; les autres sont estompés, rien n'est masqué. */
+export async function showRefInGraph(repo: string, r: GitRef) {
+  try {
+    const shas = await api.refCommits(repo, r.name);
+    closeCenterViews(repo);
+    usePullList.getState().close(repo);
+    useGraph.getState().closeDiff(repo);
+    useWork.getState().closeDiff(repo);
+    useGraphFind.getState().showSet(repo, { label: r.short, shas, kind: "ref" });
+  } catch (e) {
+    useApp.setState({ error: errorCode(e) });
+  }
 }
 
 /** Met en avant dans le graphe les commits (toutes branches) qui touchent ce fichier ou ce
