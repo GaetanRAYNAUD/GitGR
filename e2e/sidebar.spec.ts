@@ -65,3 +65,18 @@ test("merge requests sans compte : une ligne d'invitation, sans compteur ni filt
   await expect(nav(page).getByRole("group", { name: "Filtrer" })).toHaveCount(0);
   await expect(nav(page)).toContainText("Connectez un compte GitLab pour les voir ici.");
 });
+
+test("dossier de la branche courante : teinté de sa couleur dans le graphe, même replié", async ({ page }) => {
+  const fix = tree(page).getByRole("treeitem", { name: /^fix/ }).first();
+  await expect(fix).not.toHaveClass(/holds-head/);
+  await tree(page).getByRole("treeitem", { name: "ssh-agent", exact: true }).first().dblclick();
+  await expect(fix).toHaveClass(/holds-head/);
+  await expect(fix).toHaveAttribute("aria-description", "Contient la branche courante, fix/ssh-agent");
+  // La couleur est celle de la colonne de la branche (jeton du graphe), pas l'accent par défaut.
+  await expect(fix).toHaveAttribute("style", /--folder-color: var\(--g\d\)/);
+  await fix.click();
+  await expect(fix).toHaveAttribute("aria-expanded", "false");
+  await expect(fix).toHaveClass(/holds-head/);
+  const feature = tree(page).getByRole("treeitem", { name: /^feature/ }).first();
+  await expect(feature).not.toHaveClass(/holds-head/);
+});

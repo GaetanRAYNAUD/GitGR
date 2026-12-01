@@ -1714,7 +1714,8 @@
     "expand": "Expand",
     "hideSection": "Hide this section",
     "clearFilter": "Clear the filter",
-    "noMatch": "No branch, tag or stash contains “{{query}}”."
+    "noMatch": "No branch, tag or stash contains “{{query}}”.",
+    "holdsCurrent": "Holds the current branch, {{branch}}"
   },
   "staging": {
     "stashFile": "Stash this file…",

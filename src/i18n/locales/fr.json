@@ -1714,7 +1714,8 @@
     "expand": "Déplier",
     "hideSection": "Masquer cette section",
     "clearFilter": "Effacer le filtre",
-    "noMatch": "Aucune branche, aucun tag ni stash ne contient « {{query}} »."
+    "noMatch": "Aucune branche, aucun tag ni stash ne contient « {{query}} ».",
+    "holdsCurrent": "Contient la branche courante, {{branch}}"
   },
   "staging": {
     "stashFile": "Mettre de côté (stash)…",
