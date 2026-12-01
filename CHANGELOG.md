@@ -9,6 +9,7 @@ l'app affiche à la mise à jour).
 
 ### Nouveautés et améliorations
 
+- **Site** : git.gaetanraynaud.fr présente GitGR, propose l'installateur de votre système et liste les nouveautés de chaque version.
 - **Barre latérale** : le dossier qui contient la branche courante (`feature/`, `fix/`…) prend la couleur de la branche dans le graphe, même replié.
 
 ### Corrections

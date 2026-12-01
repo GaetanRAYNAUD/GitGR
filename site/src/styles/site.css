@@ -975,6 +975,23 @@ a.chip:hover {
     font-size: 24px;
   }
 
+  /* La ligne de méta (SHA, date) toujours seule : hauteur fixe au-dessus du titre, nœud aligné. */
+  .commit-head .meta {
+    flex-basis: 100%;
+  }
+
+  .head-commit .gutter {
+    --node-top: 106px;
+  }
+
+  .commit.first.page-head .gutter {
+    --node-top: 99px;
+  }
+
+  .commit.first:not(.head-commit):not(.page-head) .gutter {
+    --node-top: 51px;
+  }
+
   /* Après la puce, la première ligne se remplit (balance y laisserait un mot seul). */
   .row-title {
     text-wrap: wrap;
