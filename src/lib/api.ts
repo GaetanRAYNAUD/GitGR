@@ -532,7 +532,7 @@ function mockReleaseList(kind: ProviderKind, repo: string): ReleaseDetail[] {
   const camille = { id: 1, login: "camille.dupont", name: "Camille Dupont" };
   const sam = { id: 2, login: "sam.leroy", name: "Sam Leroy" };
   list = [
-    { id: gh ? "104" : "v0.9.0-rc.1", name: "v0.9.0-rc.1", tag: "v0.9.0-rc.1", url: link("v0.9.0-rc.1"), state: "prerelease", at: now - 2 * day, author: sam, body: "Version de test : **ne pas déployer**.\n\n- Recherche dans l’historique d’un fichier\n- Correctif du rebase interactif (#12)", commit: gh ? null : "8a3c45c", assets: [file("v0.9.0-rc.1", "GitGR_0.9.0-rc.1_x64-setup.exe", 7_340_032, 3), ...sources("v0.9.0-rc.1")] },
+    { id: gh ? "104" : "v0.9.0-rc.1", name: "v0.9.0-rc.1", tag: "v0.9.0-rc.1", url: link("v0.9.0-rc.1"), state: "prerelease", at: now - 2 * day, author: sam, prerelease: true, body: "Version de test : **ne pas déployer**.\n\n- Recherche dans l’historique d’un fichier\n- Correctif du rebase interactif (#12)", commit: gh ? null : "8a3c45c", assets: [file("v0.9.0-rc.1", "GitGR_0.9.0-rc.1_x64-setup.exe", 7_340_032, 3), ...sources("v0.9.0-rc.1")] },
     {
       id: gh ? "103" : "v0.8.0",
       name: "GitGR 0.8.0",
@@ -541,11 +541,12 @@ function mockReleaseList(kind: ProviderKind, repo: string): ReleaseDetail[] {
       state: "published",
       at: now - 12 * day,
       author: camille,
+      prerelease: false,
       body: "### Nouveautés\n\n- **Graphe** : rendu virtualisé, fluide sur 100 000 commits\n- **Profils** : choix du profil par dépôt\n\n### Corrections\n\n- Le fetch ne se bloque plus sur un remote injoignable",
       commit: gh ? null : "238d75b",
       assets: [file("v0.8.0", "GitGR_0.8.0_x64-setup.exe", 7_210_496, 412), file("v0.8.0", "GitGR_0.8.0_x64_fr-FR.msi", 6_815_744, 96), file("v0.8.0", "GitGR_0.8.0_amd64.AppImage", 82_313_216, 57), file("v0.8.0", "latest.json", 1_843, 9_871), ...sources("v0.8.0")],
     },
-    { id: gh ? "102" : "v0.7.0", name: "v0.7.0", tag: "v0.7.0", url: link("v0.7.0"), state: "published", at: now - 40 * day, author: camille, body: "", commit: gh ? null : "0e79b4f", assets: sources("v0.7.0") },
+    { id: gh ? "102" : "v0.7.0", name: "v0.7.0", tag: "v0.7.0", url: link("v0.7.0"), state: "published", at: now - 40 * day, author: camille, prerelease: false, body: "", commit: gh ? null : "0e79b4f", assets: sources("v0.7.0") },
   ];
   mockReleaseLists.set(key, list);
   return list;
@@ -1705,6 +1706,7 @@ const mockApi: Api = {
       state: kind === "github" && request.draft ? "draft" : kind === "github" && request.prerelease ? "prerelease" : "published",
       at: Math.floor(Date.now() / 1000),
       author: { id: 1, login: "camille.dupont", name: "Camille Dupont" },
+      prerelease: kind === "github" && request.prerelease,
       body: request.body,
       commit: null,
       assets: [],
@@ -1731,7 +1733,10 @@ const mockApi: Api = {
     if (!r) throw "release_not_found";
     r.name = edit.name.trim() || r.tag;
     r.body = edit.body;
-    if (kind === "github") r.state = edit.draft ? "draft" : edit.prerelease ? "prerelease" : "published";
+    if (kind === "github") {
+      r.state = edit.draft ? "draft" : edit.prerelease ? "prerelease" : "published";
+      r.prerelease = edit.prerelease;
+    }
     return structuredClone(r);
   },
   async deleteRelease(kind, _url, account, repo, id) {

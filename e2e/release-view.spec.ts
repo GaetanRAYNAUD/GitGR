@@ -43,7 +43,7 @@ test("détail d'une release : notes, fichiers joints, commits, retour au graphe"
   await expect(fold).toHaveAttribute("aria-expanded", "false");
   await fold.click();
   // La liste dépliée est celle que le titre contrôle.
-  await view.locator(`#${await fold.getAttribute("aria-controls")}`).getByRole("button").first().click();
+  await view.locator(`[id="${await fold.getAttribute("aria-controls")}"]`).getByRole("button").first().click();
   await expect(view).toBeHidden();
   await expect(page.getByRole("listbox", { name: "Historique des commits" })).toBeVisible();
   // Échap ferme la vue.

@@ -766,7 +766,8 @@
     "commitsNoTag": "Le tag {{tag}} n’est pas dans ce clone : les commits ne peuvent pas être lus.",
     "fetchTags": "Faire un fetch",
     "commitsError": "Commits illisibles : {{error}}",
-    "saveKeys": "Ctrl+Entrée pour enregistrer"
+    "saveKeys": "Ctrl+Entrée pour enregistrer",
+    "otherOp": "Une autre opération est en cours sur ce dépôt."
   },
   "release": {
     "menu": "Créer la release…",
