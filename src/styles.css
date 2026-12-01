@@ -3286,6 +3286,37 @@ h2 {
   border: 0;
 }
 
+/* « Terminer la relecture » d'une PR / MR : message, décision, envoi. */
+.finish-review {
+  width: 520px;
+}
+
+.finish-review-sub {
+  margin: -4px 0 12px;
+  font-size: 12.5px;
+}
+
+.finish-review-body {
+  width: 100%;
+  height: auto;
+  min-height: 84px;
+  resize: vertical;
+}
+
+.finish-review .dialog-radios {
+  margin-top: 12px;
+}
+
+.finish-review-note {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+}
+
+/* À gauche des boutons : abandonner n'est pas l'action attendue. */
+.finish-review-discard {
+  margin-right: auto;
+}
+
 .dialog-radio {
   display: flex;
   align-items: flex-start;
