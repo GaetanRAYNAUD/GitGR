@@ -2188,7 +2188,8 @@
     "undo_stale": "The repository has changed since this operation: it can no longer be undone or redone.",
     "undo_local_changes": "Pending changes touch the same files: commit or stash them, then try again.",
     "retry": "Retry",
-    "openProfiles": "Profiles and accounts…"
+    "openProfiles": "Profiles and accounts…",
+    "review_busy": "Another action on this request is in progress: try again in a moment."
   },
   "profiles": {
     "title": "Profiles",

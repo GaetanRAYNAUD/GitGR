@@ -74,6 +74,11 @@ export function FinishReview({
 
   const send = async () => {
     if (blocker || busy) return;
+    // Une autre action sur la PR / MR en cours (réponse, merge…) : rien ne part, on le dit.
+    if (detailEntry(usePullList.getState(), ctx, d.number)?.busy) {
+      setError("review_busy");
+      return;
+    }
     setError(null);
     const ok = await act(ctx, d.number, { type: "review", event, body, ...reviewPayload(pending) });
     const failure = detailEntry(usePullList.getState(), ctx, d.number)?.actionError ?? null;

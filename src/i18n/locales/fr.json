@@ -2188,7 +2188,8 @@
     "undo_stale": "Le dépôt a changé depuis cette opération : elle ne peut plus être annulée ni rétablie.",
     "undo_local_changes": "Des modifications en cours touchent les mêmes fichiers : commitez-les ou mettez-les de côté, puis réessayez.",
     "retry": "Réessayer",
-    "openProfiles": "Profils et comptes…"
+    "openProfiles": "Profils et comptes…",
+    "review_busy": "Une autre action sur cette demande est en cours : réessayez dans un instant."
   },
   "profiles": {
     "title": "Profils",
