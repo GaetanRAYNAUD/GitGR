@@ -6,7 +6,7 @@
 
 web
 
-Application de bureau Tauri 2 (WebView2 sous Windows, WebKitGTK sous Linux) dont l'interface est en React + TypeScript. Cibles : Windows et Linux ; macOS construit par la CI mais ni testé ni signé.
+Application de bureau Tauri 2 (WebView2 sous Windows, WebKitGTK sous Linux) dont l'interface est en React + TypeScript. Cibles : Windows et Linux ; macOS aussi (vérifié par un testeur, signature ad hoc seulement).
 
 ## Users
 

@@ -544,8 +544,9 @@ fn revert_lines(content: &str, raw: &str, selected: &HashSet<LineRef>) -> Result
 // Commit
 // ---------------------------------------------------------------------------
 
-/// Crée le commit (ou modifie le dernier avec `amend`) et renvoie son SHA.
-pub fn commit(path: &Path, message: &str, amend: bool) -> Result<String, String> {
+/// Crée le commit (ou modifie le dernier avec `amend`) et renvoie son SHA. `no_verify` : sans
+/// les hooks `pre-commit` et `commit-msg` (`--no-verify`).
+pub fn commit(path: &Path, message: &str, amend: bool, no_verify: bool) -> Result<String, String> {
     check_dir(path)?;
     if message.trim().is_empty() {
         return Err("empty_message".into());
@@ -553,6 +554,9 @@ pub fn commit(path: &Path, message: &str, amend: bool) -> Result<String, String>
     let mut args = vec!["commit", "-q", "-F", "-"];
     if amend {
         args.push("--amend");
+    }
+    if no_verify {
+        args.push("--no-verify");
     }
     // gpg-agent qui démarre : le premier essai échoue souvent, le suivant passe. Deux nouveaux
     // essais, une seconde d'écart, avant d'afficher l'erreur.
@@ -1096,7 +1100,7 @@ mod tests {
         assert_eq!(status(p).unwrap().unstaged, vec![file("a.txt", None, '?')]);
 
         stage_all(p).unwrap();
-        commit(p, "premier", false).unwrap();
+        commit(p, "premier", false, false).unwrap();
         std::fs::remove_file(p.join("a.txt")).unwrap();
         stage_files(p, &["a.txt".into()]).unwrap(); // suppression indexée
         assert_eq!(status(p).unwrap().staged, vec![file("a.txt", None, 'D')]);
@@ -1265,7 +1269,7 @@ mod tests {
         write(p, "src/f.txt", "un\ndeux\n");
         write(p, "f.txt", "racine\n");
         stage_all(p).unwrap();
-        commit(p, "base", false).unwrap();
+        commit(p, "base", false, false).unwrap();
         // Sans `a/` `b/`, `git apply` retirerait `src/` du chemin et viserait `f.txt`.
         git(p, &["config", "diff.noprefix", "true"]);
         git(p, &["config", "diff.mnemonicPrefix", "true"]);
@@ -1365,14 +1369,14 @@ mod tests {
         let repo = temp_repo();
         let p = repo.path();
         write(p, "a.txt", "1\n");
-        assert_eq!(commit(p, "  \n", false).unwrap_err(), "empty_message");
+        assert_eq!(commit(p, "  \n", false, false).unwrap_err(), "empty_message");
         stage_all(p).unwrap();
-        let first = commit(p, "Titre\n\nCorps avec « accents »", false).unwrap();
+        let first = commit(p, "Titre\n\nCorps avec « accents »", false, false).unwrap();
         assert_eq!(first.len(), 40);
         assert_eq!(head_message(p).unwrap(), "Titre\n\nCorps avec « accents »");
-        assert_eq!(commit(p, "rien", false).unwrap_err(), "nothing_to_commit");
+        assert_eq!(commit(p, "rien", false, false).unwrap_err(), "nothing_to_commit");
 
-        let amended = commit(p, "Titre corrigé", true).unwrap();
+        let amended = commit(p, "Titre corrigé", true, false).unwrap();
         assert_ne!(amended, first);
         assert_eq!(git(p, &["rev-list", "--count", "HEAD"]), "1");
         assert_eq!(head_message(p).unwrap(), "Titre corrigé");
@@ -1388,6 +1392,23 @@ mod tests {
         git(p, &["config", "user.name", ""]);
         git(p, &["config", "user.email", ""]);
         git(p, &["config", "user.useConfigOnly", "true"]);
-        assert_eq!(commit(p, "x", false).unwrap_err(), "identity_missing");
+        assert_eq!(commit(p, "x", false, false).unwrap_err(), "identity_missing");
+    }
+
+    #[test]
+    fn commit_can_skip_the_hooks() {
+        let dir = temp_repo();
+        let p = dir.path();
+        // Un hook pre-commit qui échoue toujours (comme husky sans `npm` dans le PATH).
+        let hooks = p.join(".git").join("hooks");
+        std::fs::create_dir_all(&hooks).unwrap();
+        std::fs::write(hooks.join("pre-commit"), "#!/bin/sh\necho 'npm: command not found' >&2\nexit 127\n").unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(hooks.join("pre-commit"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        std::fs::write(p.join("a.txt"), "1").unwrap();
+        run(Some(p), &["add", "a.txt"]).unwrap();
+        assert!(commit(p, "avec hooks", false, false).unwrap_err().contains("npm: command not found"));
+        commit(p, "sans hooks", false, true).unwrap();
+        assert_eq!(run(Some(p), &["log", "-1", "--format=%s"]).unwrap(), "sans hooks");
     }
 }

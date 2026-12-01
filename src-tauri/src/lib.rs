@@ -88,6 +88,8 @@ fn create_main_window(app: &tauri::App) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Hors Windows : PATH du shell de l'utilisateur pour git et ses hooks (cf. `login_path`).
+    git::warm_login_path();
     let mut context = tauri::generate_context!();
     // `GITGR_CONFIG_DIR` (tests sur l'app compilée, cf. e2e-app/) remplace le dossier de
     // configuration, pour GitGR comme pour les plugins (état de la fenêtre).

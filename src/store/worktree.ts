@@ -86,14 +86,19 @@ export const useWork = create<WorkStore>((set, get) => {
   const patch = (path: string, p: Partial<RepoWork>) =>
     set((s) => ({ repos: { ...s.repos, [path]: { ...(s.repos[path] ?? empty()), ...p } } }));
 
-  /** Recharge le diff ouvert ; s'il n'a plus rien de ce côté, bascule de l'autre côté ou le ferme. */
-  const reloadDiff = async (path: string) => {
+  /** Recharge le diff ouvert ; s'il n'a plus rien de ce côté, bascule de l'autre côté ou le ferme.
+   *  `prefer` : fichier non indexé à ouvrir à la place, s'il l'est encore (cf. `stage`). */
+  const reloadDiff = async (path: string, prefer?: { from: string; to: string }) => {
     const d = repo(path).diff;
     const st = repo(path).status;
     if (!d || !st) return;
     const find = (list: StatusFile[]) => list.find((f) => f.path === d.file.path);
+    // Seulement si le diff est resté sur le fichier indexé (pas un autre ouvert entre-temps).
+    const preferred = prefer && d.file.path === prefer.from ? st.unstaged.find((f) => f.path === prefer.to) : undefined;
     let next: { file: StatusFile; area: DiffArea } | undefined;
-    if (d.area === "staged") {
+    if (preferred) {
+      next = { file: preferred, area: areaOf(preferred, "unstaged") };
+    } else if (d.area === "staged") {
       const f = find(st.staged);
       const other = find(st.unstaged);
       next = f ? { file: f, area: "staged" } : other ? { file: other, area: areaOf(other, "unstaged") } : undefined;
@@ -112,15 +117,16 @@ export const useWork = create<WorkStore>((set, get) => {
   /** Après une action : résumé, graphe (un commit déplace les refs), état et diff ouvert.
    *  Le graphe est relu avant l'état : quand plus rien n'est en cours, la vue sélectionne
    *  alors le nouveau HEAD (le commit tout juste créé), pas l'ancien. */
-  const after = async (path: string) => {
+  const after = async (path: string, prefer?: { from: string; to: string }) => {
     useApp.getState().refreshSummary(path);
     await useGraph.getState().refresh(path);
     await get().refresh(path);
-    await reloadDiff(path);
+    await reloadDiff(path, prefer);
   };
 
-  /** Lance une action git ; une erreur est affichée dans le toast global. */
-  const act = async (path: string, run: () => Promise<unknown>): Promise<boolean> => {
+  /** Lance une action git ; une erreur est affichée dans le toast global. `prefer` : cf.
+   *  `reloadDiff`. */
+  const act = async (path: string, run: () => Promise<unknown>, prefer?: { from: string; to: string }): Promise<boolean> => {
     if (repo(path).busy) return false;
     patch(path, { busy: true });
     let ok = true;
@@ -131,8 +137,22 @@ export const useWork = create<WorkStore>((set, get) => {
       useApp.setState({ error: errorCode(e) });
     }
     patch(path, { busy: false });
-    await after(path);
+    await after(path, ok ? prefer : undefined);
     return ok;
+  };
+
+  /** Fichier à relire après avoir indexé `files` : si le diff ouvert est celui d'un fichier non
+   *  indexé qui en fait partie, le suivant de la liste qui reste à indexer (à défaut, le plus
+   *  proche au-dessus). Aucun : le diff reste sur le fichier indexé. */
+  const nextToReview = (path: string, files: StatusFile[]): { from: string; to: string } | undefined => {
+    const d = repo(path).diff;
+    const list = repo(path).status?.unstaged ?? [];
+    if (!d || d.area === "staged" || d.area === "conflicted" || !files.some((f) => f.path === d.file.path)) return undefined;
+    const gone = new Set(files.map((f) => f.path));
+    const at = list.findIndex((f) => f.path === d.file.path);
+    const left = (f: StatusFile) => !gone.has(f.path);
+    const to = (list.slice(at + 1).find(left) ?? list.slice(0, Math.max(at, 0)).reverse().find(left))?.path;
+    return to === undefined ? undefined : { from: d.file.path, to };
   };
 
   return {
@@ -170,7 +190,8 @@ export const useWork = create<WorkStore>((set, get) => {
 
     reloadDiff,
 
-    stage: (path, files) => act(path, () => api.stageFiles(path, files.map((f) => f.path))).then(() => {}),
+    // Le fichier relu est indexé : le diff passe au suivant à indexer (relecture puis indexation).
+    stage: (path, files) => act(path, () => api.stageFiles(path, files.map((f) => f.path)), nextToReview(path, files)).then(() => {}),
 
     unstage: (path, files) =>
       act(path, () =>
@@ -236,7 +257,8 @@ export const useWork = create<WorkStore>((set, get) => {
       const draft = repo(path).draft;
       // Pour Ctrl+Z : refs relues juste avant, puis celles du graphe relu après le commit.
       const before = await api.repoRefs(path).then(snapshot, () => null);
-      const ok = await act(path, () => api.commit(path, fullMessage(draft), draft.amend));
+      const noVerify = !!useApp.getState().repoUi[path]?.skipHooks;
+      const ok = await act(path, () => api.commit(path, fullMessage(draft), draft.amend, noVerify));
       if (ok) patch(path, { draft: emptyDraft() });
       const refs = useGraph.getState().graphs[path]?.refs;
       if (ok && before && refs && !unchanged(before, snapshot(refs))) {

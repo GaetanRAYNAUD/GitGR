@@ -242,7 +242,8 @@ export interface Api {
   stageLines(path: string, file: string, oldFile: string | null, lines: LineRef[], fingerprint: string, unstage: boolean): Promise<void>;
   discardLines(path: string, file: string, lines: LineRef[], fingerprint: string): Promise<void>;
   /** Renvoie le SHA du commit créé. */
-  commit(path: string, message: string, amend: boolean): Promise<string>;
+  /** `noVerify` : sans les hooks `pre-commit` et `commit-msg` (`--no-verify`). */
+  commit(path: string, message: string, amend: boolean, noVerify?: boolean): Promise<string>;
   headMessage(path: string): Promise<string>;
   // Branches et réseau. `autoStash` : modifications mises de côté puis réappliquées.
   checkout(path: string, branch: string, autoStash: boolean): Promise<OpResult>;
@@ -642,7 +643,7 @@ const tauriApi: Api = {
   stageLines: (path, file, oldFile, lines, fingerprint, unstage) =>
     invoke("stage_lines", { path, file, oldFile, lines, fingerprint, unstage }),
   discardLines: (path, file, lines, fingerprint) => invoke("discard_lines", { path, file, lines, fingerprint }),
-  commit: (path, message, amend) => invoke("commit", { path, message, amend }),
+  commit: (path, message, amend, noVerify) => invoke("commit", { path, message, amend, noVerify: !!noVerify }),
   headMessage: (path) => invoke("head_message", { path }),
   checkout: (path, branch, autoStash) => invoke("checkout", { path, branch, autoStash }),
   checkoutRemote: (path, branch, autoStash) => invoke("checkout_remote", { path, branch, autoStash }),
@@ -1120,6 +1121,7 @@ const mockApi: Api = {
       changes: mockChangeCount(path),
       remoteUrl: refs.remotes.find((r) => r.name === "origin")?.url ?? null,
       lastFetch: mockLastFetch.get(path) ?? null,
+      pushBase: null,
     };
   },
   async repoLog(path, skip, limit) {

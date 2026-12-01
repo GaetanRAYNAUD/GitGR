@@ -59,6 +59,42 @@ describe("copie de travail : indexation", () => {
     expect(repo().status?.unstaged).toEqual([]);
   });
 
+  it("indexer le fichier relu ouvre le suivant à indexer ; le dernier reste ouvert", async () => {
+    await w().refresh(REPO_B);
+    const [render, log, notes] = repo().status!.unstaged;
+    await w().openDiff(REPO_B, render, "unstaged");
+    await w().stage(REPO_B, [render]);
+    expect(repo().diff?.file.path).toBe(log.path);
+    expect(repo().diff?.area).toBe("unstaged");
+    // Le dernier de la liste : le plus proche au-dessus qui reste à indexer.
+    await w().openDiff(REPO_B, notes, "untracked");
+    await w().stage(REPO_B, [notes]);
+    expect(repo().diff?.file.path).toBe(log.path);
+    // Plus rien à indexer : le diff reste sur le fichier, côté indexé.
+    await w().stage(REPO_B, [repo().status!.unstaged[0]]);
+    expect(repo().status?.unstaged).toEqual([]);
+    expect(repo().diff?.file.path).toBe(log.path);
+    expect(repo().diff?.area).toBe("staged");
+  });
+
+  it("indexer un autre fichier que celui relu ne change pas de diff", async () => {
+    await w().refresh(REPO_B);
+    const [render, log] = repo().status!.unstaged;
+    await w().openDiff(REPO_B, render, "unstaged");
+    await w().stage(REPO_B, [log]);
+    expect(repo().diff?.file.path).toBe(render.path);
+  });
+
+  it("« Ignorer les hooks » : commit sans hooks (--no-verify)", async () => {
+    await w().refresh(REPO_B);
+    useApp.setState({ repoUi: { [REPO_B]: { collapsed: [], hidden: [], skipHooks: true } } });
+    w().setDraft(REPO_B, { summary: "Sans hooks" });
+    const spy = vi.spyOn(api, "commit").mockResolvedValue("abc");
+    await w().commit(REPO_B);
+    expect(spy).toHaveBeenCalledWith(REPO_B, "Sans hooks", false, true);
+    useApp.setState({ repoUi: {} });
+  });
+
   it("un renommage indexé est retiré avec son ancien chemin", async () => {
     await w().refresh(REPO_B);
     const spy = vi.spyOn(api, "unstageFiles").mockResolvedValue();
@@ -124,7 +160,7 @@ describe("copie de travail : commit", () => {
     w().setDraft(REPO_B, { summary: "feat: test", body: "détails" });
     const spy = vi.spyOn(api, "commit");
     expect(await w().commit(REPO_B)).toBe(true);
-    expect(spy).toHaveBeenCalledWith(REPO_B, "feat: test\n\ndétails", false);
+    expect(spy).toHaveBeenCalledWith(REPO_B, "feat: test\n\ndétails", false, false);
     expect(repo().draft).toEqual({ summary: "", body: "", amend: false });
     expect(repo().status?.staged).toEqual([]);
     await vi.waitFor(() => expect(useGraph.getState().graphs[REPO_B].commits[0].subject).toBe("feat: test"));

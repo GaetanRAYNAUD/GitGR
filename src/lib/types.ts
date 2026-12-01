@@ -114,6 +114,8 @@ export interface RepoUi {
   hidden: string[];
   /** Case « pousser après le commit ». */
   pushAfterCommit?: boolean;
+  /** Case « Ignorer les hooks » du commit (`--no-verify`). */
+  skipHooks?: boolean;
   /** Auto-stash propre au dépôt ; absent : celui des réglages. */
   autoStash?: boolean | null;
 }
@@ -229,6 +231,9 @@ export interface RepoSummary {
   remoteUrl: string | null;
   /** Dernier fetch (secondes depuis 1970) ; `null` : jamais. */
   lastFetch: number | null;
+  /** Branche sans branche suivie : branche par défaut du remote (`origin/main`) d'où `ahead`
+   *  est compté. */
+  pushBase?: string | null;
 }
 
 // --- Historique (src-tauri/src/history.rs) ---------------------------------

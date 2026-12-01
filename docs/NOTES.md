@@ -20,9 +20,9 @@
 | Groupes / workspaces | Faits (cf. FAIT.md) : un onglet par groupe et une **deuxième bande** sous les onglets pour ses dépôts (gardée le 29/11 plutôt que des sous-onglets dans l'onglet du groupe : la barre d'onglets resterait chargée) ; à l'accueil, les groupes restent **mêlés aux récents par date** |
 | Thème | Clair **et** sombre, option « suivre l'OS » ou forcer |
 | Langue | **i18n dès le départ** (FR + EN) |
-| macOS | Porte ouverte : paquet `.dmg` construit par la CI (`build.yml`), mais ni testé ni signé (pas de machine) |
+| macOS | Porte ouverte : paquet `.dmg` construit par la CI (`build.yml`), vérifié sur un Mac par un testeur, non signé par Apple (signature ad hoc) |
 | Installateur Windows | **NSIS seul** (`-setup.exe`, installation par utilisateur, sans droits administrateur). **MSI abandonné** : il crée toujours un raccourci sur le bureau, et deux installateurs (par machine / par utilisateur) donneraient deux installations |
-| Mises à jour | **`tauri-plugin-updater`** : manifeste `latest.json` joint à chaque GitHub Release, lu à `releases/latest/download/latest.json` ; paquets signés avec la clé de l'updater (clé privée hors du dépôt, dans les secrets GitHub). Se mettent à jour seuls : NSIS, AppImage, macOS (non testé) ; deb / rpm : l'app prévient seulement |
+| Mises à jour | **`tauri-plugin-updater`** : manifeste `latest.json` joint à chaque GitHub Release, lu à `releases/latest/download/latest.json` ; paquets signés avec la clé de l'updater (clé privée hors du dépôt, dans les secrets GitHub). Se mettent à jour seuls : NSIS, AppImage, macOS ; deb / rpm : l'app prévient seulement |
 | Releases | Workflow **« Nouvelle version »** (`version.yml`, niveau patch / minor / major au choix, lançable de partout) qui monte la version, date le `CHANGELOG.md`, tague et pousse ; le tag lance **`release.yml`** qui construit tout et crée une release **en brouillon**, publiée à la main |
 | Répartition du travail | Claude fait le gros du développement ; intervention humaine en cas de blocage |
 
@@ -41,11 +41,6 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 ### Étape 6 — providers
 
 - [ ] **Bug : token expiré ou compte absent non signalés dans la barre latérale** (retour du 01/12) : dans les sections qui lisent la forge (PR / MR, Issues, CI, Releases), un token expiré ou révoqué doit s'afficher en alerte dans l'en-tête de la section (pas seulement une erreur dans la liste dépliée) ; sans compte connecté pour le remote, un bouton invite à en connecter un. Les deux mènent à la gestion des comptes GitHub / GitLab (Profils et comptes › Comptes, sur le profil du remote).
-
-### Étape 7 — distribution
-
-- [ ] **Site** (fait, cf. [FAIT.md](FAIT.md)) ; reste : domaine personnalisé `git.gaetanraynaud.fr` à configurer (DNS + Réglages › Pages, source « GitHub Actions »).
-- [ ] **macOS : vraie gestion des fenêtres** (retour testeur du 30/11 ; fait, cf. [FAIT.md](FAIT.md), **pas testé** faute de Mac) ; reste : vérifier sur un Mac (position des boutons, plein écran, double-clic), double-clic sur la barre selon le réglage du système (« Réduire » ou « Zoom »), menu de l'app propre à GitGR. Retours du 01/12 (boutons trop hauts hors plein écran, Échap qui sortait du plein écran en fermant une fenêtre) : corrigés, cf. FAIT.md, **à vérifier sur un Mac**.
 
 ### Étape 8 — historique avancé
 
@@ -68,10 +63,6 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 - [ ] Submodules, Git LFS.
 - [ ] **Bug : sélection de texte impossible sur les lignes modifiées du diff** (retour testeur du 01/12) : dans le diff d'une modification en cours, on ne peut sélectionner (pour copier) que les lignes inchangées ; sur une ligne ajoutée ou supprimée, la sélection de lignes à indexer prend le dessus. Les deux doivent cohabiter (par exemple : glisser dans le texte sélectionne du texte, la marge ou Espace sélectionnent des lignes). Lecture du retour à confirmer avec le testeur.
 - [ ] **Stash : tous les fichiers cochés d'office** (retour testeur du 30/11) : dans la fenêtre « Stash… » (bouton à côté de « Commiter »), les fichiers doivent être cochés à l'ouverture (on décoche ceux qu'on garde), sauf ceux en conflit.
-- [ ] **Branche active : dossier en bleu** (retour testeur du 01/12) : dans la barre latérale, le dossier qui contient la branche active (`feat/` pour `feat/x`) prend la même couleur que la branche, y compris quand il est replié.
-- [ ] **Push : pastille même sans branche distante** (retour testeur du 01/12) : le bouton Push affiche le nombre de commits non poussés aussi quand la branche n'a pas encore d'upstream (commits absents de toutes les branches distantes, ou depuis la branche de base).
-- [ ] **Bug : hooks husky qui échouent sous macOS** (retour testeur du 01/12) : `.husky/pre-commit: line 2: npm: command not found`. Lancée depuis le Finder, l'app hérite d'un PATH minimal (`/usr/bin:/bin:/usr/sbin:/sbin`), sans Homebrew ni nvm. À corriger : au démarrage sous macOS (et Linux hors terminal), reprendre le PATH du shell de connexion de l'utilisateur (`$SHELL -ilc` et lecture de `PATH`, comme `fix-path-env`) pour les commandes git. Ajouter aussi une option « Ignorer les hooks » (`--no-verify`) au commit, à côté de « Amend ».
-- [ ] **Indexer le fichier relu : passer au suivant** (retour testeur du 01/12) : quand on indexe le fichier affiché dans le diff, la sélection passe au prochain fichier non indexé, pour enchaîner relecture puis indexation ; si c'était le dernier, elle reste sur lui.
 
 ### Étape 11 — agents
 
@@ -227,7 +218,7 @@ Rendu du graphe : liste virtualisée + **Canvas** pour les lignes (le DOM/SVG ne
 ### 6.4 Distribution & mises à jour
 - **Windows** : installateur **NSIS** seul (MSI abandonné, cf. §0) — mise à jour auto via `tauri-plugin-updater` (installation en mode `quiet` : aucune fenêtre ; le mode mise à jour `/UPDATE` ne recrée pas le raccourci du bureau).
 - **Linux** : **AppImage** (mise à jour auto) + `.deb` / `.rpm` (mis à jour par le gestionnaire de paquets : l'app annonce la version, sans l'installer) ; Flatpak éventuel plus tard.
-- **macOS** : `.dmg` universel (signature ad hoc) + archive `.app.tar.gz` de l'updater ; rien de testé.
+- **macOS** : `.dmg` universel (signature ad hoc) + archive `.app.tar.gz` de l'updater ; vérifié sur un Mac par un testeur.
 - **Signature des mises à jour** : clé de l'updater Tauri (minisign). Clé publique dans `tauri.conf.json` (`plugins.updater.pubkey`) ; clé privée et son mot de passe dans les secrets `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, et sauvegardés hors du dépôt. **La perdre = plus aucune mise à jour automatique** pour les versions installées (il faudrait réinstaller à la main une version avec une nouvelle clé).
 - **Manifeste** : `latest.json` (généré par `scripts/release.mjs manifest` à partir des `.sig`), joint à chaque release ; l'app lit `https://github.com/GaetanRAYNAUD/GitGR/releases/latest/download/latest.json`, qui ne voit que la dernière release **publiée** (ni brouillon ni pré-version).
 - **Côté app** (`store/updates.ts`) : vérification au démarrage et bouton « Rechercher les mises à jour » en bas des Réglages. **Par défaut, rien à faire pour l'utilisateur et aucune interruption** : la nouvelle version est téléchargée en arrière-plan (message discret « GitGR x.y.z est prête : elle s'installera à la fermeture de GitGR », avec « Redémarrer maintenant » et « Nouveautés »), puis installée à la fermeture de la fenêtre (`onCloseRequested`, `install({ restartAfterInstall: false })`) ; le prochain lancement ouvre la nouvelle version. Échec du téléchargement ou de l'installation : la version reste proposée (prochain démarrage). Case des Réglages « Installer les mises à jour automatiquement » (`settings.autoUpdateOff`) : décochée, la version est seulement annoncée (« Installer et redémarrer », téléchargement avec progression, redémarrage par `tauri-plugin-process`). Le paquet installé vient de `install_kind` (Rust, `tauri::utils::platform::bundle_type`) ; un build de développement ne vérifie rien.

@@ -1443,8 +1443,8 @@ h2 {
   color: var(--text);
 }
 
-/* Dossier qui contient la branche courante : fond teinté de la couleur de sa colonne dans le
-   graphe (l'accent sans graphe encore dessiné), icône de cette couleur, nom lisible. */
+/* Dossier qui contient la branche courante, même replié : fond teinté de l'accent (la couleur de
+   la puce de la branche), icône de cette couleur, nom lisible. */
 .side-folder.holds-head {
   --folder-color: var(--accent);
   color: var(--text);
