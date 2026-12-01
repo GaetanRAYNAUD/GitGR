@@ -333,6 +333,7 @@
   },
   "authorFilter": {
     "you": "vous",
+    "noEmail": "sans e-mail",
     "label": "Auteurs",
     "placeholder": "Nom ou e-mail",
     "loading": "Lecture des auteurs…",
@@ -410,6 +411,11 @@
     "stop": "Arrêter",
     "finish": "Terminer",
     "show": "Voir le commit",
+    "marksLabel": "Commits marqués",
+    "moreMarks_one": "Afficher l’autre commit marqué",
+    "moreMarks_other": "Afficher les {{count}} autres commits marqués",
+    "showMark": "Voir {{sha}} ({{mark}}) dans le graphe",
+    "notInGraph": "Ce commit n’est pas dans l’historique des branches.",
     "mark": {
       "current": "à tester",
       "good": "bon",
@@ -1159,6 +1165,8 @@
   "graphFind": {
     "fileMenu": "Mettre en avant ses commits dans le graphe",
     "fileMenuHint": "Les commits de toutes les branches qui le modifient ; les autres sont estompés",
+    "refMenu": "Mettre en avant ses commits dans le graphe",
+    "refMenuHint": "Tous les commits qu’elle contient ; les autres sont estompés",
     "label": "Chercher dans le graphe",
     "placeholder": "Message, auteur, e-mail ou SHA",
     "count_one": "{{count}} commit trouvé",
@@ -1168,6 +1176,7 @@
     "loaded_one": "parmi le seul commit chargé",
     "loaded_other": "parmi les {{count}} commits chargés",
     "setLabel": "Changements de « {{label}} »",
+    "refLabel": "Commits de « {{label}} »",
     "outside_one": "{{count}} hors des commits chargés",
     "outside_other": "{{count}} hors des commits chargés",
     "prev": "Résultat précédent",
@@ -1609,9 +1618,6 @@
   "diff": {
     "commentLine": "Commenter cette ligne (C)",
     "keysComment": "C : commenter la ligne.",
-    "big_one": "Diff très long ({{count}} ligne) : pas affiché d’office.",
-    "big_other": "Diff très long ({{count}} lignes) : pas affiché d’office, il pourrait ralentir la fenêtre.",
-    "showAnyway": "Afficher quand même",
     "label": "Diff de {{file}}",
     "back": "Retour au graphe",
     "loading": "Chargement du diff…",

@@ -498,3 +498,77 @@ test("commits d'un fichier mis en avant dans le graphe, toutes branches", async 
     await app.close();
   }
 });
+
+test("filtre par auteur : un auteur sans e-mail, retrouvé par son nom", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  const as = (name: string, file: string, msg: string) => {
+    writeFileSync(join(mine, file), msg);
+    git(mine, "add", file);
+    git(mine, "-c", `user.name=${name}`, "-c", "user.email=", "commit", "-qm", msg);
+  };
+  as("Lou", "l1.txt", "lou : un");
+  as("Max", "m1.txt", "max : un");
+  as("Lou", "l2.txt", "lou : deux");
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    const graph = page.getByRole("listbox", { name: "Historique des commits" });
+    await graph.getByRole("option", { name: /lou : un/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Commits de Lou" }).click();
+    const found = graph.locator(".commit-row.found");
+    await expect(found).toHaveCount(2);
+    await expect(graph.locator(".commit-row.dim", { hasText: "max : un" })).toHaveCount(1);
+    // Deux auteurs distincts sans e-mail, pas un seul.
+    const bar = page.getByRole("search", { name: "Chercher dans le graphe" });
+    await bar.getByRole("combobox").click();
+    await expect(bar.getByRole("option", { name: /Lou/ })).toContainText("sans e-mail · 2 commits");
+    await expect(bar.getByRole("option", { name: /Max/ })).toContainText("sans e-mail · 1 commit");
+  } finally {
+    await app.close();
+  }
+});
+
+test("branche mise en avant dans le graphe : ses commits, les autres estompés", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  sandbox.commit(mine, "a.txt", "1\n", "a : sur main");
+  git(mine, "switch", "-q", "-c", "autre");
+  sandbox.commit(mine, "b.txt", "1\n", "b : sur autre");
+  git(mine, "switch", "-q", "main");
+  sandbox.commit(mine, "c.txt", "1\n", "c : après, sur main");
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    const graph = page.getByRole("listbox", { name: "Historique des commits" });
+    await page.getByRole("tree", { name: "Branches, tags et stashes" }).getByRole("treeitem", { name: "autre", exact: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Mettre en avant ses commits dans le graphe" }).click();
+    await expect(page.getByRole("search", { name: "Chercher dans le graphe" })).toContainText("Commits de « autre »");
+    await expect(graph.locator(".commit-row.found", { hasText: "b : sur autre" })).toHaveCount(1);
+    await expect(graph.locator(".commit-row.found", { hasText: "a : sur main" })).toHaveCount(1);
+    await expect(graph.locator(".commit-row.dim", { hasText: "c : après, sur main" })).toHaveCount(1);
+  } finally {
+    await app.close();
+  }
+});
+
+test("très long diff : affiché d'office et virtualisé, Fin va à la dernière ligne", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  sandbox.commit(mine, "long.txt", Array.from({ length: 4000 }, (_, i) => `ligne ${i + 1}`).join("\n") + "\n", "fichier long");
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    await page.getByRole("listbox", { name: "Historique des commits" }).getByRole("option", { name: /fichier long/ }).click();
+    await page.getByRole("complementary", { name: "Détails du commit" }).locator(".file-row", { hasText: "long.txt" }).click();
+    const grid = page.getByRole("region", { name: "Diff de long.txt" }).getByRole("grid");
+    await expect(grid).toBeVisible();
+    expect(await grid.locator("tr[data-item]").count()).toBeLessThan(300);
+    await grid.focus();
+    await page.keyboard.press("End");
+    await expect(grid.locator("tr.active")).toContainText("ligne 4000");
+    await expect(grid.locator("tr.active")).toBeInViewport();
+  } finally {
+    await app.close();
+  }
+});

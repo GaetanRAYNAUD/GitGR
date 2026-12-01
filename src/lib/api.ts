@@ -195,7 +195,7 @@ export interface Api {
   /** Auteurs de l'historique (toutes branches), du plus actif au moins actif. */
   repoAuthors(path: string): Promise<Author[]>;
   /** SHA des commits (toutes branches) de ces auteurs (e-mails, sans casse). */
-  authorCommits(path: string, emails: string[]): Promise<string[]>;
+  authorCommits(path: string, ids: string[]): Promise<string[]>;
   /** Une version d'un fichier binaire pour l'aperçu du diff ; `null` si absente de cette version. */
   blobPreview(path: string, side: BlobSide): Promise<BlobPreview | null>;
   /** Déplace la branche courante sur `sha` (soft / mixed / hard). */
@@ -252,6 +252,8 @@ export interface Api {
   checkoutDetached(path: string, sha: string, autoStash: boolean): Promise<OpResult>;
   /** Commits (toutes branches) qui touchent un fichier ou un dossier. */
   fileCommits(path: string, file: string): Promise<string[]>;
+  /** Commits d'une branche ou d'un tag (nom complet `refs/…`), pour la mettre en avant. */
+  refCommits(path: string, full: string): Promise<string[]>;
   /** Cherry-pick sur une autre branche sans la checkout (nombre de commits ajoutés) ;
    *  `needs_checkout` quand ce n'est pas possible ainsi (conflit…). */
   cherryPickToBranch(path: string, branch: string, shas: string[]): Promise<number>;
@@ -452,6 +454,8 @@ export interface Api {
   ensurePullHead(path: string, remote: string, kind: ProviderKind, number: number, sha: string): Promise<void>;
   /** Fichiers modifiés par la PR / MR : de l'ancêtre commun avec `target` (origin/main) à head. */
   pullFiles(path: string, target: string, head: string): Promise<FileChange[]>;
+  /** Ancêtre commun de la cible et de la tête : l'« avant » des fichiers de la PR / MR. */
+  pullBase(path: string, target: string, head: string): Promise<string>;
   pullFileDiff(path: string, target: string, head: string, file: string, oldFile: string | null, opts?: DiffOpts): Promise<FileDiff>;
   /** Passe sur la branche de la PR / MR (fork : pr/<n> / mr/<n>) ; renvoie aussi son nom. */
   checkoutPull(path: string, remote: string, kind: ProviderKind, number: number, branch: string, fork: boolean, autoStash: boolean): Promise<[OpResult, string]>;
@@ -615,7 +619,7 @@ const tauriApi: Api = {
   compareFiles: (path, base, tip) => invoke("compare_files", { path, base, tip }),
   reflog: (path, refname) => invoke("reflog", { path, refname }),
   repoAuthors: (path) => invoke("repo_authors", { path }),
-  authorCommits: (path, emails) => invoke("author_commits", { path, emails }),
+  authorCommits: (path, ids) => invoke("author_commits", { path, ids }),
   blobPreview: (path, side) => invoke("blob_preview", { path, rev: side.rev, file: side.file }),
   searchChanges: (path, text, regex, file) => invoke("search_changes", { path, text, regex, file }),
   searchFiles: (path, sha, text, regex, file) => invoke("search_files", { path, sha, text, regex, file }),
@@ -651,6 +655,7 @@ const tauriApi: Api = {
   checkoutRemote: (path, branch, autoStash) => invoke("checkout_remote", { path, branch, autoStash }),
   checkoutDetached: (path, sha, autoStash) => invoke("checkout_detached", { path, sha, autoStash }),
   fileCommits: (path, file) => invoke("file_commits", { path, file }),
+  refCommits: (path, full) => invoke("ref_commits", { path, full }),
   cherryPickToBranch: (path, branch, shas) => invoke("cherry_pick_to_branch", { path, branch, shas }),
   commitSignature: (path, sha) => invoke("commit_signature", { path, sha }),
   rebasePlan: (path, base, onto) => invoke("rebase_plan", { path, base, onto }),
@@ -757,6 +762,7 @@ const tauriApi: Api = {
   pullAct: (kind, url, repo, number, account, action) => invoke("pull_act", { kind, url, repo, number, account, action }),
   ensurePullHead: (path, remote, kind, number, sha) => invoke("ensure_pull_head", { path, remote, kind, number, sha }),
   pullFiles: (path, target, head) => invoke("pull_files", { path, target, head }),
+  pullBase: (path, target, head) => invoke("pull_base", { path, target, head }),
   pullFileDiff: (path, target, head, file, oldFile, opts) => invoke("pull_file_diff", { path, target, head, file, oldFile, ignoreWs: !!opts?.ignoreWs, full: !!opts?.full }),
   checkoutPull: (path, remote, kind, number, branch, fork, autoStash) => invoke("checkout_pull", { path, remote, kind, number, branch, fork, autoStash }),
   personAvatars: (kind, url, account, urls) => invoke("person_avatars", { kind, url, account, urls }),
@@ -1240,10 +1246,10 @@ const mockApi: Api = {
     await mockDelay();
     return mockAuthors(path);
   },
-  async authorCommits(path, emails) {
+  async authorCommits(path, ids) {
     await mockDelay();
-    const want = new Set(emails.map((e) => e.toLowerCase()));
-    return mockHistory(path).commits.filter((c) => want.has(c.email.toLowerCase())).map((c) => c.sha);
+    const want = new Set(ids.map((e) => e.toLowerCase()));
+    return mockHistory(path).commits.filter((c) => want.has((c.email || `<>${c.author}`).toLowerCase())).map((c) => c.sha);
   },
   async blobPreview(_path, side) {
     await mockDelay();
@@ -1343,6 +1349,21 @@ const mockApi: Api = {
       .commits.slice(0, 300)
       .filter((c) => mockDetails(path, c.sha).files.some((f) => f.path === file || f.path.startsWith(`${file}/`)))
       .map((c) => c.sha);
+  },
+  refCommits: async (path, full) => {
+    await mockDelay();
+    const h = mockHistory(path);
+    const tip = h.refs.refs.find((r) => r.name === full)?.target;
+    if (!tip) throw "ref_not_found";
+    const parents = new Map(h.commits.map((c) => [c.sha, c.parents]));
+    const seen = new Set<string>();
+    for (const todo = [tip]; todo.length; ) {
+      const sha = todo.pop()!;
+      if (seen.has(sha) || !parents.has(sha)) continue;
+      seen.add(sha);
+      todo.push(...parents.get(sha)!);
+    }
+    return [...seen];
   },
   // Simulé : toujours possible sans checkout, sauf vers une branche dont le nom contient « conflit ».
   cherryPickToBranch: async (_path, branch, shas) => {
@@ -1971,6 +1992,10 @@ const mockApi: Api = {
     mockPullAct(kind, url, repo, number, action);
   },
   async ensurePullHead() {},
+  async pullBase(_path, _target, head) {
+    await mockDelay();
+    return `${head}^`;
+  },
   async pullFiles(path, _target, head) {
     return mockPullFiles(path, head);
   },

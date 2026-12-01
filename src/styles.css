@@ -3081,6 +3081,13 @@ h2 {
   margin: 12px;
 }
 
+/* Diff virtualisé : cale de la hauteur des rangées qui ne sont pas rendues. */
+.diff-table tr.diff-spacer td {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
 .notice {
   display: flex;
   align-items: center;
@@ -8600,6 +8607,47 @@ body.commit-dragging * {
 .bisect-banner > span {
   flex: 1;
   min-width: 0;
+}
+
+/* Commits marqués, dans le bandeau : un clic va au commit (charge l'historique au besoin). */
+.bisect-banner > .bisect-marks {
+  flex: 0 1 auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.bisect-marks .bisect-mark {
+  margin-right: 0;
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.bisect-marks .bisect-mark:hover {
+  outline: 1px solid var(--border-strong);
+}
+
+.bisect-marks .bisect-mark .mono {
+  font: 11px "JetBrains Mono", ui-monospace, monospace;
+  font-weight: 500;
+}
+
+.bisect-marks .bisect-more {
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.bisect-marks .bisect-more:hover {
+  background: var(--hover);
+  color: var(--text);
 }
 
 /* Bisect automatique : dernière ligne de la sortie (repliée), puis la sortie dépliée sous le

@@ -20,9 +20,9 @@ import { isNetworkOp, useOps, type OpName } from "../store/ops";
 import { RECENT_BRANCHES_EVENT } from "../components/CommandPalette";
 import { ariaKeys, keyLabel, keyParts, matches, shortcutKeys } from "../lib/shortcuts";
 import { useBisect, type BisectRun } from "../store/bisect";
-import { bisectAmbiguous, bisectFound, bisectRunHint, needText, verdictHint, verdictLabel } from "../lib/bisectWords";
+import { bisectAmbiguous, bisectFound, bisectRunHint, markLabel, needText, verdictHint, verdictLabel } from "../lib/bisectWords";
 import { changedCount, useWork } from "../store/worktree";
-import type { PullStrategy, ReflogEntry } from "../lib/types";
+import type { BisectState, PullStrategy, ReflogEntry } from "../lib/types";
 import { recentBranches } from "../lib/refs";
 import { remoteMarkOf } from "../components/RemoteMark";
 import { useProfiles } from "../store/profiles";
@@ -77,6 +77,7 @@ function BisectBanner({ path }: { path: string }) {
       <Icon name="bisect" size={16} />
       {/* Seul le texte est annoncé (pas les libellés des boutons à chaque étape). */}
       <span role="status">{text}</span>
+      <BisectMarks path={path} state={state} />
       {state.firstBad ? (
         <button className="mini" onClick={() => void useGraph.getState().reveal(path, state.firstBad!)}>
           {t("bisect.show")}
@@ -115,6 +116,46 @@ function BisectBanner({ path }: { path: string }) {
         {t(done ? "bisect.finish" : "bisect.stop")}
       </button>
     </div>
+  );
+}
+
+/** Commits marqués au-delà desquels la liste du bandeau se résume (« +N »). */
+const BISECT_MARKS_SHOWN = 4;
+
+/** Commits marqués pendant un bisect (mauvais, bons, passés), dans le bandeau : un clic charge
+ *  l'historique jusqu'au commit et le sélectionne, même s'il est loin sous les pages chargées. */
+function BisectMarks({ path, state }: { path: string; state: BisectState }) {
+  const { t } = useTranslation();
+  const [all, setAll] = useState(false);
+  if (state.firstBad) return null;
+  const marks: [string, "bad" | "good" | "skipped"][] = [
+    ...(state.bad ? [[state.bad, "bad"] as [string, "bad"]] : []),
+    ...state.good.map((s) => [s, "good"] as [string, "good"]),
+    ...state.skipped.map((s) => [s, "skipped"] as [string, "skipped"]),
+  ];
+  if (!marks.length) return null;
+  const shown = all ? marks : marks.slice(0, BISECT_MARKS_SHOWN);
+  const show = (sha: string) =>
+    void useGraph
+      .getState()
+      .reveal(path, sha)
+      .then((ok) => !ok && useApp.getState().notify(t("bisect.notInGraph")));
+  return (
+    <span className="bisect-marks" role="group" aria-label={t("bisect.marksLabel")}>
+      {shown.map(([sha, mark]) => {
+        const label = markLabel(t, state.terms, mark);
+        return (
+          <button key={sha} type="button" className={`bisect-mark ${mark}`} title={t("bisect.showMark", { sha: sha.slice(0, 7), mark: label })} onClick={() => show(sha)}>
+            {label} <span className="mono">{sha.slice(0, 7)}</span>
+          </button>
+        );
+      })}
+      {marks.length > shown.length && (
+        <button type="button" className="bisect-more" aria-label={t("bisect.moreMarks", { count: marks.length - shown.length })} title={t("bisect.moreMarks", { count: marks.length - shown.length })} onClick={() => setAll(true)}>
+          +{marks.length - shown.length}
+        </button>
+      )}
+    </span>
   );
 }
 

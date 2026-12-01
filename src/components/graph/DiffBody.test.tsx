@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { DiffLine, FileDiff } from "../../lib/types";
 import { useApp } from "../../store/app";
-import { DiffBody, DiffViewToggle, hunkJump, lineOrder, splitRows } from "./DiffBody";
+import { DiffBody, DiffViewToggle, diffItems, hunkJump, lineOrder, rowAt, splitRows } from "./DiffBody";
 import { mockIgnoreWs } from "../../lib/mockHistory";
 import { searchMark } from "./SearchView";
 
@@ -246,25 +246,63 @@ describe("<DiffBody mark />", () => {
 });
 
 describe("<DiffBody /> très long", () => {
-  it("attend « Afficher quand même » au-delà de la limite", async () => {
-    const lines = Array.from({ length: 5001 }, (_, i) => ({ kind: "+" as const, old: null, new: i + 1, text: `l${i}` }));
-    const big: FileDiff = { binary: false, truncated: false, fingerprint: "b", hunks: [{ header: "@@ -0,0 +1,5001 @@", lines }] };
-    render(<DiffBody data={big} resetKey="f" />);
-    expect(screen.queryByRole("grid")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Afficher quand même" }));
+  const lines = Array.from({ length: 5001 }, (_, i) => ({ kind: "+" as const, old: null, new: i + 1, text: `l${i}` }));
+  const big: FileDiff = { binary: false, truncated: false, fingerprint: "b", hunks: [{ header: "@@ -0,0 +1,5001 @@", lines }] };
+
+  it("affiché d'office, seules les rangées proches de la vue rendues, une cale pour le reste", () => {
+    useApp.setState((s) => ({ settings: { ...s.settings, diffView: "inline" } }));
+    const { container } = render(
+      <div className="diff-body">
+        <DiffBody data={big} resetKey="f" />
+      </div>,
+    );
     expect(screen.getByRole("grid")).toBeInTheDocument();
+    const rendered = container.querySelectorAll("tr[data-item]").length;
+    expect(rendered).toBeGreaterThan(10);
+    expect(rendered).toBeLessThan(200);
+    expect(container.querySelector("tr.diff-spacer")).not.toBeNull();
   });
 
-  it("propose d'ouvrir le fichier dans l'éditeur à côté de la limite", async () => {
-    const lines = Array.from({ length: 5001 }, (_, i) => ({ kind: "+" as const, old: null, new: i + 1, text: `l${i}` }));
-    const big: FileDiff = { binary: false, truncated: false, fingerprint: "b", hunks: [{ header: "@@ -0,0 +1,5001 @@", lines }] };
+  it("hors d'une zone de diff qui défile : tout est rendu", () => {
+    const { container } = render(<DiffBody data={big} resetKey="g" />);
+    expect(container.querySelectorAll("tr[data-item]").length).toBe(5002);
+  });
+
+  it("un petit diff n'est pas virtualisé", () => {
+    const { container } = render(
+      <div className="diff-body">
+        <DiffBody data={data} />
+      </div>,
+    );
+    expect(container.querySelector("tr.diff-spacer")).toBeNull();
+    expect(container.querySelectorAll("tr[data-item]").length).toBe(7);
+  });
+
+  it("propose d'ouvrir le fichier dans l'éditeur sous un diff tronqué", async () => {
     let opened = 0;
-    render(<DiffBody data={big} resetKey="g" onOpenEditor={() => opened++} />);
+    render(<DiffBody data={{ ...data, truncated: true }} resetKey="h" onOpenEditor={() => opened++} />);
     await userEvent.click(screen.getByRole("button", { name: "Ouvrir dans l’éditeur" }));
     expect(opened).toBe(1);
   });
 });
 
+describe("diffItems / rowAt", () => {
+  it("en-têtes et lignes dans l'ordre ; côte à côte, une rangée pour une paire", () => {
+    const inline = diffItems(data, null);
+    expect(inline.items.length).toBe(7);
+    expect(inline.index.get("h0")).toBe(0);
+    expect(inline.index.get("0:3")).toBe(4);
+    const split = diffItems(data, [splitRows(hunk)]);
+    expect(split.items.length).toBe(6);
+    // « b » (1) et « B » (3) sur la même rangée.
+    expect(split.index.get("0:1")).toBe(split.index.get("0:3"));
+  });
+
+  it("rang de la rangée sous une position", () => {
+    const tops = [0, 10, 30, 40];
+    expect([rowAt(tops, -5), rowAt(tops, 0), rowAt(tops, 9), rowAt(tops, 10), rowAt(tops, 35), rowAt(tops, 99)]).toEqual([0, 0, 0, 1, 2, 2]);
+  });
+});
 describe("<DiffBody /> notes", () => {
   it("une note sous sa ligne de la nouvelle version, en ligne et côte à côte", () => {
     const d: FileDiff = { binary: false, truncated: false, fingerprint: "n", hunks: [{ header: "@@ -1,2 +1,2 @@", lines: [ctx(1, "a"), del(2, "b"), add(2, "B")] }] };

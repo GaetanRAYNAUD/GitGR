@@ -333,6 +333,7 @@
   },
   "authorFilter": {
     "you": "you",
+    "noEmail": "no email",
     "label": "Authors",
     "placeholder": "Name or email",
     "loading": "Reading authors…",
@@ -410,6 +411,11 @@
     "stop": "Stop",
     "finish": "Finish",
     "show": "Show commit",
+    "marksLabel": "Marked commits",
+    "moreMarks_one": "Show the other marked commit",
+    "moreMarks_other": "Show the {{count}} other marked commits",
+    "showMark": "Show {{sha}} ({{mark}}) in the graph",
+    "notInGraph": "This commit is not in the history of the branches.",
     "mark": {
       "current": "to test",
       "good": "good",
@@ -1159,6 +1165,8 @@
   "graphFind": {
     "fileMenu": "Highlight its commits in the graph",
     "fileMenuHint": "Commits on every branch that change it; the others are dimmed",
+    "refMenu": "Highlight its commits in the graph",
+    "refMenuHint": "Every commit it contains; the others are dimmed",
     "label": "Find in graph",
     "placeholder": "Message, author, email or SHA",
     "count_one": "{{count}} commit found",
@@ -1168,6 +1176,7 @@
     "loaded_one": "in the only loaded commit",
     "loaded_other": "in the {{count}} loaded commits",
     "setLabel": "Changes of “{{label}}”",
+    "refLabel": "Commits of “{{label}}”",
     "outside_one": "{{count}} outside the loaded commits",
     "outside_other": "{{count}} outside the loaded commits",
     "prev": "Previous result",
@@ -1609,9 +1618,6 @@
   "diff": {
     "commentLine": "Comment on this line (C)",
     "keysComment": "C: comment on the line.",
-    "big_one": "Very long diff ({{count}} line): not shown right away.",
-    "big_other": "Very long diff ({{count}} lines): not shown right away, it could slow the window down.",
-    "showAnyway": "Show anyway",
     "label": "Diff of {{file}}",
     "back": "Back to graph",
     "loading": "Loading diff…",

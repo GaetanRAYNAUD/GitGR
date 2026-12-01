@@ -15,8 +15,14 @@ l'app affiche à la mise à jour).
 - **Stash** : la fenêtre « Stash… » s'ouvre avec tous les fichiers cochés ; on décoche ceux qu'on garde.
 - **Barre latérale** : le dossier de la branche courante est en bleu, comme la puce de la branche.
 - **Barre latérale** : un token expiré ou révoqué s'affiche en rouge dans l'en-tête des sections PR / MR, Issues, CI et Releases, et un clic mène aux comptes du profil du remote ; sans compte, une icône invite à en connecter un.
+- **Diff** : les très longs diffs s'affichent d'office et défilent sans ralentir, en ligne comme côte à côte ; « Afficher quand même » disparaît.
+- **Graphe** : clic droit sur une branche ou un tag › « Mettre en avant ses commits dans le graphe » ; les autres commits sont estompés.
+- **Bisect** : le bandeau liste les commits marqués ; un clic va au commit, même loin dans l'historique.
+- **Relecture de PR / MR** : les images modifiées s'affichent avant / après, comme dans le diff d'un commit.
 
 ### Corrections
+
+- **Filtre par auteur** : un auteur sans e-mail est retrouvé par son nom.
 
 - **macOS et Linux** : les hooks git (husky…) trouvent `npm`, `node` et les autres outils du terminal quand GitGR est lancée depuis le Finder ou le menu des applications.
 - **Diff** : le texte des lignes ajoutées ou supprimées se sélectionne et se copie en le glissant ; un clic sélectionne toujours la ligne.

@@ -8,12 +8,15 @@ import { create } from "zustand";
 export interface FoundSet {
   label: string;
   shas: string[];
+  /** `ref` : les commits d'une branche ou d'un tag (« Commits de … ») ; sinon des changements. */
+  kind?: "ref";
 }
 
 interface GraphFindState {
   queries: Record<string, string | undefined>;
   sets: Record<string, FoundSet | undefined>;
-  /** Filtre par auteurs : e-mails choisis (liste vide : choix en cours, rien de filtré). */
+  /** Filtre par auteurs : identifiants choisis (e-mail, ou nom sans e-mail ; liste vide : choix en
+   *  cours, rien de filtré). */
   authors: Record<string, string[] | undefined>;
   /** Ouvre la barre en mode texte (texte gardé s'il y en avait un ; une liste est oubliée). */
   open(path: string): void;
@@ -21,7 +24,7 @@ interface GraphFindState {
   /** Met en évidence ces commits (remplace la recherche par texte). */
   showSet(path: string, set: FoundSet): void;
   /** Passe la barre en filtre par auteurs (remplace le texte et la liste). */
-  showAuthors(path: string, emails: string[]): void;
+  showAuthors(path: string, ids: string[]): void;
   close(path: string): void;
 }
 

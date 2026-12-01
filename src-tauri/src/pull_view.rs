@@ -1281,6 +1281,12 @@ fn merge_base(path: &Path, target: &str, head: &str) -> Result<String, String> {
     run(Some(path), &["merge-base", target, head]).map(|s| s.trim().to_string()).map_err(|_| "pull_base_missing".into())
 }
 
+/// Point de départ du diff d'une PR / MR, pour lire l'avant d'un fichier (aperçu des images).
+pub fn base(path: &Path, target: &str, head: &str) -> Result<String, String> {
+    crate::history::check_dir(path)?;
+    merge_base(path, target, head)
+}
+
 /// Fichiers modifiés par la PR / MR : de l'ancêtre commun avec `target` (`origin/main`) à `head`.
 pub fn files(path: &Path, target: &str, head: &str) -> Result<Vec<crate::history::FileChange>, String> {
     crate::history::check_dir(path)?;
@@ -1676,6 +1682,8 @@ mod tests {
         assert_eq!(f.iter().map(|x| (x.status.as_str(), x.path.as_str())).collect::<Vec<_>>(), [("A", "b.txt")]);
         let d = file_diff(p, "main", &head, "b.txt", None, false, false).unwrap();
         assert_eq!(d.hunks[0].lines[0].text, "b");
+        // L'avant des fichiers (aperçu des images) : l'ancêtre commun, pas la cible.
+        assert_eq!(base(p, "main", &head).unwrap(), git(p, &["rev-parse", &format!("{head}^")]));
         assert_eq!(files(p, "--output=x", &head).unwrap_err(), "pull_branch_invalid");
         ensure_head(p, "origin", Kind::GitHub, 1, &head).unwrap();
     }

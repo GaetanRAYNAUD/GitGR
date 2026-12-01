@@ -657,3 +657,30 @@ test("commits d'un fichier mis en avant dans le graphe, depuis son clic droit", 
   await expect(graph(page).locator(".commit-row.found").first()).toBeVisible();
   await expect(graph(page).locator(".commit-row.dim").first()).toBeVisible();
 });
+
+test("une branche mise en avant dans le graphe : ses commits, les autres estompés", async ({ page }) => {
+  await page.goto("/");
+  await openNextRepo(page, "GitGR");
+  await page.getByRole("tree").getByRole("treeitem", { name: /ssh-agent/ }).first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Mettre en avant ses commits dans le graphe" }).click();
+  const bar = page.getByRole("search", { name: "Chercher dans le graphe" });
+  await expect(bar).toContainText("Commits de « fix/ssh-agent »");
+  await expect(graph(page).locator(".commit-row.found").first()).toBeVisible();
+  await expect(graph(page).locator(".commit-row.dim").first()).toBeVisible();
+});
+
+test("très long diff : affiché d'office, seules les lignes proches de la vue rendues", async ({ page }) => {
+  await page.goto("/");
+  await openNextRepo(page, "GitGR");
+  await graph(page).getByRole("option").nth(1).click();
+  await panel(page).locator(".file-row", { hasText: "package-lock.json" }).click();
+  const diff = page.getByRole("region", { name: "Diff de package-lock.json" });
+  const grid = diff.getByRole("grid");
+  await expect(grid).toBeVisible();
+  expect(await grid.locator("tr[data-item]").count()).toBeLessThan(300);
+  // Fin : la dernière ligne (bloc 30) rendue et active.
+  await grid.focus();
+  await page.keyboard.press("End");
+  await expect(grid.locator("tr.active")).toContainText("paquet-29-199");
+  await expect(grid.locator("tr.active")).toBeInViewport();
+});
