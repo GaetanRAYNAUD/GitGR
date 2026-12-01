@@ -9,7 +9,7 @@ l'app affiche à la mise à jour).
 
 ### Nouveautés et améliorations
 
-- **Relecture de PR / MR** : les commentaires en attente sont gardés au redémarrage, comptés sur l'onglet Fichiers, et le bouton dit qu'ils partent avec l'approbation ; un « + » au survol d'un numéro de ligne (ou la touche C) ouvre la saisie.
+- **Relecture de PR / MR** : « Terminer la relecture » ouvre une fenêtre, comme sur GitHub : un message, la décision (commenter, approuver, demander des changements) et l'envoi des commentaires en attente d'un coup. Ces commentaires sont gardés au redémarrage et comptés sur l'onglet Fichiers ; un « + » au survol d'un numéro de ligne (ou la touche C) ouvre la saisie.
 - **Checks et écran CI** : en-têtes alignés, commit de l'exécution affiché, Échap revient du journal à la liste des jobs.
 - **Graphe** : les colonnes Graphe et Message se règlent à la souris ou au clavier, et un trait discret dans l'en-tête montre où saisir chaque colonne.
 - **Branches disparues du serveur** : « Supprimer les branches disparues du serveur… » (clic droit sur la section Local ou sur une de ces branches, palette de commandes) les supprime d'un coup, après confirmation pour celles qui ne sont pas fusionnées.

@@ -134,6 +134,12 @@ export function FinishReview({
             {errorMessage(t, error)}
           </p>
         )}
+        {/* La raison sur sa ligne, au-dessus des boutons (sinon elle les fait passer à la ligne). */}
+        {why && (
+          <p id={`${id}-why`} className="dialog-why finish-review-why">
+            {why}
+          </p>
+        )}
         <div className="dialog-actions">
           {pending.length > 0 && (
             <button
@@ -153,11 +159,6 @@ export function FinishReview({
               <Icon name="copy" size={13} />
               {t("prv.copyDrafts")}
             </button>
-          )}
-          {why && (
-            <span id={`${id}-why`} className="dialog-why">
-              {why}
-            </span>
           )}
           <button type="button" className="btn" disabled={busy} onClick={onClose}>
             {t("confirm.cancel")}
