@@ -698,7 +698,7 @@
   "releases": {
     "section": "Releases",
     "open": "Ouvrir la release",
-    "openHint": "Clic : ouvrir la page de la release",
+    "openHint": "Clic : la release (notes, fichiers, commits)",
     "showTag": "Montrer le tag {{tag}} dans le graphe",
     "tagMissing": "Le tag {{tag}} n’est pas dans ce dépôt (pas encore récupéré ?).",
     "refresh": "Actualiser",
@@ -711,7 +711,62 @@
       "prerelease": "pré-version",
       "upcoming": "à venir",
       "published": "publiée"
-    }
+    },
+    "view": "Voir la release"
+  },
+  "releaseView": {
+    "label": "Release {{name}}",
+    "refresh": "Relire la release",
+    "state": {
+      "latest": "Dernière",
+      "published": "Publiée",
+      "draft": "Brouillon",
+      "prerelease": "Pré-version",
+      "upcoming": "À venir"
+    },
+    "by": {
+      "published": "Publiée par {{name}} {{when}}",
+      "draft": "Brouillon créé par {{name}} {{when}}"
+    },
+    "at": {
+      "published": "Publiée {{when}}",
+      "draft": "Brouillon créé {{when}}"
+    },
+    "tagMissingShort": "absent en local",
+    "showCommit": "Montrer ce commit dans le graphe",
+    "edit": "Modifier",
+    "editLabel": "Modifier la release {{name}}",
+    "draftField": "Brouillon (visible de vous seul)",
+    "publish": "Publier",
+    "publishing": "Publication…",
+    "publishConfirmTitle": "Publier {{name}} ?",
+    "publishConfirmBody": "La release devient visible de tous sur {{provider}}.",
+    "published": "Release {{name}} publiée.",
+    "delete": "Supprimer",
+    "deleting": "Suppression…",
+    "deleteHint": "Supprimer la release de {{provider}} (le tag reste)",
+    "deleteConfirmTitle": "Supprimer la release {{name}} ?",
+    "deleteConfirmBody": "Elle disparaît de {{provider}} pour tout le monde, avec ses notes et ses fichiers joints. Le tag {{tag}} reste, sur le remote comme en local. Impossible de revenir en arrière.",
+    "deleted": "Release {{name}} supprimée.",
+    "forget": "La retirer de la liste",
+    "noNotes": "Pas de notes.",
+    "assets": "Fichiers joints",
+    "noAssets": "Aucun fichier joint.",
+    "assetHint": "Ouvrir dans le navigateur : {{url}}",
+    "source": "Code source ({{name}})",
+    "downloads_one": "{{n}} téléchargement",
+    "downloads_other": "{{n}} téléchargements",
+    "commitsSince_one": "{{count}} commit depuis {{previous}}",
+    "commitsSince_other": "{{count}} commits depuis {{previous}}",
+    "commitsFirst_one": "{{count}} commit (premier tag)",
+    "commitsFirst_other": "{{count}} commits (premier tag)",
+    "notes": "Notes",
+    "onlySources": "Aucun fichier joint : seulement les archives des sources, générées par la forge.",
+    "commits": "Commits",
+    "commitsNoTag": "Le tag {{tag}} n’est pas dans ce clone : les commits ne peuvent pas être lus.",
+    "fetchTags": "Faire un fetch",
+    "commitsError": "Commits illisibles : {{error}}",
+    "saveKeys": "Ctrl+Entrée pour enregistrer"
   },
   "release": {
     "menu": "Créer la release…",
@@ -2189,7 +2244,8 @@
     "undo_local_changes": "Des modifications en cours touchent les mêmes fichiers : commitez-les ou mettez-les de côté, puis réessayez.",
     "retry": "Réessayer",
     "openProfiles": "Profils et comptes…",
-    "review_busy": "Une autre action sur cette demande est en cours : réessayez dans un instant."
+    "review_busy": "Une autre action sur cette demande est en cours : réessayez dans un instant.",
+    "release_not_found": "Cette release n’existe plus sur le serveur (supprimée ?)."
   },
   "profiles": {
     "title": "Profils",

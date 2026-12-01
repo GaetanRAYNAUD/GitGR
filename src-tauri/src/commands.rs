@@ -1197,6 +1197,27 @@ pub async fn list_releases(kind: String, url: String, account: Option<String>, r
     blocking(move || crate::releases::list(k, &api, &token, &repo)).await
 }
 
+/// Une release (vue de détail) ; `id` : numéro (GitHub) ou tag (GitLab).
+#[tauri::command]
+pub async fn release_detail(kind: String, url: String, account: Option<String>, repo: String, id: String, store: StoreState<'_>) -> Result<crate::releases::ReleaseDetail, String> {
+    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    blocking(move || crate::releases::detail(k, &api, &token, &repo, &id)).await
+}
+
+/// Modifie une release (nom, notes, brouillon / pré-version) ; rend la release relue.
+#[tauri::command]
+pub async fn update_release(kind: String, url: String, account: Option<String>, repo: String, id: String, edit: crate::releases::ReleaseEdit, store: StoreState<'_>) -> Result<crate::releases::ReleaseDetail, String> {
+    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    blocking(move || crate::releases::update(k, &api, &token, &repo, &id, &edit)).await
+}
+
+/// Supprime une release (le tag reste).
+#[tauri::command]
+pub async fn delete_release(kind: String, url: String, account: Option<String>, repo: String, id: String, store: StoreState<'_>) -> Result<(), String> {
+    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    blocking(move || crate::releases::delete(k, &api, &token, &repo, &id)).await
+}
+
 /// Dernières exécutions de CI du dépôt (`branch` : seulement celle-là).
 #[tauri::command]
 pub async fn ci_runs(kind: String, url: String, account: Option<String>, repo: String, branch: Option<String>, sha: Option<String>, store: StoreState<'_>) -> Result<Vec<crate::ci::CiRun>, String> {
