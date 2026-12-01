@@ -15,7 +15,7 @@
 // puis ouvre le fichier en conflit suivant. Les noms des côtés suivent l'opération en cours
 // (merge, rebase, cherry-pick, revert) : pendant un rebase, « nous » est la branche de base.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as KeyEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as KeyEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { api, errorCode } from "../../lib/api";
 import type { ConflictSides } from "../../lib/types";
@@ -141,40 +141,48 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
   }, []);
   /** Ligne qui porte l'arrêt de tabulation de chaque colonne (`modification:côté`). */
   const [roving, setRoving] = useState<Record<string, number>>({});
-  /** Ligne du résultat glissée par son numéro : où elle tomberait (modification, point d'insertion). */
+  /** Ligne glissée vers un résultat : où elle tomberait (modification, point d'insertion). */
   const [lineDrop, setLineDrop] = useState<{ n: number; at: number } | null>(null);
-  /** Glisser une ligne du résultat par son numéro, entre deux lignes du même résultat. Événements
-   *  pointer : le glisser-déposer HTML5 est pris par Tauri sous Windows. Échap annule. */
-  const startLineDrag = (e: React.PointerEvent<HTMLElement>, n: number, j: number) => {
-    const box = e.currentTarget.closest<HTMLElement>(".mresult");
-    if (e.button !== 0 || !box) return;
-    e.preventDefault();
+  /** Un glisser vient de finir : le clic qui suit le relâchement ne prend pas la ligne. */
+  const dragged = useRef(false);
+  /** Glisser une ligne vers le résultat d'une modification (`only` : celle-là seulement), déposée
+   *  entre deux de ses lignes (`drop`). Événements pointer : le glisser-déposer HTML5 est pris par
+   *  Tauri sous Windows. Échap annule. */
+  const startDrag = (e: React.PointerEvent<HTMLElement>, only: number | null, drop: (n: number, at: number) => void) => {
+    if (e.button !== 0) return;
+    const view = viewRef.current;
     const [x0, y0] = [e.clientX, e.clientY];
-    let at: number | null = null;
-    const atY = (y: number) => dropIndex([...box.querySelectorAll(".mres-line")].map((el) => el.getBoundingClientRect()), y);
+    let started = false;
+    let target: { n: number; at: number } | null = null;
+    const over = (x: number, y: number) => {
+      const box = document.elementFromPoint(x, y)?.closest<HTMLElement>(".mresult");
+      const n = Number(box?.closest<HTMLElement>(".mchange")?.id.replace("mchange-", "") ?? NaN);
+      if (!box || Number.isNaN(n) || (only !== null && n !== only)) return null;
+      return { n, at: dropIndex([...box.querySelectorAll(".mres-line")].map((el) => el.getBoundingClientRect()), y) };
+    };
     const move = (m: PointerEvent) => {
-      if (at === null && Math.abs(m.clientX - x0) < 4 && Math.abs(m.clientY - y0) < 4) return;
-      at = atY(m.clientY);
-      const next = at;
-      box.classList.add("dragging");
-      setLineDrop((d) => (d?.n === n && d.at === next ? d : { n, at: next }));
+      if (!started && Math.abs(m.clientX - x0) < 4 && Math.abs(m.clientY - y0) < 4) return;
+      started = true;
+      view?.classList.add("line-dragging");
+      target = over(m.clientX, m.clientY);
+      const next = target;
+      setLineDrop((d) => (d?.n === next?.n && d?.at === next?.at ? d : next));
     };
     const end = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", end);
       window.removeEventListener("keydown", key, true);
-      box.classList.remove("dragging");
+      view?.classList.remove("line-dragging");
       setLineDrop(null);
     };
     const up = () => {
-      const to = at;
+      const to = target;
       end();
-      if (to === null) return;
-      set(n, (x) => {
-        const moved = moveLineTo(x.result, j, to);
-        return moved ? { ...x, result: moved, edited: true, picks: [] } : x;
-      });
+      if (!started) return;
+      dragged.current = true;
+      setTimeout(() => (dragged.current = false));
+      if (to) drop(to.n, to.at);
     };
     const key = (k: KeyboardEvent) => {
       if (k.key !== "Escape") return;
@@ -187,6 +195,25 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
     window.addEventListener("pointercancel", end);
     window.addEventListener("keydown", key, true);
   };
+  /** Ligne du résultat glissée par son numéro, dans le même résultat. */
+  const startLineDrag = (e: React.PointerEvent<HTMLElement>, n: number, j: number) => {
+    e.preventDefault();
+    startDrag(e, n, (_, to) =>
+      set(n, (x) => {
+        const moved = moveLineTo(x.result, j, to);
+        return moved ? { ...x, result: moved, edited: true, picks: [] } : x;
+      }),
+    );
+  };
+  /** Ligne d'un côté glissée dans le résultat d'une modification : copiée là où elle tombe. */
+  const startSideDrag = (e: React.PointerEvent<HTMLElement>, text: string) =>
+    startDrag(e, null, (n, at) =>
+      set(n, (x) => {
+        const result = [...x.result];
+        result.splice(Math.min(at, result.length), 0, text);
+        return { ...x, result, edited: true, picks: [] };
+      }),
+    );
   const operation = useWork((s) => s.repos[path]?.status?.operation);
   const conflicted = useWork((s) => s.repos[path]?.status?.conflicted);
   const files = useMemo(() => (conflicted ?? []).map((f) => f.path), [conflicted]);
@@ -506,9 +533,8 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
                     tabIndex: j === stop ? 0 : -1,
                     onFocus: () => setRoving((r) => (r[rk] === j ? r : { ...r, [rk]: j })),
                     title: t("conflict.pickHint"),
-                    draggable: true,
-                    onDragStart: (e: DragEvent) => e.dataTransfer.setData("text/plain", `${l.text}\n`),
-                    onClick: () => set(n, (x) => togglePickLine(c, x, side, j)),
+                    onPointerDown: (e: React.PointerEvent<HTMLElement>) => startSideDrag(e, l.text),
+                    onClick: () => !dragged.current && set(n, (x) => togglePickLine(c, x, side, j)),
                     onKeyDown: (e: KeyEvent) => {
                       if (e.key === " " || e.key === "Enter") {
                         e.preventDefault();

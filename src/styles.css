@@ -8267,8 +8267,9 @@ body.commit-dragging * {
   color: var(--text);
 }
 
-.mresult.dragging,
-.mresult.dragging * {
+/* Une ligne glissée (d'un côté, ou du résultat par son numéro) : pas de sélection de texte. */
+.conflict-view.line-dragging,
+.conflict-view.line-dragging * {
   cursor: grabbing;
   user-select: none;
 }
@@ -8940,6 +8941,13 @@ kbd {
 
 .rebase-row.dragging {
   opacity: 0.6;
+}
+
+/* Ligne du rebase glissée à la souris : pas de sélection de texte en passant. */
+body.row-dragging,
+body.row-dragging * {
+  cursor: grabbing;
+  user-select: none;
 }
 
 .rebase-grip {

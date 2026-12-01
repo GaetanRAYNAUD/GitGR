@@ -106,6 +106,18 @@ test("résultat d'un conflit : une ligne glissée par son numéro change de plac
     await page.mouse.up();
     await expect(edit).toHaveValue("main deux\nmain un");
     await expect(change.locator(".mres-line.drop-before")).toHaveCount(0);
+
+    // Une ligne de l'autre côté glissée sous la dernière ligne du résultat : copiée là.
+    const side = (await change.getByRole("checkbox", { name: "sujet deux" }).boundingBox())!;
+    const last = (await change.locator(".mres-line").last().boundingBox())!;
+    await page.mouse.move(side.x + 30, side.y + side.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(side.x + 20, side.y + side.height / 2 + 6, { steps: 2 });
+    await page.mouse.move(last.x + 10, last.y + last.height - 2, { steps: 5 });
+    await expect(change.locator(".mres-line.drop-after")).toHaveCount(1);
+    await page.mouse.up();
+    await expect(edit).toHaveValue("main deux\nmain un\nsujet deux");
+    await expect(change.getByRole("checkbox", { name: "sujet deux" })).toHaveAttribute("aria-checked", "false");
   } finally {
     await app.close();
   }
