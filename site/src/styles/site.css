@@ -455,7 +455,11 @@ a.chip:hover {
 }
 
 .after-commit .gutter {
-  --node-top: 16px;
+  --node-top: 15px;
+}
+
+.after-commit .after-files {
+  margin-top: 0;
 }
 
 .lane.branch {
@@ -530,11 +534,9 @@ a.chip:hover {
 }
 
 /* Titre d'une section : la puce de branche devant, comme une ligne du graphe. */
-.row-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
+.row-title .chip {
+  margin-right: 12px;
+  vertical-align: 0.3em;
 }
 
 .meta-link {

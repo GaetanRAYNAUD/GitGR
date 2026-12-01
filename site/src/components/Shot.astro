@@ -8,8 +8,10 @@ interface Props {
   name: Name;
   lang: Lang;
   alt: string;
+  /** Au-dessus de la ligne de flottaison : chargée tout de suite. */
+  eager?: boolean;
 }
-const { name, lang, alt } = Astro.props;
+const { name, lang, alt, eager = false } = Astro.props;
 // Dimensions des fichiers (cf. HEIGHT et DETAIL dans captures.mjs).
 const FULL: Record<Name, [number, number]> = { graphe: [1440, 900], pr: [1440, 900], profils: [1440, 560], conflits: [1440, 900] };
 const DETAIL: Record<Name, [number, number]> = { graphe: [860, 520], pr: [860, 600], profils: [810, 440], conflits: [860, 360] };
@@ -25,7 +27,7 @@ const [dw, dh] = DETAIL[name];
         <a class={theme} href={`${base}.png`}>
           <picture>
             <source media="(max-width: 720px)" srcset={`${base}-detail.png`} width={dw} height={dh} />
-            <img src={`${base}.png`} alt={alt} width={w} height={h} loading="lazy" decoding="async" />
+            <img src={`${base}.png`} alt={alt} width={w} height={h} loading={eager ? "eager" : "lazy"} fetchpriority={eager ? "high" : undefined} decoding="async" />
           </picture>
         </a>
       );
