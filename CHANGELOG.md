@@ -7,6 +7,8 @@ l'app affiche à la mise à jour).
 
 ## Non publié
 
+## [0.5.1] — 2026-12-01
+
 ### Nouveautés et améliorations
 
 - **Site** : git.gaetanraynaud.fr présente GitGR, propose l'installateur de votre système et liste les nouveautés de chaque version.
