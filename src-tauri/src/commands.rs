@@ -662,14 +662,14 @@ pub async fn fetch(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn pull(path: String, strategy: String, auto_stash: bool) -> Result<OpResult, String> {
-    branches::pull(Path::new(&path), &strategy, auto_stash)
+pub async fn pull(path: String, strategy: String, auto_stash: bool, no_verify: Option<bool>) -> Result<OpResult, String> {
+    branches::pull_with(Path::new(&path), &strategy, auto_stash, no_verify.unwrap_or(false))
 }
 
 /// Tire la branche `branch` du remote `remote` dans la branche courante (« Tirer depuis… »).
 #[tauri::command]
-pub async fn pull_from(path: String, remote: String, branch: String, strategy: String, auto_stash: bool) -> Result<OpResult, String> {
-    branches::pull_from(Path::new(&path), &remote, &branch, &strategy, auto_stash)
+pub async fn pull_from(path: String, remote: String, branch: String, strategy: String, auto_stash: bool, no_verify: Option<bool>) -> Result<OpResult, String> {
+    branches::pull_from_with(Path::new(&path), &remote, &branch, &strategy, auto_stash, no_verify.unwrap_or(false))
 }
 
 /// `remote` : destination choisie (« Pousser vers… ») ; absent : celle de la branche suivie.
@@ -710,8 +710,8 @@ pub async fn move_branch(path: String, branch: String, sha: String) -> Result<()
 
 /// Fusionne une branche (nom complet) dans la branche courante.
 #[tauri::command]
-pub async fn merge_branch(path: String, branch: String, auto_stash: bool) -> Result<OpResult, String> {
-    branches::merge_branch(Path::new(&path), &branch, auto_stash)
+pub async fn merge_branch(path: String, branch: String, auto_stash: bool, no_verify: Option<bool>) -> Result<OpResult, String> {
+    branches::merge_branch_with(Path::new(&path), &branch, auto_stash, no_verify.unwrap_or(false))
 }
 
 /// Rebase la branche courante sur une branche (nom complet).

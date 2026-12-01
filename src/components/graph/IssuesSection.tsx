@@ -20,7 +20,7 @@ import { pullCtxKey, type PullContext } from "../../store/pullList";
 import { openContextMenu, openMenuBelow, type MenuItem } from "../ContextMenu";
 import { Icon } from "../Icon";
 import { PersonAvatar } from "../PersonAvatar";
-import { useProfiles } from "../../store/profiles";
+import { AccountAlert, openRemoteAccounts } from "./AccountAlert";
 import { copyIssueLink, createIssueBranch } from "./IssueView";
 import { ResizableBlock } from "../Splitter";
 
@@ -72,7 +72,15 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
       { label: t("sidebar.hideSection"), onClick: () => setUi(path, { ...ui, hidden: [...ui.hidden, ISSUES_SECTION] }) },
     ]);
   const head = (count: number | null) => (
-    <button className="section-btn pulls-toggle" role="treeitem" aria-level={1} aria-expanded={open} data-ti={`section:${ISSUES_SECTION}`} onClick={toggleOpen} onContextMenu={headMenu}>
+    <button
+      className="section-btn pulls-toggle"
+      role="treeitem"
+      aria-level={1}
+      aria-expanded={open}
+      data-ti={`section:${ISSUES_SECTION}`}
+      onClick={toggleOpen}
+      onContextMenu={headMenu}
+    >
       <Icon name="chevron" size={13} className={open ? "chev" : "chev closed"} />
       <span className="section-icon">
         <Icon name="comment" size={15} />
@@ -88,11 +96,14 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
     if (query || !contexts.length) return null;
     return (
       <div className="side-group issues-group">
-        <div className="section-h pulls-head">{head(null)}</div>
+        <div className="section-h pulls-head">
+          {head(null)}
+          <AccountAlert path={path} contexts={contexts} errors={[]} />
+        </div>
         {open && (
           <p className="side-empty pulls-invite">
             {t("issues.noAccount", { provider: [...new Set(contexts.map((c) => PROVIDER_NAMES[c.kind]))].join(" / ") })}{" "}
-            <button className="link" onClick={() => useProfiles.getState().openPage()}>
+            <button className="link" onClick={() => openRemoteAccounts(path, contexts[0])}>
               {t("pr.manageAccounts")}
             </button>
           </p>
@@ -104,15 +115,20 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
   const groups = withAccount.map((ctx) => {
     const entry = lists[listKey(ctx, filter, closed)];
     const issues = (entry?.list ?? []).filter(
-      (i) => (!q || i.title.toLowerCase().includes(q) || String(i.number) === q.replace(/^#/, "")) && (!label || i.labels.some((l) => l.name === label)) && (!milestone || i.milestone === milestone),
+      (i) =>
+        (!q || i.title.toLowerCase().includes(q) || String(i.number) === q.replace(/^#/, "")) &&
+        (!label || i.labels.some((l) => l.name === label)) &&
+        (!milestone || i.milestone === milestone),
     );
     return { ctx, entry, issues };
   });
   const loaded = groups.flatMap((g) => g.entry?.list ?? []);
-  const milestones = [...new Set([...loaded.flatMap((i) => (i.milestone ? [i.milestone] : [])), ...(milestone ? [milestone] : [])])].sort((a, b) => a.localeCompare(b));
-  // Étiquettes des issues lues (toutes forges), triées ; la choisie reste proposée.
-  const labels = [...new Set([...groups.flatMap((g) => (g.entry?.list ?? []).flatMap((i) => i.labels.map((l) => l.name))), ...(label ? [label] : [])])].sort((a, b) =>
+  const milestones = [...new Set([...loaded.flatMap((i) => (i.milestone ? [i.milestone] : [])), ...(milestone ? [milestone] : [])])].sort((a, b) =>
     a.localeCompare(b),
+  );
+  // Étiquettes des issues lues (toutes forges), triées ; la choisie reste proposée.
+  const labels = [...new Set([...groups.flatMap((g) => (g.entry?.list ?? []).flatMap((i) => i.labels.map((l) => l.name))), ...(label ? [label] : [])])].sort(
+    (a, b) => a.localeCompare(b),
   );
   const total = groups.reduce((n, g) => n + g.issues.length, 0);
   if (q && total === 0) return null;
@@ -123,7 +139,13 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
     <div className="side-group issues-group">
       <div className="section-h pulls-head">
         {head(total)}
-        <button className="icon-btn pulls-refresh" aria-label={t("issues.new")} title={t("issues.new")} onClick={() => useIssueDialog.getState().show(path, withAccount[0]?.remote ?? null)}>
+        <AccountAlert path={path} contexts={withAccount} errors={groups.map((g) => g.entry?.error)} />
+        <button
+          className="icon-btn pulls-refresh"
+          aria-label={t("issues.new")}
+          title={t("issues.new")}
+          onClick={() => useIssueDialog.getState().show(path, withAccount[0]?.remote ?? null)}
+        >
           <Icon name="plus" size={13} />
         </button>
         <button
@@ -161,7 +183,12 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
               })}
             </span>
             {/* Ouvertes ou fermées : une bascule, les autres filtres restent. */}
-            <button className={closed ? "on pull-filter-pick" : "pull-filter-pick"} aria-pressed={closed} title={t("issues.closedHint")} onClick={() => setClosed((v) => !v)}>
+            <button
+              className={closed ? "on pull-filter-pick" : "pull-filter-pick"}
+              aria-pressed={closed}
+              title={t("issues.closedHint")}
+              onClick={() => setClosed((v) => !v)}
+            >
               <span className="pull-filter-text">{t("issues.closedFilter")}</span>
             </button>
             {labels.length > 0 && (
@@ -256,7 +283,9 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
                 </ul>
               )}
               {/* Une seule page lue : GitHub / GitLab en a peut-être d'autres, plus anciennes. */}
-              {(entry?.list?.length ?? 0) >= LIST_LIMIT && <p className="side-empty">{t("issues.truncated", { count: LIST_LIMIT, provider: PROVIDER_NAMES[ctx.kind] })}</p>}
+              {(entry?.list?.length ?? 0) >= LIST_LIMIT && (
+                <p className="side-empty">{t("issues.truncated", { count: LIST_LIMIT, provider: PROVIDER_NAMES[ctx.kind] })}</p>
+              )}
             </div>
           ))}
         </ResizableBlock>

@@ -1719,7 +1719,9 @@
     "hideSection": "Hide this section",
     "clearFilter": "Clear the filter",
     "noMatch": "No branch, tag or stash contains “{{query}}”.",
-    "holdsCurrent": "Holds the current branch, {{branch}}"
+    "holdsCurrent": "Holds the current branch, {{branch}}",
+    "accountReconnect": "Reconnect the {{provider}} account of the {{remote}} remote.",
+    "accountConnect": "Connect a {{provider}} account"
   },
   "staging": {
     "stashFile": "Stash this file…",
@@ -1837,7 +1839,7 @@
     "pushAfter": "Push after committing",
     "pushAfterHint": "Remembered for this repository",
     "skipHooks": "Skip hooks",
-    "skipHooksHint": "Commit without running the pre-commit and commit-msg hooks (--no-verify). Remembered for this repository",
+    "skipHooksHint": "Commit and merge without running the pre-commit, pre-merge-commit and commit-msg hooks (--no-verify). Remembered for this repository",
     "needSummary": "Write a summary to commit.",
     "shortcutHint": "Ctrl+Enter to commit.",
     "as": "Committing as",

@@ -419,6 +419,8 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
   const scrollTo = useRef<string | null>(null);
   // Focus donné par un clic sur une ligne : elle est déjà active, onFocus n'en choisit pas d'autre.
   const pointerFocus = useRef(false);
+  /** Ligne prise par le dernier simple clic dans le texte (un double-clic la rend). */
+  const textPick = useRef<string | null>(null);
   useEffect(() => {
     setActive(-1);
     anchor.current = -1;
@@ -634,14 +636,45 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
             setActive(k);
             if (!e.shiftKey) anchor.current = k;
           }
-          if (selection && x.l.kind !== " ") {
-            // Pas de sélection de texte ; le focus reste sur la grille.
-            e.preventDefault();
+          if (!selection || x.l.kind === " ") return;
+          const pick = () => {
             pointerFocus.current = true;
             tableRef.current?.focus({ preventScroll: true });
             pointerFocus.current = false;
             selection.toggle(hi, x.i, e.shiftKey);
+          };
+          // Dans le texte (sans Maj) : glisser sélectionne du texte, à copier ; un simple clic
+          // (sans texte sélectionné au relâchement) sélectionne la ligne. Marge des numéros, Maj
+          // ou Espace : toujours des lignes.
+          if (e.button === 0 && !e.shiftKey && (e.target as HTMLElement).closest("td.code")) {
+            // Double-clic (sélection d'un mot) : la ligne prise au premier clic est rendue.
+            const key = lineKey(hi, x.i);
+            if (e.detail >= 2) {
+              if (textPick.current === key) selection.toggle(hi, x.i, false);
+              textPick.current = null;
+              return;
+            }
+            textPick.current = null;
+            const [x0, y0] = [e.clientX, e.clientY];
+            const done = () => {
+              window.removeEventListener("mouseup", up, true);
+              window.removeEventListener("blur", done);
+            };
+            const up = (u: MouseEvent) => {
+              done();
+              const moved = Math.abs(u.clientX - x0) > 3 || Math.abs(u.clientY - y0) > 3;
+              if (!moved && !window.getSelection()?.toString()) {
+                pick();
+                textPick.current = key;
+              }
+            };
+            window.addEventListener("mouseup", up, true);
+            window.addEventListener("blur", done);
+            return;
           }
+          // Pas de sélection de texte ; le focus reste sur la grille.
+          e.preventDefault();
+          pick();
         }
       : undefined;
 

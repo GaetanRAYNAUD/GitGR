@@ -16,6 +16,7 @@ import { pullCtxKey, type PullContext } from "../../store/pullList";
 import { latestRelease, useReleases } from "../../store/releases";
 import { openContextMenu, type MenuItem } from "../ContextMenu";
 import { Icon } from "../Icon";
+import { AccountAlert } from "./AccountAlert";
 import { ResizableBlock } from "../Splitter";
 import { useCommitWhen } from "./viewKit";
 
@@ -79,29 +80,32 @@ export function ReleasesSection({ path, contexts, query, ui }: { path: string; c
 
   return (
     <div className="side-group">
-      <button
-        className="section-h section-btn"
-        role="treeitem"
-        aria-level={1}
-        aria-expanded={open}
-        data-ti={`section:${RELEASES_SECTION}`}
-        onClick={toggleOpen}
-        onContextMenu={(e) =>
-          openContextMenu(e, [
-            { label: t("releases.refresh"), onClick: () => withAccount.forEach((c) => void ensure(c, true)) },
-            "sep",
-            { label: t(open ? "sidebar.collapse" : "sidebar.expand"), onClick: toggleOpen },
-            { label: t("sidebar.hideSection"), onClick: () => setUi(path, { ...ui, hidden: [...ui.hidden, RELEASES_SECTION] }) },
-          ])
-        }
-      >
-        <Icon name="chevron" size={13} className={open ? "chev" : "chev closed"} />
-        <span className="section-icon">
-          <Icon name="tag" size={15} />
-        </span>
-        <span className="section-name">{name}</span>
-        {open && loaded && <span className="section-count">{total}</span>}
-      </button>
+      <div className="section-h pulls-head">
+        <button
+          className="section-btn pulls-toggle"
+          role="treeitem"
+          aria-level={1}
+          aria-expanded={open}
+          data-ti={`section:${RELEASES_SECTION}`}
+          onClick={toggleOpen}
+          onContextMenu={(e) =>
+            openContextMenu(e, [
+              { label: t("releases.refresh"), onClick: () => withAccount.forEach((c) => void ensure(c, true)) },
+              "sep",
+              { label: t(open ? "sidebar.collapse" : "sidebar.expand"), onClick: toggleOpen },
+              { label: t("sidebar.hideSection"), onClick: () => setUi(path, { ...ui, hidden: [...ui.hidden, RELEASES_SECTION] }) },
+            ])
+          }
+        >
+          <Icon name="chevron" size={13} className={open ? "chev" : "chev closed"} />
+          <span className="section-icon">
+            <Icon name="tag" size={15} />
+          </span>
+          <span className="section-name">{name}</span>
+          {open && loaded && <span className="section-count">{total}</span>}
+        </button>
+        <AccountAlert path={path} contexts={withAccount} errors={groups.map((g) => g.entry?.error)} />
+      </div>
       {open && (
         <ResizableBlock layoutKey={sectionKey(RELEASES_SECTION)} label={t("layout.section", { name })} className="side-content">
           {loading && !loaded && (
@@ -138,7 +142,14 @@ export function ReleasesSection({ path, contexts, query, ui }: { path: string; c
                         style={{ "--depth": 0 } as React.CSSProperties}
                         aria-label={r.name}
                         aria-description={[state, r.name !== r.tag ? r.tag : null, when, r.author].filter(Boolean).join(", ")}
-                        title={[r.name !== r.tag ? r.tag : null, r.at ? full(r.at) : null, r.author ? t("releases.by", { author: r.author }) : null, t("releases.openHint")].filter(Boolean).join("\n")}
+                        title={[
+                          r.name !== r.tag ? r.tag : null,
+                          r.at ? full(r.at) : null,
+                          r.author ? t("releases.by", { author: r.author }) : null,
+                          t("releases.openHint"),
+                        ]
+                          .filter(Boolean)
+                          .join("\n")}
                         onClick={() => useReleases.getState().show(path, ctx, r)}
                         onContextMenu={(e) => openContextMenu(e, releaseMenu(t, path, ctx, r))}
                       >

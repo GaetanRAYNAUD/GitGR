@@ -55,8 +55,9 @@ export function StagingPanel({ path }: { path: string }) {
     if (ok) w.discard(path, files);
   };
 
-  /** Stash partiel : les fichiers cochés (ceux de départ d'office), avec un message. Les
-   *  fichiers en conflit n'y sont pas (git refuse de les stasher). */
+  /** Stash partiel : les fichiers cochés (ceux de départ d'office ; tous depuis le bouton
+   *  « Stash… », on décoche ceux qu'on garde), avec un message. Les fichiers en conflit n'y
+   *  sont pas (git refuse de les stasher). */
   const askStash = async (start: StatusFile[]) => {
     if (!st) return;
     const files = new Map<string, StatusFile[]>();
@@ -313,7 +314,7 @@ export function StagingPanel({ path }: { path: string }) {
       {/* À côté du commit : l'autre façon de garder les modifications (fichiers choisis). */}
       <CommitBox
         path={path}
-        onStash={!busy && st && st.unstaged.length + st.staged.length > 0 ? () => void askStash([]) : undefined}
+        onStash={!busy && st && st.unstaged.length + st.staged.length > 0 ? () => void askStash([...st.unstaged, ...st.staged]) : undefined}
       />
     </aside>
   );

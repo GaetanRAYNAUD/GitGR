@@ -299,9 +299,10 @@ export interface Api {
   /** Supprime un tag sur `remote` (`origin` ou le premier si `null`) ; renvoie le remote. */
   deleteRemoteTag(path: string, name: string, remote: string | null): Promise<string>;
   fetch(path: string): Promise<void>;
-  pull(path: string, strategy: PullStrategy, autoStash: boolean): Promise<OpResult>;
+  /** `noVerify` : commit de merge sans les hooks pre-merge-commit et commit-msg. */
+  pull(path: string, strategy: PullStrategy, autoStash: boolean, noVerify?: boolean): Promise<OpResult>;
   /** Tire la branche `branch` du remote `remote` dans la branche courante. */
-  pullFrom(path: string, remote: string, branch: string, strategy: PullStrategy, autoStash: boolean): Promise<OpResult>;
+  pullFrom(path: string, remote: string, branch: string, strategy: PullStrategy, autoStash: boolean, noVerify?: boolean): Promise<OpResult>;
   /** Sans branche distante, la crée et la suit ; `force` : `--force-with-lease`. `remote` :
    *  destination choisie (`null` : celle de la branche suivie, sinon `origin`). */
   push(path: string, force: boolean, remote: string | null): Promise<void>;
@@ -312,7 +313,8 @@ export interface Api {
   /** Branche suivie par `branch` (`upstream` : `origin/x` ; `null` : plus aucune). */
   setUpstream(path: string, branch: string, upstream: string | null): Promise<void>;
   /** Fusionne la branche `branch` (nom complet : `refs/heads/x`, `refs/remotes/o/x`) dans la courante. */
-  mergeBranch(path: string, branch: string, autoStash: boolean): Promise<OpResult>;
+  /** `noVerify` : sans les hooks pre-merge-commit et commit-msg. */
+  mergeBranch(path: string, branch: string, autoStash: boolean, noVerify?: boolean): Promise<OpResult>;
   /** Annuler / rétablir : `branch` (`null` : HEAD détachée) de `expected` à `target` ; `expected`
    *  `null` : la branche est recréée ; `target` `null` : supprimée. `undo_stale` si elle a bougé. */
   setBranchTip(path: string, branch: string | null, expected: string | null, target: string | null, mode: "soft" | "keep"): Promise<void>;
@@ -678,13 +680,13 @@ const tauriApi: Api = {
   pushTag: (path, name, remote) => invoke("push_tag", { path, name, remote }),
   deleteRemoteTag: (path, name, remote) => invoke("delete_remote_tag", { path, name, remote }),
   fetch: (path) => invoke("fetch", { path }),
-  pull: (path, strategy, autoStash) => invoke("pull", { path, strategy, autoStash }),
-  pullFrom: (path, remote, branch, strategy, autoStash) => invoke("pull_from", { path, remote, branch, strategy, autoStash }),
+  pull: (path, strategy, autoStash, noVerify) => invoke("pull", { path, strategy, autoStash, noVerify: !!noVerify }),
+  pullFrom: (path, remote, branch, strategy, autoStash, noVerify) => invoke("pull_from", { path, remote, branch, strategy, autoStash, noVerify: !!noVerify }),
   push: (path, force, remote) => invoke("push", { path, force, remote }),
   pushBranch: (path, branch, force, remote) => invoke("push_branch", { path, branch, force, remote }),
   fastForwardBranch: (path, branch) => invoke("fast_forward_branch", { path, branch }),
   setUpstream: (path, branch, upstream) => invoke("set_upstream", { path, branch, upstream }),
-  mergeBranch: (path, branch, autoStash) => invoke("merge_branch", { path, branch, autoStash }),
+  mergeBranch: (path, branch, autoStash, noVerify) => invoke("merge_branch", { path, branch, autoStash, noVerify: !!noVerify }),
   rebaseOnto: (path, branch, autoStash) => invoke("rebase_onto", { path, branch, autoStash }),
   moveBranch: (path, branch, sha) => invoke("move_branch", { path, branch, sha }),
   setBranchTip: (path, branch, expected, target, mode) => invoke("set_branch_tip", { path, branch, expected, target, mode }),

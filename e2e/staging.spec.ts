@@ -103,6 +103,28 @@ test("indexer des lignes choisies depuis le diff, puis commiter", async ({ page 
   await expect(graph(page).getByRole("option").nth(1)).toContainText("feat: rendu du canvas");
 });
 
+test("diff : glisser dans le texte d'une ligne modifiée sélectionne du texte, pas la ligne", async ({ page }) => {
+  await unstaged(page).getByText("render.ts").click();
+  const diff = page.getByRole("region", { name: "Diff de src/graph/render.ts" });
+  const code = diff.locator("tr", { hasText: "rows.length * 34" }).locator("td.code");
+  const box = (await code.boundingBox())!;
+  await page.mouse.move(box.x + 30, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 160, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  expect((await page.evaluate(() => window.getSelection()?.toString() ?? "")).length).toBeGreaterThan(0);
+  await expect(page.getByText(/lignes? sélectionnées?/)).toHaveCount(0);
+  // Un simple clic dans le texte, ou dans la marge des numéros : la ligne.
+  await code.click();
+  await expect(page.getByText("1 ligne sélectionnée")).toBeVisible();
+  await diff.locator("tr", { hasText: "const width" }).locator("td.ln").first().click();
+  await expect(page.getByText("2 lignes sélectionnées")).toBeVisible();
+  // Double-clic sur un mot : le mot est sélectionné, les lignes choisies ne changent pas.
+  await diff.locator("tr", { hasText: "const width" }).locator("td.code").dblclick({ position: { x: 40, y: 8 } });
+  expect((await page.evaluate(() => window.getSelection()?.toString() ?? "")).trim().length).toBeGreaterThan(0);
+  await expect(page.getByText("2 lignes sélectionnées")).toBeVisible();
+});
+
 test("indexer / retirer des fichiers et tout indexer", async ({ page }) => {
   const row = unstaged(page).locator("li", { hasText: "notes.txt" });
   await row.hover();
@@ -174,12 +196,13 @@ test("stash partiel de plusieurs fichiers : cochés dans la fenêtre, puis une l
   await panel(page).getByRole("button", { name: "Stash…" }).click();
   const dialog = page.getByRole("dialog", { name: "Mettre de côté des fichiers" });
   const submit = dialog.getByRole("button", { name: "Mettre de côté" });
-  // Rien de coché au départ : rien à mettre de côté.
-  await expect(submit).toBeDisabled();
+  // Tout est coché au départ : on décoche ce qu'on garde.
+  for (const box of await dialog.getByRole("checkbox").all()) await expect(box).toBeChecked();
   await expect(dialog.locator("li", { hasText: "lanes.ts" })).toContainText("indexé");
   await expect(dialog.locator("li", { hasText: "notes.txt" })).toContainText("non suivi");
-  await dialog.getByRole("checkbox", { name: /notes\.txt/ }).check();
-  await dialog.getByRole("checkbox", { name: /render\.ts/ }).check();
+  await dialog.getByRole("checkbox", { name: /lanes\.ts/ }).uncheck();
+  await dialog.getByRole("checkbox", { name: /log\.rs/ }).uncheck();
+  await expect(submit).toBeEnabled();
   await dialog.getByRole("textbox").fill("deux fichiers");
   await submit.click();
   await expect(unstaged(page)).not.toContainText("notes.txt");
