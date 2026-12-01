@@ -2188,7 +2188,8 @@
     "undo_stale": "The repository has changed since this operation: it can no longer be undone or redone.",
     "undo_local_changes": "Pending changes touch the same files: commit or stash them, then try again.",
     "retry": "Retry",
-    "openProfiles": "Profiles and accounts…"
+    "openProfiles": "Profiles and accounts…",
+    "review_busy": "Another action on this request is in progress: try again in a moment."
   },
   "profiles": {
     "title": "Profiles",
@@ -2565,14 +2566,11 @@
     "addToReviewHint": "Keep this comment pending, to publish several comments at once with your review",
     "draftBadge": "Pending",
     "draftRemove": "Remove",
-    "reviewPending_one": "{{count}} pending comment: published with your approval, or from the Files tab.",
-    "reviewPending_other": "{{count}} pending comments: published with your approval, or from the Files tab.",
+    "reviewPending_one": "{{count}} pending comment: sent with “Finish review”.",
+    "reviewPending_other": "{{count}} pending comments: sent with “Finish review”.",
     "reviewShow": "Show in diff",
     "reviewBar_one": "Review in progress: {{count}} pending comment",
     "reviewBar_other": "Review in progress: {{count}} pending comments",
-    "publishReview_one": "Publish review (1)",
-    "publishReview_other": "Publish review ({{count}})",
-    "publishReviewHint": "Sends the pending comments at once, without approving (to approve: Conversation tab)",
     "discardReview": "Discard review",
     "discardTitle_one": "Discard the pending comment?",
     "discardTitle_other": "Discard the {{count}} pending comments?",
@@ -2584,9 +2582,6 @@
     "draftRemoved": "Pending comment removed.",
     "reviewPendingStale_one": "{{count}} pending comment, written on a previous version: rework it from the Files tab.",
     "reviewPendingStale_other": "{{count}} pending comments, written on a previous version: rework them from the Files tab.",
-    "approveWith": "Approve and publish ({{count}})",
-    "approveWithHint": "Also publishes the pending comments of your review",
-    "requestChangesWith": "Request changes and publish ({{count}})",
     "reviewStale": "The PR / MR has changed since these comments: their lines no longer match. Copy them to rework them, then discard the review.",
     "reply": "Reply",
     "resolve": "Resolve thread",
@@ -2686,7 +2681,46 @@
       "squash": "Squash",
       "rebase": "Rebase"
     },
-    "showInDiff": "Show in diff"
+    "showInDiff": "Show in diff",
+    "finish": {
+      "open_one": "Finish review (1)",
+      "open_other": "Finish review ({{count}})",
+      "title": "Finish review",
+      "pending_one": "{{count}} pending comment",
+      "pending_other": "{{count}} pending comments",
+      "none": "No pending comment",
+      "message": "Review message",
+      "messageOptional": "Optional: an overall word on the PR / MR",
+      "messageRequired": "What needs to change (required)",
+      "decision": "Decision",
+      "event": {
+        "comment": "Comment",
+        "approve": "Approve",
+        "changes": "Request changes"
+      },
+      "hint": {
+        "comment_one": "Publishes your comment, without a decision.",
+        "comment_other": "Publishes your {{count}} comments, without a decision.",
+        "approve_one": "Approves and publishes your comment.",
+        "approve_other": "Approves and publishes your {{count}} comments.",
+        "changes_one": "Blocks the merge until the changes are made, and publishes your comment.",
+        "changes_other": "Blocks the merge until the changes are made, and publishes your {{count}} comments."
+      },
+      "own": "This is your own PR: GitHub lets you neither approve it nor request changes on it.",
+      "needMessage": "Say what needs to change.",
+      "empty": "Write a message or add comments.",
+      "discard_one": "Discard the comment",
+      "discard_other": "Discard the {{count}} comments",
+      "send": "Send review",
+      "done": {
+        "comment_one": "Review sent (1 comment).",
+        "comment_other": "Review sent ({{count}} comments).",
+        "approve_one": "Approved, with 1 comment.",
+        "approve_other": "Approved, with {{count}} comments.",
+        "changes_one": "Changes requested, with 1 comment.",
+        "changes_other": "Changes requested, with {{count}} comments."
+      }
+    }
   },
   "notif": {
     "title": "Notifications",

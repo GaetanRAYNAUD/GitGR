@@ -2188,7 +2188,8 @@
     "undo_stale": "Le dépôt a changé depuis cette opération : elle ne peut plus être annulée ni rétablie.",
     "undo_local_changes": "Des modifications en cours touchent les mêmes fichiers : commitez-les ou mettez-les de côté, puis réessayez.",
     "retry": "Réessayer",
-    "openProfiles": "Profils et comptes…"
+    "openProfiles": "Profils et comptes…",
+    "review_busy": "Une autre action sur cette demande est en cours : réessayez dans un instant."
   },
   "profiles": {
     "title": "Profils",
@@ -2565,14 +2566,11 @@
     "addToReviewHint": "Garder ce commentaire en attente, pour publier plusieurs commentaires d’un coup avec votre relecture",
     "draftBadge": "En attente",
     "draftRemove": "Retirer",
-    "reviewPending_one": "{{count}} commentaire en attente : publié avec votre approbation, ou depuis l’onglet Fichiers.",
-    "reviewPending_other": "{{count}} commentaires en attente : publiés avec votre approbation, ou depuis l’onglet Fichiers.",
+    "reviewPending_one": "{{count}} commentaire en attente : envoyé avec « Terminer la relecture ».",
+    "reviewPending_other": "{{count}} commentaires en attente : envoyés avec « Terminer la relecture ».",
     "reviewShow": "Voir dans le diff",
     "reviewBar_one": "Relecture en cours : {{count}} commentaire en attente",
     "reviewBar_other": "Relecture en cours : {{count}} commentaires en attente",
-    "publishReview_one": "Publier la relecture (1)",
-    "publishReview_other": "Publier la relecture ({{count}})",
-    "publishReviewHint": "Envoie d’un coup les commentaires en attente, sans approuver (pour approuver : onglet Discussion)",
     "discardReview": "Abandonner la relecture",
     "discardTitle_one": "Abandonner le commentaire en attente ?",
     "discardTitle_other": "Abandonner les {{count}} commentaires en attente ?",
@@ -2584,9 +2582,6 @@
     "draftRemoved": "Commentaire en attente retiré.",
     "reviewPendingStale_one": "{{count}} commentaire en attente, écrit sur une version précédente : à reprendre depuis l’onglet Fichiers.",
     "reviewPendingStale_other": "{{count}} commentaires en attente, écrits sur une version précédente : à reprendre depuis l’onglet Fichiers.",
-    "approveWith": "Approuver et publier ({{count}})",
-    "approveWithHint": "Publie aussi les commentaires en attente de votre relecture",
-    "requestChangesWith": "Demander des changements et publier ({{count}})",
     "reviewStale": "La PR / MR a changé depuis ces commentaires : leurs lignes ne correspondent plus. Copiez-les pour les reprendre, puis abandonnez la relecture.",
     "reply": "Répondre",
     "resolve": "Résoudre le fil",
@@ -2686,7 +2681,46 @@
       "squash": "Squash",
       "rebase": "Rebase"
     },
-    "showInDiff": "Voir dans le diff"
+    "showInDiff": "Voir dans le diff",
+    "finish": {
+      "open_one": "Terminer la relecture (1)",
+      "open_other": "Terminer la relecture ({{count}})",
+      "title": "Terminer la relecture",
+      "pending_one": "{{count}} commentaire en attente",
+      "pending_other": "{{count}} commentaires en attente",
+      "none": "Aucun commentaire en attente",
+      "message": "Message de la relecture",
+      "messageOptional": "Facultatif : un mot général sur la PR / MR",
+      "messageRequired": "Ce qui doit changer (obligatoire)",
+      "decision": "Décision",
+      "event": {
+        "comment": "Commenter",
+        "approve": "Approuver",
+        "changes": "Demander des changements"
+      },
+      "hint": {
+        "comment_one": "Publie votre commentaire, sans décision.",
+        "comment_other": "Publie vos {{count}} commentaires, sans décision.",
+        "approve_one": "Approuve et publie votre commentaire.",
+        "approve_other": "Approuve et publie vos {{count}} commentaires.",
+        "changes_one": "Bloque la fusion tant que les changements ne sont pas faits, et publie votre commentaire.",
+        "changes_other": "Bloque la fusion tant que les changements ne sont pas faits, et publie vos {{count}} commentaires."
+      },
+      "own": "C'est votre propre PR : GitHub ne permet ni de l'approuver ni d'y demander des changements.",
+      "needMessage": "Dites ce qui doit changer.",
+      "empty": "Écrivez un message ou ajoutez des commentaires.",
+      "discard_one": "Abandonner le commentaire",
+      "discard_other": "Abandonner les {{count}} commentaires",
+      "send": "Envoyer la relecture",
+      "done": {
+        "comment_one": "Relecture envoyée (1 commentaire).",
+        "comment_other": "Relecture envoyée ({{count}} commentaires).",
+        "approve_one": "Approuvée, avec 1 commentaire.",
+        "approve_other": "Approuvée, avec {{count}} commentaires.",
+        "changes_one": "Changements demandés, avec 1 commentaire.",
+        "changes_other": "Changements demandés, avec {{count}} commentaires."
+      }
+    }
   },
   "notif": {
     "title": "Notifications",
