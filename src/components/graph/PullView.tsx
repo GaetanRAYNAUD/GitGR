@@ -14,7 +14,9 @@ import { relativeTime } from "../../lib/format";
 import { pullRef } from "../../lib/pulls";
 import type { CiJob, FileChange, FileDiff, Hunk, MergeMethod, PullAction, PullCheck, PullDetail, PullThread } from "../../lib/types";
 import { hunkOf, noteKey, numberOf, rangeStarts, sideOf, type LineAt } from "../../lib/diffPos";
-import { draftsText, reviewPayload, useDrafts, useReviewDrafts } from "../../store/reviewDrafts";
+import { draftsKey, useDrafts, useReviewDrafts } from "../../store/reviewDrafts";
+import { FinishReview } from "./FinishReview";
+import i18n from "../../i18n";
 import { Picker } from "../Picker";
 import { CiGroups } from "./CiGroups";
 import { CiJobPane, isActiveState } from "./CiRunDetail";
@@ -42,6 +44,19 @@ type Tab = "conversation" | "files" | "checks";
 const TABS: Tab[] = ["conversation", "files", "checks"];
 
 const draftKey = (path: string, ctx: PullContext, number: number, what: string) => `${path}|${ctx.remote}#${number}|${what}`;
+
+/** Sa propre PR chez GitHub : ni approbation ni demande de changements (GitHub les refuse). */
+const ownPull = (ctx: PullContext, d: PullDetail) => {
+  const login = ctx.account?.split("|").pop() ?? null;
+  return ctx.kind === "github" && !!login && d.author?.login.toLowerCase() === login.toLowerCase();
+};
+
+/** Abandonne la relecture en cours, après confirmation (les commentaires en attente sont perdus). */
+async function discardReview(ctx: PullContext, number: number) {
+  const count = useReviewDrafts.getState().drafts[draftsKey(ctx, number)]?.length ?? 0;
+  if (!count) return;
+  if (await confirmAction(i18n.t("prv.discardTitle", { count }), i18n.t("prv.discardBody"), i18n.t("prv.discardReview"), true)) useReviewDrafts.getState().clear(ctx, number);
+}
 
 /** Édition de la description en cours avec des changements (quitter la vue demande confirmation). */
 const pullEditing = { dirty: false };
@@ -72,6 +87,8 @@ export function PullView({ path, ctx, number }: { path: string; ctx: PullContext
   const onBack = useCallback(() => void back(), [back]);
   useEscape(onBack);
   const [tab, setTab] = useState<Tab>("conversation");
+  /** Fenêtre « Terminer la relecture ». */
+  const [finishing, setFinishing] = useState(false);
   /** Commentaires en attente de la relecture : leur nombre sur l'onglet Fichiers. */
   const drafted = useDrafts(ctx, number).length;
   /** Onglets déjà ouverts : gardés montés (masqués), pour ne rien perdre en passant de l'un à l'autre. */
@@ -208,11 +225,28 @@ export function PullView({ path, ctx, number }: { path: string; ctx: PullContext
       </div>
       {TABS.filter((x) => seen.has(x)).map((x) => (
         <div key={x} id={`pull-panel-${x}`} role="tabpanel" aria-labelledby={`pull-tab-${x}`} className="pull-view-body" hidden={tab !== x}>
-          {x === "conversation" && <Conversation path={path} ctx={ctx} d={d} people={people} term={term} onShowFile={showFile} />}
-          {x === "files" && <Files path={path} ctx={ctx} d={d} want={want} />}
+          {x === "conversation" && <Conversation path={path} ctx={ctx} d={d} people={people} term={term} onShowFile={showFile} onFinish={() => setFinishing(true)} />}
+          {x === "files" && <Files path={path} ctx={ctx} d={d} want={want} onFinish={() => setFinishing(true)} />}
           {x === "checks" && <Checks ctx={ctx} d={d} />}
         </div>
       ))}
+      {finishing && (
+        <FinishReview
+          ctx={ctx}
+          d={d}
+          own={ownPull(ctx, d)}
+          draftKey={draftKey(path, ctx, d.number, "review")}
+          onClose={() => {
+            setFinishing(false);
+            // Le bouton qui l'a ouverte a pu disparaître (relecture envoyée) : le focus revient à
+            // l'onglet plutôt que de tomber sur la page.
+            requestAnimationFrame(() => {
+              if (document.activeElement === document.body) document.getElementById(`pull-tab-${tab}`)?.focus();
+            });
+          }}
+          onDiscard={() => void discardReview(ctx, d.number)}
+        />
+      )}
     </section>
   );
 }
@@ -230,6 +264,7 @@ function Conversation({
   people,
   term,
   onShowFile,
+  onFinish,
 }: {
   path: string;
   ctx: PullContext;
@@ -237,6 +272,8 @@ function Conversation({
   people: PersonContext;
   term: "pr" | "mr";
   onShowFile: (file: string) => void;
+  /** Ouvre « Terminer la relecture » (commentaires en attente). */
+  onFinish: () => void;
 }) {
   const { t } = useTranslation();
   const ago = useAgo();
@@ -247,30 +284,19 @@ function Conversation({
   const [editing, setEditing] = useState(false);
   const login = ctx.account?.split("|").pop() ?? null;
   // GitHub refuse qu'on relise sa propre PR : pas de bouton qui échouerait.
-  const own = ctx.kind === "github" && !!login && d.author?.login.toLowerCase() === login.toLowerCase();
+  const own = ownPull(ctx, d);
   const run = async (action: PullAction) => {
     const ok = await act(ctx, d.number, action);
     if (ok && (action.type === "comment" || action.type === "review")) setText("");
     return ok;
   };
-  // Relecture en brouillon (commentaires sur des lignes) : publiée avec l'approbation, la
-  // demande de changements ou « Publier la relecture ».
+  // Relecture en brouillon (commentaires sur des lignes) : avec elle, l'approbation et la demande
+  // de changements passent par « Terminer la relecture » (une fenêtre, comme GitHub).
   const pending = useDrafts(ctx, d.number);
-  // Brouillons écrits sur une version précédente (poussée depuis) : pas publiés avec la relecture.
+  // Brouillons écrits sur une version précédente (poussée depuis) : à reprendre.
   const stale = pending.some((c) => c.sha !== d.headSha);
-  const review = async (event: "approve" | "changes" | "comment") => {
-    if (stale && pending.length) {
-      // Bouton seulement `aria-disabled` (focalisable) : le refus est dit.
-      useApp.getState().notify(t("prv.reviewStale"), true);
-      return;
-    }
-    const ok = await run({ type: "review", event, body: text, ...reviewPayload(pending) });
-    // Commentaires publiés, mais l'approbation (ou le texte) a échoué : rien à republier.
-    if (ok || detailEntry(usePullList.getState(), ctx, d.number)?.actionError?.startsWith("review_comments_published")) useReviewDrafts.getState().clear(ctx, d.number);
-  };
+  const review = (event: "approve" | "changes") => void run({ type: "review", event, body: text });
   const open = d.state === "open" || d.state === "draft";
-  /** Relecture impossible à publier telle quelle (brouillons d'une autre version). */
-  const blocked = stale && pending.length > 0;
 
   return (
     <div className="pull-conv">
@@ -353,27 +379,23 @@ function Conversation({
               {busy === "comment" ? t("prv.sending") : t("prv.comment")}
             </button>
             <span className="status-spacer" />
-            {ctx.kind === "github" && !own && (
-              <button
-                className="btn"
-                disabled={!!busy || !text.trim()}
-                aria-disabled={blocked || undefined}
-                title={blocked ? t("prv.reviewStale") : t("prv.changesHint")}
-                onClick={() => void review("changes")}
-              >
-                {pending.length ? t("prv.requestChangesWith", { count: pending.length }) : t("prv.requestChanges")}
+            {pending.length > 0 ? (
+              <button className="btn primary" disabled={!!busy} onClick={onFinish}>
+                {t("prv.finish.open", { count: pending.length })}
               </button>
-            )}
-            {!own && (
-              <button
-                className="btn primary"
-                disabled={!!busy}
-                aria-disabled={blocked || undefined}
-                title={blocked ? t("prv.reviewStale") : pending.length ? t("prv.approveWithHint") : undefined}
-                onClick={() => void review("approve")}
-              >
-                {busy === "review" ? t("prv.sending") : pending.length ? t("prv.approveWith", { count: pending.length }) : t("prv.approve")}
-              </button>
+            ) : (
+              <>
+                {ctx.kind === "github" && !own && (
+                  <button className="btn" disabled={!!busy || !text.trim()} title={t("prv.changesHint")} onClick={() => review("changes")}>
+                    {t("prv.requestChanges")}
+                  </button>
+                )}
+                {!own && (
+                  <button className="btn primary" disabled={!!busy} onClick={() => review("approve")}>
+                    {busy === "review" ? t("prv.sending") : t("prv.approve")}
+                  </button>
+                )}
+              </>
             )}
             {ctx.kind === "gitlab" && d.reviews.some((r) => r.state === "approved" && r.author.login.toLowerCase() === ctx.account?.split("|").pop()?.toLowerCase()) && (
               <button className="btn" disabled={!!busy} onClick={() => void run({ type: "unapprove" })}>
@@ -747,7 +769,7 @@ function MergeBox({ path, ctx, d, term }: { path: string; ctx: PullContext; d: P
   );
 }
 
-function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: PullDetail; want: { file: string; n: number } | null }) {
+function Files({ path, ctx, d, want, onFinish }: { path: string; ctx: PullContext; d: PullDetail; want: { file: string; n: number } | null; onFinish: () => void }) {
   const { t } = useTranslation();
   const [files, setFiles] = useState<FileChange[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -915,22 +937,6 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
    *  correspondent plus, on ne les publie pas. */
   const stale = pending.some((c) => c.sha !== head);
   const login = ctx.account?.split("|").pop() ?? null;
-  /** Abandonne la relecture, après confirmation (les commentaires en attente sont perdus). */
-  const discard = async () => {
-    if (await confirmAction(t("prv.discardTitle", { count: pending.length }), t("prv.discardBody"), t("prv.discardReview"), true)) useReviewDrafts.getState().clear(ctx, d.number);
-  };
-  /** Brouillons d'une autre version : leur texte, pour les reprendre à la main. */
-  const copyDrafts = () =>
-    void navigator.clipboard?.writeText(draftsText(pending)).then(
-      () => useApp.getState().notify(t("prv.draftsCopied", { count: pending.length })),
-      () => useApp.getState().notify(t("ci.log.copyFailed")),
-    );
-  /** Publie la relecture en brouillon (sans approbation : un commentaire de relecture). */
-  const publish = async () => {
-    if (stale) return;
-    const ok = await act(ctx, d.number, { type: "review", event: "comment", body: "", ...reviewPayload(pending) });
-    if (ok || detailEntry(usePullList.getState(), ctx, d.number)?.actionError?.startsWith("review_comments_published")) useReviewDrafts.getState().clear(ctx, d.number);
-  };
 
   if (error) return <p className="notice error">{errorMessage(t, error)}</p>;
   if (!files) return <p className="muted pull-pad">{t("prv.loading")}</p>;
@@ -984,19 +990,9 @@ function Files({ path, ctx, d, want }: { path: string; ctx: PullContext; d: Pull
               {stale ? ` ${t("prv.reviewStale")}` : login ? ` · ${t("prv.as", { login })}` : ""}
             </span>
             <span className="status-spacer" />
-            <button className="link" disabled={!!reviewBusy} onClick={() => void discard()}>
-              {t("prv.discardReview")}
+            <button className="btn sm primary" disabled={!!reviewBusy} onClick={onFinish}>
+              {t("prv.finish.open", { count: pending.length })}
             </button>
-            {stale ? (
-              <button className="btn sm" onClick={copyDrafts}>
-                <Icon name="copy" size={13} />
-                {t("prv.copyDrafts")}
-              </button>
-            ) : (
-              <button className="btn sm primary" disabled={!!reviewBusy} title={t("prv.publishReviewHint")} onClick={() => void publish()}>
-                {reviewBusy === "review" ? t("prv.sending") : t("prv.publishReview", { count: pending.length })}
-              </button>
-            )}
           </div>
         )}
         {file ? (
