@@ -62,6 +62,9 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 
 - [ ] **Vocabulaire Git en anglais** (retour testeur du 01/12) : un réglage (Réglages › Langue) pour garder en anglais les mots et verbes Git dans l'interface française : push, pull, fetch, stage / unstage (au lieu de « indexer » / « retirer »), stash, commit… Libellés des boutons, menus, palette et messages ; le reste de l'interface reste en français.
 
+- [ ] **Notes de version sur le site** : les liens « Notes de version » (Réglages › À propos, `RELEASES_URL` et `releaseUrl` dans `src/lib/updates.ts`) pointent vers https://git.gaetanraynaud.fr/changelog/ au lieu des releases GitHub (avec l'ancre de la version, si la page en a).
+- [ ] **Notes de version dans l'app** : lire les notes (section de `CHANGELOG.md` ou corps de la release) dans une fenêtre ou une page de l'app. Après une mise à jour, le message en bas propose un bouton « Voir les nouveautés » qui l'ouvre ; tant que ce n'est pas fait dans l'app, le bouton ouvre la page du site. À prévoir : notes des versions sautées (de la version d'avant à l'actuelle), FR / EN, hors ligne (notes livrées avec l'app ou mises en cache), une seule fois par version.
+
 ### Idées (basse priorité)
 
 - [ ] **Thèmes de saison** (idée d'un testeur, 30/11) : des habillages thématiques proposés par défaut (Noël, Halloween, été…), avec couleurs et animations : guirlandes en haut de la fenêtre, père Noël qui traverse l'écran après un commit, etc. Volontairement « lourd » : chaque élément (couleurs, décor, animation sur un évènement — commit, push, merge) se règle ou se désactive un par un, et l'utilisateur peut composer le sien à partir d'un thème fourni. À prévoir : par-dessus les jetons de `styles.css` sans toucher au clair / sombre, désactivé avec « réduire les animations » du système, jamais devant le contenu du dépôt (cf. `DESIGN.md`), choix automatique selon la date en option.
