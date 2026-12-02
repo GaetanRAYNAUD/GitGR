@@ -568,6 +568,17 @@ test("très long diff : affiché d'office et virtualisé, Fin va à la dernière
     await page.keyboard.press("End");
     await expect(grid.locator("tr.active")).toContainText("ligne 4000");
     await expect(grid.locator("tr.active")).toBeInViewport();
+
+    // Blame du même fichier : lui aussi ne rend que les lignes proches de la vue.
+    await page.getByRole("complementary", { name: "Détails du commit" }).locator(".file-row", { hasText: "long.txt" }).click({ button: "right" });
+    await page.getByRole("menu").getByRole("menuitem", { name: "Blame", exact: true }).click();
+    const blame = page.getByRole("region", { name: "Blame" }).getByRole("grid");
+    await expect(blame).toBeFocused();
+    await expect(blame).toHaveAttribute("aria-rowcount", "4000");
+    expect(await blame.locator("tr[data-row]").count()).toBeLessThan(200);
+    await page.keyboard.press("End");
+    await expect(blame.locator("tr.active .blame-text")).toHaveText("ligne 4000");
+    await expect(blame.locator("tr.active")).toBeInViewport();
   } finally {
     await app.close();
   }

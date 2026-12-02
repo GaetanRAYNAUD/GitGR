@@ -7,6 +7,11 @@ l'app affiche à la mise à jour).
 
 ## Non publié
 
+### Corrections
+
+- **Blame** : un fichier de plusieurs milliers de lignes s'ouvre aussitôt et se parcourt au clavier sans saccade.
+- **Diff** : « Annoter » ne ralentit plus le déplacement dans un long diff.
+
 ## [0.5.2] — 2026-12-02
 
 ### Nouveautés et améliorations

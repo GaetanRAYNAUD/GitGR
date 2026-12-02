@@ -1222,8 +1222,11 @@ const mockApi: Api = {
     const { commits } = mockHistory(path);
     const from = rev ? Math.max(0, commits.findIndex((c) => c.sha === rev)) : 0;
     const pool = commits.slice(from, from + 6);
-    const lines = Array.from({ length: 60 }, (_, i) => {
-      const c = !rev && i >= 56 ? null : pool[Math.floor(i / 7) % pool.length];
+    // Gros fichier (comme son diff simulé) : de quoi éprouver l'affichage de milliers de lignes.
+    const big = file === "package-lock.json";
+    const count = big ? 12_000 : 60;
+    const lines = Array.from({ length: count }, (_, i) => {
+      const c = !rev && i >= count - 4 ? null : pool[Math.floor(i / 7) % pool.length];
       return { sha: c ? c.sha : "0".repeat(40), orig: i + 1, text: `ligne ${i + 1} de ${file}` };
     });
     const used = [...new Set(lines.map((l) => l.sha))];
