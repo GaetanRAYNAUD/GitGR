@@ -9,6 +9,8 @@ l'app affiche à la mise à jour).
 
 ### Nouveautés et améliorations
 
+- **Pages CI, PR, issue, release** : les filtres et boutons de la barre du haut suivent le titre au lieu d'être rejetés tout à droite sur un grand écran.
+- **Relire (F5)** : relit aussi la page ouverte (exécutions de CI, PR, issue, release) ; les boutons « Relire » affichent le raccourci.
 - **Push** : la pastille compte aussi les commits d'une branche pas encore poussée, depuis la branche par défaut du remote, et la liste « Ce qui part au push » les montre.
 - **Commit** : case « Ignorer les hooks » pour commiter et merger sans lancer les hooks pre-commit, pre-merge-commit et commit-msg (`--no-verify`), mémorisée par dépôt.
 - **Indexation** : indexer le fichier qu'on relit ouvre le suivant à indexer ; le dernier reste affiché.

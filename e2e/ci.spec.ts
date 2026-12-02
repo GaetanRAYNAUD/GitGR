@@ -299,3 +299,26 @@ test("exécutions de CI : un clic ouvre les jobs, colonnes nommées", async ({ p
   await expect(view.getByRole("tree", { name: "Jobs de l’exécution" })).toBeVisible();
   await expect(view.getByRole("button", { name: "Ouvrir sur GitLab" })).toBeVisible();
 });
+
+test("barre des exécutions de CI : filtres près du titre, « En tant que » au bout, F5 sur Relire", async ({ page }) => {
+  await page.setViewportSize({ width: 1900, height: 900 });
+  await seed(page);
+  await page.keyboard.press("Control+p");
+  await page.getByRole("combobox").fill("exécutions");
+  await page.keyboard.press("Enter");
+  const view = page.getByRole("region", { name: "Exécutions de CI" });
+  await expect(view.getByRole("listbox").getByRole("option")).toHaveCount(3);
+  const head = view.locator("header");
+  const title = await head.locator(".pull-view-title").boundingBox();
+  const branch = await view.getByRole("button", { name: /^Branche/ }).boundingBox();
+  const as = await head.locator(".ci-as").boundingBox();
+  const bar = await head.boundingBox();
+  // Le premier filtre suit le titre, au lieu d'être rejeté à l'autre bout d'un grand écran.
+  expect(branch!.x - (title!.x + title!.width)).toBeLessThan(40);
+  const states = await view.getByRole("radiogroup", { name: /état/i }).boundingBox();
+  expect(states!.x).toBeLessThan(bar!.x + bar!.width / 2);
+  expect(as!.x + as!.width).toBeGreaterThan(bar!.x + bar!.width - 40);
+  const refresh = view.getByRole("button", { name: "Relire" });
+  await expect(refresh).toHaveAttribute("aria-keyshortcuts", "F5");
+  await expect(refresh).toHaveAttribute("title", "Relire (F5)");
+});

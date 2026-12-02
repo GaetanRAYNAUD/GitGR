@@ -27,6 +27,7 @@ import { BackButton } from "./DiffView";
 import { listKeys, RetryNotice, scrollRow, useCommitWhen } from "./viewKit";
 import { cancelRun, CiRunDetail, isActiveState } from "./CiRunDetail";
 import { ResizableBlock } from "../Splitter";
+import { useRefreshHint, useViewRefresh } from "../../lib/viewRefresh";
 
 type StateFilter = "all" | "failure" | "running";
 const REFRESH_MS = 20_000;
@@ -70,6 +71,8 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
   const [runs, setRuns] = useState<{ key: string; list: CiRun[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  useViewRefresh(() => setReload((n) => n + 1));
+  const refreshHint = useRefreshHint(t("ci.refresh"));
   /** Change à chaque lancement à la main : la liste est relue. */
   const launched = useCiDispatch((s) => s.stamps[path] ?? 0);
   const [loading, setLoading] = useState(false);
@@ -194,11 +197,6 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
       <header className="diff-head">
         <BackButton onClick={back} />
         <span className="pull-view-title">{t("ci.title")}</span>
-        {me && (
-          <span className="muted ci-as" title={t("ci.asHint")}>
-            {t("prv.as", { login: me })}
-          </span>
-        )}
         {contexts.length > 1 && ctx && (
           <Picker label={t("ci.forge")} items={() => contexts.map((c) => ({ label: `${c.remote} · ${c.repo}`, checked: c.remote === ctx.remote, onClick: () => setRemote(c.remote) }))}>
             <Icon name={ctx.kind} size={14} />
@@ -241,9 +239,14 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
           <Icon name="ci" size={14} />
           {t(gitlab ? "ci.dispatch.openPipeline" : "ci.dispatch.open")}
         </button>
-        <button className={loading ? "icon-btn running" : "icon-btn"} aria-label={t("ci.refresh")} title={t("ci.refresh")} onClick={() => setReload((n) => n + 1)}>
+        <button className={loading ? "icon-btn running" : "icon-btn"} aria-label={t("ci.refresh")} {...refreshHint} onClick={() => setReload((n) => n + 1)}>
           <Icon name="fetch" size={14} />
         </button>
+        {me && (
+          <span className="muted ci-as" title={t("ci.asHint")}>
+            {t("prv.as", { login: me })}
+          </span>
+        )}
       </header>
       <p className="muted reflog-hint" title={t(openedRun ? "ci.keysDetail" : "ci.keys")}>
         {t(openedRun ? "ci.keysDetail" : "ci.keys")}

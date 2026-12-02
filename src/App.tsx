@@ -28,6 +28,7 @@ import { useProfiles } from "./store/profiles";
 import { ProfilesPage } from "./views/ProfilesPage";
 import { SettingsPage } from "./views/SettingsPage";
 import { RepoView } from "./views/RepoView";
+import { refreshOpenView } from "./lib/viewRefresh";
 import { Welcome } from "./views/Welcome";
 
 /** Applique le thème choisi (ou celui de l'OS) via `data-theme` sur <html>. */
@@ -160,6 +161,8 @@ function useShortcuts() {
         if (s.settingsOpen) useApp.setState({ settingsOpen: false });
         requestAnimationFrame(() => useApp.getState().openSettings());
       } else if (is("refresh")) {
+        // Le dépôt, et la page ouverte par-dessus (CI, PR, issue, release) s'il y en a une.
+        refreshOpenView();
         if (s.active) s.refreshRepo(s.active);
       } else {
         return;
