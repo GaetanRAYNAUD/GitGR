@@ -128,14 +128,16 @@ export async function locateRepo(t: TFunction, path: string) {
   }
 }
 
-/** Actions d'un groupe ; `edit` : comment le renommer et choisir sa couleur à cet endroit. */
-export function groupActions(t: TFunction, g: RepoGroup, edit: { rename: () => void; color?: () => void }): MenuItem[] {
+/** Actions d'un groupe ; `edit` : comment le renommer et choisir sa couleur et son icône à cet
+ *  endroit. */
+export function groupActions(t: TFunction, g: RepoGroup, edit: { rename: () => void; color?: () => void; icon?: () => void }): MenuItem[] {
   const app = useApp.getState();
   const profiles = useProfiles.getState().profiles;
   return [
     { header: g.name, plain: true },
     { label: t("groups.rename"), onClick: edit.rename },
     ...(edit.color ? [{ label: t("tabs.color"), onClick: edit.color }] : []),
+    ...(edit.icon ? [{ label: t("tabIcon.menu"), onClick: edit.icon }] : []),
     {
       label: t("groups.profile"),
       items: [

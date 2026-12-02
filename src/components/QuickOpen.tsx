@@ -11,6 +11,7 @@ import { fuzzyFilter } from "../lib/fuzzy";
 import { useDismiss } from "../lib/useDismiss";
 import { useRestoreFocus } from "../lib/useRestoreFocus";
 import { repoColor, repoName, useApp } from "../store/app";
+import { TabMark } from "./TabMark";
 import { Icon } from "./Icon";
 
 export const useQuickOpen = create<{ open: boolean; show(): void; hide(): void }>((set) => ({
@@ -120,7 +121,7 @@ function QuickOpen() {
                   choose(r.path);
                 }}
               >
-                <span className="dot" style={{ background: repoColor(r.path, r.color) }} />
+                <TabMark color={repoColor(r.path, r.color)} icon={r.icon} />
                 <span className="quick-name">{repoName(r)}</span>
                 {/* Chemin coupé au début : la fin (le dossier du dépôt) reste lisible. */}
                 <span className="quick-path mono path-tail">

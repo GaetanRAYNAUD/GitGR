@@ -167,6 +167,16 @@ export interface Api {
   renameRepo(path: string, alias: string | null): Promise<void>;
   /** Couleur de la pastille d'onglet (`null` = automatique). */
   setRepoColor(path: string, color: ColorValue | null): Promise<void>;
+  /** Icône d'onglet d'un dépôt (nom donné par `saveIcon`) ; `null` = la pastille. */
+  setRepoIcon(path: string, icon: string | null): Promise<void>;
+  /** Image à choisir pour une icône (fenêtre du système, filtrée sur les images). */
+  pickImage(title: string, filter: string): Promise<string | null>;
+  /** Image choisie, en data URL (`icon_not_image`, `icon_too_big`). */
+  readIconSource(path: string): Promise<string>;
+  /** Enregistre une icône réduite (PNG en data URL) dans le dossier de GitGR ; renvoie son nom. */
+  saveIcon(data: string): Promise<string>;
+  /** Une icône enregistrée, en data URL ; `null` si son fichier a disparu. */
+  iconData(name: string): Promise<string | null>;
   /** Groupes de dépôts (la liste entière). */
   setGroups(groups: RepoGroup[]): Promise<void>;
   setSession(session: Session): Promise<void>;
@@ -605,6 +615,19 @@ const tauriApi: Api = {
   forgetRepo: (path) => invoke("forget_repo", { path }),
   renameRepo: (path, alias) => invoke("rename_repo", { path, alias }),
   setRepoColor: (path, color) => invoke("set_repo_color", { path, color }),
+  setRepoIcon: (path, icon) => invoke("set_repo_icon", { path, icon }),
+  async pickImage(title, filter) {
+    // Tests de la vraie app (e2e-app) : la fenêtre « Ouvrir » du système ne se pilote pas, le test
+    // donne le fichier ici. Rien de plus qu'un script de la page ne pourrait déjà faire.
+    const forced = (window as unknown as { __gitgrPickImage?: string }).__gitgrPickImage;
+    if (forced !== undefined) return forced;
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const res = await open({ directory: false, multiple: false, title, filters: [{ name: filter, extensions: ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico"] }] });
+    return typeof res === "string" ? res : null;
+  },
+  readIconSource: (path) => invoke("read_icon_source", { path }),
+  saveIcon: (data) => invoke("save_icon", { data }),
+  iconData: (name) => invoke("icon_data", { name }),
   setGroups: (groups) => invoke("set_groups", { groups }),
   setSession: (session) => invoke("set_session", { session }),
   setSettings: (settings) => invoke("set_settings", { settings }),
@@ -1103,6 +1126,32 @@ const mockApi: Api = {
     const s = mockLoad();
     s.repos = s.repos.map((r) => (r.path === path ? { ...r, color: color ?? undefined } : r));
     mockSave(s);
+  },
+  async setRepoIcon(path, icon) {
+    const s = mockLoad();
+    s.repos = s.repos.map((r) => (r.path === path ? { ...r, icon: icon ?? undefined } : r));
+    mockSave(s);
+  },
+  async pickImage() {
+    return "C:/Users/demo/Images/logo.svg";
+  },
+  async readIconSource(path) {
+    await mockDelay();
+    if (!/\.(png|jpe?g|gif|webp|svg|bmp|ico)$/i.test(path)) throw "icon_not_image";
+    // Simulé : un logo carré, dessiné.
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#6d5dfc"/><path d="M18 40l14-18 14 18z" fill="#fff"/></svg>`;
+    return `data:image/svg+xml;base64,${btoa(svg)}`;
+  },
+  async saveIcon(data) {
+    // Simulé : gardé dans le stockage du navigateur, nommé d'après son contenu.
+    let h = 0;
+    for (let i = 0; i < data.length; i++) h = (Math.imul(h, 31) + data.charCodeAt(i)) | 0;
+    const name = `${(h >>> 0).toString(16).padStart(8, "0")}00000000.png`;
+    localStorage.setItem(`gitgr-mock-icon:${name}`, data);
+    return name;
+  },
+  async iconData(name) {
+    return localStorage.getItem(`gitgr-mock-icon:${name}`);
   },
   async setSession(session) {
     mockSave({ ...mockLoad(), session });

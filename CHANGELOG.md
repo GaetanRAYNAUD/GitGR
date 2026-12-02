@@ -7,6 +7,10 @@ l'app affiche à la mise à jour).
 
 ## Non publié
 
+### Nouveautés et améliorations
+
+- **Onglets** : clic droit › « Icône… » pour donner à un dépôt ou un groupe une image (fichier local ou avatar du dépôt) à la place de sa pastille ; l'image est copiée dans GitGR, l'original peut être supprimé.
+
 ### Corrections
 
 - **Blame** : un fichier de plusieurs milliers de lignes s'ouvre aussitôt et se parcourt au clavier sans saccade.

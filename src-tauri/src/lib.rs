@@ -29,6 +29,7 @@ mod editor;
 mod git;
 mod issues;
 mod history;
+mod icons;
 mod profiles;
 mod notifications;
 mod pull_view;
@@ -124,7 +125,10 @@ pub fn run() {
             avatars::set_cache_dir(dir.join("avatars"));
             pulls::set_cache_dir(dir.join("pull-options"));
             notifications::set_seen_file(dir.join("notifications-seen.json"));
+            icons::set_dir(dir.join("icons"));
             let store = store::Store::load(dir);
+            // Icônes laissées par un état modifié à la main ou une version précédente.
+            icons::prune(&store.state);
             commands::sync_identities(&store.state);
             app.manage(Mutex::new(store));
             app.manage(Mutex::new(watch::RepoWatcher::default()));
@@ -140,6 +144,10 @@ pub fn run() {
             commands::forget_repo,
             commands::rename_repo,
             commands::set_repo_color,
+            commands::set_repo_icon,
+            commands::read_icon_source,
+            commands::save_icon,
+            commands::icon_data,
             commands::set_groups,
             commands::set_session,
             commands::set_settings,
