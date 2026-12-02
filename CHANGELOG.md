@@ -11,27 +11,24 @@ l'app affiche à la mise à jour).
 
 ### Nouveautés et améliorations
 
-- **Pages CI, PR, issue, release** : les filtres et boutons de la barre du haut suivent le titre au lieu d'être rejetés tout à droite sur un grand écran.
-- **Relire (F5)** : relit aussi la page ouverte (exécutions de CI, PR, issue, release) ; les boutons « Relire » affichent le raccourci.
-- **Push** : la pastille compte aussi les commits d'une branche pas encore poussée, depuis la branche par défaut du remote, et la liste « Ce qui part au push » les montre.
-- **Commit** : case « Ignorer les hooks » pour commiter et merger sans lancer les hooks pre-commit, pre-merge-commit et commit-msg (`--no-verify`), mémorisée par dépôt.
-- **Indexation** : indexer le fichier qu'on relit ouvre le suivant à indexer ; le dernier reste affiché.
-- **Stash** : la fenêtre « Stash… » s'ouvre avec tous les fichiers cochés ; on décoche ceux qu'on garde.
-- **Barre latérale** : le dossier de la branche courante est en bleu, comme la puce de la branche.
-- **Barre latérale** : un token expiré ou révoqué s'affiche en rouge dans l'en-tête des sections PR / MR, Issues, CI et Releases, et un clic mène aux comptes du profil du remote ; sans compte, une icône invite à en connecter un.
-- **Diff** : les très longs diffs s'affichent d'office et défilent sans ralentir, en ligne comme côte à côte ; « Afficher quand même » disparaît.
-- **Graphe** : clic droit sur une branche ou un tag › « Mettre en avant ses commits dans le graphe » ; les autres commits sont estompés.
-- **Bisect** : le bandeau liste les commits marqués ; un clic va au commit, même loin dans l'historique.
-- **Relecture de PR / MR** : les images modifiées s'affichent avant / après, comme dans le diff d'un commit.
-- **Conflits** : une ligne du résultat se déplace à la souris en glissant son numéro.
+- **Commit** : case « Ignorer les hooks » pour commiter et merger sans lancer les hooks (`--no-verify`), mémorisée par dépôt.
+- **Push** : la pastille et la liste « Ce qui part au push » comptent aussi les commits d'une branche pas encore poussée.
+- **Graphe** : clic droit sur une branche ou un tag › « Mettre en avant ses commits dans le graphe » ; les autres sont estompés.
+- **Diff** : les très longs diffs s'affichent d'office et défilent sans ralentir.
+- **Pages CI, PR, issue, release** : filtres et boutons suivent le titre au lieu d'être rejetés à droite sur un grand écran ; F5 relit aussi la page ouverte.
+- **Barre latérale** : un token expiré ou révoqué s'affiche en rouge dans les sections PR / MR, Issues, CI et Releases, et un clic mène aux comptes ; le dossier de la branche courante est en bleu.
+- **Relecture de PR / MR** : les images modifiées s'affichent avant / après.
+- **Bisect** : le bandeau liste les commits marqués ; un clic va au commit.
+- **Conflits** : une ligne du résultat se déplace en glissant son numéro.
+- **Indexation** : indexer le fichier qu'on relit ouvre le suivant.
+- **Stash** : la fenêtre « Stash… » s'ouvre avec tous les fichiers cochés.
 
 ### Corrections
 
-- **Conflits et rebase interactif** : glisser une ligne à la souris marche aussi sous Windows (une ligne d'un côté vers le résultat, une ligne du rebase pour la déplacer).
+- **macOS et Linux** : les hooks git (husky…) trouvent `npm`, `node` et les autres outils quand GitGR est lancée depuis le Finder ou le menu des applications.
+- **Conflits et rebase interactif** : glisser une ligne à la souris marche sous Windows.
+- **Diff** : le texte des lignes ajoutées ou supprimées se sélectionne et se copie.
 - **Filtre par auteur** : un auteur sans e-mail est retrouvé par son nom.
-
-- **macOS et Linux** : les hooks git (husky…) trouvent `npm`, `node` et les autres outils du terminal quand GitGR est lancée depuis le Finder ou le menu des applications.
-- **Diff** : le texte des lignes ajoutées ou supprimées se sélectionne et se copie en le glissant ; un clic sélectionne toujours la ligne.
 
 ## [0.5.1] — 2026-12-01
 
