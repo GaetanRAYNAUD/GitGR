@@ -107,14 +107,25 @@ export function useBlameMargin(src: BlameSource | undefined): BlameMarginData | 
       src.beforeReveal?.();
       void useGraph.getState().reveal(src.path, c.sha);
     };
+    // Libellé et infobulle mis en forme une fois par commit : chaque rangée du diff les demande à
+    // chaque rendu (date localisée, mesure du texte), et un diff de mille lignes en a mille.
+    const labels = new Map<string, string>();
+    const titles = new Map<string, string>();
+    const once = (cache: Map<string, string>, c: BlameCommit, make: () => string) => {
+      let v = cache.get(c.sha);
+      if (v === undefined) cache.set(c.sha, (v = make()));
+      return v;
+    };
     return {
       at: (n) => (n ? blame.commits.get(blame.lines[n - 1] ?? "") : undefined),
       age: (c) => (uncommitted(c.sha) || span <= 0 ? 1 : (c.time - min) / span),
-      label: (c) => (uncommitted(c.sha) ? t("blame.uncommitted") : marginLabel(c.author, when(c))),
+      label: (c) => once(labels, c, () => (uncommitted(c.sha) ? t("blame.uncommitted") : marginLabel(c.author, when(c)))),
       title: (c) =>
-        uncommitted(c.sha)
-          ? t("blame.uncommittedHint")
-          : `${c.summary}\n${c.author} <${c.email}>\n${new Date(c.time * 1000).toLocaleString(i18n.language)}\n${c.sha.slice(0, 7)}`,
+        once(titles, c, () =>
+          uncommitted(c.sha)
+            ? t("blame.uncommittedHint")
+            : `${c.summary}\n${c.author} <${c.email}>\n${new Date(c.time * 1000).toLocaleString(i18n.language)}\n${c.sha.slice(0, 7)}`,
+        ),
       pick: (c) => {
         // Le diff reste ouvert : seul le panneau des détails change de commit.
         if (!uncommitted(c.sha)) useGraph.getState().showDetails(src.path, c.sha);

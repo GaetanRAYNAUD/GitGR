@@ -7396,12 +7396,14 @@ body.commit-dragging * {
   vertical-align: top;
 }
 
+/* Trait de début de bloc en ombre, pas en bordure : toutes les lignes gardent la même hauteur
+   (seules celles proches de la vue sont rendues, placées d'après cette hauteur). */
 .blame-table tr.start td {
-  border-top: 1px solid var(--border);
+  box-shadow: inset 0 1px 0 var(--border);
 }
 
-.blame-table tr:first-child td {
-  border-top: 0;
+.blame-table tr.start:first-child td {
+  box-shadow: none;
 }
 
 .blame-commit {

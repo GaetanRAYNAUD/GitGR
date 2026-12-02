@@ -8,7 +8,7 @@
 // ligne, F7 / Maj+F7 de bloc en bloc, Entrée = détails, Maj+Entrée = dans le graphe,
 // Maj+F10 / touche Menu = actions.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, errorCode } from "../../lib/api";
 import { useApp } from "../../store/app";
@@ -27,6 +27,18 @@ import { commitMenu, fileMenu } from "./menus";
 
 /** SHA des lignes pas encore commitées (copie de travail). */
 const uncommitted = (sha: string) => /^0+$/.test(sha);
+
+/** Hauteur supposée d'une ligne pas encore mesurée (px). */
+const ROW_GUESS = 19;
+/** Marge rendue au-dessus et au-dessous de la vue (px), pour un défilement sans trou. */
+const OVERSCAN = 600;
+
+/** Ce que les lignes d'un commit montrent : qui et quand, infobulle, âge pour la marque. */
+interface CommitShown {
+  who: string;
+  title: string;
+  age: string;
+}
 
 export function BlameView({ path, target }: { path: string; target: BlameTarget }) {
   const { t, i18n } = useTranslation();
@@ -81,27 +93,84 @@ export function BlameView({ path, target }: { path: string; target: BlameTarget 
       if (target.line) {
         const n = Math.max(0, Math.min(target.line - 1, blame.lines.length - 1));
         setActive(n);
-        requestAnimationFrame(() => document.getElementById(`blame-l-${n}`)?.scrollIntoView({ block: "center" }));
+        requestAnimationFrame(() => reach(n, "center"));
       }
     }
   }, [blame, target.line]);
 
   const commits = useMemo(() => new Map((blame?.commits ?? []).map((c) => [c.sha, c])), [blame]);
-  // Âge relatif de chaque commit (0 : le plus ancien du fichier, 1 : le plus récent), pour la
-  // marque en marge ; les lignes pas encore commitées comptent comme les plus récentes.
-  const age = useMemo(() => {
-    const times = (blame?.commits ?? []).filter((c) => !uncommitted(c.sha)).map((c) => c.time);
+  // Ce que chaque ligne montre de son commit, calculé une fois par commit (pas par ligne : des
+  // milliers de dates mises en forme à chaque flèche figeaient la vue).
+  const shown = useMemo(() => {
+    const list = blame?.commits ?? [];
+    // Âge relatif (0 : le plus ancien du fichier, 1 : le plus récent), pour la marque en marge ;
+    // les lignes pas encore commitées comptent comme les plus récentes.
+    const times = list.filter((c) => !uncommitted(c.sha)).map((c) => c.time);
     const min = Math.min(...times);
     const span = Math.max(...times) - min;
-    return (c: BlameCommit) => (uncommitted(c.sha) || span <= 0 ? 1 : (c.time - min) / span);
-  }, [blame]);
-  const when = (s: number) => {
-    const d = commitDate(s * 1000, i18n.language);
-    return d.key === "date" ? d.text : t(`time.${d.key}`, { count: d.count });
-  };
-  const fullDate = (s: number) => new Date(s * 1000).toLocaleString(i18n.language);
+    const when = (s: number) => {
+      const d = commitDate(s * 1000, i18n.language);
+      return d.key === "date" ? d.text : t(`time.${d.key}`, { count: d.count });
+    };
+    return new Map<string, CommitShown>(
+      list.map((c) => {
+        const mine = uncommitted(c.sha);
+        return [
+          c.sha,
+          {
+            who: mine ? "" : `${c.author} · ${when(c.time)}`,
+            age: (mine || span <= 0 ? 1 : (c.time - min) / span).toFixed(2),
+            title: mine ? t("blame.uncommittedHint") : `${c.summary}\n${c.author} <${c.email}>\n${new Date(c.time * 1000).toLocaleString(i18n.language)}\n${c.sha.slice(0, 7)}`,
+          },
+        ];
+      }),
+    );
+  }, [blame, t, i18n.language]);
   const lines = blame?.lines ?? [];
   const at = Math.min(active, Math.max(lines.length - 1, 0));
+
+  // Seules les lignes proches de la vue sont rendues (un fichier de milliers de lignes rendu en
+  // entier se figeait à chaque flèche) ; toutes ont la même hauteur, mesurée sur une rendue.
+  const [rowH, setRowH] = useState(ROW_GUESS);
+  const [view, setView] = useState({ top: 0, height: 1000 });
+  const hasRows = lines.length > 0;
+  useEffect(() => {
+    const box = gridRef.current?.parentElement;
+    if (!hasRows || !box) return;
+    let frame = 0;
+    const read = () => {
+      frame = 0;
+      setView((v) => (v.top === box.scrollTop && v.height === box.clientHeight ? v : { top: box.scrollTop, height: box.clientHeight }));
+    };
+    const later = () => {
+      if (!frame) frame = requestAnimationFrame(read);
+    };
+    read();
+    box.addEventListener("scroll", later, { passive: true });
+    const ro = new ResizeObserver(later);
+    ro.observe(box);
+    return () => {
+      box.removeEventListener("scroll", later);
+      ro.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [hasRows]);
+  useLayoutEffect(() => {
+    const h = gridRef.current?.querySelector<HTMLElement>("tr[data-row]")?.getBoundingClientRect().height ?? 0;
+    // Hauteur nulle : vue cachée (onglet en arrière-plan), rien à apprendre.
+    if (h > 0 && Math.abs(h - rowH) > 0.1) setRowH(h);
+  });
+  /** Fait voir la ligne `i` : au plus près, ou au centre de la vue. */
+  const reach = (i: number, block: "nearest" | "center") => {
+    const box = gridRef.current?.parentElement;
+    if (!box) return;
+    const [top, bottom] = [i * rowH, (i + 1) * rowH];
+    if (block === "center") box.scrollTop = top - (box.clientHeight - rowH) / 2;
+    else if (top < box.scrollTop) box.scrollTop = top;
+    else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight;
+  };
+  const first = Math.max(0, Math.floor((view.top - OVERSCAN) / rowH));
+  const end = Math.min(lines.length, Math.ceil((view.top + view.height + OVERSCAN) / rowH));
 
   const reveal = (sha: string) =>
     void useGraph.getState().reveal(path, sha).then((ok) => {
@@ -171,7 +240,7 @@ export function BlameView({ path, target }: { path: string; target: BlameTarget 
   const go = (i: number) => {
     const n = Math.max(0, Math.min(i, lines.length - 1));
     setActive(n);
-    document.getElementById(`blame-l-${n}`)?.scrollIntoView({ block: "nearest" });
+    reach(n, "nearest");
   };
   /** Début du bloc (commit) suivant / précédent. */
   const block = (dir: 1 | -1) => {
@@ -250,26 +319,33 @@ export function BlameView({ path, target }: { path: string; target: BlameTarget 
             role="grid"
             tabIndex={0}
             aria-label={t("blame.gridLabel", { file })}
-            aria-activedescendant={`blame-l-${at}`}
+            aria-rowcount={lines.length}
+            // Ligne active hors de la partie rendue (défilement à la souris) : rien à annoncer.
+            aria-activedescendant={at >= first && at < end ? `blame-l-${at}` : undefined}
             onKeyDown={onKeyDown}
           >
             <tbody>
-              {lines.map((l, i) => {
+              {first > 0 && <tr className="blame-spacer" aria-hidden="true" style={{ height: first * rowH }} />}
+              {lines.slice(first, end).map((l, k) => {
+                const i = first + k;
                 const c = commits.get(l.sha);
+                const s = shown.get(l.sha);
                 const start = i === 0 || lines[i - 1].sha !== l.sha;
                 const mine = uncommitted(l.sha);
-                const who = c && !mine ? `${c.author} · ${when(c.time)}` : "";
+                const who = s?.who ?? "";
                 return (
                   <tr
                     key={i}
                     id={`blame-l-${i}`}
+                    data-row={i}
+                    aria-rowindex={i + 1}
                     aria-label={mine || !c ? t("blame.rowUncommitted", { n: i + 1 }) : t("blame.row", { n: i + 1, summary: c.summary, who })}
                     className={[start && "start", selected === l.sha && "on", mine && "wip", i === at && "active"].filter(Boolean).join(" ") || undefined}
                   >
                     <td
                       className="blame-commit"
-                      style={c ? ({ "--age": age(c).toFixed(2) } as React.CSSProperties) : undefined}
-                      title={c && !mine ? `${c.summary}\n${c.author} <${c.email}>\n${fullDate(c.time)}\n${c.sha.slice(0, 7)}` : t("blame.uncommittedHint")}
+                      style={s ? ({ "--age": s.age } as React.CSSProperties) : undefined}
+                      title={s?.title ?? t("blame.uncommittedHint")}
                       onClick={() => {
                         setActive(i);
                         if (c) pick(c);
@@ -298,6 +374,7 @@ export function BlameView({ path, target }: { path: string; target: BlameTarget 
                   </tr>
                 );
               })}
+              {end < lines.length && <tr className="blame-spacer" aria-hidden="true" style={{ height: (lines.length - end) * rowH }} />}
             </tbody>
           </table>
         </div>

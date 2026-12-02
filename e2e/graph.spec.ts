@@ -669,6 +669,29 @@ test("une branche mise en avant dans le graphe : ses commits, les autres estomp�
   await expect(graph(page).locator(".commit-row.dim").first()).toBeVisible();
 });
 
+test("blame d'un très long fichier : seules les lignes proches de la vue rendues, Fin et F7 y vont", async ({ page }) => {
+  await page.goto("/");
+  await openNextRepo(page, "GitGR");
+  await graph(page).getByRole("option").nth(1).click();
+  await panel(page).locator(".file-row", { hasText: "package-lock.json" }).click({ button: "right" });
+  await page.getByRole("menu").getByRole("menuitem", { name: "Blame", exact: true }).click();
+  const grid = page.getByRole("region", { name: "Blame" }).getByRole("grid");
+  await expect(grid).toBeFocused();
+  await expect(grid).toHaveAttribute("aria-rowcount", "12000");
+  expect(await grid.locator("tr[data-row]").count()).toBeLessThan(200);
+  // Fin : la dernière ligne rendue, active et en vue.
+  await page.keyboard.press("End");
+  await expect(grid).toHaveAttribute("aria-activedescendant", "blame-l-11999");
+  await expect(grid.locator("tr.active")).toContainText("ligne 12000 de package-lock.json");
+  await expect(grid.locator("tr.active")).toBeInViewport();
+  // Début, puis F7 : le début du bloc suivant (blocs de 7 lignes).
+  await page.keyboard.press("Home");
+  await page.keyboard.press("F7");
+  await expect(grid).toHaveAttribute("aria-activedescendant", "blame-l-7");
+  await expect(grid.locator("tr.active")).toBeInViewport();
+  expect(await grid.locator("tr[data-row]").count()).toBeLessThan(200);
+});
+
 test("très long diff : affiché d'office, seules les lignes proches de la vue rendues", async ({ page }) => {
   await page.goto("/");
   await openNextRepo(page, "GitGR");
