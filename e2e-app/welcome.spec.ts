@@ -1,7 +1,7 @@
 // Accueil dans la vraie app : état des dépôts récents et fetch espacé de ceux qui ne sont pas
 // en onglet.
 
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, git, launchApp, test } from "./app";
 
@@ -89,6 +89,55 @@ test("dossier qui n'est pas un dépôt : ses sous-dossiers qui en sont s'ouvrent
     await expect
       .poll(() => JSON.parse(readFileSync(join(sandbox.root, "config", "state.json"), "utf8")).groups?.[0]?.repos)
       .toEqual([sandbox.top(api), sandbox.top(site)]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("icône d'onglet : image copiée dans le dossier de GitGR, gardée sans l'original, retirée puis effacée", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  const top = sandbox.top(mine);
+  // L'image d'origine, comme dans un dossier Téléchargements.
+  const downloads = join(sandbox.root, "Téléchargements");
+  mkdirSync(downloads, { recursive: true });
+  const original = join(downloads, "logo.png");
+  writeFileSync(original, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"));
+  const config = join(sandbox.root, "config");
+  const state = () => JSON.parse(readFileSync(join(config, "state.json"), "utf8")) as { repos: { path: string; icon?: string }[] };
+
+  let app = await launchApp(sandbox, [mine]);
+  let icon = "";
+  try {
+    const { page } = app;
+    // La fenêtre « Ouvrir » du système ne se pilote pas : le fichier est donné à l'app.
+    await page.evaluate((file) => ((window as unknown as { __gitgrPickImage: string }).__gitgrPickImage = file), original);
+    await page.getByRole("tab").filter({ hasText: "mine" }).click({ button: "right" });
+    await page.getByRole("menu").getByRole("menuitem", { name: "Icône…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Icône de l’onglet mine" });
+    await dialog.getByRole("button", { name: "Choisir une image…" }).click();
+    await expect(page.locator(".tab.on .tab-icon img")).toBeVisible();
+    await expect.poll(() => state().repos[0].icon ?? "").toMatch(/^[0-9a-f]{16}\.png$/);
+    icon = state().repos[0].icon!;
+    expect(existsSync(join(config, "icons", icon))).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+  } finally {
+    await app.close();
+  }
+
+  // L'original supprimé : l'icône reste, lue dans le dossier de GitGR.
+  rmSync(original);
+  app = await launchApp(sandbox, [mine], { repos: [{ path: top, name: "mine", lastOpened: 1, icon }] });
+  try {
+    const { page } = app;
+    await expect(page.locator(".tab.on .tab-icon img")).toBeVisible();
+    await page.getByRole("tab").filter({ hasText: "mine" }).click({ button: "right" });
+    await page.getByRole("menu").getByRole("menuitem", { name: "Icône…" }).click();
+    await page.getByRole("dialog", { name: "Icône de l’onglet mine" }).getByRole("button", { name: "Retirer l’icône" }).click();
+    await expect(page.locator(".tab.on .tab-dot.dot")).toBeVisible();
+    // Plus utilisée par personne : effacée du dossier de GitGR.
+    await expect.poll(() => existsSync(join(config, "icons", icon))).toBe(false);
+    expect(state().repos[0].icon).toBeUndefined();
   } finally {
     await app.close();
   }

@@ -73,6 +73,8 @@ interface AppStore {
   moveInGroup(path: string, index: number): void;
   renameGroup(id: string, name: string): void;
   setGroupColor(id: string, color: ColorValue | null): void;
+  /** Icône d'onglet d'un groupe (nom donné par `api.saveIcon`) ; `null` = la pastille. */
+  setGroupIcon(id: string, icon: string | null): void;
   setGroupProfile(id: string, profile: string | null): void;
   /** Supprime le groupe ; ses dépôts restent (en onglets séparés s'ils sont ouverts). */
   ungroup(id: string): void;
@@ -85,6 +87,8 @@ interface AppStore {
   rename(path: string, alias: string | null): void;
   /** Couleur de la pastille d'onglet (`null` = automatique). */
   setRepoColor(path: string, color: ColorValue | null): void;
+  /** Icône d'onglet d'un dépôt (nom donné par `api.saveIcon`) ; `null` = la pastille. */
+  setRepoIcon(path: string, icon: string | null): void;
   updateSettings(patch: Partial<Settings>): void;
   /** Change des tailles (`null` = retour à la valeur par défaut). Pendant un glisser,
    *  `persist: false` évite d'écrire l'état à chaque mouvement ; on enregistre au relâcher. */
@@ -365,6 +369,10 @@ export const useApp = create<AppStore>((set, get) => ({
     saveGroups(set, get, get().groups.map((g) => (g.id === id ? { ...g, color: color ?? undefined } : g)));
   },
 
+  setGroupIcon(id, icon) {
+    saveGroups(set, get, get().groups.map((g) => (g.id === id ? { ...g, icon: icon ?? undefined } : g)));
+  },
+
   setGroupProfile(id, profile) {
     saveGroups(set, get, get().groups.map((g) => (g.id === id ? { ...g, profile } : g)));
   },
@@ -451,6 +459,10 @@ export const useApp = create<AppStore>((set, get) => ({
 
   setRepoColor(path, color) {
     patchRepo(set, get, path, { color: color ?? undefined }, () => api.setRepoColor(path, color));
+  },
+
+  setRepoIcon(path, icon) {
+    patchRepo(set, get, path, { icon: icon ?? undefined }, () => api.setRepoIcon(path, icon));
   },
 
   updateSettings(patch) {
@@ -555,7 +567,7 @@ function patchRepo(
   set: (p: Partial<AppStore>) => void,
   get: () => AppStore,
   path: string,
-  patch: Pick<RepoEntry, "alias" | "color">,
+  patch: Partial<Pick<RepoEntry, "alias" | "color" | "icon">>,
   save: () => Promise<void>,
 ) {
   const before = get().repos.find((r) => r.path === path);

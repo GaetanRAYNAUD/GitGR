@@ -36,6 +36,20 @@
     "closeOthers": "Close other tabs",
     "closeRight": "Close tabs to the right"
   },
+  "tabIcon": {
+    "menu": "Icon…",
+    "of": "Icon of tab {{name}}",
+    "pick": "Choose an image…",
+    "pickTitle": "Image for tab {{name}}",
+    "images": "Images",
+    "avatar": "Repository avatar",
+    "avatarHint": "The repository owner’s picture on GitHub or GitLab",
+    "avatarNone": "No avatar found for this repository’s owner",
+    "avatarNoRemote": "No recognized GitHub or GitLab remote",
+    "remove": "Remove icon",
+    "removeNone": "The tab already shows its color dot",
+    "hint": "The image is copied into GitGR: the original can be moved or deleted."
+  },
   "window": {
     "minimize": "Minimize",
     "maximize": "Maximize",
@@ -1385,7 +1399,7 @@
     "pickHint": "Click: take this line alone (click order), or remove it; drag: drop it into the result",
     "emptyLine": "(empty line)",
     "dragLine": "Drag to move the line (keyboard: Alt+↑ / Alt+↓ in the result)",
-    "emptyResult":"(nothing)",
+    "emptyResult": "(nothing)",
     "resultOf": "Result of change {{index}}",
     "editHint": "Editable directly; Alt+↑ / Alt+↓ move the line (or the selected lines)",
     "skipped_one": "{{count}} identical line",
@@ -2262,7 +2276,11 @@
     "retry": "Retry",
     "openProfiles": "Profiles and accounts…",
     "review_busy": "Another action on this request is in progress: try again in a moment.",
-    "release_not_found": "This release no longer exists on the server (deleted?)."
+    "release_not_found": "This release no longer exists on the server (deleted?).",
+    "icon_not_image": "This file isn’t a readable image (PNG, JPEG, GIF, WebP, SVG, BMP, ICO).",
+    "icon_too_big": "Image too large (20 MB at most).",
+    "icon_bad_name": "Icon not found.",
+    "icons_unavailable": "GitGR’s icon folder is unavailable."
   },
   "profiles": {
     "title": "Profiles",

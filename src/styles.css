@@ -5333,6 +5333,84 @@ p.pf-account-keys.bad,
   box-shadow: var(--shadow);
 }
 
+/* Icône d'onglet (TabMark) : à la place de la pastille de couleur, dans les onglets, à l'accueil
+   et dans l'ouverture rapide. Image du dépôt, donc en couleurs ; petite marque, coins 4px. */
+.tab-icon {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.tab-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 4px;
+}
+
+.tab-icon.lg {
+  width: 20px;
+  height: 20px;
+}
+
+/* Listes de dépôts (accueil, ouverture rapide) : la pastille prend la place d'une icône, les
+   noms restent alignés d'une ligne à l'autre. */
+.repo-open > .dot.lg,
+.icon-popover-head .dot.lg {
+  margin: 0 5px;
+}
+
+.quick-item > .dot {
+  margin: 0 4px;
+}
+
+/* Fenêtre « Icône… » d'un onglet (TabIconPopover), sous l'onglet comme celle de la couleur. */
+.icon-popover {
+  display: grid;
+  gap: 10px;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 12px));
+}
+
+.icon-popover-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.icon-popover-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.icon-popover-remove {
+  flex: none;
+}
+
+.icon-popover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.icon-popover-hint,
+.icon-popover-error {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.icon-popover-error {
+  color: var(--del);
+}
+
 /* Couleur fixe d'un nom de branche (clic droit sur une branche). */
 .bc-popover {
   display: grid;

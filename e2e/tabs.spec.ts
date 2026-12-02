@@ -217,6 +217,34 @@ test("couleur de l'onglet : focus dans la fenêtre, rendu à l'onglet à la ferm
   await expect(tab(page, "api-backend")).toBeFocused();
 });
 
+test("icône de l'onglet au clavier : image choisie, gardée au rechargement, à l'accueil, puis retirée", async ({ page }) => {
+  const onglet = page.locator('.tab[data-tab-path$="api-backend"]');
+  await tab(page, "api-backend").focus();
+  await page.keyboard.press("Shift+F10");
+  await page.getByRole("menuitem", { name: "Icône…" }).click();
+  const popover = page.getByRole("dialog", { name: "Icône de l’onglet api-backend" });
+  await expect(popover.getByRole("button", { name: "Choisir une image…" })).toBeFocused();
+  await expect(popover.getByRole("button", { name: "Retirer l’icône" })).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Enter");
+  await expect(onglet.locator(".tab-icon img")).toBeVisible();
+  await expect(popover.getByRole("button", { name: "Retirer l’icône" })).not.toHaveAttribute("aria-disabled");
+  await page.keyboard.press("Escape");
+  await expect(popover).toHaveCount(0);
+  await expect(tab(page, "api-backend")).toBeFocused();
+
+  // Gardée : au rechargement, et à l'accueil.
+  await page.reload();
+  await expect(onglet.locator(".tab-icon img")).toBeVisible();
+  await homeButton(page).click();
+  await expect(page.getByRole("button", { name: /^api-backend/ }).locator(".tab-icon img")).toBeVisible();
+
+  await tab(page, "api-backend").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Icône…" }).click();
+  await popover.getByRole("button", { name: "Retirer l’icône" }).click();
+  await expect(onglet.locator(".tab-icon")).toHaveCount(0);
+  await expect(onglet.locator(".tab-dot.dot")).toBeVisible();
+});
+
 test("onglets trop nombreux : défilement, onglet actif visible, menu de tous les onglets", async ({ page }) => {
   await page.setViewportSize({ width: 700, height: 700 });
   await expect(page.getByRole("button", { name: "Tous les onglets" })).toBeVisible();

@@ -70,7 +70,8 @@ pub async fn open_repo(path: String, store: StoreState<'_>) -> Result<RepoEntry,
     let prev = s.state.repos.iter().find(|r| r.path == top_str);
     let alias = prev.and_then(|r| r.alias.clone());
     let color = prev.and_then(|r| r.color.clone());
-    let entry = RepoEntry { path: top_str.clone(), name, last_opened: now_ms(), alias, color };
+    let icon = prev.and_then(|r| r.icon.clone());
+    let entry = RepoEntry { path: top_str.clone(), name, last_opened: now_ms(), alias, color, icon };
     s.state.repos.retain(|r| r.path != top_str);
     s.state.repos.insert(0, entry.clone());
     s.save()?;
@@ -109,7 +110,9 @@ pub fn forget_repo(path: String, store: StoreState<'_>) -> Result<(), String> {
         s.state.session.active = None;
     }
     sync_identities(&s.state);
-    s.save()
+    s.save()?;
+    crate::icons::prune(&s.state);
+    Ok(())
 }
 
 /// Change le nom affiché d'un dépôt (vide ou `None` = retour au nom du dossier).
@@ -138,7 +141,45 @@ pub fn set_repo_color(path: String, color: Option<ColorValue>, store: StoreState
 pub fn set_groups(groups: Vec<crate::store::RepoGroup>, store: StoreState<'_>) -> Result<(), String> {
     let mut s = store.lock().unwrap();
     s.state.groups = groups;
-    s.save()
+    s.save()?;
+    // Icône d'un groupe changée ou groupe supprimé : l'ancienne image peut partir.
+    crate::icons::prune(&s.state);
+    Ok(())
+}
+
+/// Icône d'onglet d'un dépôt : nom d'un fichier enregistré par `save_icon` ; `None` = la pastille.
+#[tauri::command]
+pub fn set_repo_icon(path: String, icon: Option<String>, store: StoreState<'_>) -> Result<(), String> {
+    if icon.as_deref().is_some_and(|n| !crate::icons::valid_name(n)) {
+        return Err("icon_bad_name".into());
+    }
+    let mut s = store.lock().unwrap();
+    if let Some(r) = s.state.repos.iter_mut().find(|r| r.path == path) {
+        r.icon = icon;
+    }
+    s.save()?;
+    crate::icons::prune(&s.state);
+    Ok(())
+}
+
+/// Image choisie pour une icône (fichier local), en data URL : l'interface la réduit avant de
+/// l'enregistrer avec `save_icon`.
+#[tauri::command]
+pub async fn read_icon_source(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::icons::read_source(Path::new(&path))).await.map_err(|e| e.to_string())?
+}
+
+/// Enregistre une icône réduite (PNG) dans le dossier de GitGR ; renvoie son nom de fichier.
+/// Le fichier d'origine n'est plus lu ensuite.
+#[tauri::command]
+pub fn save_icon(data: String) -> Result<String, String> {
+    crate::icons::save(&data)
+}
+
+/// Une icône enregistrée, en data URL (`None` : fichier disparu).
+#[tauri::command]
+pub fn icon_data(name: String) -> Result<Option<String>, String> {
+    crate::icons::data(&name)
 }
 
 #[tauri::command]

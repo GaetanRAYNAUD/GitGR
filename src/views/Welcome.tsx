@@ -10,6 +10,7 @@ import { addToGroupSub, groupActions, groupColor, locateRepo, removeFromGroupUnd
 import { relativeTime } from "../lib/format";
 import type { RepoEntry, RepoGroup, RepoSummary } from "../lib/types";
 import { repoColor, repoName, useApp } from "../store/app";
+import { TabMark } from "../components/TabMark";
 
 function useRelativeTime() {
   const { t } = useTranslation();
@@ -205,7 +206,7 @@ export function Welcome() {
   const repoRow = (r: RepoEntry, inGroup = false) => (
     <div key={r.path} className={inGroup ? "repo-row in-group" : "repo-row"} onContextMenu={(e) => openContextMenu(e, repoMenu(r))}>
       <button className="repo-open" onClick={() => openPath(r.path)} title={r.path}>
-        <span className="dot lg" style={{ background: repoColor(r.path, r.color) }} />
+        <TabMark className="lg" color={repoColor(r.path, r.color)} icon={r.icon} />
         <span className="repo-text">
           <span className="repo-name">{repoName(r)}</span>
           <span className="repo-path mono">{r.path}</span>
@@ -282,7 +283,7 @@ export function Welcome() {
               }
             }}
           >
-            <span className="dot lg" style={{ background: groupColor(g) }} />
+            <TabMark className="lg" color={groupColor(g)} icon={g.icon} />
             <span className="repo-text">
               <span className="repo-name">
                 <Icon name="folder" size={14} className="group-icon" />

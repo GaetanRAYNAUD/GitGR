@@ -15,6 +15,8 @@ import { useProfiles } from "../store/profiles";
 import { CloneDialog } from "./CloneDialog";
 import { autoStashSub, locateRepo, removeFromGroupUndoable, renameRepoDialog } from "./groupMenus";
 import { TabColorPopover } from "./TabColorPopover";
+import { TabIconPopover } from "./TabIconPopover";
+import { TabMark } from "./TabMark";
 import { type MenuItem, openContextMenu, openMenuBelow, useContextMenu } from "./ContextMenu";
 import { Icon } from "./Icon";
 
@@ -44,6 +46,8 @@ export function GroupBar() {
   const [cloning, setCloning] = useState<string | null>(null);
   /** Dépôt dont on choisit la couleur (fenêtre sous lui). */
   const [coloring, setColoring] = useState<string | null>(null);
+  /** Dépôt dont on choisit l'icône (fenêtre sous lui). */
+  const [iconing, setIconing] = useState<string | null>(null);
   /** Dépôt en cours de glisser (réordonnancement en direct). */
   const [dragging, setDragging] = useState<string | null>(null);
   /** Le dernier appui était un glisser : le clic qui suit n'ouvre rien. */
@@ -99,6 +103,7 @@ export function GroupBar() {
       { label: t("tabs.rename"), onClick: () => void renameRepoDialog(t, p) },
       { label: t("tabs.originalName"), disabled: !r?.alias, title: r?.alias ? undefined : t("tabs.originalNameNone"), onClick: () => app.rename(p, null) },
       { label: t("tabs.color"), onClick: () => setColoring(p) },
+      { label: t("tabIcon.menu"), onClick: () => setIconing(p) },
       autoStashSub(t, p),
       "sep",
       ...move,
@@ -255,7 +260,7 @@ export function GroupBar() {
               onKeyDown={(e) => onKey(e, p)}
               onContextMenu={(e) => openContextMenu(e, repoMenu(p))}
             >
-              <span className={["dot", "tab-dot", pending && "pending", sync && "sync"].filter(Boolean).join(" ")} style={{ background: repoColor(p, r?.color) }} />
+              <TabMark className={["tab-dot", pending && "pending", sync && "sync"].filter(Boolean).join(" ")} color={repoColor(p, r?.color)} icon={r?.icon} />
               <span className="group-repo-name">{nameOf(p)}</span>
               {missing && (
                 <span className="group-repo-missing">
@@ -280,6 +285,21 @@ export function GroupBar() {
           onClose={() => {
             const p = coloring;
             setColoring(null);
+            requestAnimationFrame(() => focusRepo(p));
+          }}
+        />
+      )}
+      {iconing && repoOf(iconing) && (
+        <TabIconPopover
+          anchor={barRef.current?.querySelector<HTMLElement>(`[data-group-repo="${CSS.escape(iconing)}"]`) ?? null}
+          repo={iconing}
+          name={nameOf(iconing)}
+          color={repoColor(iconing, repoOf(iconing)?.color)}
+          value={repoOf(iconing)?.icon}
+          onChange={(icon) => useApp.getState().setRepoIcon(iconing, icon)}
+          onClose={() => {
+            const p = iconing;
+            setIconing(null);
             requestAnimationFrame(() => focusRepo(p));
           }}
         />

@@ -31,6 +31,9 @@ export interface RepoEntry {
   alias?: string;
   /** Couleur de la pastille d'onglet ; absente = automatique. */
   color?: ColorValue;
+  /** Icône d'onglet : nom du fichier copié dans le dossier de GitGR (`icons/`) ; absente = la
+   *  pastille de couleur. */
+  icon?: string;
 }
 
 export interface Session {
@@ -125,6 +128,8 @@ export interface RepoGroup {
   id: string;
   name: string;
   color?: ColorValue;
+  /** Icône d'onglet (cf. `RepoEntry.icon`). */
+  icon?: string;
   /** Chemins des dépôts, dans l'ordre de la deuxième barre. */
   repos: string[];
   /** Dernier dépôt consulté (rouvert avec le groupe). */

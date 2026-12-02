@@ -65,6 +65,20 @@ test("groupes : un onglet pour le groupe, ses dépôts dans la deuxième barre, 
   await expect(tabs(page).getByRole("tab")).toHaveCount(2);
 });
 
+test("groupes : icône du groupe (clic droit sur son onglet), sans avatar de dépôt proposé", async ({ page }) => {
+  await page.goto("/");
+  await groupFirstTwo(page);
+  const group = tabs(page).getByRole("tab", { name: /^Groupe, groupe de 2 dépôts/ });
+  await group.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Icône…" }).click();
+  const popover = page.getByRole("dialog", { name: "Icône de l’onglet Groupe" });
+  await expect(popover.getByRole("button", { name: "Avatar du dépôt" })).toHaveCount(0);
+  await popover.getByRole("button", { name: "Choisir une image…" }).click();
+  await expect(tabs(page).locator(".tab-group .tab-icon img")).toBeVisible();
+  // Les dépôts du groupe gardent leur pastille.
+  await expect(groupBar(page, "Groupe").locator(".tab-icon")).toHaveCount(0);
+});
+
 test("groupes : « + » ajoute un dépôt récent, un dépôt se retire du groupe", async ({ page }) => {
   await page.goto("/");
   await groupFirstTwo(page);

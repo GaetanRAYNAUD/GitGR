@@ -5,6 +5,8 @@ import { repoColor, repoName, useApp } from "../store/app";
 import { groupKey, groupState, nextGroupName, tabUnits, type TabUnit, unitKeyOf } from "../lib/groups";
 import { addToGroupSub, autoStashSub, groupActions, groupColor } from "./groupMenus";
 import { TabColorPopover } from "./TabColorPopover";
+import { TabIconPopover } from "./TabIconPopover";
+import { TabMark } from "./TabMark";
 import { type MenuItem, openContextMenu, openMenuBelow, useContextMenu } from "./ContextMenu";
 import { Icon } from "./Icon";
 import { NotificationsBell } from "./NotificationsBell";
@@ -267,6 +269,8 @@ export function TitleBar() {
   const [editing, setEditing] = useState<string | null>(null);
   /** Onglet dont on choisit la couleur (fenêtre sous l'onglet). */
   const [coloring, setColoring] = useState<string | null>(null);
+  /** Onglet dont on choisit l'icône (fenêtre sous l'onglet). */
+  const [iconing, setIconing] = useState<string | null>(null);
   /** Onglet qui a le focus clavier (← / → le déplacent sans changer d'onglet actif) ; à défaut,
    *  l'arrêt de tabulation du groupe est l'onglet actif, ou le premier. */
   const [focused, setFocused] = useState<string | null>(null);
@@ -282,7 +286,7 @@ export function TitleBar() {
 
   useEffect(() => {
     const path = refocus.current;
-    if (path === null || editing || coloring) return;
+    if (path === null || editing || coloring || iconing) return;
     refocus.current = null;
     if (keys.includes(path)) focusTab(path);
     // Dernier onglet fermé au clavier : le focus passe à l'accueil plutôt qu'au vide.
@@ -317,6 +321,7 @@ export function TitleBar() {
         onClick: () => rename(path, null),
       },
       { label: t("tabs.color"), onClick: () => setColoring(path) },
+      { label: t("tabIcon.menu"), onClick: () => setIconing(path) },
       autoStashSub(t, path),
       addToGroupSub(t, path),
       "sep",
@@ -328,7 +333,7 @@ export function TitleBar() {
 
   /** Menu d'un onglet de groupe. */
   const groupMenu = (unit: TabUnit & { kind: "group" }): MenuItem[] =>
-    groupActions(t, unit.group, { rename: () => setEditing(unit.key), color: () => setColoring(unit.key) });
+    groupActions(t, unit.group, { rename: () => setEditing(unit.key), color: () => setColoring(unit.key), icon: () => setIconing(unit.key) });
 
   /** Liste de tous les onglets (bouton au bout de la rangée quand elle déborde). */
   const allTabsMenu = (): MenuItem[] =>
@@ -454,9 +459,10 @@ export function TitleBar() {
                 onKeyDown={editing === path ? undefined : (e: ReactKeyboardEvent) => onTabKeyDown(e, path)}
                 onPointerDown={editing === path ? undefined : (e: ReactPointerEvent) => onPointerDown(e, path)}
               >
-                <span
-                  className={["dot", "tab-dot", pending && "pending", sync && "sync"].filter(Boolean).join(" ")}
-                  style={{ background: group ? groupColor(group) : repoColor(path, repoOf(path)?.color) }}
+                <TabMark
+                  className={["tab-dot", pending && "pending", sync && "sync"].filter(Boolean).join(" ")}
+                  color={group ? groupColor(group) : repoColor(path, repoOf(path)?.color)}
+                  icon={group ? group.icon : repoOf(path)?.icon}
                 />
                 {group && <Icon name="folder" size={14} className="tab-group-icon" />}
                 {editing === path ? (
@@ -532,6 +538,26 @@ export function TitleBar() {
           }}
         />
       )}
+      {iconing &&
+        (() => {
+          const group = iconing.startsWith("group:") ? groups.find((g) => groupKey(g.id) === iconing) : undefined;
+          const repo = group ? undefined : repoOf(iconing);
+          if (!group && !repo) return null;
+          return (
+            <TabIconPopover
+              anchor={tabsRef.current?.querySelector<HTMLElement>(`[data-tab-path="${CSS.escape(iconing)}"]`) ?? null}
+              repo={group ? null : iconing}
+              name={group ? group.name : nameOf(iconing)}
+              color={group ? groupColor(group) : repoColor(iconing, repo?.color)}
+              value={group ? group.icon : repo?.icon}
+              onChange={(icon) => (group ? useApp.getState().setGroupIcon(group.id, icon) : useApp.getState().setRepoIcon(iconing, icon))}
+              onClose={() => {
+                refocus.current = iconing;
+                setIconing(null);
+              }}
+            />
+          );
+        })()}
 
       <div className="titlebar-spacer" {...dragRegion} />
 

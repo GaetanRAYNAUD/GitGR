@@ -36,6 +36,20 @@
     "closeOthers": "Fermer les autres onglets",
     "closeRight": "Fermer les onglets à droite"
   },
+  "tabIcon": {
+    "menu": "Icône…",
+    "of": "Icône de l’onglet {{name}}",
+    "pick": "Choisir une image…",
+    "pickTitle": "Image pour l’onglet {{name}}",
+    "images": "Images",
+    "avatar": "Avatar du dépôt",
+    "avatarHint": "L’image du propriétaire du dépôt sur GitHub ou GitLab",
+    "avatarNone": "Pas d’avatar trouvé pour le propriétaire de ce dépôt",
+    "avatarNoRemote": "Pas de remote GitHub ou GitLab reconnu",
+    "remove": "Retirer l’icône",
+    "removeNone": "L’onglet montre déjà sa pastille de couleur",
+    "hint": "L’image est copiée dans GitGR : l’original peut être déplacé ou supprimé."
+  },
   "window": {
     "minimize": "Réduire",
     "maximize": "Agrandir",
@@ -1385,7 +1399,7 @@
     "pickHint": "Clic : prendre cette ligne seule (ordre des clics), ou la retirer ; glisser : la déposer dans le résultat",
     "emptyLine": "(ligne vide)",
     "dragLine": "Glisser pour déplacer la ligne (au clavier : Alt+↑ / Alt+↓ dans le résultat)",
-    "emptyResult":"(rien)",
+    "emptyResult": "(rien)",
     "resultOf": "Résultat de la modification {{index}}",
     "editHint": "Modifiable directement ; Alt+↑ / Alt+↓ déplacent la ligne (ou les lignes sélectionnées)",
     "skipped_one": "{{count}} ligne identique",
@@ -2262,7 +2276,11 @@
     "retry": "Réessayer",
     "openProfiles": "Profils et comptes…",
     "review_busy": "Une autre action sur cette demande est en cours : réessayez dans un instant.",
-    "release_not_found": "Cette release n’existe plus sur le serveur (supprimée ?)."
+    "release_not_found": "Cette release n’existe plus sur le serveur (supprimée ?).",
+    "icon_not_image": "Ce fichier n’est pas une image lisible (PNG, JPEG, GIF, WebP, SVG, BMP, ICO).",
+    "icon_too_big": "Image trop lourde (20 Mo au plus).",
+    "icon_bad_name": "Icône introuvable.",
+    "icons_unavailable": "Le dossier des icônes de GitGR est indisponible."
   },
   "profiles": {
     "title": "Profils",
