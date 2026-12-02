@@ -7,6 +7,8 @@ l'app affiche à la mise à jour).
 
 ## Non publié
 
+## [0.5.2] — 2026-12-02
+
 ### Nouveautés et améliorations
 
 - **Pages CI, PR, issue, release** : les filtres et boutons de la barre du haut suivent le titre au lieu d'être rejetés tout à droite sur un grand écran.
