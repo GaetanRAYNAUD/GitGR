@@ -40,6 +40,7 @@ import { CommitText } from "./CommitText";
 import { confirmAction, ctrlEnter, drafts, RetryNotice, useDraft } from "./viewKit";
 import { fileMenu } from "./menus";
 import { openContextMenu } from "../ContextMenu";
+import { useRefreshHint, useViewRefresh } from "../../lib/viewRefresh";
 
 type Tab = "conversation" | "files" | "checks";
 const TABS: Tab[] = ["conversation", "files", "checks"];
@@ -80,6 +81,8 @@ export function PullView({ path, ctx, number }: { path: string; ctx: PullContext
   const entry = usePullList((s) => detailEntry(s, ctx, number));
   const close = usePullList((s) => s.close);
   const load = usePullList((s) => s.loadDetail);
+  useViewRefresh(() => void load(ctx, number));
+  const refreshHint = useRefreshHint(t("prv.refresh"));
   const back = useCallback(async () => {
     if (pullEditing.dirty && !(await confirmAction(t("prv.leaveEditTitle"), t("prv.leaveEditBody"), t("prv.leaveEditOk"), true))) return;
     pullEditing.dirty = false;
@@ -160,7 +163,7 @@ export function PullView({ path, ctx, number }: { path: string; ctx: PullContext
         <span className="pull-view-title" title={d.title}>
           {d.title}
         </span>
-        <button className={entry?.loading ? "icon-btn running" : "icon-btn"} aria-label={t("prv.refresh")} title={t("prv.refresh")} onClick={() => void load(ctx, number)}>
+        <button className={entry?.loading ? "icon-btn running" : "icon-btn"} aria-label={t("prv.refresh")} {...refreshHint} onClick={() => void load(ctx, number)}>
           <Icon name="fetch" size={15} />
         </button>
         <button className="mini" onClick={() => checkoutPull(path, ctx, d)} title={t("prv.checkoutHint")}>

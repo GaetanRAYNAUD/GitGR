@@ -30,6 +30,7 @@ import { CommitText } from "./CommitText";
 import { useEscape, useReturnFocus } from "./DiffBody";
 import { BackButton } from "./DiffView";
 import { confirmAction, ctrlEnter, RetryNotice, useCommitWhen, useDraft } from "./viewKit";
+import { useRefreshHint, useViewRefresh } from "../../lib/viewRefresh";
 
 /** Branche pour une issue (nom proposé `12-titre-court`), depuis la branche courante. */
 export async function createIssueBranch(path: string, number: number, title: string) {
@@ -60,6 +61,8 @@ export function IssueView({ path, ctx, number }: { path: string; ctx: PullContex
   const sectionRef = useRef<HTMLElement>(null);
   const returnFocus = useReturnFocus(sectionRef);
   const close = useIssues((s) => s.close);
+  useViewRefresh(() => void useIssues.getState().loadDetail(ctx, number));
+  const refreshHint = useRefreshHint(t("issues.refreshOne"));
   const back = useCallback(async () => {
     if (issueEditing.dirty && !(await confirmAction(t("prv.leaveEditTitle"), t("prv.leaveEditBody"), t("prv.leaveEditOk"), true))) return;
     issueEditing.dirty = false;
@@ -131,7 +134,7 @@ export function IssueView({ path, ctx, number }: { path: string; ctx: PullContex
         <span className="pull-view-title" title={d?.title}>
           {d ? d.title : entry?.error ? "" : t("details.loading")}
         </span>
-        <button className={entry?.loading ? "icon-btn running" : "icon-btn"} aria-label={t("issues.refreshOne")} title={t("issues.refreshOne")} onClick={() => void useIssues.getState().loadDetail(ctx, number)}>
+        <button className={entry?.loading ? "icon-btn running" : "icon-btn"} aria-label={t("issues.refreshOne")} {...refreshHint} onClick={() => void useIssues.getState().loadDetail(ctx, number)}>
           <Icon name="fetch" size={14} />
         </button>
         {d && (

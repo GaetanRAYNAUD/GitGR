@@ -6144,8 +6144,11 @@ p.pf-account-keys.bad,
   flex-direction: column;
 }
 
+/* Le titre ne prend que sa place : filtres et boutons le suivent, près du bord gauche, au lieu
+   d'être rejetés tout à droite sur un grand écran. Un titre long se coupe (points de suspension). */
 .pull-view-title {
   flex: 1 1 200px;
+  max-width: max-content;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -9081,6 +9084,11 @@ body.row-dragging * {
   max-width: 220px;
 }
 
+/* Les filtres d'état suivent les autres filtres (pas rejetés au bout de la barre). */
+.ci-view .ci-filter {
+  margin-left: 0;
+}
+
 .ci-filter button {
   width: auto;
   padding: 0 8px;
@@ -9188,8 +9196,10 @@ body.row-dragging * {
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
+/* « En tant que … » : une information, pas une action ; au bout de la barre. */
 .ci-as {
   flex: none;
+  margin-left: auto;
   font-size: 12px;
 }
 

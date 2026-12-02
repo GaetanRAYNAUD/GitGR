@@ -24,6 +24,7 @@ import { CommitText } from "./CommitText";
 import { useEscape, useReturnFocus } from "./DiffBody";
 import { BackButton } from "./DiffView";
 import { confirmAction, ctrlEnter, RetryNotice, useCommitWhen } from "./viewKit";
+import { useRefreshHint, useViewRefresh } from "../../lib/viewRefresh";
 
 /** Modification en cours avec des changements (quitter la vue demande confirmation). */
 const releaseEditing = { dirty: false };
@@ -62,6 +63,8 @@ export function ReleaseView({ path, open }: { path: string; open: OpenRelease })
   const latest = !!d && !!list && latestRelease(list)?.id === d.id;
   const tagRef = useGraph((s) => s.graphs[path]?.refs?.refs.find((r) => r.kind === "tag" && r.short === tag));
   const reload = () => void useReleases.getState().loadDetail(ctx, id);
+  useViewRefresh(reload);
+  const refreshHint = useRefreshHint(t("releaseView.refresh"));
 
   /** La vue s'en va : le graphe montre le commit. */
   const reveal = (sha: string) => {
@@ -133,7 +136,7 @@ export function ReleaseView({ path, open }: { path: string; open: OpenRelease })
         <span className="pull-view-title" title={name}>
           {name}
         </span>
-        <button className={entry?.loading ? "icon-btn running" : "icon-btn"} aria-label={t("releaseView.refresh")} title={t("releaseView.refresh")} onClick={reload}>
+        <button className={entry?.loading ? "icon-btn running" : "icon-btn"} aria-label={t("releaseView.refresh")} {...refreshHint} onClick={reload}>
           <Icon name="fetch" size={14} />
         </button>
         {d && (

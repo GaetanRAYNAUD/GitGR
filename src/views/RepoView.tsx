@@ -19,6 +19,7 @@ import { useGraph, WIP } from "../store/graph";
 import { isNetworkOp, useOps, type OpName } from "../store/ops";
 import { RECENT_BRANCHES_EVENT } from "../components/CommandPalette";
 import { ariaKeys, keyLabel, keyParts, matches, shortcutKeys } from "../lib/shortcuts";
+import { useRefreshHint } from "../lib/viewRefresh";
 import { useBisect, type BisectRun } from "../store/bisect";
 import { bisectAmbiguous, bisectFound, bisectRunHint, markLabel, needText, verdictHint, verdictLabel } from "../lib/bisectWords";
 import { changedCount, useWork } from "../store/worktree";
@@ -273,6 +274,7 @@ function Tools({ path, changes }: { path: string; changes: number }) {
   const strategy = useApp((s) => s.settings.pullStrategy) ?? "ff-only";
   const update = useApp((s) => s.updateSettings);
   const refresh = useApp((s) => s.refreshRepo);
+  const refreshHint = useRefreshHint(t("repo.refreshHint"));
   const stashes = useGraph((s) => s.graphs[path]?.refs?.stashes ?? 0);
   const operation = useWork((s) => s.repos[path]?.status?.operation ?? null);
   const running = useOps((s) => s.running[path]);
@@ -592,7 +594,7 @@ function Tools({ path, changes }: { path: string; changes: number }) {
         <span className="tbtn-label">{t("contentSearch.toolbar")}</span>
       </button>
       <span className="tool-sep" />
-      <button className="tbtn" onClick={() => refresh(path)} title={t("repo.refreshHint")} aria-keyshortcuts="F5">
+      <button className="tbtn" onClick={() => refresh(path)} {...refreshHint}>
         <Icon name="fetch" />
         <span className="tbtn-label">{t("repo.refresh")}</span>
       </button>
