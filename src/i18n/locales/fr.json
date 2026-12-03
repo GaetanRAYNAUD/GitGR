@@ -2889,5 +2889,8 @@
     "output": "Sortie de la commande",
     "fill": "Remplissez « {{label}} ».",
     "pickOne": "Cochez au moins un élément."
+  },
+  "markdown": {
+    "details": "Détails"
   }
 }

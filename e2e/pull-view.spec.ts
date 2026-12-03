@@ -61,7 +61,16 @@ test("section Merge requests : filtres, étiquettes des branches, vue de suivi",
   await expect(desc.getByRole("heading", { name: "Contexte" })).toBeVisible();
   await expect(desc.locator("strong")).toHaveText("canvas");
   await expect(desc.locator("p code")).toHaveText("drawVisible");
-  await expect(desc.locator("pre code")).toHaveText("ctx.drawImage(lane, 0, y);");
+  await expect(desc.locator("pre code").first()).toHaveText("ctx.drawImage(lane, 0, y);");
+  // Code coloré selon sa langue (```ts) ; section <details> repliée, ouverte au clic ou au clavier.
+  await expect(desc.locator("pre .syn-fn").first()).toHaveText("drawImage");
+  const fold = desc.locator("details.md-details");
+  await expect(fold.locator("summary")).toHaveText("Mesures");
+  await expect(fold.getByText("+16 ms par image")).toBeHidden();
+  await fold.locator("summary").click();
+  await expect(fold.locator(".syn-add")).toHaveText("+16 ms par image");
+  await fold.locator("summary").press("Enter");
+  await expect(fold.getByText("+16 ms par image")).toBeHidden();
   await expect(desc.getByRole("checkbox")).toHaveCount(2);
   await expect(desc.getByRole("checkbox").first()).toBeChecked();
   await expect(desc.getByRole("link", { name: "la doc" })).toHaveAttribute("href", "https://example.com/canvas");

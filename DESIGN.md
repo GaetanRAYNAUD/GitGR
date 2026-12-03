@@ -240,6 +240,9 @@ Une base neutre gris bleuté en cinq paliers, un accent bleu unique, trois coule
 ### Voies du graphe
 - **lane-0 à lane-7** (`--g0` à `--g7`) : bleu, orange, sarcelle, violet, rose, vert, jaune, cyan. Colorent les voies et nœuds du graphe, les puces de branches (`--chip`), les avatars. Les branches principales (`main`, `develop`, `release/*`…) ont des couleurs fixes, modifiables dans les réglages. La résolution de conflits réutilise accent, add et del (`--m-ours`, `--m-both`, `--m-conflict`).
 
+### Coloration syntaxique
+- **syn-\*** : blocs de code du Markdown (PR / MR, issues, releases), coloriés par `lib/syntax.ts`. Aucune couleur nouvelle : chaque jeton reprend une voie ou une sémantique, donc suit le thème. Mot-clé `--syn-kw` (= `--g3`), chaîne `--syn-str` (= `--add`), commentaire `--syn-com` (= `--faint`, italique), nombre et littéral `--syn-num` (= `--g1`), type `--syn-type` (= `--g2`), appel `--syn-fn` (= `--g0`), clé / attribut `--syn-attr` (= `--g7`), annotation, variable et en-tête de bloc de diff `--syn-meta` (= `--g6`), balise `--syn-tag` (= `--g4`) ; lignes d'un bloc `diff` en `--add` / `--del`. Du contenu, donc couleur vive permise ; jamais dans le chrome.
+
 ### Named Rules
 **The Variable-Only Rule.** Aucune couleur en dur dans un composant : toujours `var(--jeton)` ou un `color-mix()` d'un jeton. Une couleur en dur casse le thème clair.
 

@@ -2889,5 +2889,8 @@
     "output": "Command output",
     "fill": "Fill in “{{label}}”.",
     "pickOne": "Tick at least one item."
+  },
+  "markdown": {
+    "details": "Details"
   }
 }

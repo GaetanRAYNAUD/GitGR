@@ -10,6 +10,7 @@ l'app affiche à la mise à jour).
 ### Nouveautés et améliorations
 
 - **Onglets** : clic droit › « Icône… » pour donner à un dépôt ou un groupe une image (fichier local ou avatar du dépôt) à la place de sa pastille ; l'image est copiée dans GitGR, l'original peut être supprimé.
+- **PR / MR, issues et releases** : les blocs de code sont colorés selon leur langage (Terraform, JavaScript, Java, Python, YAML, SQL, diff…) et les sections `<details>` s'affichent repliées, à ouvrir d'un clic ou au clavier.
 
 ### Corrections
 

@@ -535,6 +535,11 @@
         "purpose": "--scrim : voile derrière une fenêtre modale, dans les deux thèmes."
       },
       {
+        "name": "syntax",
+        "value": "--syn-kw g3, --syn-str add, --syn-com faint, --syn-num g1, --syn-type g2, --syn-fn g0, --syn-attr g7, --syn-meta g6, --syn-tag g4",
+        "purpose": "Coloration syntaxique des blocs de code du Markdown (lib/syntax.ts) : alias des voies et sémantiques, suivent le thème ; jamais dans le chrome."
+      },
+      {
         "name": "active-edge",
         "value": "inset 3px 0 0 var(--accent)",
         "purpose": "Liseré de l'élément actif d'une liste."

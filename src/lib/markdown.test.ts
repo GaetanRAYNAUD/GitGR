@@ -121,6 +121,59 @@ describe("long texts", () => {
   });
 });
 
+describe("details sections", () => {
+  const p = (v: string) => ({ t: "p", c: [{ t: "text", v }] });
+
+  it("reads a collapsed section with its summary and markdown body", () => {
+    const tree = parseMarkdown("Before\n<details>\n<summary>Plan <b>Terraform</b></summary>\n\n  ```hcl\n  a = 1\n  ```\n  - item\n</details>\nAfter");
+    expect(tree).toEqual([
+      p("Before"),
+      {
+        t: "details",
+        open: false,
+        summary: [{ t: "text", v: "Plan Terraform" }],
+        c: [
+          { t: "code", lang: "hcl", v: "a = 1" },
+          { t: "list", ordered: false, start: 1, items: [{ task: null, c: [p("item")] }] },
+        ],
+      },
+      p("After"),
+    ]);
+  });
+
+  it("keeps `open`, a missing summary, one-line sections and text after the closing tag", () => {
+    expect(parseMarkdown('<details open="">\nbody\n</details>')).toEqual([{ t: "details", open: true, summary: null, c: [p("body")] }]);
+    expect(parseMarkdown("<details><summary>S</summary>body</details> tail")).toEqual([
+      { t: "details", open: false, summary: [{ t: "text", v: "S" }], c: [p("body")] },
+      p(" tail".trim()),
+    ]);
+  });
+
+  it("nests sections and ignores tags inside code blocks", () => {
+    const tree = parseMarkdown("<details>\n<summary>A</summary>\n\n```\n</details>\n```\n<details><summary>B</summary>\n\ninner\n</details>\n</details>\nout");
+    expect(tree).toEqual([
+      {
+        t: "details",
+        open: false,
+        summary: [{ t: "text", v: "A" }],
+        c: [
+          { t: "code", lang: "", v: "</details>" },
+          { t: "details", open: false, summary: [{ t: "text", v: "B" }], c: [p("inner")] },
+        ],
+      },
+      p("out"),
+    ]);
+  });
+
+  it("runs to the end of the text when the section is never closed", () => {
+    expect(parseMarkdown("<details>\n<summary>S</summary>\n\nrest")).toEqual([{ t: "details", open: false, summary: [{ t: "text", v: "S" }], c: [p("rest")] }]);
+  });
+
+  it("interrupts a paragraph", () => {
+    expect(parseMarkdown("text\n<details>\nx\n</details>")).toEqual([p("text"), { t: "details", open: false, summary: null, c: [p("x")] }]);
+  });
+});
+
 describe("safeHref", () => {
   it("allows only http(s) and mailto", () => {
     expect(safeHref("https://a")).toBe("https://a");

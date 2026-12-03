@@ -56,6 +56,17 @@
   --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
   /* Voile derrière une fenêtre modale. */
   --scrim: rgba(8, 10, 14, 0.55);
+  /* Coloration syntaxique des blocs de code du Markdown (lib/syntax.ts) : reprises des
+     couleurs du graphe et du diff, elles suivent donc le thème clair / sombre. */
+  --syn-kw: var(--g3);
+  --syn-str: var(--add);
+  --syn-com: var(--faint);
+  --syn-num: var(--g1);
+  --syn-type: var(--g2);
+  --syn-fn: var(--g0);
+  --syn-attr: var(--g7);
+  --syn-meta: var(--g6);
+  --syn-tag: var(--g4);
 }
 
 :root[data-theme="light"] {
@@ -6461,6 +6472,113 @@ p.pf-account-keys.bad,
   padding: 0;
   background: none;
   white-space: pre;
+}
+
+.md .syn-kw {
+  color: var(--syn-kw);
+}
+
+.md .syn-str {
+  color: var(--syn-str);
+}
+
+.md .syn-com {
+  color: var(--syn-com);
+  font-style: italic;
+}
+
+.md .syn-num,
+.md .syn-lit {
+  color: var(--syn-num);
+}
+
+.md .syn-type {
+  color: var(--syn-type);
+}
+
+.md .syn-fn {
+  color: var(--syn-fn);
+}
+
+.md .syn-attr {
+  color: var(--syn-attr);
+}
+
+.md .syn-meta,
+.md .syn-hunk {
+  color: var(--syn-meta);
+}
+
+.md .syn-tag {
+  color: var(--syn-tag);
+}
+
+.md .syn-add {
+  color: var(--add);
+}
+
+.md .syn-del {
+  color: var(--del);
+}
+
+/* Section repliable (<details>) : titre cliquable et au clavier, chevron tourné quand fermée. */
+.md .md-details {
+  margin: 0 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.md .md-details > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 600;
+}
+
+.md .md-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.md .md-details > summary:hover {
+  background: var(--hover);
+}
+
+.md .md-details > summary .ico {
+  flex: none;
+  color: var(--muted);
+  transform: rotate(-90deg);
+  transition: transform 0.12s ease;
+}
+
+.md .md-details[open] > summary .ico {
+  transform: none;
+}
+
+.md .md-details[open] > summary {
+  border-bottom: 1px solid var(--border);
+  border-radius: 5px 5px 0 0;
+}
+
+.md .md-details-body {
+  padding: 8px 10px;
+}
+
+.md .md-details-body > :first-child {
+  margin-top: 0;
+}
+
+.md .md-details-body > :last-child {
+  margin-bottom: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .md .md-details > summary .ico {
+    transition: none;
+  }
 }
 
 .md blockquote {
