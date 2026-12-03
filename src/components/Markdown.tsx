@@ -1,11 +1,14 @@
 // Rendu du Markdown d'une PR / MR (description, commentaires) : l'arbre de `lib/markdown`
 // en éléments React, sans HTML injecté. Les liens s'ouvrent dans le navigateur ; les images
-// ne sont pas chargées (montrées comme des liens).
+// ne sont pas chargées (montrées comme des liens). Blocs de code colorés selon leur langue
+// (`syntax.ts`), sections `<details>` en `<details>` natif (repliable au clavier).
 
 import { type ReactNode, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { api } from "../lib/api";
 import { Icon } from "./Icon";
 import { type Block, type Inline, parseMarkdown } from "../lib/markdown";
+import { highlight } from "../lib/syntax";
 
 /** Rendu d'un morceau de texte brut (hors code et hors lien), ex. pour y repérer `#12`. */
 export type RenderText = (text: string, key: number) => ReactNode;
@@ -46,7 +49,18 @@ function inlines(nodes: Inline[], rt?: RenderText): ReactNode[] {
   });
 }
 
-function blocks(nodes: Block[], rt?: RenderText): ReactNode[] {
+/** Bloc de code, coloré quand sa langue est connue. */
+function CodeBlock({ lang, v }: { lang: string; v: string }) {
+  const tokens = useMemo(() => highlight(v, lang), [v, lang]);
+  return (
+    <pre data-lang={lang || undefined}>
+      <code>{tokens ? tokens.map((t, i) => (t.k ? <span key={i} className={`syn-${t.k}`}>{t.v}</span> : t.v)) : v}</code>
+    </pre>
+  );
+}
+
+/** `details` : titre d'une section `<details>` qui n'a pas de `<summary>`. */
+function blocks(nodes: Block[], rt: RenderText | undefined, details: string): ReactNode[] {
   return nodes.map((b, i) => {
     switch (b.t) {
       case "p":
@@ -60,20 +74,26 @@ function blocks(nodes: Block[], rt?: RenderText): ReactNode[] {
         );
       }
       case "code":
+        return <CodeBlock key={i} lang={b.lang} v={b.v} />;
+      case "details":
         return (
-          <pre key={i} data-lang={b.lang || undefined}>
-            <code>{b.v}</code>
-          </pre>
+          <details key={i} className="md-details" open={b.open || undefined}>
+            <summary>
+              <Icon name="chevron" size={13} />
+              <span>{b.summary ? inlines(b.summary, rt) : details}</span>
+            </summary>
+            {b.c.length > 0 && <div className="md-details-body">{blocks(b.c, rt, details)}</div>}
+          </details>
         );
       case "quote":
-        return <blockquote key={i}>{blocks(b.c, rt)}</blockquote>;
+        return <blockquote key={i}>{blocks(b.c, rt, details)}</blockquote>;
       case "hr":
         return <hr key={i} />;
       case "list": {
         const items = b.items.map((it, k) => (
           <li key={k} className={it.task === null ? undefined : "md-task"}>
             {it.task !== null && <input type="checkbox" checked={it.task} disabled readOnly />}
-            {blocks(it.c, rt)}
+            {blocks(it.c, rt, details)}
           </li>
         ));
         return b.ordered ? (
@@ -118,7 +138,8 @@ function blocks(nodes: Block[], rt?: RenderText): ReactNode[] {
 /** `empty` : affiché à la place quand il ne reste rien (texte vide ou fait seulement de
  *  commentaires HTML, comme un modèle de PR laissé tel quel). */
 export function Markdown({ text, className, empty, renderText }: { text: string; className?: string; empty?: ReactNode; renderText?: RenderText }) {
+  const { t } = useTranslation();
   const tree = useMemo(() => parseMarkdown(text), [text]);
   if (tree.length === 0 && empty !== undefined) return <>{empty}</>;
-  return <div className={className ? `md ${className}` : "md"}>{blocks(tree, renderText)}</div>;
+  return <div className={className ? `md ${className}` : "md"}>{blocks(tree, renderText, t("markdown.details"))}</div>;
 }

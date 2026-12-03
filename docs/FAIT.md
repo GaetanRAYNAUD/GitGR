@@ -336,6 +336,7 @@ Compléments et retours d'utilisation, par thème.
 
 ### Étape 6 — providers
 
+- [x] **Markdown des PR / MR plus fidèle** (03/12) : blocs de code colorés selon la langue de la clôture (`lib/syntax.ts`, sans dépendance : balayage par langue — commentaires, chaînes, nombres, mots-clés, littéraux, types, appels, clés / attributs, annotations et variables ; diff ligne à ligne, XML / HTML par balises), jetons `--syn-*` (alias des voies et sémantiques) ; `<details>` / `<summary>` en début de ligne lus comme une section repliable (`details` natif : clic, Entrée / Espace), fermée sauf `open`, contenu en Markdown, sections imbriquées, titre « Détails » quand `<summary>` manque. Langues : JS / TS, Java (Groovy, Scala, Dart), Kotlin, C / C++, C#, Go, Rust, Swift, PHP, Python, Ruby, shell, PowerShell, Terraform / HCL, TOML / INI, YAML, JSON, CSS, SQL, Dockerfile, diff, XML / HTML. Limites : coloration approchée (pas d'analyseur : interpolations `${…}` dans une chaîne non distinguées, heredocs non reconnus), langue inconnue ou bloc de plus de 50 000 caractères laissés bruts ; `<details>` seulement en début de ligne (pas au milieu d'un paragraphe).
 - [x] **Formulaire de création d'une PR / MR** : liste des branches cibles revue — recherche (champ à suggestions), branche par défaut du dépôt en tête (« par défaut »), puis les récentes (reflog, « récente »), puis les autres triées, la branche source en dernier. « Locale / distante distinguées » abandonné : une cible est toujours une branche du remote choisi.
 
 ### Étape 8 — historique avancé

@@ -40,12 +40,6 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 
 - [ ] **Où garder les secrets (phrases de passe des clés, tokens, autres mots de passe)** : au choix, le **trousseau du système** (comme aujourd'hui, retrouvé au redémarrage) ou **la mémoire de l'application seulement** (jamais écrit sur le disque, oublié à la fermeture : redemandé à chaque lancement, au premier usage). Réglage global, avec éventuellement une exception par secret. Tant qu'il n'est pas configuré, l'app **demande le choix au premier usage** (première phrase de passe ou premier token saisi), avec une explication courte des deux options. À prévoir : l'askpass (`askpass.rs`) lit aujourd'hui le trousseau — en mémoire, il faudra que le processus principal lui donne la phrase (canal local, jamais une variable d'environnement ni un fichier) ; un trousseau indisponible (Linux sans Secret Service) propose d'office la mémoire.
 
-### Étape 6 — providers (PR / MR)
-
-- [ ] **Markdown des PR / MR plus fidèle** (descriptions et commentaires, `src/lib/markdown.ts` et `Markdown.tsx`) :
-  - **Coloration syntaxique des blocs de code** selon la langue de la clôture (` ```terraform `, `js`, `java`…) : la langue est déjà lue (`lang` du bloc `code`) mais pas utilisée. Couleurs par jetons de `styles.css` (clair et sombre), langue inconnue ou absente : texte brut comme aujourd'hui.
-  - **Sections repliables** `<details>` / `<summary>` : aujourd'hui les balises sont retirées et tout le contenu s'affiche à plat. Les rendre repliées par défaut, `summary` comme titre cliquable (et au clavier), contenu markdown interprété à l'intérieur, attribut `open` respecté.
-
 ### Étape 9 — organisation multi-dépôt
 
 - [ ] **Refonte de l'accueil** (`Welcome`, sortie de l'étape 13 : la page sera de toute façon retravaillée pour les groupes) : la passer par `/impeccable shape` puis critique / polish en même temps que les groupes — actions, dépôts récents avec leur état, recherche, état vide, clavier (liste à une tabulation), clair / sombre.

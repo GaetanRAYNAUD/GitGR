@@ -1,10 +1,12 @@
 // Markdown des descriptions et commentaires de PR / MR (GitHub, GitLab), lu en un arbre que
 // `Markdown.tsx` rend en éléments React : aucun HTML injecté. Le HTML brut du texte n'est
 // pas interprété : commentaires `<!-- … -->` (modèles de PR) retirés, balises retirées
-// (leur texte reste), `<br>` en retour à la ligne.
+// (leur texte reste), `<br>` en retour à la ligne ; seule exception, `<details>` /
+// `<summary>` en début de ligne, lus comme une section repliable.
 //
 // Couvre ce qu'on trouve dans une PR : titres, paragraphes, listes (imbriquées, cases à
-// cocher), citations, blocs de code, tableaux, filets ; en ligne : code, gras, italique,
+// cocher), citations, blocs de code (colorés par `syntax.ts`), tableaux, filets, sections
+// repliables ; en ligne : code, gras, italique,
 // barré, liens (et adresses nues), images (montrées comme des liens : rien n'est chargé).
 
 export type Inline =
@@ -22,6 +24,8 @@ export type Block =
   | { t: "quote"; c: Block[] }
   | { t: "list"; ordered: boolean; start: number; items: { task: boolean | null; c: Block[] }[] }
   | { t: "table"; align: ("left" | "center" | "right" | null)[]; head: Inline[][]; rows: Inline[][][] }
+  /** `<details>` : section repliable ; `summary` absent, l'interface met un titre par défaut. */
+  | { t: "details"; open: boolean; summary: Inline[] | null; c: Block[] }
   | { t: "hr" };
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([^`\s]*)/;
@@ -30,6 +34,8 @@ const HR = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
 const QUOTE = /^ {0,3}> ?/;
 const ITEM = /^( *)([-*+]|\d{1,9}[.)])(?:\s+(.*)|$)/;
 const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+const DETAILS = /^ {0,3}<details(?=[\s>])[^>]*>/i;
+const DETAILS_TAG = /<(\/?)details(?=[\s>])[^>]*>/gi;
 
 const blank = (l: string) => l.trim() === "";
 
@@ -67,7 +73,61 @@ function cells(line: string): string[] {
 
 /** Une ligne qui commence un autre bloc : elle termine le paragraphe en cours. */
 function startsBlock(l: string): boolean {
-  return FENCE.test(l) || HEADING.test(l) || HR.test(l) || QUOTE.test(l) || /^ {0,3}([-*+]|1[.)])\s+\S/.test(l);
+  return FENCE.test(l) || HEADING.test(l) || HR.test(l) || QUOTE.test(l) || DETAILS.test(l) || /^ {0,3}([-*+]|1[.)])\s+\S/.test(l);
+}
+
+/** Section `<details>` à partir de la ligne `i` (qui l'ouvre) jusqu'au `</details>` qui la
+ *  ferme (sections imbriquées comptées, blocs de code ignorés). Rend l'indice de la ligne qui
+ *  suit ; le texte après `</details>` sur la même ligne est lu comme un bloc à part. */
+function parseDetails(lines: string[], i: number, blocks: Block[]): number {
+  let depth = 0;
+  let fence: string | null = null;
+  let end = -1;
+  let endCol = 0;
+  let k = i;
+  for (; k < lines.length && end < 0; k++) {
+    const m = FENCE.exec(lines[k]);
+    if (fence) {
+      if (m && m[1][0] === fence[0] && m[1].length >= fence.length && !m[2]) fence = null;
+      continue;
+    }
+    if (m && k > i) {
+      fence = m[1];
+      continue;
+    }
+    for (const t of lines[k].matchAll(DETAILS_TAG)) {
+      depth += t[1] ? -1 : 1;
+      if (depth === 0) {
+        end = k;
+        endCol = t.index + t[0].length;
+        break;
+      }
+    }
+  }
+  const last = end < 0 ? lines.length - 1 : end;
+  const raw = lines.slice(i, last + 1);
+  const rest = end < 0 ? "" : raw[raw.length - 1].slice(endCol);
+  if (end >= 0) raw[raw.length - 1] = raw[raw.length - 1].slice(0, endCol).replace(/<\/details\s*>$/i, "");
+  const opening = DETAILS.exec(raw[0])![0];
+  raw[0] = raw[0].slice(opening.length);
+  let inner = raw.join("\n");
+  let summary: Inline[] | null = null;
+  const sm = /^\s*<summary(?=[\s>])[^>]*>([\s\S]*?)<\/summary\s*>/i.exec(inner);
+  if (sm) {
+    summary = parseInline(sm[1].trim().replace(/\s*\n\s*/g, " "));
+    inner = inner.slice(sm[0].length);
+  }
+  // Contenu souvent indenté sous la balise : le retrait commun est retiré.
+  const body = inner.split("\n");
+  const indent = Math.min(...body.filter((l) => !blank(l)).map((l) => l.length - l.trimStart().length));
+  blocks.push({
+    t: "details",
+    open: /\sopen(?=[\s=>/])/i.test(opening),
+    summary,
+    c: parseBlocks(Number.isFinite(indent) ? body.map((l) => l.slice(Math.min(indent, l.length - l.trimStart().length))) : []),
+  });
+  if (rest.trim()) blocks.push(...parseBlocks([rest]));
+  return last + 1;
 }
 
 function parseBlocks(lines: string[]): Block[] {
@@ -95,6 +155,10 @@ function parseBlocks(lines: string[]): Block[] {
         i++;
       }
       blocks.push({ t: "code", lang: fence[2], v: body.join("\n") });
+      continue;
+    }
+    if (DETAILS.test(l)) {
+      i = parseDetails(lines, i, blocks);
       continue;
     }
     const h = HEADING.exec(l);
