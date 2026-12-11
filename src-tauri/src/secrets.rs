@@ -1,13 +1,67 @@
-//! Secrets dans le trousseau de l'OS (Gestionnaire d'identification sous Windows, Secret
-//! Service sous Linux, trousseau sous macOS) : jamais dans `state.json`.
+//! Secrets de GitGR : jamais dans `state.json`.
 //!
 //! - la phrase de passe des clés SSH, rangée par fichier de clé (une clé partagée par deux
 //!   profils n'a qu'une phrase de passe) ;
 //! - le token des comptes providers (GitHub, GitLab), rangé par compte.
+//!
+//! Deux rangements, au choix de l'utilisateur (réglage `secretStorage`, demandé au premier
+//! secret saisi) : le **trousseau de l'OS** (Gestionnaire d'identification sous Windows, Secret
+//! Service sous Linux, trousseau sous macOS), retrouvé au redémarrage ; ou la **mémoire de
+//! l'application** seulement, jamais écrite sur le disque et oubliée à la fermeture : un secret
+//! qui manque est alors redemandé à l'interface au premier usage (`passphrase_or_ask`,
+//! `token_or_ask`). Tant que rien n'est choisi, le trousseau (secrets d'une version précédente).
+//! Les copies de GitGR lancées par ssh et git (askpass, gestionnaire d'identifiants) demandent
+//! les secrets au processus principal par un canal local (cf. `channel`).
 
 use crate::git::{expand_home, repo_key};
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{LazyLock, Mutex, OnceLock, RwLock};
+use std::time::Duration;
 
 const SERVICE: &str = "fr.gitgr.app";
+
+/// Où sont rangés les secrets.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Storage {
+    Keyring,
+    Memory,
+}
+
+impl Storage {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "keyring" => Some(Storage::Keyring),
+            "memory" => Some(Storage::Memory),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Storage::Keyring => "keyring",
+            Storage::Memory => "memory",
+        }
+    }
+}
+
+/// Rangement choisi (`None` : pas encore choisi, le trousseau).
+static STORAGE: RwLock<Option<Storage>> = RwLock::new(None);
+/// Secrets en mémoire, par nom d'entrée (même nom que dans le trousseau).
+static MEMORY: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
+
+pub fn storage() -> Option<Storage> {
+    *STORAGE.read().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Rangement lu dans l'état au démarrage (sans rien déplacer ; cf. `switch`).
+pub fn set_storage(storage: Option<Storage>) {
+    *STORAGE.write().unwrap_or_else(|e| e.into_inner()) = storage;
+}
+
+fn memory() -> std::sync::MutexGuard<'static, HashMap<String, String>> {
+    MEMORY.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// Nom de l'entrée d'une clé : son chemin absolu normalisé (`~` développé, `/`, casse ignorée
 /// sous Windows), pour que `~/.ssh/id` et `C:\Users\x\.ssh\id` désignent la même entrée.
@@ -15,13 +69,72 @@ fn account(key: &str) -> String {
     format!("ssh-key:{}", repo_key(&expand_home(key.trim())))
 }
 
-fn entry(key: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(SERVICE, &account(key)).map_err(|_| "keyring_unavailable".to_string())
+/// Nom de l'entrée du token d'un compte, par identifiant de compte (cf. `providers::account_id`).
+fn token_name(account: &str) -> String {
+    format!("token:{account}")
+}
+
+// --- Trousseau ---------------------------------------------------------------------
+
+fn keyring_entry(name: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new(SERVICE, name).map_err(|_| "keyring_unavailable".to_string())
+}
+
+fn keyring_get(name: &str) -> Option<String> {
+    keyring_entry(name).ok()?.get_password().ok()
+}
+
+fn keyring_set(name: &str, value: &str) -> Result<(), String> {
+    keyring_entry(name)?.set_password(value).map_err(|_| "keyring_unavailable".to_string())
+}
+
+fn keyring_delete(name: &str) -> Result<(), String> {
+    match keyring_entry(name)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(_) => Err("keyring_unavailable".into()),
+    }
+}
+
+/// Le trousseau répond-il ? (Linux sans Secret Service : non.) Une lecture seulement, rien
+/// n'est écrit.
+pub fn keyring_available() -> bool {
+    let Ok(entry) = keyring::Entry::new(SERVICE, "probe") else { return false };
+    matches!(entry.get_password(), Ok(_) | Err(keyring::Error::NoEntry))
+}
+
+// --- Lecture et écriture selon le rangement -----------------------------------------
+
+fn read(name: &str) -> Option<String> {
+    match storage() {
+        Some(Storage::Memory) => memory().get(name).cloned(),
+        _ => keyring_get(name),
+    }
+}
+
+fn write(name: &str, value: &str) -> Result<(), String> {
+    match storage() {
+        Some(Storage::Memory) => {
+            memory().insert(name.to_string(), value.to_string());
+        }
+        _ => keyring_set(name, value)?,
+    }
+    declined().remove(name);
+    Ok(())
+}
+
+fn remove(name: &str) -> Result<(), String> {
+    match storage() {
+        Some(Storage::Memory) => {
+            memory().remove(name);
+            Ok(())
+        }
+        _ => keyring_delete(name),
+    }
 }
 
 /// Phrase de passe enregistrée pour cette clé (`None` : aucune, ou trousseau indisponible).
 pub fn passphrase(key: &str) -> Option<String> {
-    entry(key).ok()?.get_password().ok()
+    read(&account(key))
 }
 
 pub fn has_passphrase(key: &str) -> bool {
@@ -29,39 +142,188 @@ pub fn has_passphrase(key: &str) -> bool {
 }
 
 pub fn set_passphrase(key: &str, value: &str) -> Result<(), String> {
-    entry(key)?.set_password(value).map_err(|_| "keyring_unavailable".to_string())
+    write(&account(key), value)
 }
 
 /// Oublie la phrase de passe (rien à faire si elle n'était pas enregistrée).
 pub fn delete_passphrase(key: &str) -> Result<(), String> {
-    match entry(key)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(_) => Err("keyring_unavailable".into()),
-    }
-}
-
-// --- Tokens des comptes providers (GitHub, GitLab) -------------------------------
-
-/// Entrée du token d'un compte, par identifiant de compte (cf. `providers::account_id`).
-fn token_entry(account: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(SERVICE, &format!("token:{account}")).map_err(|_| "keyring_unavailable".to_string())
+    remove(&account(key))
 }
 
 /// Token enregistré pour ce compte (`None` : aucun, ou trousseau indisponible).
 pub fn token(account: &str) -> Option<String> {
-    token_entry(account).ok()?.get_password().ok()
+    read(&token_name(account))
 }
 
 pub fn set_token(account: &str, value: &str) -> Result<(), String> {
-    token_entry(account)?.set_password(value).map_err(|_| "keyring_unavailable".to_string())
+    write(&token_name(account), value)
 }
 
 /// Oublie le token (rien à faire s'il n'était pas enregistré).
 pub fn delete_token(account: &str) -> Result<(), String> {
-    match token_entry(account)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(_) => Err("keyring_unavailable".into()),
+    remove(&token_name(account))
+}
+
+// --- Changement de rangement --------------------------------------------------------
+
+/// Noms des entrées que l'état connaît : phrase de passe de la clé SSH et de la clé de signature
+/// SSH de chaque profil, token de chaque compte.
+pub fn known_names(profiles: &[crate::store::Profile]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for p in profiles {
+        let keys = p.ssh_key.iter().cloned().chain(match p.signing() {
+            crate::git::Signing::Ssh(k) => Some(k),
+            _ => None,
+        });
+        for k in keys.filter(|k| !k.trim().is_empty()) {
+            out.push(account(&k));
+        }
+        out.extend(p.accounts.iter().map(|a| token_name(&a.id)));
     }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Passe au rangement `to` en y déplaçant les secrets. Vers la mémoire : les entrées `known`
+/// du trousseau y sont lues puis retirées du trousseau (une clé qu'aucun profil ne cite y
+/// reste). Vers le trousseau : tout ce qui est en mémoire y est écrit, puis la mémoire est
+/// vidée ; trousseau indisponible : `keyring_unavailable`, rien n'a changé.
+pub fn switch(to: Storage, known: &[String]) -> Result<(), String> {
+    if storage() == Some(to) {
+        return Ok(());
+    }
+    match to {
+        Storage::Memory => {
+            let found: Vec<(String, String)> = known.iter().filter_map(|n| keyring_get(n).map(|v| (n.clone(), v))).collect();
+            memory().extend(found.iter().cloned());
+            for (name, _) in &found {
+                let _ = keyring_delete(name);
+            }
+        }
+        Storage::Keyring => {
+            if !keyring_available() {
+                return Err("keyring_unavailable".into());
+            }
+            let entries: Vec<(String, String)> = memory().iter().map(|(n, v)| (n.clone(), v.clone())).collect();
+            for (i, (name, value)) in entries.iter().enumerate() {
+                if let Err(e) = keyring_set(name, value) {
+                    for (done, _) in &entries[..i] {
+                        let _ = keyring_delete(done);
+                    }
+                    return Err(e);
+                }
+            }
+            memory().clear();
+        }
+    }
+    set_storage(Some(to));
+    declined().clear();
+    Ok(())
+}
+
+// --- Demande à l'interface ----------------------------------------------------------
+
+/// Secret à demander à l'utilisateur : `kind` « passphrase » (sujet : le fichier de la clé) ou
+/// « token » (sujet : l'identifiant du compte, `<kind>|<url>|<login>`).
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct Prompt {
+    pub id: u64,
+    pub kind: &'static str,
+    pub subject: String,
+}
+
+/// Ce que l'interface reçoit : une demande à afficher, ou à fermer (délai dépassé).
+pub enum PromptEvent<'a> {
+    Open(&'a Prompt),
+    Close(u64),
+}
+
+type Prompter = Box<dyn Fn(PromptEvent) -> bool + Send + Sync>;
+
+static PROMPTER: OnceLock<Prompter> = OnceLock::new();
+static WAITING: LazyLock<Mutex<HashMap<u64, std::sync::mpsc::Sender<Option<String>>>>> = LazyLock::new(Default::default);
+/// Une demande à la fois : la suivante relit d'abord la mémoire (le même secret a pu être
+/// donné entre-temps).
+static ASKING: Mutex<()> = Mutex::new(());
+/// Secrets que l'utilisateur n'a pas voulu donner : plus redemandés jusqu'à ce qu'il les
+/// enregistre lui-même (Profils et comptes) ou change de rangement.
+static DECLINED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+static SEQ: AtomicU64 = AtomicU64::new(1);
+
+/// Délai de réponse : un serveur SSH coupe une connexion qui ne s'authentifie pas en deux
+/// minutes (`LoginGraceTime`).
+const PROMPT_TIMEOUT: Duration = Duration::from_secs(110);
+
+fn declined() -> std::sync::MutexGuard<'static, HashSet<String>> {
+    DECLINED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Branche l'interface (au démarrage de l'app) : `false` si l'évènement n'a pas pu partir.
+pub fn set_prompter(f: impl Fn(PromptEvent) -> bool + Send + Sync + 'static) {
+    let _ = PROMPTER.set(Box::new(f));
+}
+
+/// Réponse de l'interface à la demande `id` (`None` : refusée). `false` : plus attendue.
+pub fn answer_prompt(id: u64, value: Option<String>) -> bool {
+    match WAITING.lock().unwrap_or_else(|e| e.into_inner()).remove(&id) {
+        Some(tx) => tx.send(value).is_ok(),
+        None => false,
+    }
+}
+
+/// Le secret `name`, demandé à l'interface s'il manque — en mémoire seulement : dans le
+/// trousseau, un secret absent l'est volontairement.
+fn read_or_ask(name: &str, kind: &'static str, subject: &str) -> Option<String> {
+    if let Some(v) = read(name) {
+        return Some(v);
+    }
+    if storage() != Some(Storage::Memory) {
+        return None;
+    }
+    let _turn = ASKING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(v) = read(name) {
+        return Some(v);
+    }
+    if declined().contains(name) {
+        return None;
+    }
+    let prompter = PROMPTER.get()?;
+    let prompt = Prompt { id: SEQ.fetch_add(1, Ordering::Relaxed), kind, subject: subject.to_string() };
+    let (tx, rx) = std::sync::mpsc::channel();
+    WAITING.lock().unwrap_or_else(|e| e.into_inner()).insert(prompt.id, tx);
+    // `Some(réponse)` : l'utilisateur a répondu (`None` : refusé) ; `None` : pas de réponse
+    // (délai dépassé, interface absente).
+    let answer = if prompter(PromptEvent::Open(&prompt)) { rx.recv_timeout(PROMPT_TIMEOUT).ok() } else { None };
+    if WAITING.lock().unwrap_or_else(|e| e.into_inner()).remove(&prompt.id).is_some() {
+        // Délai dépassé : la fenêtre se ferme.
+        prompter(PromptEvent::Close(prompt.id));
+    }
+    match answer {
+        Some(Some(v)) if !v.is_empty() => {
+            if storage() == Some(Storage::Memory) {
+                memory().insert(name.to_string(), v.clone());
+            }
+            Some(v)
+        }
+        // Refusé : plus redemandé (cf. `DECLINED`).
+        Some(_) => {
+            declined().insert(name.to_string());
+            None
+        }
+        // Sans réponse (utilisateur absent) : redemandé au prochain usage.
+        None => None,
+    }
+}
+
+/// Phrase de passe de la clé ; en mémoire, demandée à l'utilisateur si elle manque.
+pub fn passphrase_or_ask(key: &str) -> Option<String> {
+    read_or_ask(&account(key), "passphrase", key.trim())
+}
+
+/// Token du compte ; en mémoire, demandé à l'utilisateur s'il manque.
+pub fn token_or_ask(account: &str) -> Option<String> {
+    read_or_ask(&token_name(account), "token", account)
 }
 
 #[cfg(test)]
@@ -125,6 +387,117 @@ pub(crate) mod tests {
         let probe = format!("probe-{}-{n}", std::process::id());
         let _cleanup = Cleanup(vec![probe.clone()]);
         set_passphrase(&probe, "x").is_ok() && passphrase(&probe).as_deref() == Some("x")
+    }
+
+    /// Remet le rangement « non choisi » (le trousseau) et vide la mémoire à la fin du test.
+    /// À prendre après `keyring_lock` : le rangement est global.
+    pub(crate) struct ResetStorage;
+
+    impl Drop for ResetStorage {
+        fn drop(&mut self) {
+            set_storage(None);
+            memory().clear();
+            declined().clear();
+        }
+    }
+
+    /// Demandes vues par l'interface simulée des tests.
+    static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    /// Interface simulée : répond `réponse:<sujet>`, sauf aux sujets qui contiennent « refus » ;
+    /// ceux qui contiennent « absent » ne lui parviennent pas (pas de réponse).
+    fn test_prompter() {
+        set_prompter(|event| {
+            if let PromptEvent::Open(p) = event {
+                ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if p.subject.contains("absent") {
+                    return false;
+                }
+                let (id, subject) = (p.id, p.subject.clone());
+                std::thread::spawn(move || answer_prompt(id, (!subject.contains("refus")).then(|| format!("réponse:{subject}"))));
+            }
+            true
+        });
+    }
+
+    #[test]
+    fn memory_storage_never_touches_the_keyring() {
+        let _keyring = keyring_lock();
+        let _reset = ResetStorage;
+        let key = format!("/gitgr-tests/mem-{}/id", std::process::id());
+        set_storage(Some(Storage::Memory));
+        assert!(!has_passphrase(&key));
+        set_passphrase(&key, "en mémoire").unwrap();
+        assert_eq!(passphrase(&key).as_deref(), Some("en mémoire"));
+        assert!(keyring_get(&account(&key)).is_none());
+        set_token("github|https://x|moi", "ghp").unwrap();
+        assert_eq!(token("github|https://x|moi").as_deref(), Some("ghp"));
+        delete_passphrase(&key).unwrap();
+        assert!(passphrase(&key).is_none());
+        // Oubliée à la fermeture : rien ne reste une fois la mémoire vidée.
+        memory().clear();
+        assert!(token("github|https://x|moi").is_none());
+    }
+
+    #[test]
+    fn missing_secret_is_asked_once_in_memory_only() {
+        let _keyring = keyring_lock();
+        let _reset = ResetStorage;
+        test_prompter();
+        let pid = std::process::id();
+        let key = format!("/gitgr-tests/ask-{pid}/id");
+        // Trousseau (ou rien de choisi) : un secret absent n'est pas demandé.
+        let before = ASKED.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(passphrase_or_ask(&key).is_none());
+        assert_eq!(ASKED.load(std::sync::atomic::Ordering::SeqCst), before);
+
+        set_storage(Some(Storage::Memory));
+        assert_eq!(passphrase_or_ask(&key), Some(format!("réponse:{key}")));
+        // Gardée : pas redemandée.
+        assert_eq!(passphrase_or_ask(&key), Some(format!("réponse:{key}")));
+        assert_eq!(ASKED.load(std::sync::atomic::Ordering::SeqCst), before + 1);
+        let account = format!("github|https://x|moi-{pid}");
+        assert_eq!(token_or_ask(&account), Some(format!("réponse:{account}")));
+        assert_eq!(ASKED.load(std::sync::atomic::Ordering::SeqCst), before + 2);
+
+        // Refusée : plus redemandée, jusqu'à ce que l'utilisateur l'enregistre lui-même.
+        let refused = format!("/gitgr-tests/refus-{pid}/id");
+        assert!(passphrase_or_ask(&refused).is_none());
+        assert!(passphrase_or_ask(&refused).is_none());
+        assert_eq!(ASKED.load(std::sync::atomic::Ordering::SeqCst), before + 3);
+        set_passphrase(&refused, "donnée").unwrap();
+        assert_eq!(passphrase_or_ask(&refused).as_deref(), Some("donnée"));
+
+        // Sans réponse (délai dépassé, interface absente) : pas un refus, redemandée ensuite.
+        let silent = format!("/gitgr-tests/absent-{pid}/id");
+        assert!(passphrase_or_ask(&silent).is_none());
+        assert!(passphrase_or_ask(&silent).is_none());
+        assert_eq!(ASKED.load(std::sync::atomic::Ordering::SeqCst), before + 5);
+    }
+
+    #[test]
+    fn switch_moves_known_secrets_both_ways() {
+        let _keyring = keyring_lock();
+        if !keyring_available(&_keyring) {
+            eprintln!("trousseau indisponible : test sauté");
+            return;
+        }
+        let _reset = ResetStorage;
+        let key = format!("/gitgr-tests/switch-{}/id", std::process::id());
+        let _cleanup = Cleanup(vec![key.clone()]);
+        set_passphrase(&key, "phrase").unwrap();
+        let known = vec![account(&key)];
+        switch(Storage::Memory, &known).unwrap();
+        assert_eq!(storage(), Some(Storage::Memory));
+        assert_eq!(passphrase(&key).as_deref(), Some("phrase"));
+        assert!(keyring_get(&account(&key)).is_none(), "retirée du trousseau");
+        // Saisie en mémoire, puis retour au trousseau : tout y est écrit, la mémoire est vidée.
+        set_token("gitlab|https://y|moi", "glpat").unwrap();
+        switch(Storage::Keyring, &known).unwrap();
+        assert!(memory().is_empty());
+        assert_eq!(passphrase(&key).as_deref(), Some("phrase"));
+        assert_eq!(token("gitlab|https://y|moi").as_deref(), Some("glpat"));
+        delete_token("gitlab|https://y|moi").unwrap();
     }
 
     #[test]

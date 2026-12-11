@@ -25,6 +25,7 @@ import { PullDialogHost } from "./components/PullDialog";
 import { IssueDialogHost } from "./components/IssueDialog";
 import { CiDispatchHost } from "./components/CiDispatchDialog";
 import { useProfiles } from "./store/profiles";
+import { listenSecretPrompts } from "./store/secrets";
 import { ProfilesPage } from "./views/ProfilesPage";
 import { SettingsPage } from "./views/SettingsPage";
 import { RepoView } from "./views/RepoView";
@@ -209,6 +210,18 @@ function useWatchActiveRepo() {
     return () => {
       gone = true;
       unlisten?.();
+    };
+  }, []);
+  // Secrets gardés en mémoire : le backend demande celui qui manque, au premier usage.
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let gone = false;
+    listenSecretPrompts()
+      .then((u) => (gone ? u() : (stop = u)))
+      .catch(() => {});
+    return () => {
+      gone = true;
+      stop?.();
     };
   }, []);
 }

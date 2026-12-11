@@ -80,6 +80,11 @@ pub struct Settings {
     /// Mises à jour seulement annoncées : pas de téléchargement en arrière-plan ni
     /// d'installation à la fermeture.
     pub auto_update_off: bool,
+    /// Rangement des secrets : "keyring" (trousseau du système) | "memory" (mémoire de l'app,
+    /// oubliés à la fermeture) ; absent : pas encore choisi (demandé au premier secret saisi).
+    /// Changé seulement par `set_secret_storage`, qui déplace les secrets.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub secret_storage: Option<String>,
     /// Réglages de l'interface que le backend ne lit pas (éditeur, diff complet, blame en marge,
     /// préfixe des branches d'issue…) : gardés tels quels, sinon perdus à l'enregistrement.
     #[serde(flatten)]
@@ -128,6 +133,7 @@ impl Default for Settings {
             system_notifications_off: false,
             notification_speed: "standard".into(),
             auto_update_off: false,
+            secret_storage: None,
             extra: serde_json::Map::new(),
         }
     }
