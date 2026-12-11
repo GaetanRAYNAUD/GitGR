@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { DiffLine, FileDiff } from "../../lib/types";
 import { useApp } from "../../store/app";
-import { DiffBody, DiffViewToggle, diffItems, hunkJump, lineOrder, rowAt, splitRows } from "./DiffBody";
+import { DiffBody, DiffViewToggle, diffItems, hunkJump, lineOrder, rowAt, selectedCode, splitRows } from "./DiffBody";
 import { mockIgnoreWs } from "../../lib/mockHistory";
 import { searchMark } from "./SearchView";
 
@@ -165,6 +165,52 @@ describe("<DiffBody /> au clavier", () => {
     setup();
     expect(screen.getByRole("gridcell", { name: /Suppression, ligne 2 :/ })).toBeInTheDocument();
     expect(screen.getByRole("gridcell", { name: /Ajout, ligne 21 :/ })).toBeInTheDocument();
+  });
+});
+
+describe("<DiffBody /> copie du code", () => {
+  const file = { path: "x.ts", oldPath: null, status: "M" };
+  const renderIn = (view: "inline" | "split") => {
+    useApp.setState((s) => ({ settings: { ...s.settings, diffView: view } }));
+    render(<DiffBody data={data} copyAs={file} />);
+    return screen.getByRole("grid", { name: "Lignes du diff" });
+  };
+  /** Sélection du navigateur du début de la cellule de `from` à la fin de celle de `to`. */
+  const select = (from: Element, to: Element) => {
+    const r = document.createRange();
+    r.setStartBefore(from.firstChild!);
+    r.setEndAfter(to.lastChild!);
+    return r;
+  };
+  const codeCell = (text: string, nth = 0) => [...document.querySelectorAll("td.code")].filter((c) => c.textContent?.endsWith(text))[nth];
+
+  it("Ctrl+A sélectionne tout le code, Ctrl+C le copie seul ; un autre geste la défait", async () => {
+    const write = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
+    const grid = renderIn("inline");
+    grid.focus();
+    await userEvent.keyboard("{Control>}a{/Control}");
+    expect(grid).toHaveClass("all-code");
+    await userEvent.keyboard("{Control>}c{/Control}");
+    expect(write).toHaveBeenLastCalledWith("a\nB\nd\ne\n");
+    await userEvent.keyboard("{ArrowDown}");
+    expect(grid).not.toHaveClass("all-code");
+    // Sans Ctrl+A : Ctrl+C copie le code du bloc de la ligne active.
+    await userEvent.keyboard("{Control>}c{/Control}");
+    expect(write).toHaveBeenLastCalledWith("a\nB\nd\ne\n");
+  });
+
+  it("texte sélectionné, en ligne : le code seul, sans « Ajout, ligne N : » ni numéros", () => {
+    renderIn("inline");
+    expect(selectedCode(select(codeCell("a"), codeCell("B")), false)).toBe("a\nb\nc\nB");
+  });
+
+  it("texte sélectionné, côte à côte : le côté où commence la sélection", () => {
+    renderIn("split");
+    // À droite (nouvelle version) : la ligne vide en face de « c » est sautée.
+    expect(selectedCode(select(codeCell("a", 1), codeCell("e")), true)).toBe("a\nB\nd\ne");
+    // À gauche (ancienne version).
+    expect(selectedCode(select(codeCell("a", 0), codeCell("d", 0)), true)).toBe("a\nb\nc\nd");
   });
 });
 

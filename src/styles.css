@@ -2876,6 +2876,11 @@ h2 {
   --row-tint: transparent;
 }
 
+/* Ctrl+A dans la grille : tout le code sélectionné (copié seul par Ctrl+C). */
+.diff-table.all-code td.code:not(.empty) {
+  background: var(--sel);
+}
+
 .diff-table tr.add {
   --row-tint: color-mix(in srgb, var(--add) 14%, transparent);
   background: var(--row-tint);

@@ -44,7 +44,7 @@ test("sélectionner un commit affiche ses détails, puis le diff d'un fichier", 
   await expect(graph(page)).toBeVisible();
 });
 
-test("copier un diff : fichier entier, bloc, Ctrl+C sur la ligne active", async ({ page, context }) => {
+test("copier le code : en-tête, bloc, Ctrl+C, Ctrl+A ; le patch au clic droit", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   // Le presse-papiers de Windows passe en fins de ligne CRLF.
   const clip = async () => (await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, "\n");
@@ -54,23 +54,56 @@ test("copier un diff : fichier entier, bloc, Ctrl+C sur la ligne active", async 
   await expect(diff.locator("tr.add").first()).toBeVisible();
   const name = (await diff.getAttribute("aria-label"))!.replace(/^Diff de /, "");
 
-  await diff.getByRole("button", { name: "Copier le diff" }).click();
-  await expect(page.getByText(`Diff de ${name} copié au format patch.`)).toBeVisible();
-  const whole = await clip();
-  expect(whole.startsWith(`diff --git a/${name} b/${name}\n--- a/${name}\n+++ b/${name}\n@@ `)).toBe(true);
+  // En-tête : le code de la version montrée, sans signes ni en-têtes.
+  await diff.getByRole("button", { name: "Copier le code" }).click();
+  await expect(page.getByText(`Code de ${name} copié.`)).toBeVisible();
+  const code = await clip();
+  expect(code).not.toMatch(/^(diff --git|@@|[+-])/m);
+  expect(code).not.toContain("Ajout, ligne");
+  const added = (await diff.locator("tr.add td.code").first().textContent())!.replace(/^Ajout, ligne \d+ :\+/, "");
+  expect(code).toContain(added);
 
   await diff.locator(".diff-hunk").first().getByRole("button", { name: "Copier" }).click();
   const hunk = await clip();
-  expect(hunk.split("\n@@").length).toBe(2);
-  expect(whole.startsWith(hunk.trimEnd())).toBe(true);
+  expect(code.startsWith(hunk)).toBe(true);
 
-  // Au clavier : Ctrl+C dans la grille copie le bloc de la ligne active.
+  // Au clavier : Ctrl+C dans la grille copie le code du bloc de la ligne active.
   await page.evaluate(() => navigator.clipboard.writeText(""));
-  await diff.getByRole("grid").focus();
+  const grid = diff.getByRole("grid");
+  await grid.focus();
   await page.keyboard.press("Control+c");
   await expect.poll(clip).toBe(hunk);
 
-  // Clic droit sur un fichier du commit : « Copier le diff ».
+  // Ctrl+A : tout le code, et seulement lui (pas le reste de la page).
+  await page.evaluate(() => navigator.clipboard.writeText(""));
+  await page.keyboard.press("Control+a");
+  await expect(grid).toHaveClass(/all-code/);
+  expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).toBe("");
+  await page.keyboard.press("Control+c");
+  await expect.poll(clip).toBe(code);
+  // Échap défait la sélection sans fermer le diff.
+  await page.keyboard.press("Escape");
+  await expect(grid).not.toHaveClass(/all-code/);
+  await expect(diff).toBeVisible();
+
+  // Texte sélectionné à la souris : le code seul, sans les textes pour lecteur d'écran.
+  const cell = diff.locator("tr.add td.code").first();
+  await cell.evaluate((td) => {
+    const r = document.createRange();
+    r.selectNodeContents(td);
+    const s = window.getSelection()!;
+    s.removeAllRanges();
+    s.addRange(r);
+  });
+  await page.keyboard.press("Control+c");
+  await expect.poll(clip).toBe(added);
+
+  // Le diff au format patch : clic droit sur le chemin, et sur un fichier du commit.
+  await diff.locator(".diff-path").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Copier le diff" }).click();
+  await expect(page.getByText(`Diff de ${name} copié au format patch.`)).toBeVisible();
+  const whole = await clip();
+  expect(whole.startsWith(`diff --git a/${name} b/${name}\n--- a/${name}\n+++ b/${name}\n@@ `)).toBe(true);
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await panel(page).locator(".file-row").first().click({ button: "right" });

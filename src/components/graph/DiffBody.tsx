@@ -27,7 +27,7 @@ import { type MenuItem, openContextMenu, useContextMenu } from "../ContextMenu";
 import { Icon } from "../Icon";
 import { Splitter } from "../Splitter";
 import { type BlameSource, MARGIN_W, useBlameMargin } from "./BlameMargin";
-import { copyPatch, filePatch, linesPatch, type PatchFile } from "../../lib/patch";
+import { codeText, copyPatch, linesPatch, type PatchFile } from "../../lib/patch";
 import { BinaryPreview, type BinarySides } from "./BinaryPreview";
 
 /** Clé d'une ligne sélectionnée : `hunk:ligne`. */
@@ -112,18 +112,18 @@ export function AnnotateToggle() {
 
 /** Bascules du diff, mémorisées dans les réglages : marge de blame (Ctrl+Alt+B), fichier
  *  entier, sans les espaces, et en ligne / côte à côte. */
-/** Bouton d'en-tête : le diff du fichier entier au format patch. */
-export function CopyDiffButton({ file, data }: { file: PatchFile; data?: FileDiff | null }) {
+/** Bouton d'en-tête : le code de la version montrée (le patch est au clic droit du fichier). */
+export function CopyCodeButton({ file, data }: { file: PatchFile; data?: FileDiff | null }) {
   const { t } = useTranslation();
   const usable = !!data && !data.binary && data.hunks.length > 0;
   return (
     <button
       type="button"
       className="icon-btn"
-      aria-label={t("patch.copyFile")}
-      title={usable ? t("patch.copyFileHint") : t("patch.nothing")}
+      aria-label={t("patch.copyCode")}
+      title={usable ? t("patch.copyCodeHint") : t("patch.nothing")}
       aria-disabled={!usable}
-      onClick={() => usable && void copyPatch(t, filePatch(file, data!), t("patch.fileCopied", { file: file.path }))}
+      onClick={() => usable && void copyPatch(t, codeText(data!), t("patch.codeCopied", { file: file.path }))}
     >
       <Icon name="copy" size={14} />
     </button>
@@ -297,7 +297,7 @@ function HunkHeader({
             <span className="hunk-actions">
               {/* Hors tabulation, comme les autres boutons du bloc : Ctrl+C dans la grille. */}
               {onCopy && (
-                <button className="mini" tabIndex={-1} title={`${t("patch.copyHunk")} (Ctrl+C)`} onClick={() => onCopy(hi)}>
+                <button className="mini" tabIndex={-1} title={`${t("patch.copyHunkCode")} (Ctrl+C)`} onClick={() => onCopy(hi)}>
                   {t("patch.copy")}
                 </button>
               )}
@@ -308,6 +308,40 @@ function HunkHeader({
       </td>
     </tr>
   );
+}
+
+/** Le code d'une sélection de texte dans la grille du diff : une ligne par rangée, sans numéros,
+ *  signes, textes pour lecteur d'écran, en-têtes de blocs ni notes. Côte à côte : le côté où
+ *  commence la sélection. */
+export function selectedCode(range: Range, split: boolean): string {
+  const frag = range.cloneContents();
+  frag.querySelectorAll(".visually-hidden, .sign, .no-eol, .ln, .ann, button").forEach((n) => n.remove());
+  const rows = [...frag.querySelectorAll("tr")];
+  if (!rows.length) return frag.textContent ?? "";
+  let col = 0;
+  if (split) {
+    const start = range.startContainer;
+    const td = (start instanceof Element ? start : start.parentElement)?.closest("td");
+    const cells = [...(td?.closest("tr")?.querySelectorAll("td.code") ?? [])];
+    const k = td ? cells.findIndex((c) => c === td || !!(td.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING)) : -1;
+    col = k < 0 ? cells.length - 1 : k;
+  }
+  const lines: string[] = [];
+  rows.forEach((r, i) => {
+    if (r.classList.contains("diff-hunk") || r.classList.contains("diff-note")) return;
+    const cells = [...r.querySelectorAll("td.code")];
+    if (!cells.length) return;
+    // Côte à côte, la première rangée (coupée) commence au côté choisi ; la dernière s'arrête
+    // où finit la sélection : sans sa cellule de droite, rien de ce côté.
+    let c = cells[0];
+    if (split && i > 0) {
+      if (cells.length > col) c = cells[col];
+      else return;
+    }
+    if (c.classList.contains("empty")) return;
+    lines.push(c.textContent ?? "");
+  });
+  return lines.join("\n");
 }
 
 /** Positions `[début, fin)` des correspondances de `mark` (expression globale) dans `text`. */
@@ -501,10 +535,15 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
   const pointerFocus = useRef(false);
   /** Ligne prise par le dernier simple clic dans le texte (un double-clic la rend). */
   const textPick = useRef<string | null>(null);
+  // Ctrl+A (sans sélection de lignes) : tout le code est sélectionné, Ctrl+C le copie seul. Un
+  // diff virtualisé n'a pas toutes ses rangées dans la page : la sélection du navigateur n'irait pas.
+  const [allCode, setAllCode] = useState(false);
   useEffect(() => {
     setActive(-1);
     anchor.current = -1;
+    setAllCode(false);
   }, [resetKey]);
+  useEffect(() => setAllCode(false), [data]);
   const cur = order.length ? Math.min(active, order.length - 1) : -1;
 
   // Largeur des numéros de ligne (chiffres du plus grand), pour les figer à gauche.
@@ -648,7 +687,7 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
   }
 
   const copyHunk = (hi: number) => {
-    if (copyAs) void copyPatch(t, filePatch(copyAs, data, [hi]), t("patch.hunkCopied"));
+    if (copyAs) void copyPatch(t, codeText(data, [hi]), t("patch.hunkCodeCopied"));
   };
   const cellId = (hi: number, li: number) => `${uid}-l${hi}-${li}`;
   const hunkId = (hi: number) => `${uid}-h${hi}`;
@@ -677,6 +716,19 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTableElement>) => {
     if (e.target !== e.currentTarget || e.altKey || e.metaKey) return;
     setKbd(true);
+    if (allCode && !["Control", "Shift"].includes(e.key)) {
+      if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "c") {
+        e.preventDefault();
+        void copyPatch(t, codeText(data), t("patch.codeCopied", { file: copyAs?.path ?? "" }));
+        return;
+      }
+      setAllCode(false);
+      if (e.key === "Escape") {
+        // Échap défait la sélection sans fermer le diff.
+        e.stopPropagation();
+        return;
+      }
+    }
     const at = cur < 0 ? 0 : cur;
     const plain = !e.ctrlKey;
     const vertical = e.key === "ArrowDown" || e.key === "ArrowUp";
@@ -744,9 +796,13 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
       else copyHunk(activeRef.hunk);
       return;
     }
-    if (e.ctrlKey && e.key.toLowerCase() === "a" && selection) {
+    if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "a") {
       e.preventDefault();
-      selection.all();
+      if (selection) selection.all();
+      else {
+        window.getSelection()?.removeAllRanges();
+        setAllCode(true);
+      }
       return;
     }
     if (e.key === "Enter" && plain && onKeyAction) {
@@ -1005,7 +1061,7 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
   const activeItem = activeRef ? (itemIndex.get(lineKey(activeRef.hunk, activeRef.line)) ?? -1) : -1;
   const activeShown = activeItem >= first && activeItem < end;
 
-  const cls = ["diff-table", mode === "split" ? "split" : "", selection ? "selectable" : "", kbd ? "kbd" : "", margin ? "annotated" : ""].filter(Boolean).join(" ");
+  const cls = ["diff-table", mode === "split" ? "split" : "", selection ? "selectable" : "", kbd ? "kbd" : "", margin ? "annotated" : "", allCode ? "all-code" : ""].filter(Boolean).join(" ");
   const grid = {
     ref: tableRef,
     className: cls,
@@ -1017,6 +1073,16 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
     "aria-activedescendant": activeRef && activeShown ? cellId(activeRef.hunk, activeRef.line) : undefined,
     style: { "--ln-ch": lnDigits } as React.CSSProperties,
     onKeyDown,
+    onMouseDown: () => setAllCode(false),
+    onBlur: () => setAllCode(false),
+    // Texte sélectionné à la souris : le code seul, sans numéros, signes ni textes pour lecteur
+    // d'écran (« Ajout, ligne 18 : »).
+    onCopy: (e: React.ClipboardEvent<HTMLTableElement>) => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !sel.rangeCount) return;
+      e.preventDefault();
+      e.clipboardData.setData("text/plain", selectedCode(sel.getRangeAt(0), splitMode));
+    },
     onFocus: (e: React.FocusEvent<HTMLTableElement>) => {
       if (e.target !== e.currentTarget) return;
       // Arrivée par Tab : l'anneau de la ligne active tout de suite ; par un clic, non.
