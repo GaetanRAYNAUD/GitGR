@@ -36,11 +36,6 @@ Voir [FAIT.md](FAIT.md).
 
 Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont notées dans [FAIT.md](FAIT.md), à la fin de chaque partie.
 
-### Corrections (retours d'usage)
-
-- [ ] **Ctrl+A dans un fichier ouvert** (vue d'un fichier, par exemple depuis un commit précédent) : après un clic dans le code, Ctrl+A sélectionne aussi le reste de la page, et la copie garde les textes pour lecteur d'écran (« Ajout, ligne 18 : », clé `srAdd`) devant les lignes. Attendu : Ctrl+A limité au code, copie du code seul.
-- [ ] **Bouton « Copier » de la vue d'un fichier** : copie le diff entier au lieu du code seul du fichier.
-
 ### Étape 9 — organisation multi-dépôt
 
 - [ ] **Refonte de l'accueil** (`Welcome`, sortie de l'étape 13 : la page sera de toute façon retravaillée pour les groupes) : la passer par `/impeccable shape` puis critique / polish en même temps que les groupes — actions, dépôts récents avec leur état, recherche, état vide, clavier (liste à une tabulation), clair / sombre.

@@ -11,6 +11,11 @@ l'app affiche à la mise à jour).
 
 - **Secrets** : phrases de passe et tokens gardés au choix dans le trousseau du système ou seulement dans la mémoire de GitGR (jamais écrits sur le disque, redemandés une fois par lancement, au premier usage). La question est posée au premier secret saisi ; modifiable dans Réglages › Sécurité.
 
+### Corrections
+
+- **Diff** : Ctrl+A sélectionne tout le code du diff, et seulement lui ; la copie (Ctrl+C, texte sélectionné à la souris) ne garde que le code, sans numéros de ligne ni « Ajout, ligne N : ».
+- **Diff** : les boutons « Copier » copient le code du fichier ou du bloc ; le diff au format patch reste au clic droit sur le fichier (« Copier le diff »).
+
 ## [0.5.3] — 2026-12-03
 
 ### Nouveautés et améliorations

@@ -1,5 +1,6 @@
 // Diff au format patch (unifié, comme `git diff`) : un bloc, des lignes ou le fichier entier,
-// pour le presse-papiers. Fonctions pures (testées dans patch.test.ts), et la copie annoncée.
+// pour le presse-papiers ; ou le code seul de la version montrée. Fonctions pures (testées
+// dans patch.test.ts), et la copie annoncée.
 
 import type { TFunction } from "i18next";
 import { useApp } from "../store/app";
@@ -52,6 +53,16 @@ export function linesPatch(diff: FileDiff, refs: LineRef[]): string {
     if (l.noEol) out.push(NO_EOL);
   }
   return out.join("\n") + "\n";
+}
+
+/** Le code seul (sans `+` / `-` ni en-têtes) de la version montrée : la nouvelle (contexte et
+ *  ajouts) ; un bloc qui n'a que des suppressions (fichier supprimé) donne l'ancienne. Avec
+ *  « Fichier entier », c'est le contenu du fichier ; sinon les blocs, à la suite. */
+export function codeText(diff: FileDiff, only?: number[]): string {
+  const hunks = only ? only.map((i) => diff.hunks[i]).filter(Boolean) : diff.hunks;
+  const lines = hunks.flatMap((h) => (h.lines.some((l) => l.kind !== "-") ? h.lines.filter((l) => l.kind !== "-") : h.lines));
+  if (!lines.length) return "";
+  return lines.map((l) => l.text).join("\n") + (lines[lines.length - 1].noEol ? "" : "\n");
 }
 
 /** Copie un patch dans le presse-papiers et l'annonce (ou dit l'échec). */
