@@ -3,8 +3,9 @@
 //! Une commande réseau (fetch, pull, push) passe par ssh sans terminal : pour une clé protégée
 //! par une phrase de passe, ssh la demande au programme de `SSH_ASKPASS`. `git.rs` y met
 //! l'exécutable de GitGR, avec `GITGR_ASKPASS_KEY` = la clé du profil ; lancé ainsi, GitGR
-//! n'ouvre aucune fenêtre : il lit la phrase de passe dans le trousseau, l'écrit sur la sortie
-//! standard pour ssh, et s'arrête. Toute autre question (empreinte d'un hôte inconnu…) reçoit
+//! n'ouvre aucune fenêtre : il demande la phrase de passe à l'app par le canal local (cf.
+//! `channel` : trousseau ou mémoire, demandée à l'utilisateur si elle y manque), sinon la lit
+//! dans le trousseau, l'écrit sur la sortie standard pour ssh, et s'arrête. Toute autre question (empreinte d'un hôte inconnu…) reçoit
 //! un refus : ssh échoue proprement au lieu d'attendre.
 
 /// Variable posée par `git.rs` : clés possibles, une par ligne (clé SSH du profil, clé de
@@ -21,10 +22,16 @@ fn from_msys(path: &str) -> String {
     }
 }
 
-/// Réponse à la question `prompt` de ssh / ssh-keygen (`None` : refus). Une seule clé
-/// candidate : la sienne. Sinon, la clé citée par la question (`… for key '/c/x/id':`) ;
-/// à défaut, la première dont la phrase de passe est connue.
+/// Réponse à la question `prompt` de ssh / ssh-keygen, lue dans le trousseau (`None` : refus).
 pub fn answer(prompt: &str, keys: &str) -> Option<String> {
+    answer_with(prompt, keys, crate::secrets::passphrase, crate::secrets::passphrase)
+}
+
+/// Réponse à la question `prompt` (`None` : refus). Une seule clé candidate : la sienne. Sinon,
+/// la clé citée par la question (`… for key '/c/x/id':`) ; à défaut, la première dont la phrase
+/// de passe est connue (`known`). `ask` donne la phrase de passe de la clé retenue, au besoin
+/// en la demandant à l'utilisateur (sans clé citée ni connue : la première).
+pub fn answer_with(prompt: &str, keys: &str, known: impl Fn(&str) -> Option<String>, ask: impl Fn(&str) -> Option<String>) -> Option<String> {
     if !prompt.to_lowercase().contains("passphrase") {
         return None;
     }
@@ -35,8 +42,8 @@ pub fn answer(prompt: &str, keys: &str) -> Option<String> {
         quoted.as_deref().is_some_and(|q| q == k || q == format!("{k}.pub"))
     });
     match named {
-        Some(k) => crate::secrets::passphrase(k),
-        None => keys.iter().find_map(|k| crate::secrets::passphrase(k)),
+        Some(k) => ask(k),
+        None => keys.iter().find_map(|k| known(k)).or_else(|| keys.first().and_then(|k| ask(k))),
     }
 }
 
@@ -44,7 +51,10 @@ pub fn answer(prompt: &str, keys: &str) -> Option<String> {
 pub fn run_if_requested() {
     let Some(key) = std::env::var_os(KEY_VAR) else { return };
     let prompt = std::env::args().nth(1).unwrap_or_default();
-    let code = match answer(&prompt, &key.to_string_lossy()) {
+    let keys = key.to_string_lossy().to_string();
+    // Par l'app (canal local) ; sans elle, le trousseau.
+    let reply = crate::channel::ask(crate::channel::Request::Askpass { prompt: prompt.clone(), keys: keys.clone() }).unwrap_or_else(|| answer(&prompt, &keys));
+    let code = match reply {
         Some(pass) => {
             use std::io::Write;
             let mut out = std::io::stdout();

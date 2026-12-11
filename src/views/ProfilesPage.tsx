@@ -6,6 +6,7 @@
 
 import { type KeyboardEvent as ReactKeyboardEvent, type Ref, useEffect, useRef, useState } from "react";
 import { AccountDialog } from "../components/AccountDialog";
+import { ensureSecretStorage } from "../store/secrets";
 import { ColorChoice } from "../components/ColorChoice";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../components/Icon";
@@ -303,12 +304,19 @@ export function ProfilesPage() {
     }
   };
 
-  /** Demande une phrase de passe (masquée) ; `null` si annulé. */
+  /** Connexion d'un compte : son token sera rangé, le rangement des secrets est choisi avant. */
+  const openAccountDialog = async (initial: Account | null) => {
+    if (await ensureSecretStorage()) setAccountDialog({ initial });
+  };
+
+  /** Demande une phrase de passe (masquée) ; `null` si annulé. Le rangement des secrets est
+   *  choisi avant, au premier secret. */
   const askPassphrase = async (key: string) => {
+    if (!(await ensureSecretStorage())) return null;
     const answer = await useDialogs.getState().input({
       title: t("profiles.passphraseTitle"),
       subtitle: key,
-      label: t("profiles.passphraseLabel"),
+      label: t("profiles.passphraseLabel", { context: useApp.getState().settings.secretStorage === "memory" ? "memory" : undefined }),
       initial: "",
       submit: t("profiles.passphraseSubmit"),
       secret: true,
@@ -325,7 +333,8 @@ export function ProfilesPage() {
     try {
       await api.setKeyPassphrase(key, passphrase);
       setKeyReload((n) => n + 1);
-      useApp.getState().notify(t(store ? "profiles.passphraseSaved" : "profiles.passphraseForgotten"));
+      const context = useApp.getState().settings.secretStorage === "memory" ? "memory" : undefined;
+      useApp.getState().notify(t(store ? "profiles.passphraseSaved" : "profiles.passphraseForgotten", { context }));
     } catch (e) {
       useApp.setState({ error: errorCode(e) });
     }
@@ -842,11 +851,11 @@ export function ProfilesPage() {
                         }
                         accounts={draft.accounts ?? []}
                         reload={accountReload}
-                        onReconnect={(initial) => setAccountDialog({ initial })}
+                        onReconnect={(initial) => void openAccountDialog(initial)}
                         onDisconnect={disconnect}
                       />
                       <div className="pf-actions">
-                        <button type="button" className="btn" onClick={() => setAccountDialog({ initial: null })}>
+                        <button type="button" className="btn" onClick={() => void openAccountDialog(null)}>
                           <Icon name="link" size={15} />
                           {t("profiles.accountConnect")}
                         </button>
@@ -1019,6 +1028,8 @@ function AccountKeys({ profileId, account, keysChanged, reload }: { profileId: s
 
 function KeyStatus({ state, onPassphrase, onCopy }: { state: KeyState; onPassphrase: (store: boolean) => void; onCopy?: () => void }) {
   const { t } = useTranslation();
+  const memory = useApp((s) => s.settings.secretStorage === "memory");
+  const context = memory ? "memory" : undefined;
   if (state.status === "none") return <p className="pf-note">{t("profiles.sshNone")}</p>;
   if (state.status === "loading") return <p className="pf-note">{t("profiles.keyLoading")}</p>;
   if (state.status === "error")
@@ -1029,19 +1040,21 @@ function KeyStatus({ state, onPassphrase, onCopy }: { state: KeyState; onPassphr
       </p>
     );
   const { info } = state;
-  // Protégée sans phrase de passe connue : inutilisable par GitGR tant qu'elle n'est pas enregistrée.
+  // Protégée sans phrase de passe connue : inutilisable par GitGR tant qu'elle n'est pas
+  // enregistrée — sauf secrets en mémoire, où elle est demandée au premier usage.
   const missing = info.encrypted && !info.passphraseStored;
+  const warn = missing && !memory;
   return (
-    <div className={missing ? "pf-key warn" : "pf-key"}>
-      <Icon name={missing ? "alert" : "check"} size={15} />
+    <div className={warn ? "pf-key warn" : "pf-key"}>
+      <Icon name={warn ? "alert" : "check"} size={15} />
       <span className="mono pf-key-fp">
         {info.kind} · {info.fingerprint}
         {info.comment ? ` · ${info.comment}` : ""}
       </span>
       {missing ? (
-        <span>{t("profiles.keyEncrypted")}</span>
+        <span>{t("profiles.keyEncrypted", { context })}</span>
       ) : info.encrypted ? (
-        <span>{t("profiles.passphraseStored")}</span>
+        <span>{t("profiles.passphraseStored", { context })}</span>
       ) : (
         !info.publicKey && <span>{t("profiles.keyNoPublic")}</span>
       )}

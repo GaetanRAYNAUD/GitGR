@@ -18,6 +18,7 @@
 //! - `commands` : fonctions exposées au frontend via `invoke()`.
 
 pub mod askpass;
+pub mod channel;
 pub mod credential;
 mod avatars;
 mod bisect;
@@ -127,6 +128,20 @@ pub fn run() {
             notifications::set_seen_file(dir.join("notifications-seen.json"));
             icons::set_dir(dir.join("icons"));
             let store = store::Store::load(dir);
+            // Secrets : rangement choisi, canal des copies askpass / gestionnaire
+            // d'identifiants, demandes à l'interface d'un secret qui manque en mémoire.
+            secrets::set_storage(store.state.settings.secret_storage.as_deref().and_then(secrets::Storage::parse));
+            if let Err(e) = channel::start(channel::answer_from_app) {
+                eprintln!("canal des secrets indisponible : {e}");
+            }
+            let handle = app.handle().clone();
+            secrets::set_prompter(move |event| {
+                use tauri::Emitter;
+                match event {
+                    secrets::PromptEvent::Open(p) => handle.emit("secret-prompt", p).is_ok(),
+                    secrets::PromptEvent::Close(id) => handle.emit("secret-prompt-closed", id).is_ok(),
+                }
+            });
             // Icônes laissées par un état modifié à la main ou une version précédente.
             icons::prune(&store.state);
             commands::sync_identities(&store.state);
@@ -151,6 +166,9 @@ pub fn run() {
             commands::set_groups,
             commands::set_session,
             commands::set_settings,
+            commands::secret_storage_info,
+            commands::set_secret_storage,
+            commands::answer_secret_prompt,
             commands::set_repo_ui,
             commands::repo_summary,
             commands::repo_log,

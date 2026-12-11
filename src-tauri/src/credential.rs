@@ -7,7 +7,8 @@
 //! sont ignorés : leurs identifiants, absents ou périmés, feraient échouer la connexion) puis
 //! `-c credential.<origine>.helper=!'<GitGR>' --git-credential '<compte>'`. Git lance alors
 //! GitGR avec `get` et la demande sur l'entrée standard ; GitGR n'ouvre aucune fenêtre : il
-//! répond le login du compte et son token (lu dans le trousseau), et s'arrête. `store` et
+//! répond le login du compte et son token (demandé à l'app par le canal local, cf. `channel` ;
+//! sans elle, lu dans le trousseau), et s'arrête. `store` et
 //! `erase` sont ignorés : le token reste celui du compte.
 
 use std::io::{Read, Write};
@@ -76,7 +77,9 @@ pub fn run_if_requested() {
     let mut input = String::new();
     let _ = std::io::stdin().read_to_string(&mut input);
     if operation == "get" {
-        if let Some(out) = answer(&account, &input, crate::secrets::token) {
+        let request = crate::channel::Request::Credential { account: account.clone(), input: input.clone() };
+        let reply = crate::channel::ask(request).unwrap_or_else(|| answer(&account, &input, crate::secrets::token));
+        if let Some(out) = reply {
             let mut stdout = std::io::stdout();
             let _ = stdout.write_all(out.as_bytes()).and_then(|_| stdout.flush());
         }

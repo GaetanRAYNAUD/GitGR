@@ -190,10 +190,44 @@ pub fn set_session(session: Session, store: StoreState<'_>) -> Result<(), String
 }
 
 #[tauri::command]
-pub fn set_settings(settings: Settings, store: StoreState<'_>) -> Result<(), String> {
+pub fn set_settings(mut settings: Settings, store: StoreState<'_>) -> Result<(), String> {
     let mut s = store.lock().unwrap();
+    // Le rangement des secrets ne change que par `set_secret_storage` (il déplace les secrets).
+    settings.secret_storage = s.state.settings.secret_storage.clone();
     s.state.settings = settings;
     s.save()
+}
+
+/// Rangement des secrets choisi (absent : pas encore), et si le trousseau du système répond.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretStorageInfo {
+    storage: Option<String>,
+    keyring_available: bool,
+}
+
+#[tauri::command]
+pub async fn secret_storage_info() -> Result<SecretStorageInfo, String> {
+    blocking(|| Ok(SecretStorageInfo { storage: crate::secrets::storage().map(|s| s.as_str().to_string()), keyring_available: crate::secrets::keyring_available() })).await
+}
+
+/// Choisit le rangement des secrets ("keyring" | "memory") et y déplace ceux des profils et
+/// des comptes (cf. `secrets::switch`).
+#[tauri::command]
+pub async fn set_secret_storage(storage: String, store: StoreState<'_>) -> Result<(), String> {
+    let to = crate::secrets::Storage::parse(&storage).ok_or("invalid_secret_storage")?;
+    let known = crate::secrets::known_names(&store.lock().unwrap().state.profiles);
+    blocking(move || crate::secrets::switch(to, &known)).await?;
+    let mut s = store.lock().unwrap();
+    s.state.settings.secret_storage = Some(to.as_str().to_string());
+    s.save()
+}
+
+/// Réponse de l'utilisateur à une demande de secret (`null` : refusée) ; `false` si elle
+/// n'était plus attendue (délai dépassé).
+#[tauri::command]
+pub fn answer_secret_prompt(id: u64, value: Option<String>) -> bool {
+    crate::secrets::answer_prompt(id, value)
 }
 
 #[tauri::command]
@@ -1166,6 +1200,7 @@ fn instance_token(store: &StoreState<'_>, account: Option<String>, kind: &str, u
     let id = account?;
     let s = store.lock().unwrap();
     let found = s.state.profiles.iter().flat_map(|p| &p.accounts).find(|a| a.id == id).cloned()?;
+    drop(s);
     let same = providers::Kind::parse(kind).and_then(|k| providers::instance(k, url)).is_ok_and(|i| i.url == found.url && found.kind == kind);
     same.then(|| crate::secrets::token(&found.id)).flatten()
 }
@@ -1495,7 +1530,7 @@ pub async fn person_avatars(kind: String, url: String, account: Option<String>, 
 /// Compte enregistré (dans n'importe quel profil) et son token.
 fn account_token(store: &StoreState<'_>, account: &str) -> Result<(providers::Account, String), String> {
     let found = find_account(store, account)?;
-    let token = crate::secrets::token(&found.id).ok_or("token_missing")?;
+    let token = crate::secrets::token_or_ask(&found.id).ok_or("token_missing")?;
     Ok((found, token))
 }
 

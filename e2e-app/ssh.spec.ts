@@ -98,3 +98,58 @@ test("clé protégée : phrase de passe saisie dans l'app, puis fetch et push pa
     forgetPassphrase(server.key);
   }
 });
+
+test("secrets en mémoire : phrase de passe demandée au premier fetch, gardée, oubliée à la fermeture", async ({ sandbox }) => {
+  const server = await startServer(sandbox, "sshd", PASSPHRASE);
+  const mine = sshClone(sandbox, server, "mine");
+  const other = sandbox.clone("other");
+  const profile = { id: "p", name: "Profil SSH", userName: "Camille", userEmail: "camille@exemple.fr", sshKey: server.key, rules: [], color: 0 };
+  const extra = {
+    profiles: [profile],
+    repoProfiles: { [sandbox.top(mine)]: { active: "p", allowed: ["p"] } },
+    settings: { secretStorage: "memory" },
+  };
+  const ask = (page: Page) => page.getByRole("dialog", { name: "Phrase de passe de la clé SSH" });
+  const pushFromOther = (n: number) => {
+    sandbox.commit(other, `m${n}.txt`, "distant\n", `distant: m${n}`);
+    git(other, "push", "-q");
+  };
+  const fetched = (page: Page, subject: string) =>
+    expect
+      .poll(async () => [git(mine, "log", "-1", "--format=%s", "origin/main"), ...(await page.getByRole("alert").allTextContents())].join(" | "), { timeout: 30_000 })
+      .toBe(subject);
+
+  let app = await launchApp(sandbox, [mine], extra, { HOME: server.home });
+  try {
+    // Premier fetch : la phrase de passe manque, l'app la demande pendant que ssh attend.
+    pushFromOther(1);
+    await tool(app.page, "Fetch").click();
+    await expect(ask(app.page)).toBeVisible({ timeout: 20_000 });
+    await expect(ask(app.page)).toContainText(server.key);
+    await ask(app.page).locator("input[type=password]").fill(PASSPHRASE);
+    await ask(app.page).getByRole("button", { name: "Continuer" }).click();
+    await fetched(app.page, "distant: m1");
+
+    // Gardée en mémoire : le fetch suivant ne redemande rien.
+    pushFromOther(2);
+    await tool(app.page, "Fetch").click();
+    await fetched(app.page, "distant: m2");
+    await expect(ask(app.page)).toHaveCount(0);
+    // Jamais dans le trousseau de Windows.
+    const account = `ssh-key:${server.key.replace(/\\/g, "/").toLowerCase()}`;
+    expect(execFileSync("cmdkey", ["/list"], { encoding: "utf8" }).toLowerCase()).not.toContain(account);
+    await app.close();
+
+    // Relancée : oubliée, redemandée ; refusée, le fetch échoue proprement.
+    app = await launchApp(sandbox, [mine], extra, { HOME: server.home });
+    pushFromOther(3);
+    await tool(app.page, "Fetch").click();
+    await expect(ask(app.page)).toBeVisible({ timeout: 20_000 });
+    await ask(app.page).getByRole("button", { name: "Retour" }).click();
+    await expect(app.page.getByRole("alert")).toContainText("Authentification refusée");
+  } finally {
+    await app.close();
+    server.stop();
+    forgetPassphrase(server.key);
+  }
+});

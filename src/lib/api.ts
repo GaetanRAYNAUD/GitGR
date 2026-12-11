@@ -125,6 +125,9 @@ import type { CiJob, CiLog,
   RepoSummary,
   RepoUi,
   Session,
+  SecretPrompt,
+  SecretStorage,
+  SecretStorageInfo,
   Settings,
   SshKeyInfo,
   WorkStatus,
@@ -181,6 +184,16 @@ export interface Api {
   setGroups(groups: RepoGroup[]): Promise<void>;
   setSession(session: Session): Promise<void>;
   setSettings(settings: Settings): Promise<void>;
+  /** Rangement des secrets choisi, et si le trousseau du système répond. */
+  secretStorageInfo(): Promise<SecretStorageInfo>;
+  /** Choisit le rangement des secrets et y déplace ceux des profils et des comptes. */
+  setSecretStorage(storage: SecretStorage): Promise<void>;
+  /** Réponse à une demande de secret (`null` : refusée) ; `false` si elle n'est plus attendue. */
+  answerSecretPrompt(id: number, value: string | null): Promise<boolean>;
+  /** Secret qui manque en mémoire, à demander à l'utilisateur. */
+  onSecretPrompt(cb: (prompt: SecretPrompt) => void): Promise<() => void>;
+  /** Demande abandonnée (délai dépassé) : sa fenêtre se ferme. */
+  onSecretPromptClosed(cb: (id: number) => void): Promise<() => void>;
   setRepoUi(path: string, ui: RepoUi): Promise<void>;
   repoSummary(path: string): Promise<RepoSummary>;
   /** Une page de l'historique (toutes refs, enfants avant parents). */
@@ -631,6 +644,17 @@ const tauriApi: Api = {
   setGroups: (groups) => invoke("set_groups", { groups }),
   setSession: (session) => invoke("set_session", { session }),
   setSettings: (settings) => invoke("set_settings", { settings }),
+  secretStorageInfo: () => invoke("secret_storage_info"),
+  setSecretStorage: (storage) => invoke("set_secret_storage", { storage }),
+  answerSecretPrompt: (id, value) => invoke("answer_secret_prompt", { id, value }),
+  async onSecretPrompt(cb) {
+    const { listen } = await import("@tauri-apps/api/event");
+    return listen<SecretPrompt>("secret-prompt", (e) => cb(e.payload));
+  },
+  async onSecretPromptClosed(cb) {
+    const { listen } = await import("@tauri-apps/api/event");
+    return listen<number>("secret-prompt-closed", (e) => cb(e.payload));
+  },
   setRepoUi: (path, ui) => invoke("set_repo_ui", { path, ui }),
   repoSummary: (path) => invoke("repo_summary", { path }),
   repoLog: (path, skip, limit) => invoke("repo_log", { path, skip, limit }),
@@ -996,6 +1020,28 @@ function mockAccountRepos(account: Account): ProviderRepo[] {
 /** Petite latence simulée, pour voir les états de chargement. */
 const mockDelay = () => new Promise((r) => setTimeout(r, 30));
 
+// Demandes de secrets (cf. secrets.rs) : `__mockSecretPrompt(kind, subject)` en pose une, comme
+// le backend quand un secret manque en mémoire ; `__mockSecretClose(id)` l'abandonne.
+const mockSecretListeners = new Set<(p: SecretPrompt) => void>();
+const mockSecretCloseListeners = new Set<(id: number) => void>();
+const mockSecretWaiting = new Map<number, (value: string | null) => void>();
+let mockSecretSeq = 0;
+if (typeof window !== "undefined") {
+  Object.assign(window, {
+    __mockSecretPrompt: (kind: SecretPrompt["kind"], subject: string) =>
+      new Promise<string | null>((resolve) => {
+        const prompt = { id: ++mockSecretSeq, kind, subject };
+        mockSecretWaiting.set(prompt.id, resolve);
+        mockSecretListeners.forEach((cb) => cb(prompt));
+      }),
+    __mockSecretClose: (id: number) => {
+      mockSecretWaiting.get(id)?.(null);
+      mockSecretWaiting.delete(id);
+      mockSecretCloseListeners.forEach((cb) => cb(id));
+    },
+  });
+}
+
 /** Exécutions annulées pendant la session simulée. */
 const mockCanceled = new Set<number>();
 
@@ -1083,6 +1129,10 @@ function mockWindow() {
     __mockInstalled?: boolean;
     __mockCloseRequested?: () => Promise<void>;
     __mockNetworkDelay?: number;
+    /** Trousseau du système absent (Linux sans Secret Service). */
+    __mockKeyringUnavailable?: boolean;
+    /** Rangement des secrets déjà choisi au lancement (tests qui ne portent pas sur ce choix). */
+    __mockSecretStorage?: SecretStorage;
     __mockCiDispatch?: { workflow: string; gitRef: string; inputs: Record<string, unknown>; variables?: Record<string, string> };
   };
 }
@@ -1160,7 +1210,30 @@ const mockApi: Api = {
     mockSave({ ...mockLoad(), groups });
   },
   async setSettings(settings) {
-    mockSave({ ...mockLoad(), settings });
+    // Comme le backend : le rangement des secrets ne change que par `setSecretStorage`.
+    mockSave({ ...mockLoad(), settings: { ...settings, secretStorage: mockLoad().settings?.secretStorage } });
+  },
+  async secretStorageInfo() {
+    return { storage: mockLoad().settings?.secretStorage ?? mockWindow().__mockSecretStorage ?? null, keyringAvailable: !mockWindow().__mockKeyringUnavailable };
+  },
+  async setSecretStorage(storage) {
+    if (storage === "keyring" && mockWindow().__mockKeyringUnavailable) throw "keyring_unavailable";
+    const s = mockLoad();
+    mockSave({ ...s, settings: { ...s.settings, secretStorage: storage } });
+  },
+  async answerSecretPrompt(id, value) {
+    const waiting = mockSecretWaiting.get(id);
+    mockSecretWaiting.delete(id);
+    waiting?.(value);
+    return !!waiting;
+  },
+  async onSecretPrompt(cb) {
+    mockSecretListeners.add(cb);
+    return () => mockSecretListeners.delete(cb);
+  },
+  async onSecretPromptClosed(cb) {
+    mockSecretCloseListeners.add(cb);
+    return () => mockSecretCloseListeners.delete(cb);
   },
   async setRepoUi(path, ui) {
     const s = mockLoad();

@@ -9,10 +9,11 @@ import { Flag } from "../components/Flag";
 import { Icon } from "../components/Icon";
 import { Check, Row, Segmented } from "../components/SettingRows";
 import { api } from "../lib/api";
-import type { LanguageSetting, PullStrategy, ThemeSetting } from "../lib/types";
+import type { LanguageSetting, PullStrategy, SecretStorage, ThemeSetting } from "../lib/types";
 import { RELEASES_URL, releaseUrl, updateMode } from "../lib/updates";
 import { useApp } from "../store/app";
 import { useDialogs } from "../store/dialogs";
+import { changeSecretStorage } from "../store/secrets";
 import { ShortcutsList } from "../components/ShortcutsList";
 import { useUpdates } from "../store/updates";
 
@@ -24,6 +25,7 @@ const SECTIONS = [
   { id: "git", label: "settings.sectionGit", icon: "branch" },
   { id: "notif", label: "settings.sectionNotifications", icon: "bell" },
   { id: "graph", label: "settings.sectionGraph", icon: "commit" },
+  { id: "security", label: "settings.sectionSecurity", icon: "lock" },
   { id: "keys", label: "settings.sectionKeys", icon: "key" },
   { id: "about", label: "settings.sectionAbout", icon: "cloud" },
 ] as const satisfies readonly { id: string; label: string; icon: IconName }[];
@@ -101,6 +103,45 @@ function IssuePrefixRow({ value, onChange }: { value: string; onChange: (v: stri
             setDraft(value);
           }
         }}
+      />
+    </Row>
+  );
+}
+
+/** Section « Sécurité » : rangement des phrases de passe et des tokens (trousseau du système
+ *  ou mémoire de GitGR) ; changer y déplace les secrets (cf. store/secrets.ts). */
+function SecuritySection() {
+  const { t } = useTranslation();
+  const storage = useApp((s) => s.settings.secretStorage);
+  const [keyring, setKeyring] = useState(true);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let gone = false;
+    api
+      .secretStorageInfo()
+      .then((info) => !gone && setKeyring(info.keyringAvailable))
+      .catch(() => {});
+    return () => {
+      gone = true;
+    };
+  }, []);
+  const help = [t("secrets.storageHint"), storage ? "" : t("secrets.notChosen"), keyring ? "" : t("secrets.keyringMissingShort")].filter(Boolean).join(" ");
+  return (
+    <Row id="st-secrets" title={t("secrets.storage")} help={help}>
+      <Segmented<SecretStorage>
+        labelledBy="st-secrets"
+        rowHelp
+        value={storage ?? ("" as SecretStorage)}
+        disabled={busy}
+        onChange={async (v) => {
+          setBusy(true);
+          await changeSecretStorage(v);
+          setBusy(false);
+        }}
+        options={[
+          { value: "keyring", label: t("secrets.keyring"), hint: t("secrets.keyringHint") },
+          { value: "memory", label: t("secrets.memory"), hint: t("secrets.memoryHint") },
+        ]}
       />
     </Row>
   );
@@ -257,6 +298,14 @@ export function SettingsPage() {
 
       <div className="st-main">
         <div className="st-form">
+          {active === "security" && (
+            <section id="st-sec-security" className="st-page" aria-labelledby="st-h-security">
+              <h2 id="st-h-security" className="st-page-title">
+                {t("settings.sectionSecurity")}
+              </h2>
+              <SecuritySection />
+            </section>
+          )}
           {active === "keys" && (
             <section id="st-sec-keys" className="st-page" aria-labelledby="st-h-keys">
               <h2 id="st-h-keys" className="st-page-title">

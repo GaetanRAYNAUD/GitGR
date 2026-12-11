@@ -7,6 +7,10 @@ l'app affiche à la mise à jour).
 
 ## Non publié
 
+### Nouveautés et améliorations
+
+- **Secrets** : phrases de passe et tokens gardés au choix dans le trousseau du système ou seulement dans la mémoire de GitGR (jamais écrits sur le disque, redemandés une fois par lancement, au premier usage). La question est posée au premier secret saisi ; modifiable dans Réglages › Sécurité.
+
 ## [0.5.3] — 2026-12-03
 
 ### Nouveautés et améliorations

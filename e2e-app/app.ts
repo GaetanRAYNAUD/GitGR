@@ -160,12 +160,14 @@ export async function launchApp(
   const config = join(sandbox.root, "config");
   mkdirSync(config, { recursive: true });
   const tops = repos.map((r) => sandbox.top(r));
+  const { settings: extraSettings, ...rest } = extra as { settings?: Record<string, unknown> };
   const state = {
     repos: tops.map((path, i) => ({ path, name: path.split("/").pop(), lastOpened: i + 1 })),
     session: { openTabs: tops, active: tops[tops.length - 1] ?? null },
-    // Pas de fetch automatique pendant les tests : rien ne bouge sans qu'on le demande.
-    settings: { theme: "dark", language: "fr", autoFetchMinutes: 0 },
-    ...extra,
+    // Pas de fetch automatique pendant les tests : rien ne bouge sans qu'on le demande. Secrets
+    // dans le trousseau, déjà choisi (la question du premier secret a son propre test).
+    settings: { theme: "dark", language: "fr", autoFetchMinutes: 0, secretStorage: "keyring", ...extraSettings },
+    ...rest,
   };
   writeFileSync(join(config, "state.json"), JSON.stringify(state));
 

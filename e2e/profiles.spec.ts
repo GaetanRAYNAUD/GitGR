@@ -37,6 +37,8 @@ async function createBoulot(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
+  // Rangement des secrets déjà choisi : la question du premier secret a ses tests (secrets.spec).
+  await page.addInitScript(() => Object.assign(window, { __mockSecretStorage: "keyring" }));
   await page.goto("/");
   await openRepos(page, 2);
   await expect(tab(page, "api-backend")).toHaveAttribute("aria-selected", "true");

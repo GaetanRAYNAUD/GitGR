@@ -311,7 +311,7 @@ impl Drop for NetworkRun {
 }
 
 /// Phrase de passe d'une clé protégée : ssh n'a pas de terminal, il la demande au programme de
-/// `SSH_ASKPASS` — l'exécutable de GitGR lui-même, qui la lit dans le trousseau (cf. `askpass`).
+/// `SSH_ASKPASS` — l'exécutable de GitGR lui-même, qui la demande à l'app (cf. `askpass`).
 /// `SSH_ASKPASS_REQUIRE=force` (OpenSSH ≥ 8.4) l'impose ; `DISPLAY` pour les versions plus
 /// anciennes, qui n'appellent l'askpass qu'avec un affichage. Rien n'est lu dans le trousseau
 /// ici : seulement si ssh pose effectivement la question.
@@ -358,6 +358,11 @@ fn git_command() -> Command {
     }
     if let Some(path) = login_path() {
         cmd.env("PATH", path);
+    }
+    // Adresse du canal local : l'askpass et le gestionnaire d'identifiants y demandent les
+    // secrets (cf. `channel`).
+    if let Some((key, value)) = crate::channel::env() {
+        cmd.env(key, value);
     }
     cmd
 }
