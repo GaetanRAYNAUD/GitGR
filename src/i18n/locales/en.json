@@ -1604,6 +1604,7 @@
     "keyringHint": "Still there after a restart, nothing asked again. The system protects them with your session.",
     "memory": "GitGR’s memory",
     "memoryHint": "Never written to disk, forgotten when GitGR closes: each is asked again once per launch, the first time it is needed.",
+    "memoryHintMove": "Any that GitGR had already stored in the keyring are removed from it.",
     "keyringMissing": "The system keyring is not responding (on Linux, a Secret Service is needed: GNOME Keyring, KWallet…): only GitGR’s memory is possible.",
     "keyringMissingShort": "System keyring unavailable: only GitGR’s memory is possible.",
     "notChosen": "Not chosen yet: you will be asked when you first enter a secret.",

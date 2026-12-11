@@ -1079,25 +1079,30 @@ fn find_account(store: &StoreState<'_>, account: &str) -> Result<Account, String
 /// Le token du compte est-il toujours valable ? (`token_missing`, `token_invalid`…)
 #[tauri::command]
 pub async fn check_account(account: String, store: StoreState<'_>) -> Result<Account, String> {
-    providers::check(&find_account(&store, &account)?)
+    // Hors du runtime async : le token peut être demandé à l'utilisateur (secrets en mémoire).
+    let a = find_account(&store, &account)?;
+    blocking(move || providers::check(&a)).await
 }
 
 /// Dépôts accessibles au compte (fenêtre de clone).
 #[tauri::command]
 pub async fn list_account_repos(account: String, store: StoreState<'_>) -> Result<providers::RepoList, String> {
-    providers::list_repos(&find_account(&store, &account)?)
+    let a = find_account(&store, &account)?;
+    blocking(move || providers::list_repos(&a)).await
 }
 
 /// Où le compte peut créer un dépôt (fenêtre « Publier »).
 #[tauri::command]
 pub async fn list_account_namespaces(account: String, store: StoreState<'_>) -> Result<Vec<providers::Namespace>, String> {
-    providers::list_namespaces(&find_account(&store, &account)?)
+    let a = find_account(&store, &account)?;
+    blocking(move || providers::list_namespaces(&a)).await
 }
 
 /// Crée un dépôt distant vide sur le compte (fenêtre « Publier ») ; renvoie ses adresses.
 #[tauri::command]
 pub async fn create_account_repo(account: String, repo: providers::NewRepo, store: StoreState<'_>) -> Result<providers::ProviderRepo, String> {
-    providers::create_repo(&find_account(&store, &account)?, &repo)
+    let a = find_account(&store, &account)?;
+    blocking(move || providers::create_repo(&a, &repo)).await
 }
 
 // --- Clone ----------------------------------------------------------------------
@@ -1167,16 +1172,19 @@ fn profile_account(store: &StoreState<'_>, profile: &str, account: &str) -> Resu
 #[tauri::command]
 pub async fn account_keys(profile: String, account: String, store: StoreState<'_>) -> Result<Vec<providers::KeyEntry>, String> {
     let (p, a) = profile_account(&store, &profile, &account)?;
-    let keys = local_keys(&p);
-    let ok: Vec<providers::LocalKey> = keys.iter().filter_map(|k| k.as_ref().ok().cloned()).collect();
-    let mut found = if ok.is_empty() { Vec::new() } else { providers::key_entries(&a, &ok)? }.into_iter();
-    Ok(keys
-        .into_iter()
-        .map(|k| match k {
-            Ok(_) => found.next().expect("une entrée par clé lue"),
-            Err((kind, e)) => providers::KeyEntry { kind, label: String::new(), present: false, error: Some(e) },
-        })
-        .collect())
+    blocking(move || {
+        let keys = local_keys(&p);
+        let ok: Vec<providers::LocalKey> = keys.iter().filter_map(|k| k.as_ref().ok().cloned()).collect();
+        let mut found = if ok.is_empty() { Vec::new() } else { providers::key_entries(&a, &ok)? }.into_iter();
+        Ok(keys
+            .into_iter()
+            .map(|k| match k {
+                Ok(_) => found.next().expect("une entrée par clé lue"),
+                Err((kind, e)) => providers::KeyEntry { kind, label: String::new(), present: false, error: Some(e) },
+            })
+            .collect())
+    })
+    .await
 }
 
 /// Ajoute au compte la clé `kind` ("auth" | "signing" | "gpg") du profil, nommée d'après le
@@ -1185,11 +1193,14 @@ pub async fn account_keys(profile: String, account: String, store: StoreState<'_
 pub async fn add_account_key(profile: String, account: String, kind: String, store: StoreState<'_>) -> Result<(), String> {
     let kind = providers::KeyKind::parse(&kind)?;
     let (p, a) = profile_account(&store, &profile, &account)?;
-    let keys: Vec<providers::LocalKey> = local_keys(&p).into_iter().filter_map(Result::ok).collect();
-    let key = keys.iter().find(|k| k.kind == kind).ok_or("key_not_found")?;
-    let machine = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_default();
-    let title = if machine.trim().is_empty() { format!("GitGR · {}", p.name) } else { format!("GitGR · {} · {}", p.name, machine.trim()) };
-    providers::add_key(&a, key, &keys, &title)
+    blocking(move || {
+        let keys: Vec<providers::LocalKey> = local_keys(&p).into_iter().filter_map(Result::ok).collect();
+        let key = keys.iter().find(|k| k.kind == kind).ok_or("key_not_found")?;
+        let machine = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_default();
+        let title = if machine.trim().is_empty() { format!("GitGR · {}", p.name) } else { format!("GitGR · {} · {}", p.name, machine.trim()) };
+        providers::add_key(&a, key, &keys, &title)
+    })
+    .await
 }
 
 // --- Avatars ---------------------------------------------------------------------
@@ -1197,12 +1208,15 @@ pub async fn add_account_key(profile: String, account: String, kind: String, sto
 /// Token du compte `account`, seulement s'il est de l'instance `url` du provider `kind` : il
 /// ne part jamais vers une autre adresse.
 fn instance_token(store: &StoreState<'_>, account: Option<String>, kind: &str, url: &str) -> Option<String> {
+    crate::secrets::token(&instance_account(store, account, kind, url)?)
+}
+
+/// Identifiant du compte `account`, seulement s'il est de l'instance `url` du provider `kind`.
+fn instance_account(store: &StoreState<'_>, account: Option<String>, kind: &str, url: &str) -> Option<String> {
     let id = account?;
-    let s = store.lock().unwrap();
-    let found = s.state.profiles.iter().flat_map(|p| &p.accounts).find(|a| a.id == id).cloned()?;
-    drop(s);
+    let found = store.lock().unwrap().state.profiles.iter().flat_map(|p| &p.accounts).find(|a| a.id == id).cloned()?;
     let same = providers::Kind::parse(kind).and_then(|k| providers::instance(k, url)).is_ok_and(|i| i.url == found.url && found.kind == kind);
-    same.then(|| crate::secrets::token(&found.id)).flatten()
+    same.then_some(found.id)
 }
 
 /// Avatar du propriétaire `owner` (utilisateur, organisation, groupe) sur l'instance `url`, en
@@ -1245,10 +1259,12 @@ pub async fn author_avatars(
 // --- Pull requests / merge requests -------------------------------------------
 
 /// Token du compte `account` pour l'instance `url` du provider `kind` ; l'API de cette instance.
-fn pull_access(store: &StoreState<'_>, account: Option<String>, kind: &str, url: &str) -> Result<(providers::Kind, String, String), String> {
+async fn pull_access(store: &StoreState<'_>, account: Option<String>, kind: &str, url: &str) -> Result<(providers::Kind, String, String), String> {
     let k = providers::Kind::parse(kind)?;
     let api = providers::instance(k, url)?.api;
-    let token = instance_token(store, account, kind, url).ok_or("account_missing")?;
+    let id = instance_account(store, account, kind, url).ok_or("account_missing")?;
+    // Secrets en mémoire : le token qui manque est demandé à l'utilisateur, hors du runtime async.
+    let token = blocking(move || crate::secrets::token_or_ask(&id).ok_or_else(|| "token_missing".to_string())).await?;
     Ok((k, api, token))
 }
 
@@ -1268,77 +1284,77 @@ pub async fn release_draft(path: String, tag: String) -> Result<crate::releases:
 /// Crée la release d'un tag (déjà poussé) sur le provider de l'instance `url`.
 #[tauri::command]
 pub async fn create_release(kind: String, url: String, account: Option<String>, request: crate::releases::NewRelease, store: StoreState<'_>) -> Result<crate::releases::CreatedRelease, String> {
-    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
     blocking(move || crate::releases::create(k, &api, &token, &request)).await
 }
 
 /// Releases du dépôt (section « Releases »), les plus récentes d'abord.
 #[tauri::command]
 pub async fn list_releases(kind: String, url: String, account: Option<String>, repo: String, store: StoreState<'_>) -> Result<Vec<crate::releases::ReleaseSummary>, String> {
-    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
     blocking(move || crate::releases::list(k, &api, &token, &repo)).await
 }
 
 /// Une release (vue de détail) ; `id` : numéro (GitHub) ou tag (GitLab).
 #[tauri::command]
 pub async fn release_detail(kind: String, url: String, account: Option<String>, repo: String, id: String, store: StoreState<'_>) -> Result<crate::releases::ReleaseDetail, String> {
-    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
     blocking(move || crate::releases::detail(k, &api, &token, &repo, &id)).await
 }
 
 /// Modifie une release (nom, notes, brouillon / pré-version) ; rend la release relue.
 #[tauri::command]
 pub async fn update_release(kind: String, url: String, account: Option<String>, repo: String, id: String, edit: crate::releases::ReleaseEdit, store: StoreState<'_>) -> Result<crate::releases::ReleaseDetail, String> {
-    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
     blocking(move || crate::releases::update(k, &api, &token, &repo, &id, &edit)).await
 }
 
 /// Supprime une release (le tag reste).
 #[tauri::command]
 pub async fn delete_release(kind: String, url: String, account: Option<String>, repo: String, id: String, store: StoreState<'_>) -> Result<(), String> {
-    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
     blocking(move || crate::releases::delete(k, &api, &token, &repo, &id)).await
 }
 
 /// Dernières exécutions de CI du dépôt (`branch` : seulement celle-là).
 #[tauri::command]
 pub async fn ci_runs(kind: String, url: String, account: Option<String>, repo: String, branch: Option<String>, sha: Option<String>, store: StoreState<'_>) -> Result<Vec<crate::ci::CiRun>, String> {
-    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
     blocking(move || crate::ci::runs(k, &api, &token, &repo, branch.as_deref(), sha.as_deref())).await
 }
 
 /// Relance les jobs en échec d'une exécution.
 #[tauri::command]
 pub async fn ci_retry(kind: String, url: String, account: Option<String>, repo: String, id: u64, store: StoreState<'_>) -> Result<(), String> {
-    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
     blocking(move || crate::ci::retry(k, &api, &token, &repo, id)).await
 }
 
 /// Jobs d'une exécution de CI, avec leurs étapes (GitHub).
 #[tauri::command]
 pub async fn ci_jobs(kind: String, url: String, account: Option<String>, repo: String, run: u64, store: StoreState<'_>) -> Result<Vec<crate::ci::CiJob>, String> {
-    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
     blocking(move || crate::ci::jobs(k, &api, &token, &repo, run)).await
 }
 
 /// Journal d'un job (la fin d'un très long journal).
 #[tauri::command]
 pub async fn ci_job_log(kind: String, url: String, account: Option<String>, repo: String, job: u64, store: StoreState<'_>) -> Result<crate::ci::CiLog, String> {
-    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
     blocking(move || crate::ci::job_log(k, &api, &token, &repo, job)).await
 }
 
 /// Relance un job.
 #[tauri::command]
 pub async fn ci_retry_job(kind: String, url: String, account: Option<String>, repo: String, job: u64, store: StoreState<'_>) -> Result<(), String> {
-    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
     blocking(move || crate::ci::retry_job(k, &api, &token, &repo, job)).await
 }
 
 /// Annule une exécution en cours.
 #[tauri::command]
 pub async fn ci_cancel(kind: String, url: String, account: Option<String>, repo: String, id: u64, store: StoreState<'_>) -> Result<(), String> {
-    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
     blocking(move || crate::ci::cancel(k, &api, &token, &repo, id)).await
 }
 
@@ -1363,7 +1379,7 @@ pub async fn ci_dispatch(kind: String, url: String, account: Option<String>, rep
     variables: Option<std::collections::BTreeMap<String, String>>,
     store: StoreState<'_>,
 ) -> Result<(), String> {
-    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
     let variables = variables.unwrap_or_default();
     blocking(move || crate::ci::dispatch(k, &api, &token, &repo, &workflow, &git_ref, &inputs, &variables)).await
 }
@@ -1380,28 +1396,28 @@ pub async fn list_issues(
     closed: Option<bool>,
     store: StoreState<'_>,
 ) -> Result<Vec<crate::issues::IssueSummary>, String> {
-    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
     blocking(move || crate::issues::list(k, &api, &token, &repo, assignee.as_deref(), mentioned.as_deref(), closed.unwrap_or(false))).await
 }
 
 /// Une issue, avec ses commentaires.
 #[tauri::command]
 pub async fn issue_detail(kind: String, url: String, account: Option<String>, repo: String, number: u64, store: StoreState<'_>) -> Result<crate::issues::IssueDetail, String> {
-    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
     blocking(move || crate::issues::detail(k, &api, &token, &repo, number)).await
 }
 
 /// Commenter, fermer, rouvrir, s'assigner.
 #[tauri::command]
 pub async fn issue_action(kind: String, url: String, account: Option<String>, repo: String, number: u64, action: crate::issues::IssueAction, store: StoreState<'_>) -> Result<(), String> {
-    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
     blocking(move || crate::issues::act(k, &api, &token, &repo, number, &action)).await
 }
 
 /// Crée une issue (avec ses assignés et étiquettes).
 #[tauri::command]
 pub async fn create_issue(kind: String, url: String, account: Option<String>, repo: String, issue: crate::issues::NewIssue, store: StoreState<'_>) -> Result<crate::issues::CreatedIssue, String> {
-    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
     blocking(move || crate::issues::create(k, &api, &token, &repo, &issue)).await
 }
 
@@ -1421,14 +1437,14 @@ pub fn issue_branch_name(number: u64, title: String, prefix: String) -> String {
 /// Branche par défaut du dépôt `repo` (`propriétaire/nom`) sur l'instance `url`.
 #[tauri::command]
 pub async fn remote_default_branch(kind: String, url: String, repo: String, account: Option<String>, store: StoreState<'_>) -> Result<String, String> {
-    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
     tauri::async_runtime::spawn_blocking(move || crate::pulls::default_branch(k, &api, &repo, &token)).await.map_err(|e| e.to_string())?
 }
 
 /// Crée la PR / MR (ou renvoie celle qui existe déjà pour ces branches).
 #[tauri::command]
 pub async fn create_pull(kind: String, url: String, account: Option<String>, request: crate::pulls::NewPull, store: StoreState<'_>) -> Result<crate::pulls::Pull, String> {
-    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
     tauri::async_runtime::spawn_blocking(move || crate::pulls::create(k, &api, &token, &request)).await.map_err(|e| e.to_string())?
 }
 
@@ -1444,7 +1460,7 @@ pub async fn cached_pull_options(kind: String, url: String, repo: String) -> Res
 /// Relit les personnes et étiquettes du dépôt sur le provider, et les garde en cache.
 #[tauri::command]
 pub async fn refresh_pull_options(kind: String, url: String, repo: String, account: Option<String>, store: StoreState<'_>) -> Result<crate::pulls::PullOptions, String> {
-    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
     let url = providers::instance(k, &url)?.url;
     tauri::async_runtime::spawn_blocking(move || crate::pulls::refresh_options(k, &api, &url, &repo, &token)).await.map_err(|e| e.to_string())?
 }
@@ -1459,21 +1475,21 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Sen
 /// PR / MR ouvertes du dépôt `repo` sur l'instance `url`.
 #[tauri::command]
 pub async fn list_pulls(kind: String, url: String, repo: String, account: Option<String>, store: StoreState<'_>) -> Result<crate::pull_view::PullList, String> {
-    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
     blocking(move || crate::pull_view::list(k, &api, &token, &repo)).await
 }
 
 /// Détail d'une PR / MR : relectures, fils de discussion, checks, merge.
 #[tauri::command]
 pub async fn pull_detail(kind: String, url: String, repo: String, number: u64, account: Option<String>, store: StoreState<'_>) -> Result<crate::pull_view::PullDetail, String> {
-    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
     blocking(move || crate::pull_view::detail(k, &api, &token, &repo, number)).await
 }
 
 /// Action sur une PR / MR (commentaire, relecture, merge…), lancée par un clic explicite.
 #[tauri::command]
 pub async fn pull_act(kind: String, url: String, repo: String, number: u64, account: Option<String>, action: crate::pull_view::PullAction, store: StoreState<'_>) -> Result<(), String> {
-    let (k, api, token) = pull_access(&store, account, &kind, &url)?;
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
     blocking(move || crate::pull_view::act(k, &api, &token, &repo, number, &action)).await
 }
 
@@ -1528,24 +1544,23 @@ pub async fn person_avatars(kind: String, url: String, account: Option<String>, 
 // --- Notifications ----------------------------------------------------------------
 
 /// Compte enregistré (dans n'importe quel profil) et son token.
-fn account_token(store: &StoreState<'_>, account: &str) -> Result<(providers::Account, String), String> {
-    let found = find_account(store, account)?;
-    let token = crate::secrets::token_or_ask(&found.id).ok_or("token_missing")?;
-    Ok((found, token))
+/// À appeler hors du runtime async (`blocking`) : le token peut être demandé à l'utilisateur.
+fn account_token(account: &providers::Account) -> Result<String, String> {
+    crate::secrets::token_or_ask(&account.id).ok_or_else(|| "token_missing".to_string())
 }
 
 /// Notifications du compte ; `changed: false` si rien n'a bougé depuis la lecture précédente.
 #[tauri::command]
 pub async fn poll_notifications(account: String, store: StoreState<'_>) -> Result<crate::notifications::Poll, String> {
-    let (a, token) = account_token(&store, &account)?;
-    blocking(move || crate::notifications::poll(&a, &token)).await
+    let a = find_account(&store, &account)?;
+    blocking(move || crate::notifications::poll(&a, &account_token(&a)?)).await
 }
 
 /// Marque comme lue chez le provider une notification (`id`), ou toutes (`None`).
 #[tauri::command]
 pub async fn mark_notification_read(account: String, id: Option<String>, store: StoreState<'_>) -> Result<(), String> {
-    let (a, token) = account_token(&store, &account)?;
-    blocking(move || crate::notifications::mark_read(&a, &token, id.as_deref())).await
+    let a = find_account(&store, &account)?;
+    blocking(move || crate::notifications::mark_read(&a, &account_token(&a)?, id.as_deref())).await
 }
 
 #[tauri::command]

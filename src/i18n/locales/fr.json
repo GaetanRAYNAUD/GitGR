@@ -1604,6 +1604,7 @@
     "keyringHint": "Retrouvés au redémarrage, sans rien redemander. Le système les protège avec votre session.",
     "memory": "Mémoire de GitGR",
     "memoryHint": "Jamais écrits sur le disque, oubliés à la fermeture : chacun est redemandé une fois par lancement, au premier usage.",
+    "memoryHintMove": "Ceux que GitGR avait déjà rangés dans le trousseau en sont retirés.",
     "keyringMissing": "Le trousseau du système ne répond pas (sous Linux, il faut un service Secret Service : GNOME Keyring, KWallet…) : seule la mémoire de GitGR est possible.",
     "keyringMissingShort": "Trousseau du système indisponible : seule la mémoire de GitGR est possible.",
     "notChosen": "Pas encore choisi : la question sera posée au premier secret saisi.",

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../lib/api";
 import { useApp } from "./app";
 import { useDialogs } from "./dialogs";
-import { changeSecretStorage, ensureSecretStorage, promptText } from "./secrets";
+import { changeSecretStorage, ensureSecretStorage, listenSecretPrompts, promptText } from "./secrets";
 
 /** Répond à la prochaine fenêtre de choix. */
 async function answer(id: string | null) {
@@ -87,5 +87,26 @@ describe("promptText", () => {
       title: "Token GitLab",
       subtitle: "Compte camille sur git.exemple.fr:8443",
     });
+  });
+});
+
+describe("listenSecretPrompts", () => {
+  const title = () => useDialogs.getState().current?.request.title;
+
+  it("remplacée par une autre fenêtre : pas refusée, redemandée une fois celle-ci fermée", async () => {
+    const stop = await listenSecretPrompts();
+    const answered = vi.spyOn(api, "answerSecretPrompt");
+    const ask = (window as unknown as { __mockSecretPrompt: (kind: string, subject: string) => Promise<string | null> }).__mockSecretPrompt;
+    const value = ask("passphrase", "/k/id");
+    await vi.waitFor(() => expect(title()).toBe("Phrase de passe de la clé SSH"));
+    const other = useDialogs.getState().choose({ title: "Autre", body: "", choices: [] });
+    await vi.waitFor(() => expect(title()).toBe("Autre"));
+    expect(answered).not.toHaveBeenCalled();
+    useDialogs.getState().answer(null);
+    await other;
+    await vi.waitFor(() => expect(title()).toBe("Phrase de passe de la clé SSH"));
+    useDialogs.getState().answer({ value: "secret", checked: false });
+    expect(await value).toBe("secret");
+    stop();
   });
 });

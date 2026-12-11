@@ -39,7 +39,8 @@ export async function ensureSecretStorage(): Promise<boolean> {
   }
   const options = [
     ...(info.keyringAvailable ? [{ id: "keyring", label: t("secrets.keyring"), hint: t("secrets.keyringHint"), submit: t("secrets.choose") }] : []),
-    { id: "memory", label: t("secrets.memory"), hint: t("secrets.memoryHint"), submit: t("secrets.choose") },
+    // Pas encore choisi, c'est le trousseau : ceux d'une version précédente en sont retirés.
+    { id: "memory", label: t("secrets.memory"), hint: `${t("secrets.memoryHint")} ${t("secrets.memoryHintMove")}`, submit: t("secrets.choose") },
   ];
   const pick = await useDialogs.getState().choose({
     title: t("secrets.chooseTitle"),
@@ -52,11 +53,11 @@ export async function ensureSecretStorage(): Promise<boolean> {
 }
 
 /** Changement depuis les réglages : vers la mémoire, confirmé (les secrets quittent le
- *  trousseau et seront oubliés à la fermeture). */
+ *  trousseau et seront oubliés à la fermeture) — pas encore choisi aussi : c'est le trousseau. */
 export async function changeSecretStorage(storage: SecretStorage): Promise<boolean> {
   const current = useApp.getState().settings.secretStorage;
   if (current === storage) return true;
-  if (storage === "memory" && current) {
+  if (storage === "memory") {
     const pick = await useDialogs.getState().choose({
       title: t("secrets.toMemoryTitle"),
       body: t("secrets.toMemoryBody"),
@@ -94,6 +95,11 @@ export async function listenSecretPrompts(): Promise<() => void> {
       .input({ ...text, initial: "", submit: t("secrets.askSubmit"), secret: true })
       .then((answer) => {
         shown = null;
+        // Remplacée par une autre fenêtre (pas refusée) : redemandée une fois celle-ci fermée.
+        if (!answer && useDialogs.getState().current) {
+          queue.unshift(p);
+          return;
+        }
         void api.answerSecretPrompt(p.id, answer?.value ?? null).catch(() => false);
         next();
       });

@@ -292,20 +292,27 @@ fn read_or_ask(name: &str, kind: &'static str, subject: &str) -> Option<String> 
     let prompt = Prompt { id: SEQ.fetch_add(1, Ordering::Relaxed), kind, subject: subject.to_string() };
     let (tx, rx) = std::sync::mpsc::channel();
     WAITING.lock().unwrap_or_else(|e| e.into_inner()).insert(prompt.id, tx);
-    let answer = if prompter(PromptEvent::Open(&prompt)) { rx.recv_timeout(PROMPT_TIMEOUT).ok().flatten() } else { None };
+    // `Some(réponse)` : l'utilisateur a répondu (`None` : refusé) ; `None` : pas de réponse
+    // (délai dépassé, interface absente).
+    let answer = if prompter(PromptEvent::Open(&prompt)) { rx.recv_timeout(PROMPT_TIMEOUT).ok() } else { None };
     if WAITING.lock().unwrap_or_else(|e| e.into_inner()).remove(&prompt.id).is_some() {
         // Délai dépassé : la fenêtre se ferme.
         prompter(PromptEvent::Close(prompt.id));
     }
-    match answer.filter(|v| !v.is_empty() && storage() == Some(Storage::Memory)) {
-        Some(v) => {
-            memory().insert(name.to_string(), v.clone());
+    match answer {
+        Some(Some(v)) if !v.is_empty() => {
+            if storage() == Some(Storage::Memory) {
+                memory().insert(name.to_string(), v.clone());
+            }
             Some(v)
         }
-        None => {
+        // Refusé : plus redemandé (cf. `DECLINED`).
+        Some(_) => {
             declined().insert(name.to_string());
             None
         }
+        // Sans réponse (utilisateur absent) : redemandé au prochain usage.
+        None => None,
     }
 }
 
@@ -397,11 +404,15 @@ pub(crate) mod tests {
     /// Demandes vues par l'interface simulée des tests.
     static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-    /// Interface simulée : répond `réponse:<sujet>`, sauf aux sujets qui contiennent « refus ».
+    /// Interface simulée : répond `réponse:<sujet>`, sauf aux sujets qui contiennent « refus » ;
+    /// ceux qui contiennent « absent » ne lui parviennent pas (pas de réponse).
     fn test_prompter() {
         set_prompter(|event| {
             if let PromptEvent::Open(p) = event {
                 ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if p.subject.contains("absent") {
+                    return false;
+                }
                 let (id, subject) = (p.id, p.subject.clone());
                 std::thread::spawn(move || answer_prompt(id, (!subject.contains("refus")).then(|| format!("réponse:{subject}"))));
             }
@@ -456,6 +467,12 @@ pub(crate) mod tests {
         assert_eq!(ASKED.load(std::sync::atomic::Ordering::SeqCst), before + 3);
         set_passphrase(&refused, "donnée").unwrap();
         assert_eq!(passphrase_or_ask(&refused).as_deref(), Some("donnée"));
+
+        // Sans réponse (délai dépassé, interface absente) : pas un refus, redemandée ensuite.
+        let silent = format!("/gitgr-tests/absent-{pid}/id");
+        assert!(passphrase_or_ask(&silent).is_none());
+        assert!(passphrase_or_ask(&silent).is_none());
+        assert_eq!(ASKED.load(std::sync::atomic::Ordering::SeqCst), before + 5);
     }
 
     #[test]
