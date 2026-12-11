@@ -7,6 +7,11 @@ l'app affiche à la mise à jour).
 
 ## Non publié
 
+### Corrections
+
+- **Diff** : Ctrl+A sélectionne tout le code du diff, et seulement lui ; la copie (Ctrl+C, texte sélectionné à la souris) ne garde que le code, sans numéros de ligne ni « Ajout, ligne N : ».
+- **Diff** : les boutons « Copier » copient le code du fichier ou du bloc ; le diff au format patch reste au clic droit sur le fichier (« Copier le diff »).
+
 ## [0.5.3] — 2026-12-03
 
 ### Nouveautés et améliorations

@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useApp } from "../../store/app";
 import { useGraph, type OpenDiff } from "../../store/graph";
 import { Icon } from "../Icon";
-import { CopyDiffButton, DiffBody, DiffViewToggle, useEscape, useReturnFocus } from "./DiffBody";
+import { CopyCodeButton, DiffBody, DiffViewToggle, useEscape, useReturnFocus } from "./DiffBody";
 import { commitSides } from "./BinaryPreview";
 import { StatusBadge } from "./FileList";
 import { fileMenu } from "./menus";
@@ -67,7 +67,7 @@ export function DiffView({ path, diff }: { path: string; diff: OpenDiff }) {
         <span className="mono muted diff-sha" title={diff.base ? t("multi.diffRange") : undefined}>
           {diff.base ? `${diff.base.slice(0, 7)}..${diff.sha.slice(0, 7)}` : diff.sha.slice(0, 7)}
         </span>
-        <CopyDiffButton file={file} data={diff.data} />
+        <CopyCodeButton file={file} data={diff.data} />
         <DiffViewToggle />
       </header>
       <div className="diff-body">

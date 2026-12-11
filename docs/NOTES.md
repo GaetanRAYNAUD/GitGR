@@ -36,11 +36,6 @@ Voir [FAIT.md](FAIT.md).
 
 Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont notées dans [FAIT.md](FAIT.md), à la fin de chaque partie.
 
-### Corrections (retours d'usage)
-
-- [ ] **Ctrl+A dans un fichier ouvert** (vue d'un fichier, par exemple depuis un commit précédent) : après un clic dans le code, Ctrl+A sélectionne aussi le reste de la page, et la copie garde les textes pour lecteur d'écran (« Ajout, ligne 18 : », clé `srAdd`) devant les lignes. Attendu : Ctrl+A limité au code, copie du code seul.
-- [ ] **Bouton « Copier » de la vue d'un fichier** : copie le diff entier au lieu du code seul du fichier.
-
 ### Étape 5 — profils
 
 - [ ] **Où garder les secrets (phrases de passe des clés, tokens, autres mots de passe)** : au choix, le **trousseau du système** (comme aujourd'hui, retrouvé au redémarrage) ou **la mémoire de l'application seulement** (jamais écrit sur le disque, oublié à la fermeture : redemandé à chaque lancement, au premier usage). Réglage global, avec éventuellement une exception par secret. Tant qu'il n'est pas configuré, l'app **demande le choix au premier usage** (première phrase de passe ou premier token saisi), avec une explication courte des deux options. À prévoir : l'askpass (`askpass.rs`) lit aujourd'hui le trousseau — en mémoire, il faudra que le processus principal lui donne la phrase (canal local, jamais une variable d'environnement ni un fichier) ; un trousseau indisponible (Linux sans Secret Service) propose d'office la mémoire.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filePatch, linesPatch } from "./patch";
+import { codeText, filePatch, linesPatch } from "./patch";
 import type { FileDiff } from "./types";
 
 const diff: FileDiff = {
@@ -32,5 +32,12 @@ describe("patch", () => {
   });
   it("lignes choisies, dans l'ordre du diff", () => {
     expect(linesPatch(diff, [{ hunk: 1, line: 0 }, { hunk: 0, line: 1 }])).toBe("-b\n+z\n");
+  });
+  it("code seul : nouvelle version, sans signes ni en-têtes", () => {
+    expect(codeText(diff)).toBe("a\nB\nz\n");
+    expect(codeText(diff, [0])).toBe("a\nB");
+    const removed: FileDiff = { ...diff, hunks: [{ header: "@@ -1,2 +0,0 @@", lines: [{ kind: "-", old: 1, new: null, text: "x" }, { kind: "-", old: 2, new: null, text: "y" }] }] };
+    expect(codeText(removed)).toBe("x\ny\n");
+    expect(codeText({ ...diff, hunks: [] })).toBe("");
   });
 });
