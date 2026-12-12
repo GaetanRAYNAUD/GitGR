@@ -160,8 +160,10 @@ pub fn plan(path: &Path, base: Option<&str>, onto: bool) -> Result<RebasePlan, S
 /// `--rebase-merges` : tronçon de la ligne principale, puis pour chaque merge la branche qu'il
 /// ramène, le merge, et le tronçon suivant. `main` : la ligne principale, du plus ancien au plus
 /// récent. `rebase_merges_complex` pour une forme non prise en charge : merge de plus de deux
-/// parents, merge dans une branche fusionnée, branche partie d'une autre branche fusionnée,
-/// commit atteint par deux merges.
+/// parents, merge dans une branche fusionnée. Une branche fusionnée deux fois (ou partie d'une
+/// branche déjà fusionnée) est acceptée : ses nouveaux commits partent du dernier commit déjà
+/// rangé, rejoué avant eux (`fork`, étiqueté par [`todo_merges`]), comme `git rebase
+/// --rebase-merges`.
 fn shape(commits: Vec<PlanCommit>, parents: &std::collections::HashMap<String, Vec<String>>, main: &[&str], base: &[&str]) -> Result<Vec<PlanCommit>, String> {
     use std::collections::{HashMap, HashSet};
     let complex = || "rebase_merges_complex".to_string();
@@ -169,7 +171,6 @@ fn shape(commits: Vec<PlanCommit>, parents: &std::collections::HashMap<String, V
     let mut by_sha: HashMap<String, PlanCommit> = commits.into_iter().map(|c| (c.sha.clone(), c)).collect();
     let mut out: Vec<PlanCommit> = Vec::with_capacity(by_sha.len());
     let mut segment = 0;
-    let mut taken: HashSet<String> = HashSet::new();
     for &m in main {
         let ps = parents.get(m).ok_or_else(complex)?;
         if ps.len() > 2 {
@@ -177,13 +178,11 @@ fn shape(commits: Vec<PlanCommit>, parents: &std::collections::HashMap<String, V
         }
         if ps.len() == 2 {
             // Commits de la branche fusionnée : ceux de la plage atteints par le second parent
-            // et pas par le premier (ni par un commit déjà rangé), du plus ancien au plus récent.
+            // et pas par le premier (ni par un commit déjà rangé : retirés de `by_sha`, ils
+            // arrêtent la remontée et deviennent le départ), du plus ancien au plus récent.
             let mut side: Vec<String> = vec![];
             let mut at = ps[1].clone();
             while by_sha.contains_key(&at) && !main_set.contains(at.as_str()) {
-                if taken.contains(&at) {
-                    return Err(complex());
-                }
                 let p = &parents[&at];
                 if p.len() != 1 {
                     return Err(complex());
@@ -203,7 +202,6 @@ fn shape(commits: Vec<PlanCommit>, parents: &std::collections::HashMap<String, V
                     c.segment = segment;
                     c.side = true;
                     c.fork = Some(fork.clone());
-                    taken.insert(sha.clone());
                     out.push(c);
                 }
                 Some(segment)
@@ -657,6 +655,44 @@ mod tests {
         run_rebase(p, Some(&base), false, &steps, true).unwrap();
         assert_eq!(run(Some(p), &["rev-list", "--merges", "--count", &format!("{base}..HEAD")]).unwrap(), "2");
         assert_eq!(run(Some(p), &["merge-base", "HEAD^2", "HEAD~1^2"]).unwrap(), m0);
+    }
+
+    /// feature fusionnée une première fois (f1, f2), puis f3 et une seconde fusion : f3 repart de
+    /// f2 réécrit, comme avec git ; f2 retiré, f3 repart de f1.
+    #[test]
+    fn a_branch_merged_twice_continues_from_its_first_part() {
+        for drop_f2 in [false, true] {
+            let (repo, base) = merged_setup();
+            let p = repo.path();
+            run(Some(p), &["switch", "-q", "feature"]).unwrap();
+            commit_file(p, "f3.txt", "f3");
+            run(Some(p), &["switch", "-q", "main"]).unwrap();
+            run(Some(p), &["merge", "-q", "--no-ff", "-m", "Merge feature 2", "feature"]).unwrap();
+            let plan = plan(p, Some(&base), false).unwrap();
+            let by_file = |f: &str| plan.commits.iter().find(|c| run(Some(p), &["show", "--name-only", "--format=", &c.sha]).unwrap() == f).unwrap();
+            let (f2, f3) = (by_file("f2.txt"), by_file("f3.txt"));
+            assert!(f3.side && f3.segment != f2.segment);
+            assert_eq!(f3.fork.as_deref(), Some(f2.sha.as_str()));
+            // a renommé : tout est réécrit.
+            let steps: Vec<Step> = plan
+                .commits
+                .iter()
+                .enumerate()
+                .map(|(i, c)| match () {
+                    _ if i == 0 => step(&c.sha, "reword", Some("A")),
+                    _ if drop_f2 && c.sha == f2.sha => step(&c.sha, "drop", None),
+                    _ => step(&c.sha, "pick", None),
+                })
+                .collect();
+            let res = run_rebase(p, Some(&base), false, &steps, true).unwrap();
+            assert!(!res.conflicts && !res.stopped);
+            // main : A, b, Merge feature, c, Merge feature 2 ; f3 posé sur le haut de la première fusion.
+            assert_eq!(run(Some(p), &["rev-list", "--merges", "--count", &format!("{base}..HEAD")]).unwrap(), "2");
+            assert_eq!(run(Some(p), &["rev-parse", "HEAD^2^"]).unwrap(), run(Some(p), &["rev-parse", "HEAD~2^2"]).unwrap());
+            assert_eq!(p.join("f2.txt").exists(), !drop_f2);
+            assert!(p.join("f3.txt").exists() && p.join("f1.txt").exists());
+            assert_eq!(run(Some(p), &["log", "-1", "--format=%s", "HEAD~4"]).unwrap(), "A");
+        }
     }
 
     #[test]
