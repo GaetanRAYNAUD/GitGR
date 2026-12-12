@@ -414,9 +414,11 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
     const target = e.target as Node | null;
     if (target && target !== document.body && !viewRef.current?.contains(target)) return;
     const move = pressed(e, "conflictNext") ? 1 : pressed(e, "conflictPrev") ? -1 : 0;
-    if (move || pressed(e, "conflictAny")) {
+    // « Toute modification » en arrière : la combinaison de `conflictAny` avec Maj.
+    const anyBack = !move && e.shiftKey && pressed({ key: e.key, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: false }, "conflictAny");
+    if (move || anyBack || pressed(e, "conflictAny")) {
       e.preventDefault();
-      step(move || 1, !move);
+      step(anyBack ? -1 : move || 1, !move);
     } else if (e.altKey && !e.ctrlKey && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
       e.preventDefault();
       applyCurrent(e.key === "ArrowLeft" ? "ours" : "theirs");

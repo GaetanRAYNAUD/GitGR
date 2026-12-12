@@ -194,10 +194,32 @@ pub fn parent_repo(path: &Path) -> Result<Option<String>, String> {
 }
 
 fn check_paths(paths: &[String]) -> Result<(), String> {
-    if paths.iter().any(|p| p.is_empty() || p.starts_with('-') || p.starts_with(':') || p.split(['/', '\\']).any(|c| c == "..")) {
+    // Relatif à la racine (pas de chemin absolu ni de `..`) : `top.join(p)` reste dans le dépôt.
+    if paths.iter().any(|p| p.starts_with('-') || p.starts_with(':') || p.split(['/', '\\']).any(|c| c == "..") || crate::worktree::check_relative(p).is_err()) {
         return Err("invalid_path".into());
     }
     Ok(())
+}
+
+/// Dépôt qui contient le submodule `sub` (chemin depuis `top`, imbriqués compris) et son chemin
+/// dans ce dépôt : `git submodule update` ne connaît que les submodules de son propre dépôt.
+fn owner(top: &Path, sub: &str) -> (PathBuf, String) {
+    let (mut dir, mut rest) = (top.to_path_buf(), sub.to_string());
+    'down: loop {
+        let modules = read_gitmodules(&dir);
+        if modules.iter().any(|m| m.1 == rest) {
+            break;
+        }
+        for (_, p, _) in &modules {
+            if let Some(r) = rest.strip_prefix(&format!("{p}/")) {
+                dir = dir.join(p);
+                rest = r.to_string();
+                continue 'down;
+            }
+        }
+        break;
+    }
+    (dir, rest)
 }
 
 /// `git submodule update [--init] --recursive -- <chemins>` (tous si `paths` est vide) :
@@ -210,13 +232,33 @@ fn update_env(path: &Path, paths: &[String], init: bool, env: &[(&str, &str)]) -
     check_dir(path)?;
     check_paths(paths)?;
     let top = crate::git::toplevel(path)?;
+    // Un submodule imbriqué se met à jour depuis le submodule qui le contient ; dans l'ordre
+    // reçu (celui de la liste : un parent avant ses imbriqués).
+    let mut groups: Vec<(PathBuf, Vec<String>)> = vec![(top.clone(), vec![])];
+    for p in paths {
+        let (dir, rel) = owner(&top, p);
+        match groups.iter_mut().find(|g| g.0 == dir) {
+            Some(g) => g.1.push(rel),
+            None => groups.push((dir, vec![rel])),
+        }
+    }
+    for (dir, rels) in &groups {
+        if rels.is_empty() && !paths.is_empty() {
+            continue;
+        }
+        update_in(dir, rels, init, env)?;
+    }
+    Ok(())
+}
+
+fn update_in(dir: &Path, paths: &[String], init: bool, env: &[(&str, &str)]) -> Result<(), String> {
     let mut args = vec!["submodule", "update", "--recursive"];
     if init {
         args.push("--init");
     }
     args.push("--");
     args.extend(paths.iter().map(String::as_str));
-    run_env(Some(&top), &args, env).map(|_| ()).map_err(|e| {
+    run_env(Some(dir), &args, env).map(|_| ()).map_err(|e| {
         if e.contains("local changes") || e.contains("would be overwritten") {
             "submodule_dirty".to_string()
         } else {
@@ -371,6 +413,32 @@ mod tests {
         let _ = sub;
         assert_eq!(log(&top, "../x", None, None).unwrap_err(), "invalid_path");
         assert_eq!(update(&top, &["-x".into()], false).unwrap_err(), "invalid_path");
+        let abs = if cfg!(windows) { "C:\\x" } else { "/x" };
+        assert_eq!(log(&top, abs, None, None).unwrap_err(), "invalid_path");
+    }
+
+    /// Submodule imbriqué (`libs/sub/deep` : `deep` dans `sub`) : initialisé à lui seul depuis
+    /// le dépôt ouvert, après son parent.
+    #[test]
+    fn updates_a_nested_submodule_by_its_path() {
+        let (root, sub, top, _clone) = setup();
+        let deep = root.path().join("deep");
+        std::fs::create_dir(&deep).unwrap();
+        run(Some(&deep), &["init", "-q", "-b", "main"]).unwrap();
+        run(Some(&deep), &["-c", "user.name=T", "-c", "user.email=t@x", "commit", "-q", "--allow-empty", "-m", "deep"]).unwrap();
+        run_env(Some(&sub), &["submodule", "add", "-q", "../deep", "deep"], &FILE_OK).unwrap();
+        run(Some(&sub), &["commit", "-qm", "deep"]).unwrap();
+        let inner = top.join("libs/sub");
+        run_env(Some(&inner), &["pull", "-q", "--no-rebase"], &FILE_OK).unwrap();
+        run(Some(&top), &["-c", "user.name=T", "-c", "user.email=t@x", "commit", "-qam", "sub à jour"]).unwrap();
+        let clone = root.path().join("clone2");
+        run(Some(root.path()), &["clone", "-q", "top", "clone2"]).unwrap();
+        // Le parent seul (sans `--recursive`) : l'imbriqué reste à initialiser.
+        run_env(Some(&clone), &["submodule", "update", "--init", "--", "libs/sub"], &FILE_OK).unwrap();
+        let state = |p: &str| list(&clone).unwrap().into_iter().find(|s| s.path == p).map(|s| s.state);
+        assert_eq!(state("libs/sub/deep").as_deref(), Some("uninit"));
+        update_env(&clone, &["libs/sub/deep".into()], true, &FILE_OK).unwrap();
+        assert_eq!(state("libs/sub/deep").as_deref(), Some("ok"));
     }
 
     #[test]

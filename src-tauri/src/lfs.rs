@@ -5,7 +5,7 @@
 //! manquent (`git lfs pull`), suivre un type de fichier (`git lfs track`) et dire si `git-lfs`
 //! manque alors que le dépôt s'en sert.
 
-use crate::git::run;
+use crate::git::{run, run_raw};
 use crate::history::check_dir;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -149,8 +149,10 @@ pub fn pull(path: &Path, files: &[String], revs: &[String]) -> Result<(), String
     if !installed() {
         return Err("lfs_missing".into());
     }
-    let include = files.join(",");
-    let filter: Vec<&str> = if files.is_empty() { vec![] } else { vec!["--include", &include, "--exclude", ""] };
+    // `--include` : motifs séparés par des virgules ; un nom de fichier y est un motif, ses
+    // `*`, `?`, `[` et `\` échappés. Un nom avec une virgule ne s'y écrit pas : tous les fichiers.
+    let include = files.iter().map(|f| f.chars().flat_map(|c| if matches!(c, '*' | '?' | '[' | '\\') { vec!['\\', c] } else { vec![c] }).collect::<String>()).collect::<Vec<_>>().join(",");
+    let filter: Vec<&str> = if files.is_empty() || files.iter().any(|f| f.contains(',')) { vec![] } else { vec!["--include", &include, "--exclude", ""] };
     let classify = |e: String| crate::branches::classify(&e);
     if !revs.is_empty() {
         let remotes = crate::branches::remotes(path);
@@ -179,10 +181,20 @@ pub fn track(path: &Path, pattern: &str) -> Result<(), String> {
     }
     run(Some(path), &["lfs", "track", "--", pattern])?;
     run(Some(path), &["add", "--", ".gitattributes"])?;
-    // Fichiers déjà indexés : repassés par le filtre (`--renormalize`), ceux de la copie de
+    // Fichiers déjà indexés que le motif désigne (d'après le `.gitattributes` qu'on vient
+    // d'indexer) : repassés par le filtre (`--renormalize`, qui relit la copie de travail) ;
+    // les autres gardent ce qui est indexé (lignes choisies comprises). Ceux de la copie de
     // travail le seront à leur prochain ajout.
-    let staged = run(Some(path), &["diff", "--cached", "--name-only", "-z", "--diff-filter=AM"]).unwrap_or_default();
-    let matching: Vec<&str> = staged.split('\0').filter(|f| !f.is_empty() && *f != ".gitattributes").collect();
+    let staged = run_raw(Some(path), &["diff", "--cached", "--name-only", "-z", "--diff-filter=AM"]).unwrap_or_default();
+    let files: Vec<&str> = staged.split('\0').filter(|f| !f.is_empty() && *f != ".gitattributes").collect();
+    if files.is_empty() {
+        return Ok(());
+    }
+    let input: String = files.iter().map(|f| format!("{f}\0")).collect();
+    let attrs = crate::git::run_input(Some(path), &["check-attr", "--cached", "-z", "--stdin", "filter"], &input).unwrap_or_default();
+    // `-z` : chemin, attribut, valeur, chacun suivi d'un NUL.
+    let fields: Vec<&str> = attrs.split('\0').collect();
+    let matching: Vec<&str> = fields.chunks(3).filter(|c| c.len() == 3 && c[2] == "lfs").map(|c| c[0]).collect();
     if !matching.is_empty() {
         let mut args = vec!["add", "--renormalize", "--"];
         args.extend(matching);
@@ -239,8 +251,13 @@ mod tests {
         run(Some(p), &["lfs", "install", "--local"]).unwrap();
         std::fs::write(p.join("a.png"), "PNGDATA1").unwrap();
         run(Some(p), &["add", "a.png"]).unwrap();
+        // Un autre fichier indexé, puis modifié : `track` ne touche pas à ce qui est indexé.
+        std::fs::write(p.join("b.txt"), "indexé").unwrap();
+        run(Some(p), &["add", "b.txt"]).unwrap();
+        std::fs::write(p.join("b.txt"), "modifié").unwrap();
         // Indexé avant d'être suivi : repassé en pointeur par `track`.
         track(p, "*.png").unwrap();
+        assert_eq!(run(Some(p), &["show", ":b.txt"]).unwrap(), "indexé");
         assert_eq!(info(p).unwrap().patterns, ["*.png"]);
         run(Some(p), &["commit", "-qm", "image"]).unwrap();
         let blob = crate::git::run_bytes(Some(p), &["cat-file", "blob", "HEAD:a.png"]).unwrap();

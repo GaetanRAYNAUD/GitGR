@@ -6,6 +6,7 @@ import i18n from "../i18n";
 import { api, errorCode } from "../lib/api";
 import type { LfsInfo } from "../lib/types";
 import { useApp } from "./app";
+import { useOps } from "./ops";
 import { useWork } from "./worktree";
 
 interface LfsState {
@@ -31,10 +32,10 @@ export const useLfs = create<LfsState>((set, get) => ({
   },
   dismiss: (path) => set((s) => ({ dismissed: { ...s.dismissed, [path]: true } })),
   async track(path, pattern) {
-    try {
-      await api.lfsTrack(path, pattern);
-    } catch (e) {
-      useApp.setState({ error: errorCode(e) });
+    // `.gitattributes` modifié et indexé : dans la file des opérations du dépôt.
+    const out = await useOps.getState().quiet(path, "operation", () => api.lfsTrack(path, pattern));
+    if (!out.ok) {
+      useApp.setState({ error: errorCode(out.error) });
       return false;
     }
     await Promise.all([get().load(path), useWork.getState().refresh(path)]);
