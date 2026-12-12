@@ -78,7 +78,7 @@ const AGENT_ERRORS: Record<string, string> = {
   missing_argument: "A required argument is missing or empty.",
   invalid_argument: "An argument is not valid.",
   unknown_tool: "Unknown tool.",
-  unknown_ref: "No such branch.",
+  unknown_ref: "No such branch or commit.",
   nothing_to_undo: "The last undoable action in this repository is not an agent's (or there is none).",
   not_conflicted: "These files are not in conflict.",
 };

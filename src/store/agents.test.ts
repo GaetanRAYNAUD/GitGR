@@ -101,6 +101,15 @@ describe("agents (serveur MCP)", () => {
     expect(useApp.getState().settings.agentRepos).toEqual([]);
   });
 
+  it("reset : une révision (branche) devient le SHA de son commit, une inconnue est refusée", async () => {
+    const spy = vi.spyOn(api, "resetTo").mockResolvedValue();
+    const main = mockHistory(REPO_A).refs.refs.find((r) => r.kind === "local" && r.short === "main")!;
+    expect(error(await run("reset", { target: "main", mode: "soft" }))).toBeUndefined();
+    expect(spy).toHaveBeenCalledWith(REPO_A, main.target, "soft");
+    expect(error(await run("reset", { target: "absente" }))).toBe("unknown_ref");
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
   it("refuse un nom de branche invalide et un chemin hors du dépôt", async () => {
     expect(error(await run("create_branch", { name: "-x" }))).toBe("invalid_argument");
     expect(error(await run("stage", { paths: ["../secret"] }))).toBe("invalid_path");

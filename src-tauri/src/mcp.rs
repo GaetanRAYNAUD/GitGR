@@ -366,11 +366,24 @@ pub fn start(endpoint: &Path, handle: impl Fn(Call) -> Value + Send + Sync + 'st
             }
             let _ = std::fs::remove_file(endpoint);
         }
-        if let Some(dir) = endpoint.parent() {
-            std::fs::create_dir_all(dir)?;
+        let dir = endpoint.parent().unwrap_or(Path::new("."));
+        std::fs::create_dir_all(dir)?;
+        // Socket créé dans un dossier privé (`0700`), mis en `0600`, puis déplacé à sa place :
+        // jamais joignable par un autre utilisateur entre sa création et le `chmod`.
+        let private = dir.join(format!(".mcp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&private);
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            std::fs::DirBuilder::new().mode(0o700).create(&private)?;
         }
-        let listener = UnixListener::bind(endpoint)?;
-        std::fs::set_permissions(endpoint, std::fs::Permissions::from_mode(0o600))?;
+        let tmp = private.join("mcp.sock");
+        let bound = UnixListener::bind(&tmp).and_then(|l| {
+            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
+            std::fs::rename(&tmp, endpoint)?;
+            Ok(l)
+        });
+        let _ = std::fs::remove_dir_all(&private);
+        let listener = bound?;
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let handle = handle.clone();
@@ -834,19 +847,20 @@ pub fn read_tool(root: &Path, tool: &str, args: &Value) -> Result<Value, String>
             Ok(json!({ "stashes": list }))
         }
         "tags" => {
-            let format = format!("--format=%(refname:short){SEP}%(objecttype){SEP}%(*objectname)%(objectname){SEP}%(contents:subject)");
+            let format = format!("--format=%(refname:short){SEP}%(objecttype){SEP}%(objectname){SEP}%(*objectname){SEP}%(contents:subject)");
             let out = run(Some(root), &["for-each-ref", "--sort=-creatordate", &format, "refs/tags"])?;
             let list: Vec<Value> = out
                 .lines()
                 .filter_map(|l| {
                     let f: Vec<&str> = l.split(SEP).collect();
-                    // Tag annoté : `%(*objectname)` (le commit) puis l'objet tag, collés.
-                    (f.len() == 4).then(|| {
+                    // Tag annoté : `%(*objectname)` (l'objet pointé), sinon l'objet lui-même
+                    // (SHA-1 comme SHA-256).
+                    (f.len() == 5).then(|| {
                         json!({
                             "name": f[0],
                             "annotated": f[1] == "tag",
-                            "target": &f[2][..f[2].len().min(40)],
-                            "message": (f[1] == "tag").then_some(f[3]),
+                            "target": if f[3].is_empty() { f[2] } else { f[3] },
+                            "message": (f[1] == "tag").then_some(f[4]),
                         })
                     })
                 })
@@ -885,6 +899,14 @@ pub fn read_tool(root: &Path, tool: &str, args: &Value) -> Result<Value, String>
             check_rev(branch)?;
             let count = run(Some(root), &["rev-list", "--count", &format!("HEAD..{branch}"), "--"])?;
             Ok(json!({ "count": count.trim().parse::<u64>().unwrap_or(0) }))
+        }
+        // Commit désigné par une révision (`HEAD~1`, `main`, SHA court) : reset et cherry-pick
+        // n'acceptent qu'un SHA.
+        "resolve" => {
+            let rev = arg_str(args, "rev").ok_or("missing_argument")?;
+            check_rev(rev)?;
+            let sha = run(Some(root), &["rev-parse", "-q", "--verify", &format!("{rev}^{{commit}}")]).map_err(|_| "unknown_ref".to_string())?;
+            Ok(json!({ "sha": sha.trim() }))
         }
         "head_pushed" => {
             let out = run(Some(root), &["branch", "-r", "--contains", "HEAD"]).unwrap_or_default();
@@ -1065,7 +1087,10 @@ mod tests {
         let tags = read_tool(p, "tags", &json!({})).unwrap();
         assert_eq!(tags["tags"][0]["name"], "v1");
         assert_eq!(tags["tags"][0]["message"], "version un");
-        assert_eq!(tags["tags"][0]["target"].as_str().unwrap().len(), 40);
+        let head = run(Some(p), &["rev-parse", "HEAD"]).unwrap();
+        assert_eq!(tags["tags"][0]["target"].as_str().unwrap(), head.trim());
+        assert_eq!(read_tool(p, "resolve", &json!({ "rev": "main" })).unwrap()["sha"], head.trim());
+        assert_eq!(read_tool(p, "resolve", &json!({ "rev": "absente" })).unwrap_err(), "unknown_ref");
         let blame = read_tool(p, "blame", &json!({ "path": "a.txt" })).unwrap();
         assert!(blame["text"].as_str().unwrap().contains("one"));
     }

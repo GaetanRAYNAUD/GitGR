@@ -122,6 +122,13 @@ pub fn run() {
                 .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED | StateFlags::FULLSCREEN)
                 .build(),
         )
+        // Page rechargée : plus personne n'écoute les appels des agents tant que l'interface
+        // ne l'a pas redit (`mcp_ready`) ; sinon un appel attendrait une réponse qui ne vient pas.
+        .on_page_load(|_, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Started {
+                mcp::READY.store(false, std::sync::atomic::Ordering::SeqCst);
+            }
+        })
         .setup(|app| {
             // Fichier d'état : %APPDATA%\fr.gitgr.app\state.json sous Windows,
             // ~/.config/fr.gitgr.app/state.json sous Linux (ou `GITGR_CONFIG_DIR`, cf. plus haut).

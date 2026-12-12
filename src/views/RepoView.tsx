@@ -289,9 +289,6 @@ function SubmoduleBanner({ path }: { path: string }) {
   );
 }
 
-/** HEAD détachée (cas normal d'un submodule) sur un commit où pointe une branche : on propose
- *  de passer sur elle (même commit, rien ne bouge dans les fichiers) plutôt que d'avertir.
- *  Pas pendant un merge, un rebase ou un bisect (HEAD y est détachée exprès). */
 /** Un agent agit dans ce dépôt (serveur MCP) : de quoi voir ce qu'il fait et lui couper l'accès. */
 function AgentBanner({ path }: { path: string }) {
   const { t } = useTranslation();
@@ -311,6 +308,9 @@ function AgentBanner({ path }: { path: string }) {
   );
 }
 
+/** HEAD détachée (cas normal d'un submodule) sur un commit où pointe une branche : on propose
+ *  de passer sur elle (même commit, rien ne bouge dans les fichiers) plutôt que d'avertir.
+ *  Pas pendant un merge, un rebase ou un bisect (HEAD y est détachée exprès). */
 function DetachedBanner({ path }: { path: string }) {
   const { t } = useTranslation();
   const refs = useGraph((s) => s.graphs[path]?.refs ?? null);

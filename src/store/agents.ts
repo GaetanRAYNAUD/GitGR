@@ -27,6 +27,9 @@ const t = (key: string, opts: Record<string, unknown> = {}) => i18n.t(key, opts)
 export const ACTIVE_MS = 5 * 60_000;
 /** Sans réponse de l'utilisateur à une demande d'agent : refusée. */
 export const ASK_TIMEOUT_MS = 2 * 60_000;
+/** Au-delà, le serveur a déjà répondu `timeout` à l'agent (`REPLY_TIMEOUT` de mcp.rs, 15 min) :
+ *  plus rien n'est demandé ni lancé pour cet appel. */
+export const CALL_TIMEOUT_MS = 14 * 60_000;
 /** Écritures d'un agent réunies en un seul message si elles se suivent de moins que ça. */
 const NOTICE_BATCH_MS = 1500;
 
@@ -88,19 +91,25 @@ function attention() {
     .catch(() => {});
 }
 
-/** Pose une question à l'utilisateur pour un agent : refusée (`null`) sans réponse en 2 min. */
-function ask(request: Omit<ChoiceRequest, "kind">): Promise<string | null> {
+/** Lance `open` (qui peut ouvrir une fenêtre) à son tour, une fois les fenêtres fermées ; sa
+ *  fenêtre est refusée (fermée sans réponse) au bout de 2 min. Appel déjà abandonné par le
+ *  serveur (`deadline` passée) : `expired`, sans rien ouvrir. */
+function queued<T>(deadline: number, expired: T, open: () => Promise<T>): Promise<T> {
   const run = async () => {
     await dialogsFree();
-    attention();
-    const dialogs = useDialogs.getState();
-    const answer = dialogs.choose(request);
+    if (Date.now() >= deadline) return expired;
+    const result = open();
     const id = useDialogs.getState().current?.id;
-    const timer = setTimeout(() => {
-      if (useDialogs.getState().current?.id === id) useDialogs.getState().answer(null);
-    }, ASK_TIMEOUT_MS);
+    if (id === undefined) return result;
+    attention();
+    const timer = setTimeout(
+      () => {
+        if (useDialogs.getState().current?.id === id) useDialogs.getState().answer(null);
+      },
+      Math.max(0, Math.min(ASK_TIMEOUT_MS, deadline - Date.now())),
+    );
     try {
-      return await answer;
+      return await result;
     } finally {
       clearTimeout(timer);
     }
@@ -110,23 +119,37 @@ function ask(request: Omit<ChoiceRequest, "kind">): Promise<string | null> {
   return next;
 }
 
+/** Pose une question à l'utilisateur pour un agent : refusée (`null`) sans réponse en 2 min. */
+function ask(request: Omit<ChoiceRequest, "kind">, deadline: number): Promise<string | null> {
+  return queued(deadline, null, () => useDialogs.getState().choose(request));
+}
+
+/** Garde-fou du profil (cf. `confirmIdentity`) : dans la file des demandes d'agents, pour ne
+ *  jamais remplacer une fenêtre ouverte. */
+function confirmIdentity(root: string, deadline: number): Promise<boolean> {
+  return queued(deadline, false, () => useProfiles.getState().confirmIdentity(root));
+}
+
 /** Autorisations en cours de demande, par dépôt (plusieurs appels : une seule question). */
 const asking = new Map<string, Promise<boolean>>();
 
-async function authorize(agent: string, root: string): Promise<boolean> {
+async function authorize(agent: string, root: string, deadline: number): Promise<boolean> {
   if ((settings().agentRepos ?? []).includes(root) || useAgents.getState().session.includes(root)) return true;
   const pending = asking.get(root);
   if (pending) return pending;
   const question = (async () => {
-    const pick = await ask({
-      title: t("agents.allowRepo", { agent, repo: repoLabel(root) }),
-      body: t("agents.allowRepoBody", { path: root }),
-      cancelLabel: t("agents.refuse"),
-      choices: [
-        { id: "once", label: t("agents.allowOnce") },
-        { id: "always", label: t("agents.allowAlways") },
-      ],
-    });
+    const pick = await ask(
+      {
+        title: t("agents.allowRepo", { agent, repo: repoLabel(root) }),
+        body: t("agents.allowRepoBody", { path: root }),
+        cancelLabel: t("agents.refuse"),
+        choices: [
+          { id: "once", label: t("agents.allowOnce") },
+          { id: "always", label: t("agents.allowAlways") },
+        ],
+      },
+      deadline,
+    );
     if (pick !== "once" && pick !== "always") return false;
     // Dépôt jamais ouvert dans GitGR : il entre dans les dépôts récents, sans onglet.
     if (!useApp.getState().repos.some((r) => r.path === root)) {
@@ -146,13 +169,16 @@ async function authorize(agent: string, root: string): Promise<boolean> {
 }
 
 /** Confirmation d'une action destructive. */
-async function confirm(agent: string, action: string): Promise<boolean> {
-  const pick = await ask({
-    title: t("agents.confirm", { agent, action }),
-    body: t("agents.confirmBody"),
-    cancelLabel: t("agents.refuse"),
-    choices: [{ id: "allow", label: t("agents.allow"), danger: true }],
-  });
+async function confirm(agent: string, action: string, deadline: number): Promise<boolean> {
+  const pick = await ask(
+    {
+      title: t("agents.confirm", { agent, action }),
+      body: t("agents.confirmBody"),
+      cancelLabel: t("agents.refuse"),
+      choices: [{ id: "allow", label: t("agents.allow"), danger: true }],
+    },
+    deadline,
+  );
   return pick === "allow";
 }
 
@@ -242,11 +268,30 @@ interface Ctx {
   args: Args;
   /** Branche courante (avant l'action). */
   current: string | null;
+  /** Au-delà, l'agent a déjà reçu `timeout` (cf. `CALL_TIMEOUT_MS`). */
+  deadline: number;
 }
 
-/** Lance `fn` dans la file du dépôt au nom de l'agent. */
+/** Lance `fn` dans la file du dépôt au nom de l'agent ; pas lancée si l'appel a été abandonné
+ *  pendant qu'elle attendait son tour. */
 function run<T>(c: Ctx, op: OpName | [OpName, string], fn: () => Promise<T>, soft = false) {
-  return useOps.getState().forAgent(c.root, c.op, op, fn, soft);
+  return useOps.getState().forAgent(
+    c.root,
+    c.op,
+    op,
+    () => {
+      if (Date.now() >= c.deadline) throw "timeout";
+      return fn();
+    },
+    soft,
+  );
+}
+
+/** SHA du commit désigné par `rev` (`HEAD~1`, `main`…) : reset et cherry-pick n'acceptent qu'un
+ *  SHA ; `null` : inconnu ou refusé. */
+async function resolve(root: string, rev: string): Promise<string | null> {
+  const out = await api.mcpRead(root, "resolve", { rev }).catch(() => null);
+  return typeof out?.sha === "string" && out.sha ? out.sha : null;
 }
 
 /** Exécute un outil d'écriture ; `[résultat, message]` (message : écriture réussie). */
@@ -273,7 +318,7 @@ async function write(tool: string, c: Ctx): Promise<[ToolResult, string | null]>
       const message = str(args, "message");
       if (!message) return failed("missing_argument");
       const amend = args.amend === true;
-      if (!(await useProfiles.getState().confirmIdentity(root))) return failed("refused_by_user");
+      if (!(await confirmIdentity(root, c.deadline))) return failed("refused_by_user");
       const out = await run(c, ["work", amend ? "amend" : "commit"], () => api.commit(root, message, amend, noVerify(root)), true);
       if (!out.ok) return failed(out.error);
       const profile = activeProfile(root);
@@ -306,7 +351,7 @@ async function write(tool: string, c: Ctx): Promise<[ToolResult, string | null]>
     case "push": {
       const force = args.force_with_lease === true;
       const remote = str(args, "remote");
-      if (!force && !(await useProfiles.getState().confirmIdentity(root))) return failed("refused_by_user");
+      if (!force && !(await confirmIdentity(root, c.deadline))) return failed("refused_by_user");
       const out = await run(c, "push", () => api.push(root, force, remote));
       return out.ok ? done({ pushed: c.current, remote: remote ?? "upstream", forceWithLease: force }, { branch: c.current, remote: remote ?? "origin" }) : failed(out.error);
     }
@@ -358,13 +403,22 @@ async function write(tool: string, c: Ctx): Promise<[ToolResult, string | null]>
       const out = await run(c, ["operation", tool], () =>
         tool === "merge" ? api.mergeBranch(root, ref.full, autoStash(root), noVerify(root)) : api.rebaseOnto(root, ref.full, autoStash(root)),
       );
-      return out.ok ? done({ [tool === "merge" ? "merged" : "rebasedOnto"]: name, into: c.current, ...(await after(root, out.value)) }, { branch: c.current }) : failed(out.error);
+      // Message : « merge de <branche fusionnée> », « <branche courante> rebasée sur <onto> ».
+      return out.ok
+        ? done({ [tool === "merge" ? "merged" : "rebasedOnto"]: name, into: c.current, ...(await after(root, out.value)) }, tool === "rebase" ? { branch: c.current } : {})
+        : failed(out.error);
     }
     case "cherry_pick": {
       const commits = strings(args, "commits");
       if (!commits) return failed("missing_argument");
       if (commits.some((x) => x.startsWith("-"))) return failed("invalid_argument");
-      const out = await run(c, ["operation", "cherryPick"], () => api.cherryPick(root, commits, autoStash(root)));
+      const shas: string[] = [];
+      for (const x of commits) {
+        const sha = await resolve(root, x);
+        if (!sha) return failed("unknown_ref");
+        shas.push(sha);
+      }
+      const out = await run(c, ["operation", "cherryPick"], () => api.cherryPick(root, shas, autoStash(root)));
       return out.ok ? done({ picked: commits, ...(await after(root, out.value)) }, { count: commits.length }) : failed(out.error);
     }
     case "continue_operation": {
@@ -390,7 +444,9 @@ async function write(tool: string, c: Ctx): Promise<[ToolResult, string | null]>
       if (!target || target.startsWith("-")) return failed("missing_argument");
       const mode = str(args, "mode") ?? "mixed";
       if (mode !== "soft" && mode !== "mixed" && mode !== "hard") return failed("invalid_argument");
-      const out = await run(c, ["operation", "reset"], () => api.resetTo(root, target, mode));
+      const sha = await resolve(root, target);
+      if (!sha) return failed("unknown_ref");
+      const out = await run(c, ["operation", "reset"], () => api.resetTo(root, sha, mode));
       return out.ok ? done({ reset: c.current ?? "HEAD", to: target, mode }, { branch: c.current ?? "HEAD", mode }) : failed(out.error);
     }
     case "discard": {
@@ -466,6 +522,7 @@ export const useAgents = create<AgentsStore>((set, get) => ({
 
   async handle(call) {
     const args = call.args ?? {};
+    const deadline = Date.now() + CALL_TIMEOUT_MS;
     let root: string | null = null;
     const finish = (result: ToolResult): ToolResult => {
       const e = entry(call, root, result);
@@ -483,7 +540,7 @@ export const useAgents = create<AgentsStore>((set, get) => ({
     } catch (e) {
       return finish(fail(errorCode(e)));
     }
-    if (!(await authorize(call.client, root))) return finish(fail("repo_refused"));
+    if (!(await authorize(call.client, root, deadline))) return finish(fail("repo_refused"));
     // Amend d'un commit déjà poussé : destructif.
     let kind = kind0;
     if (call.tool === "commit" && args.amend === true) {
@@ -493,7 +550,7 @@ export const useAgents = create<AgentsStore>((set, get) => ({
     const verdict = decide(level(), kind);
     if (verdict === "deny") return finish(fail("not_allowed"));
     const current = (await api.repoRefs(root).catch(() => null))?.headBranch ?? null;
-    if (verdict === "confirm" && !(await confirm(call.client, await describe(root, call.tool, args, current)))) return finish(fail("refused_by_user"));
+    if (verdict === "confirm" && !(await confirm(call.client, await describe(root, call.tool, args, current), deadline))) return finish(fail("refused_by_user"));
     if (kind === "read") {
       try {
         return finish(await read(call.tool, root, args));
@@ -509,7 +566,7 @@ export const useAgents = create<AgentsStore>((set, get) => ({
     let result: ToolResult;
     let message: string | null = null;
     try {
-      [result, message] = await write(call.tool, { root, args, current, op: { agent: call.client, tool: call.tool } });
+      [result, message] = await write(call.tool, { root, args, current, deadline, op: { agent: call.client, tool: call.tool } });
     } catch (e) {
       result = fail(errorCode(e));
     }

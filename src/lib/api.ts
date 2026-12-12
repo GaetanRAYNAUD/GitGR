@@ -1332,6 +1332,15 @@ const mockApi: Api = {
     }
     if (tool === "branch_unmerged") return { count: 3 };
     if (tool === "head_pushed") return { pushed: false };
+    if (tool === "resolve") {
+      const rev = String(args.rev ?? "");
+      const sha =
+        rev === "HEAD"
+          ? refs.head
+          : (refs.refs.find((r) => r.short === rev)?.target ?? mockHistory(root).commits.find((c) => rev.length >= 4 && c.sha.startsWith(rev))?.sha);
+      if (!sha) throw "unknown_ref";
+      return { sha };
+    }
     if (tool === "log") return { commits: mockHistory(root).commits.slice(0, Number(args.max_count ?? 100)).map((c) => ({ sha: c.sha, subject: c.subject })) };
     return {};
   },
