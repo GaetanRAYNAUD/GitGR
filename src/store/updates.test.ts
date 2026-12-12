@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../lib/api";
 import type { InstallKind, UpdateInfo } from "../lib/types";
-import { releaseUrl, updateMode } from "../lib/updates";
+import { changelogUrl, releaseUrl, updateMode } from "../lib/updates";
 import { useApp } from "./app";
 import { useUpdates } from "./updates";
 
@@ -40,9 +40,12 @@ describe("paquets", () => {
     expect(updateMode("none")).toBe("none");
   });
 
-  it("page de la release d'une version", () => {
-    expect(releaseUrl("0.2.0")).toBe("https://github.com/GaetanRAYNAUD/GitGR/releases/tag/v0.2.0");
-    expect(releaseUrl("v0.2.0")).toBe("https://github.com/GaetanRAYNAUD/GitGR/releases/tag/v0.2.0");
+  it("notes de version sur le site, dans la langue de l'app", () => {
+    expect(changelogUrl("fr")).toBe("https://git.gaetanraynaud.fr/changelog/");
+    expect(changelogUrl("fr-x-git")).toBe("https://git.gaetanraynaud.fr/changelog/");
+    expect(changelogUrl("en")).toBe("https://git.gaetanraynaud.fr/en/changelog/");
+    expect(releaseUrl("0.2.0", "fr")).toBe("https://git.gaetanraynaud.fr/changelog/#v0.2.0");
+    expect(releaseUrl("v0.2.0", "en")).toBe("https://git.gaetanraynaud.fr/en/changelog/#v0.2.0");
   });
 });
 

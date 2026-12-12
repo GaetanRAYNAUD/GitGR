@@ -175,6 +175,7 @@ Compléments et retours d'utilisation, par thème.
 - Colonne Branche / tag : règle de débordement (`fitChips`, `lib/refs.ts`) — branche courante d'abord, les autres raccourcies puis regroupées en « +N » (liste en infobulle), rien ne déborde sur le graphe.
 - Nombre de lignes ajoutées / supprimées en tête de chaque diff.
 - Version de GitGR en bas des Réglages, avec un lien vers les notes de version (une seule source : `package.json`).
+- Notes de version sur le site : les liens « Notes de version » (Réglages › À propos) et « Nouveautés » (message de mise à jour) ouvrent la page « Changelog » de https://git.gaetanraynaud.fr (version anglaise si l'app est en anglais), à l'ancre de la version (`#vX.Y.Z`), au lieu des releases GitHub. Pas de lecture des notes dans l'app : le site suffit.
 - Échap referme aussi la page Profils (écouté sur la fenêtre).
 
 **Branches et réseau**

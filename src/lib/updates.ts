@@ -1,13 +1,15 @@
-// Mises à jour de GitGR : ce que permet chaque paquet, pages des releases.
+// Mises à jour de GitGR : ce que permet chaque paquet, notes de version sur le site.
 
 import type { InstallKind } from "./types";
 
-/** Notes de version : les releases du dépôt de GitGR. */
-export const RELEASES_URL = "https://github.com/GaetanRAYNAUD/GitGR/releases";
+/** Notes de version : la page « Changelog » du site de GitGR, en anglais si l'app l'est. */
+export function changelogUrl(language: string): string {
+  return `https://git.gaetanraynaud.fr${language.startsWith("en") ? "/en" : ""}/changelog/`;
+}
 
-/** Page de la release d'une version (tags `vX.Y.Z`). */
-export function releaseUrl(version: string): string {
-  return `${RELEASES_URL}/tag/v${version.replace(/^v/, "")}`;
+/** Notes d'une version : son ancre (`#vX.Y.Z`) sur la page « Changelog » du site. */
+export function releaseUrl(version: string, language: string): string {
+  return `${changelogUrl(language)}#v${version.replace(/^v/, "")}`;
 }
 
 /** Comment GitGR se met à jour selon son paquet : seul (installateur Windows, AppImage, macOS),
