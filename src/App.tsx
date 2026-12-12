@@ -49,12 +49,13 @@ function useTheme() {
 
 function useLanguage() {
   const language = useApp((s) => s.settings.language);
+  const gitTermsFrench = useApp((s) => s.settings.gitTermsFrench);
   const { i18n } = useTranslation();
   useEffect(() => {
-    const lng = resolveLanguage(language);
+    const lng = resolveLanguage(language, gitTermsFrench);
     if (i18n.language !== lng) i18n.changeLanguage(lng);
-    document.documentElement.lang = lng;
-  }, [language, i18n]);
+    document.documentElement.lang = lng.split("-")[0];
+  }, [language, gitTermsFrench, i18n]);
 }
 
 /** Saisie de texte en cours : Ctrl+Z / Ctrl+Y y gardent leur sens (annuler la frappe). */

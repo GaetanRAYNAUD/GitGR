@@ -53,6 +53,9 @@ export interface Settings {
   /** Raccourcis changés (Réglages › Raccourcis clavier) : combinaisons par raccourci. */
   shortcuts?: Record<string, string[]>;
   language: LanguageSetting;
+  /** Interface en français : mots et verbes Git en français (indexer, pousser…) au lieu de
+   *  l'anglais (stage, push…) ; absent : en anglais. */
+  gitTermsFrench?: boolean;
   /** Absent dans un état enregistré par une version antérieure. */
   fileView?: FileViewSetting;
   diffView?: DiffViewSetting;

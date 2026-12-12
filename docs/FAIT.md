@@ -162,6 +162,7 @@
 Compléments et retours d'utilisation, par thème.
 
 **Interface**
+- **Vocabulaire Git en anglais** (retour testeur du 01/12), actif par défaut : dans l'interface française, push, pull, fetch, stage / unstage, merge… au lieu de pousser, tirer, récupérer, indexer / retirer, fusionner (stash, commit, rebase, tag étaient déjà en anglais). Langue `fr-x-git` (étiquette BCP 47 à usage privé : dates et nombres restent en français) qui ne contient que les textes changés (`locales/fr-git.json`, 170 textes) et retombe sur `fr` pour le reste ; réglage Réglages › Apparence › « Vocabulaire Git en anglais » (`gitTermsFrench` pour le désactiver), affiché seulement quand l'interface est en français. Tests : clés et variables du fichier comparées au français (Vitest), E2E simulés avec le vocabulaire anglais ; les E2E sur l'app compilée gardent le vocabulaire français. Limites : formes francisées (« pusher », « stagé », « mergée ») ; un texte ajouté plus tard avec un verbe Git en français doit aussi être ajouté à `fr-git.json`.
 - Hauteur des sections et largeur des panneaux redimensionnables ; colonnes du graphe à choisir et à régler ; diff côte à côte redimensionnable.
 - Compteurs de fichiers par catégorie (`+2 ~3 →1 −1`) ; détails d'un commit compacts (auteur · date sur une ligne, e-mail et committer en infobulle).
 - Logo = onglet Accueil ; menu contextuel du navigateur bloqué partout sauf dans les champs de saisie.

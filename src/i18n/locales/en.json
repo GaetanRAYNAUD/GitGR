@@ -72,6 +72,8 @@
     "themeDark": "Dark",
     "language": "Language",
     "languageSystem": "System",
+    "gitTerms": "Git terms in English",
+    "gitTermsHint": "For the French interface only: push, pull, fetch, stage, merge… instead of their French translations.",
     "autoStash": "Auto-stash when switching branches and pulling",
     "pullStrategy": "Pull strategy",
     "autoFetch": "Automatic fetch",

@@ -1,0 +1,252 @@
+{
+  "welcome": {
+    "syncHint": "Commits à pusher (↑) et à puller (↓), d’après le dernier fetch"
+  },
+  "publish": {
+    "buttonHint": "Aucun remote : créer le dépôt sur GitHub / GitLab et y pusher la branche courante",
+    "push": "Push de {{branch}} vers {{remote}}, puis la suivre",
+    "pushNone": "Push de la branche courante",
+    "nothingToPush": "Aucun commit à pusher",
+    "pushedBy": "Pushé par le profil"
+  },
+  "repo": {
+    "ahead": "{{count}} à pusher",
+    "behind": "{{count}} à puller",
+    "pullFrom": "Pull depuis {{remote}}",
+    "pushTo": "Push vers {{remote}}",
+    "pushAll": "Push vers tous les remotes",
+    "pushMenu": "Push vers…",
+    "pushHint": "Push vers {{upstream}}",
+    "pushHintNew": "Push de la branche (elle n’a pas encore de branche distante)",
+    "pushHintNewBase_one": "Push de la branche (pas encore de branche distante) : {{count}} commit depuis {{base}}",
+    "pushHintNewBase_other": "Push de la branche (pas encore de branche distante) : {{count}} commits depuis {{base}}",
+    "pushName_one": "Push, {{count}} commit à pusher",
+    "pushName_other": "Push, {{count}} commits à pusher",
+    "pullName_one": "Pull, {{count}} commit à puller",
+    "pullName_other": "Pull, {{count}} commits à puller",
+    "fetchHint": "Fetch des remotes, sans toucher à vos branches"
+  },
+  "graph": {
+    "rowMerge": "commit de merge"
+  },
+  "shortcuts": {
+    "items": {
+      "stage": "Stage / unstage du fichier",
+      "diffApply": "Stage / unstage de la sélection ou du bloc"
+    }
+  },
+  "groups": {
+    "pullHint": "Pull de la branche courante de chaque dépôt, en avance rapide seulement",
+    "syncIn": "À pusher / puller : {{list}}",
+    "fetchPartial_one": "Fetch de {{name}} : {{count}} dépôt non fetché. {{list}}",
+    "fetchPartial_other": "Fetch de {{name}} : {{count}} dépôts non fetchés. {{list}}",
+    "pullPartial_one": "Pull de {{name}} : {{count}} dépôt non pullé. {{list}}",
+    "pullPartial_other": "Pull de {{name}} : {{count}} dépôts non pullés. {{list}}"
+  },
+  "releases": {
+    "tagMissing": "Le tag {{tag}} n’est pas dans ce dépôt (pas encore fetché ?)."
+  },
+  "release": {
+    "pushFirst": "Push du tag {{tag}} sur {{remote}} d’abord",
+    "notes": {
+      "pullRequests": "Pull requests mergées",
+      "mergeRequests": "Merge requests mergées"
+    }
+  },
+  "rebase": {
+    "pushed": "pushé",
+    "pushedWarn": "Des commits déjà pushés seront réécrits.",
+    "pushedTitle": "Réécrire des commits déjà pushés ?",
+    "pushedBody": "Ils ont déjà été partagés : il faudra un push forcé, et ceux qui les ont fetchés devront s’adapter."
+  },
+  "ci": {
+    "dispatch": {
+      "unpushed_one": "{{branch}} a {{count}} commit non pushé : {{provider}} lancera {{remote}}/{{branch}}, sans lui.",
+      "unpushed_other": "{{branch}} a {{count}} commits non pushés : {{provider}} lancera {{remote}}/{{branch}}, sans eux.",
+      "pushFirst": "Push d’abord",
+      "refNotFound": "{{provider}} ne connaît pas la branche {{branch}} : pushez-la sur {{remote}}, puis relancez.",
+      "noTrigger": "Ce workflow ne se lance pas à la main sur {{branch}} (pas de déclencheur workflow_dispatch dans la version pushée)."
+    }
+  },
+  "range": {
+    "pushTitle_one": "{{count}} commit à pusher vers {{upstream}}",
+    "pushTitle_other": "{{count}} commits à pusher vers {{upstream}}",
+    "pushTitleNew_one": "{{count}} commit à pusher, depuis {{upstream}} (nouvelle branche)",
+    "pushTitleNew_other": "{{count}} commits à pusher, depuis {{upstream}} (nouvelle branche)",
+    "pullTitle_one": "{{count}} commit à puller de {{upstream}}",
+    "pullTitle_other": "{{count}} commits à puller de {{upstream}}",
+    "pushEmpty": "Rien à pusher : {{upstream}} a déjà tous les commits de la branche.",
+    "pullEmpty": "Rien à puller de {{upstream}} (d'après le dernier fetch).",
+    "fetchHint": "Fetch de la branche distante avant le pull"
+  },
+  "squash": {
+    "pushedTitle": "Commits déjà pushés",
+    "pushedBody": "Au moins un de ces commits est déjà sur une branche distante. Après le squash, il faudra forcer le push, ce qui réécrit l’historique pour tous ceux qui l’ont fetché."
+  },
+  "reset": {
+    "softHint": "Gardées et stagées, prêtes à être recommitées.",
+    "mixedHint": "Gardées dans les fichiers, unstagées. Le choix habituel."
+  },
+  "tag": {
+    "push": "Push du tag",
+    "pushTo": "Push du tag sur {{remote}}",
+    "pushToMenu": "Push du tag vers",
+    "pushed": "Tag {{tag}} pushé sur {{remote}}."
+  },
+  "conflict": {
+    "saved": "{{file}} résolu et stagé.",
+    "sides": {
+      "merge": {
+        "theirs": "Branche mergée",
+        "theirsHint": "La branche que vous mergez",
+        "acceptTheirs": "Prendre la branche mergée"
+      }
+    }
+  },
+  "multi": {
+    "cherryPickMerge": "La sélection contient un commit de merge : il ne peut pas être cherry-pické.",
+    "revertMerge": "La sélection contient un commit de merge : il ne peut pas être annulé ici.",
+    "squashNot": "Squash possible seulement pour une suite de commits qui se suivent sur une même branche, sans merge"
+  },
+  "details": {
+    "merge": "Commit de merge : fichiers comparés au premier parent ({{sha}})."
+  },
+  "diff": {
+    "keysSelect": "Flèches : ligne par ligne ; Espace : choisir la ligne ; Maj+flèches : plage ; Ctrl+A : toutes ; Entrée : stage ou unstage ; Suppr : abandonner ; F7 / Maj+F7 : bloc suivant / précédent.",
+    "wsHidden": "Espaces ignorés : le stage par bloc ou par ligne n’est pas possible dans cet affichage.",
+    "fullHidden": "Fichier entier : le stage par bloc ou par ligne n’est pas possible dans cet affichage.",
+    "blameStaged": "Pas d’annotations sur la version stagée : ouvrez la version de travail."
+  },
+  "sidebar": {
+    "ahead_one": "{{count}} commit à pusher",
+    "ahead_other": "{{count}} commits à pusher",
+    "behind_one": "{{count}} commit à puller",
+    "behind_other": "{{count}} commits à puller"
+  },
+  "staging": {
+    "stashPickStaged": "stagé",
+    "stashPickPartly": "en partie stagé",
+    "unstaged": "Unstaged",
+    "staged": "Staged",
+    "unstagedEmpty": "Rien à stager.",
+    "stagedEmpty": "Rien de stagé pour l’instant.",
+    "stage": "Stage",
+    "stageAll": "Tout stager",
+    "stageFile": "Stage du fichier",
+    "stageHunk": "Stage du bloc",
+    "stageLines_one": "Stage de la ligne",
+    "stageLines_other": "Stage de {{count}} lignes",
+    "linesHint": "Clic ou Espace : choisir des lignes (Maj : plage) · Entrée : stage · Suppr : abandonner · F7 : bloc suivant",
+    "stageFiles_one": "Stage du fichier",
+    "stageFiles_other": "Stage de {{count}} fichiers",
+    "unstage": "Unstage",
+    "unstageAll": "Tout unstager",
+    "unstageFile": "Unstage du fichier",
+    "unstageHunk": "Unstage du bloc",
+    "unstageLines_one": "Unstage de la ligne",
+    "unstageLines_other": "Unstage de {{count}} lignes",
+    "unstageFiles_one": "Unstage du fichier",
+    "unstageFiles_other": "Unstage de {{count}} fichiers",
+    "resolvedHint": "Stage du fichier une fois les marqueurs de conflit retirés",
+    "discardFile": "Les modifications unstagées de {{file}} seront perdues. Cette action est irréversible.",
+    "discardFiles": "Les modifications unstagées de ces {{count}} fichiers seront perdues. Cette action est irréversible.",
+    "discardAllBody_one": "Le fichier (stagé ou non) reviendra à son état du dernier commit ; un fichier non suivi sera supprimé. Cette action est irréversible.",
+    "discardAllBody_other": "Les {{count}} fichiers (stagés ou non) reviendront à leur état du dernier commit, et les fichiers non suivis seront supprimés. Cette action est irréversible.",
+    "area": {
+      "unstaged": "Unstaged",
+      "staged": "Staged"
+    },
+    "stageSel": "Stage ({{count}})",
+    "unstageSel": "Unstage ({{count}})",
+    "partlyStaged": "le reste n’est pas encore stagé",
+    "partlyUnstaged": "en partie déjà stagé",
+    "stageOne": "Stage de {{file}}",
+    "unstageOne": "Unstage de {{file}}",
+    "stageSelHint": "Stage des {{count}} fichiers sélectionnés",
+    "unstageSelHint": "Unstage des {{count}} fichiers sélectionnés",
+    "linesHintStaged": "Clic ou Espace : choisir des lignes (Maj : plage) · Entrée : unstage · F7 : bloc suivant",
+    "untrackedHint": "Fichier non suivi : stagez-le en entier, puis unstagez les lignes à garder hors du commit."
+  },
+  "commit": {
+    "nothingStaged": "Stagez des fichiers pour commiter.",
+    "pushAfter": "Push après le commit"
+  },
+  "push": {
+    "rejectedBody": "La branche distante contient des commits que vous n’avez pas. Faites d’abord un pull, ou écrasez-la (force avec lease : refusé si quelqu’un a pushé depuis votre dernier fetch).",
+    "rejectedOtherBody": "La branche distante de {{branch}} contient des commits que vous n’avez pas. Passez sur {{branch}} pour faire un pull, ou écrasez-la (force avec lease : refusé si quelqu’un a pushé depuis votre dernier fetch)."
+  },
+  "branch": {
+    "notMergedTitle": "{{branch}} n’est pas mergée",
+    "goneBody": "Leur branche distante n’existe plus (supprimée après un merge, le plus souvent). Seules les branches locales sont supprimées ; la branche courante n’est jamais proposée.",
+    "goneNotMergedTitle_one": "{{count}} branche n’est pas mergée",
+    "goneNotMergedTitle_other": "{{count}} branches ne sont pas mergées"
+  },
+  "op": {
+    "editHint": "Stagez vos changements : « Continuer » les ajoute à ce commit. Commiter ici en crée un nouveau (pour découper le commit).",
+    "mergeHint": "Résolvez les conflits, stagez les fichiers, puis commitez pour terminer le merge.",
+    "continueHint": "Résolvez les conflits et stagez les fichiers, puis continuez."
+  },
+  "notice": {
+    "rebaseStopped": "Rebase arrêté sur un commit à modifier : changez les fichiers et stagez-les, puis « Continuer ».",
+    "pushed": "{{branch}} pushée.",
+    "pushedTo": "{{branch}} pushée vers {{remote}}.",
+    "pulledFrom": "{{source}} pullée.",
+    "merged": "{{source}} mergée dans {{branch}}."
+  },
+  "remotes": {
+    "push": "Push de {{branch}} vers {{remote}}",
+    "pull": "Pull de {{branch}} depuis {{remote}}",
+    "menuHint": "Clic droit : profil du remote, push, pull",
+    "fetchNow": "Fetch de ses branches tout de suite"
+  },
+  "errors": {
+    "release_tag_missing": "Le tag n’est pas sur le dépôt distant : pushez-le d’abord.",
+    "release_push_failed": "Le tag n’a pas pu être pushé : la release n’a pas été créée (voir le message de l’envoi).",
+    "nothing_to_commit": "Rien à commiter : stagez d’abord des modifications.",
+    "branch_not_merged": "Cette branche n’est pas mergée.",
+    "revert_merge": "Un commit de merge ne peut pas être annulé ici : retirez-le de la sélection.",
+    "squash_merge": "Squash impossible : la sélection contient un commit de merge.",
+    "squash_merges_after": "Squash impossible : un merge suit ces commits sur la branche courante.",
+    "cherry_pick_merge": "Un commit de merge ne peut pas être cherry-pické ici : retirez-le de la sélection.",
+    "no_upstream": "Cette branche ne suit aucune branche distante : pushez-la d’abord.",
+    "untrack_staged": "Ce fichier a des modifications stagées : unstagez-les d’abord.",
+    "pull_not_mergeable": "Le serveur refuse le merge : les conditions ne sont pas remplies (checks, approbations, conflits…).",
+    "rebase_edit_unstaged": "Des modifications sont unstagées : stagez celles à ajouter au commit (ou annulez-les), puis continuez.",
+    "merge_method_invalid": "Mode de merge non permis.",
+    "pull_base_missing": "La branche cible n’est pas fetchée en local : faites un fetch."
+  },
+  "pr": {
+    "closesIssue": "Ferme l’issue #{{number}} « {{title}} » au merge.",
+    "willPush": "{{branch}} sera d’abord pushée vers {{remote}}."
+  },
+  "prv": {
+    "state": {
+      "merged": "Mergée"
+    },
+    "ready": "Prête à être mergée.",
+    "blocker": {
+      "forbidden": "Votre compte ne peut pas merger sur ce dépôt."
+    },
+    "methodLabel": "Mode de merge",
+    "deleteBranch": "Supprimer {{branch}} après le merge",
+    "autoMergeOn": "Merge automatique demandé.",
+    "merging": "Merge…",
+    "mergeConfirm_pr": "Merger la pull request {{ref}} ?",
+    "mergeConfirm_mr": "Merger la merge request {{ref}} ?",
+    "mergeBody": "{{source}} sera mergée dans {{target}} ({{method}}). Cette action est visible de tous sur le serveur.",
+    "autoMergeBody": "{{source}} sera mergée dans {{target}} ({{method}}) dès que les conditions seront remplies.",
+    "merged_pr": "Pull request mergée.",
+    "merged_mr": "Merge request mergée.",
+    "backBody": "{{source}} est mergée. Passer sur {{target}} et la mettre à jour ?",
+    "closeBody": "Elle sera fermée sans être mergée (elle pourra être rouverte).",
+    "finish": {
+      "hint": {
+        "changes_one": "Bloque le merge tant que les changements ne sont pas faits, et publie votre commentaire.",
+        "changes_other": "Bloque le merge tant que les changements ne sont pas faits, et publie vos {{count}} commentaires."
+      }
+    }
+  },
+  "upstream": {
+    "unknown": "Aucune branche distante de ce nom : faites un fetch, ou pushez la branche."
+  }
+}
