@@ -93,6 +93,13 @@ test("trousseau indisponible : seule la mémoire est proposée", async ({ page }
   await expect(choice(page).getByRole("radio", { name: /Mémoire de GitGR/ })).toBeChecked();
   await choice(page).getByRole("button", { name: "Continuer" }).click();
   await expect(page.getByRole("dialog", { name: "Phrase de passe de la clé" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Fermer les profils" }).click();
+
+  // Réglages › Sécurité : le trousseau est grisé, la mémoire reste choisie.
+  const storage = await openSecurity(page);
+  await expect(storage.getByRole("radio", { name: "Trousseau du système" })).toBeDisabled();
+  await expect(storage.getByRole("radio", { name: "Mémoire de GitGR" })).toHaveAttribute("aria-checked", "true");
 });
 
 test("secret qui manque en mémoire : demandé au premier usage, une demande à la fois", async ({ page }) => {

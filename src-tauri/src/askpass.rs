@@ -27,10 +27,12 @@ pub fn answer(prompt: &str, keys: &str) -> Option<String> {
     answer_with(prompt, keys, crate::secrets::passphrase, crate::secrets::passphrase)
 }
 
-/// Réponse à la question `prompt` (`None` : refus). Une seule clé candidate : la sienne. Sinon,
-/// la clé citée par la question (`… for key '/c/x/id':`) ; à défaut, la première dont la phrase
-/// de passe est connue (`known`). `ask` donne la phrase de passe de la clé retenue, au besoin
-/// en la demandant à l'utilisateur (sans clé citée ni connue : la première).
+/// Réponse à la question `prompt` (`None` : refus) : la clé citée par la question
+/// (`… for key '/c/x/id':`) ; à défaut, la première dont la phrase de passe est connue
+/// (`known`). `ask` donne la phrase de passe de la clé retenue, au besoin en la demandant à
+/// l'utilisateur. Une question qui ne cite aucune clé : la première est demandée ; qui cite une
+/// clé hors des candidates (`IdentityFile` de la config ssh…) : rien n'est demandé, la
+/// fenêtre nommerait une autre clé que celle que ssh essaie.
 pub fn answer_with(prompt: &str, keys: &str, known: impl Fn(&str) -> Option<String>, ask: impl Fn(&str) -> Option<String>) -> Option<String> {
     if !prompt.to_lowercase().contains("passphrase") {
         return None;
@@ -43,7 +45,7 @@ pub fn answer_with(prompt: &str, keys: &str, known: impl Fn(&str) -> Option<Stri
     });
     match named {
         Some(k) => ask(k),
-        None => keys.iter().find_map(|k| known(k)).or_else(|| keys.first().and_then(|k| ask(k))),
+        None => keys.iter().find_map(|k| known(k)).or_else(|| if quoted.is_none() { keys.first().and_then(|k| ask(k)) } else { None }),
     }
 }
 
@@ -53,7 +55,7 @@ pub fn run_if_requested() {
     let prompt = std::env::args().nth(1).unwrap_or_default();
     let keys = key.to_string_lossy().to_string();
     // Par l'app (canal local) ; sans elle, le trousseau.
-    let reply = crate::channel::ask(crate::channel::Request::Askpass { prompt: prompt.clone(), keys: keys.clone() }).unwrap_or_else(|| answer(&prompt, &keys));
+    let reply = crate::channel::ask(crate::channel::Request::Askpass { prompt: prompt.clone() }).unwrap_or_else(|| answer(&prompt, &keys));
     let code = match reply {
         Some(pass) => {
             use std::io::Write;
@@ -112,5 +114,17 @@ mod tests {
         crate::secrets::delete_passphrase(&a).unwrap();
         assert_eq!(answer("Enter passphrase: ", &both).as_deref(), Some("pb"));
         crate::secrets::delete_passphrase(&b).unwrap();
+    }
+
+    #[test]
+    fn asks_only_for_a_key_the_prompt_can_mean() {
+        let none = |_: &str| None;
+        let ask = |k: &str| Some(format!("demandée:{k}"));
+        // Question sans clé citée : la première candidate est demandée.
+        assert_eq!(answer_with("Enter passphrase: ", "/a\n/b", none, ask).as_deref(), Some("demandée:/a"));
+        // Clé citée parmi les candidates : la sienne.
+        assert_eq!(answer_with("Enter passphrase for key '/b': ", "/a\n/b", none, ask).as_deref(), Some("demandée:/b"));
+        // Clé citée hors des candidates : rien n'est demandé (la fenêtre nommerait une autre clé).
+        assert_eq!(answer_with("Enter passphrase for key '/autre': ", "/a", none, ask), None);
     }
 }
