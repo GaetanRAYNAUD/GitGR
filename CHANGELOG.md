@@ -17,7 +17,7 @@ site, qu'ouvre l'app.
 - **Submodules** : section « Submodules » dans la barre latérale avec l'état de chacun, bandeau pour mettre à jour ceux qui ne le sont pas, diff « abc → def » avec la liste des commits entre les deux, submodule ouvert dans un onglet juste après son parent, avec sa couleur et son profil (fil d'Ariane des dépôts parents, Alt+↑ pour revenir), Entrée sur un commit de la liste pour l'y retrouver, conflit sur un submodule réglé en gardant le commit d'un des côtés, clone avec les submodules.
 - **HEAD détachée** : sur le commit d'une branche (cas habituel d'un submodule), un bandeau propose « Passer sur main (même commit) » ; la pastille de branche dit sur quel commit HEAD est détachée.
 - **Git LFS** : les fichiers rangés avec Git LFS s'affichent comme le fichier lui-même (taille, image) au lieu de leur pointeur, avec « Télécharger » quand ils ne sont pas encore là ; clic droit sur un fichier : « Suivre les fichiers *.ext avec Git LFS » ; un bandeau prévient quand le dépôt utilise Git LFS et qu'il n'est pas installé.
-- **Rebase interactif** : une plage qui contient des merges peut être rejouée ; les merges sont gardés avec la forme des branches, et les commits d'une branche fusionnée se réordonnent, se renomment, se réunissent ou se retirent dans leur branche.
+- **Rebase interactif** : une plage qui contient des merges peut être rejouée ; les merges sont gardés avec la forme des branches, et les commits d'une branche fusionnée se réordonnent, se renomment, se réunissent ou se retirent dans leur branche. Une branche fusionnée plusieurs fois est prise en charge.
 
 ### Corrections
 

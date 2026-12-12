@@ -174,3 +174,46 @@ test("rebase interactif d'une plage avec des merges : merge gardé, commit de la
     await app.close();
   }
 });
+
+test("rebase interactif : une branche fusionnée deux fois repart de sa première partie, réécrite", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  sandbox.commit(mine, "a.txt", "a\n", "ajout de a");
+  git(mine, "switch", "-q", "-c", "feature");
+  for (const name of ["f1", "f2"]) sandbox.commit(mine, `${name}.txt`, `${name}\n`, `ajout de ${name}`);
+  git(mine, "switch", "-q", "main");
+  sandbox.commit(mine, "b.txt", "b\n", "ajout de b");
+  git(mine, "merge", "-q", "--no-ff", "-m", "Fusion de feature", "feature");
+  git(mine, "switch", "-q", "feature");
+  sandbox.commit(mine, "f3.txt", "f3\n", "ajout de f3");
+  git(mine, "switch", "-q", "main");
+  sandbox.commit(mine, "c.txt", "c\n", "ajout de c");
+  git(mine, "merge", "-q", "--no-ff", "-m", "Seconde fusion de feature", "feature");
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    const graph = page.getByRole("listbox", { name: "Historique des commits" });
+    await graph.getByRole("option", { name: /^ajout de a/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Rebase interactif à partir d’ici…" }).click();
+    const view = page.getByRole("region", { name: "Rebase interactif" });
+    const list = view.getByRole("listbox");
+    // a, b, f1, f2, première fusion, c, f3, seconde fusion : f1 et f2 une seule fois.
+    await expect(list.getByRole("option")).toHaveCount(8);
+    await expect(list).toBeFocused();
+    // a renommé : tout est réécrit.
+    await page.keyboard.press("r");
+    await page.keyboard.press("Enter");
+    await view.getByRole("textbox").fill("a, renommé");
+    await page.keyboard.press("Escape");
+    await view.getByRole("button", { name: "Lancer le rebase" }).click();
+    await expect(page.getByText("Rebase de main terminé.")).toBeVisible();
+
+    expect(git(mine, "log", "--first-parent", "--format=%s", "-n", "5").split("\n")).toEqual(["Seconde fusion de feature", "ajout de c", "Fusion de feature", "ajout de b", "a, renommé"]);
+    // f3 repart de f2 réécrit (le second parent de la première fusion).
+    expect(git(mine, "rev-parse", "HEAD^2^")).toBe(git(mine, "rev-parse", "HEAD~2^2"));
+    expect(git(mine, "log", "--format=%s", "HEAD^2", "-n", "3").split("\n")).toEqual(["ajout de f3", "ajout de f2", "ajout de f1"]);
+    expect(git(mine, "status", "--porcelain")).toBe("");
+  } finally {
+    await app.close();
+  }
+});
