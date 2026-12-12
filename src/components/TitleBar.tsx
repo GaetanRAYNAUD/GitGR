@@ -323,7 +323,7 @@ export function TitleBar() {
       { label: t("tabs.color"), onClick: () => setColoring(path) },
       { label: t("tabIcon.menu"), onClick: () => setIconing(path) },
       autoStashSub(t, path),
-      addToGroupSub(t, path),
+      addToGroupSub(t, path, (id) => setEditing(groupKey(id))),
       "sep",
       { label: t("tabs.closeTab"), onClick: () => closeTab(path) },
       { label: t("tabs.closeOthers"), disabled: others.length === 0, onClick: () => closeMany(others, path) },

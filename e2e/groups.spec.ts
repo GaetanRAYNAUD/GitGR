@@ -12,10 +12,49 @@ async function groupFirstTwo(page: Page) {
   await tab(page, "GitGR").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Ajouter au groupe" }).click();
   await page.getByRole("menuitem", { name: "Nouveau groupe" }).click();
+  // Le nom du nouveau groupe s'ouvre en édition : Échap garde le nom par défaut.
+  await expect(page.getByRole("textbox", { name: "Renommer le groupe" })).toBeFocused();
+  await page.keyboard.press("Escape");
   await tab(page, "api-backend").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Ajouter au groupe" }).click();
   await page.getByRole("menuitemradio", { name: "Groupe", exact: true }).click();
 }
+
+test("nouveau groupe : son nom s'ouvre en édition, sélectionné ; Entrée le valide", async ({ page }) => {
+  await page.goto("/");
+  await openRepos(page, 2);
+  await tab(page, "GitGR").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Ajouter au groupe" }).click();
+  await page.getByRole("menuitem", { name: "Nouveau groupe" }).click();
+  const field = page.getByRole("textbox", { name: "Renommer le groupe" });
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("Groupe");
+  // Nom par défaut sélectionné : la frappe le remplace.
+  await page.keyboard.type("Client X");
+  await page.keyboard.press("Enter");
+  await expect(field).toHaveCount(0);
+  await expect(tabs(page).getByRole("tab", { name: /^Client X, groupe de 1 dépôt/ })).toBeVisible();
+});
+
+test("nouveau groupe depuis l'accueil : la fenêtre « Renommer le groupe » s'ouvre", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    const gitgr = "C:/Users/demo/Projects/GitGR";
+    localStorage.setItem(
+      "gitgr.mock-state",
+      JSON.stringify({ repos: [{ path: gitgr, name: "GitGR", lastOpened: 1 }], session: { openTabs: [], active: null }, settings: { theme: "system", language: "system" } }),
+    );
+  });
+  await page.reload();
+  await page.locator(".repo-row", { hasText: "GitGR" }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Ajouter au groupe" }).click();
+  await page.getByRole("menuitem", { name: "Nouveau groupe" }).click();
+  const dialog = page.getByRole("dialog", { name: "Renommer le groupe" });
+  await expect(dialog.getByLabel("Nom")).toHaveValue("Groupe");
+  await dialog.getByLabel("Nom").fill("Client Z");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: /^Client Z 1 dépôt/ })).toBeVisible();
+});
 
 test("groupes : un onglet pour le groupe, ses dépôts dans la deuxième barre, Alt+chiffre", async ({ page }) => {
   await page.goto("/");
