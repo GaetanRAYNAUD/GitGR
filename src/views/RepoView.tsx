@@ -1,5 +1,5 @@
 import { useUndo } from "../store/undo";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CommitGraph } from "../components/graph/CommitGraph";
 import { CommitPanel } from "../components/graph/CommitPanel";
@@ -24,7 +24,7 @@ import { useBisect, type BisectRun } from "../store/bisect";
 import { bisectAmbiguous, bisectFound, bisectRunHint, markLabel, needText, verdictHint, verdictLabel } from "../lib/bisectWords";
 import { changedCount, useWork } from "../store/worktree";
 import type { BisectState, PullStrategy, ReflogEntry } from "../lib/types";
-import { recentBranches } from "../lib/refs";
+import { recentBranches, sameCommitBranch } from "../lib/refs";
 import { remoteMarkOf } from "../components/RemoteMark";
 import { useProfiles } from "../store/profiles";
 import { usePublishDialog } from "../store/publish";
@@ -50,7 +50,7 @@ import { ConflictView } from "../components/graph/ConflictView";
 import { PULLS_SECTION } from "../components/graph/PullsSection";
 import { pressed, useShortcuts } from "../lib/useShortcut";
 import { useLfs } from "../store/lfs";
-import { outdated, useSubmodules } from "../store/submodules";
+import { ancestors, baseName, outdated, relativeTo, useSubmodules } from "../store/submodules";
 
 const STRATEGIES: PullStrategy[] = ["ff-only", "merge", "rebase"];
 
@@ -283,6 +283,35 @@ function SubmoduleBanner({ path }: { path: string }) {
         onClick={() => void useSubmodules.getState().update(path, late.map((s) => s.path), { confirm: true })}
       >
         {t("submodules.update")}
+      </button>
+    </div>
+  );
+}
+
+/** HEAD détachée (cas normal d'un submodule) sur un commit où pointe une branche : on propose
+ *  de passer sur elle (même commit, rien ne bouge dans les fichiers) plutôt que d'avertir.
+ *  Pas pendant un merge, un rebase ou un bisect (HEAD y est détachée exprès). */
+function DetachedBanner({ path }: { path: string }) {
+  const { t } = useTranslation();
+  const refs = useGraph((s) => s.graphs[path]?.refs ?? null);
+  const operation = useWork((s) => s.repos[path]?.status?.operation ?? null);
+  const bisecting = useBisect((s) => !!s.states[path]);
+  const running = useOps((s) => !!s.running[path]);
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  if (!refs || refs.headBranch || !refs.head || operation || bisecting || dismissed === refs.head) return null;
+  const pick = sameCommitBranch(refs.refs, refs.remotes.map((r) => r.name), refs.head);
+  if (!pick) return null;
+  const head = refs.head;
+  const go = () => void (pick.remote ? useOps.getState().checkoutRemote(path, pick.branch) : useOps.getState().checkout(path, pick.branch));
+  return (
+    <div className="autostash-banner" role="status">
+      <Icon name="branch" size={16} />
+      <span>{t("repo.detachedOn", { sha: head.slice(0, 7), branch: pick.branch })}</span>
+      <button className="mini" onClick={() => setDismissed(head)}>
+        {t("autostash.later")}
+      </button>
+      <button className="mini primary" disabled={running} title={running ? t("repo.busy") : undefined} onClick={go}>
+        {t("repo.detachedSwitch", { branch: pick.local })}
       </button>
     </div>
   );
@@ -749,6 +778,12 @@ export function RepoView({ path }: { path: string }) {
   const webUrl = data?.remoteUrl ? remoteWebUrl(data.remoteUrl) : null;
   const work = useWork((s) => s.repos[path]);
   const parentRepo = useSubmodules((s) => s.parents[path] ?? null);
+  // Fil d'Ariane des submodules imbriqués : chaque dépôt parent, du plus haut au plus proche.
+  const crumbKey = useSubmodules((s) => ancestors(s.parents, path).join("\n"));
+  const crumbs = useMemo(() => (crumbKey ? crumbKey.split("\n") : []), [crumbKey]);
+  useEffect(() => {
+    for (const p of crumbs) useSubmodules.getState().loadParent(p);
+  }, [crumbs]);
   // Alt+↑ (modifiable) : retour au dépôt parent depuis l'onglet d'un submodule, avant les
   // listes qui prendraient la flèche (capture) ; laissé aux champs de saisie et aux zones où
   // Alt+↑ a déjà un sens : résolution de conflits et rebase interactif (déplacer une ligne),
@@ -858,7 +893,8 @@ export function RepoView({ path }: { path: string }) {
     if (selected !== WIP && work?.diff) closeWorkDiff(path);
   }, [selected, work?.diff, closeWorkDiff, path]);
 
-  const branchLabel = data ? (data.branch ?? t("repo.detached")) : "…";
+  const headSha = useGraph((s) => s.graphs[path]?.refs?.head ?? null);
+  const branchLabel = data ? (data.branch ?? (headSha ? t("repo.detachedAt", { sha: headSha.slice(0, 7) }) : t("repo.detached"))) : "…";
   const tracking = data?.upstream
     ? [
         data.upstream,
@@ -1006,6 +1042,7 @@ export function RepoView({ path }: { path: string }) {
       <BisectBanner path={path} />
       <LfsBanner path={path} />
       <SubmoduleBanner path={path} />
+      <DetachedBanner path={path} />
       <div className="repo-body">
         <RefsSidebar path={path} />
         <Splitter
@@ -1068,19 +1105,27 @@ export function RepoView({ path }: { path: string }) {
       </div>
 
       <footer className="statusbar" role="region" aria-label={t("repo.statusbar")}>
-        {parentRepo && (
-          <span className="status-crumb">
-            <button
-              type="button"
-              className="status-link"
-              title={t("submodules.backToParent", { keys: shortcut.label("parentRepo") })}
-              aria-keyshortcuts={shortcut.aria("parentRepo")}
-              onClick={() => useSubmodules.getState().openParent(path)}
-            >
-              {parentRepo.split(/[\\/]/).filter(Boolean).pop()}
-            </button>
-            <span aria-hidden="true">›</span>
-          </span>
+        {crumbs.length > 0 && (
+          <nav className="status-crumb" aria-label={t("submodules.crumb")}>
+            {crumbs.map((p, i) => (
+              <span key={p} className="status-crumb-item">
+                <button
+                  type="button"
+                  className="status-link"
+                  title={
+                    p === parentRepo
+                      ? `${p}\n${t("submodules.backToParent", { keys: shortcut.label("parentRepo") })}`
+                      : p
+                  }
+                  aria-keyshortcuts={p === parentRepo ? shortcut.aria("parentRepo") : undefined}
+                  onClick={() => useSubmodules.getState().show(p)}
+                >
+                  {i === 0 ? baseName(p) : relativeTo(crumbs[i - 1], p)}
+                </button>
+                <span aria-hidden="true">›</span>
+              </span>
+            ))}
+          </nav>
         )}
         <button
           type="button"

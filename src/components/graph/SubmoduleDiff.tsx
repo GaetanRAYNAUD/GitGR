@@ -1,6 +1,6 @@
 // Diff d'un submodule : « a1b2c3d → 9f8e7d6 » et les commits entre les deux, lus dans le
 // submodule (au lieu de deux lignes `Subproject commit …`). Liste à une tabulation : ↑ / ↓,
-// Entrée ouvre le submodule dans un onglet, Maj+F10 copie le SHA.
+// Entrée ouvre ce commit dans l'onglet du submodule, Maj+F10 copie le SHA.
 
 import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -13,7 +13,9 @@ import { listKeys, RetryNotice, scrollRow, useCommitWhen } from "./viewKit";
 
 const short = (sha: string | null) => (sha ?? "").slice(0, 7);
 
-export function SubmoduleDiff({ path, sub, change }: { path: string; sub: string; change: SubmoduleChange }) {
+/** `actions` : boutons « Ouvrir » / « Initialiser » sous la liste (sans : la vue d'un conflit
+ *  a les siens). */
+export function SubmoduleDiff({ path, sub, change, actions = true }: { path: string; sub: string; change: SubmoduleChange; actions?: boolean }) {
   const { t } = useTranslation();
   const { when, full } = useCommitWhen();
   const uid = useId();
@@ -40,7 +42,9 @@ export function SubmoduleDiff({ path, sub, change }: { path: string; sub: string
   }, [path, sub, change.from, change.to, same, tries]);
 
   const rows: { c: SubCommit; removed: boolean }[] = log ? [...log.added.map((c) => ({ c, removed: false })), ...log.removed.map((c) => ({ c, removed: true }))] : [];
-  const open = () => useSubmodules.getState().open(path, sub);
+  const open = () => void useSubmodules.getState().open(path, sub);
+  /** Entrée ou double-clic sur un commit : il est sélectionné dans l'onglet du submodule. */
+  const openAt = (sha: string) => void useSubmodules.getState().open(path, sub, sha);
   const initialized = info ? info.head !== null : !log?.unavailable;
   const copy = (sha: string) => void navigator.clipboard?.writeText(sha).catch(() => {});
   const go = (i: number) => {
@@ -91,7 +95,7 @@ export function SubmoduleDiff({ path, sub, change }: { path: string; sub: string
           aria-activedescendant={`${uid}-${active}`}
           onKeyDown={listKeys(rows.length, active, {
             go,
-            enter: () => initialized && open(),
+            enter: () => initialized && rows[active] && openAt(rows[active].c.sha),
             menu: () => {
               const el = document.getElementById(`${uid}-${active}`);
               if (el) openMenuBelow(el, [{ label: t("submodules.copySha"), onClick: () => copy(rows[active].c.sha) }]);
@@ -107,7 +111,7 @@ export function SubmoduleDiff({ path, sub, change }: { path: string; sub: string
               aria-description={removed ? t("submodules.removedCommit") : undefined}
               className={["submodule-commit", i === active ? "active" : "", removed ? "removed" : ""].filter(Boolean).join(" ")}
               onClick={() => setActive(i)}
-              onDoubleClick={() => initialized && open()}
+              onDoubleClick={() => initialized && openAt(c.sha)}
               onContextMenu={(e) => openContextMenu(e, [{ label: t("submodules.copySha"), onClick: () => copy(c.sha) }])}
             >
               <span className="mono muted">{short(c.sha)}</span>
@@ -121,7 +125,7 @@ export function SubmoduleDiff({ path, sub, change }: { path: string; sub: string
         </ul>
       )}
       {log?.truncated && <p className="muted">{t("submodules.truncated")}</p>}
-      <p className="submodule-diff-actions">
+      {actions && <p className="submodule-diff-actions">
         {initialized ? (
           <button type="button" className="btn sm" onClick={open}>
             {t("submodules.openTab")}
@@ -131,7 +135,7 @@ export function SubmoduleDiff({ path, sub, change }: { path: string; sub: string
             {t("submodules.init")}
           </button>
         )}
-      </p>
+      </p>}
     </div>
   );
 }

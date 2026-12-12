@@ -667,8 +667,14 @@ pub struct ConflictVersions {
 /// Refusé comme [`conflict_text`], et `conflict_deleted` si le fichier a été supprimé d'un
 /// côté (pas de version « nôtre » ou « autre » dans l'index).
 pub fn conflict_versions(path: &Path, file: &str) -> Result<ConflictVersions, String> {
-    let working = conflict_text(path, file)?;
+    check_dir(path)?;
+    check_relative(file)?;
     let out = run_raw(Some(path), &["ls-files", "-u", "-z", "--", file])?;
+    // Submodule (gitlink) en conflit : deux commits, pas de texte ; réglé en entier.
+    if unmerged(&out, file).iter().any(|(mode, _, _)| mode == "160000") {
+        return Err("conflict_submodule".into());
+    }
+    let working = conflict_text(path, file)?;
     let mut stages: [Option<String>; 3] = [None, None, None];
     for entry in out.split('\0').filter(|e| !e.is_empty()) {
         // « mode sha étape\tchemin »
@@ -714,30 +720,65 @@ pub struct ConflictSides {
     pub base: Option<u64>,
     pub ours: Option<u64>,
     pub theirs: Option<u64>,
+    /// Submodule (gitlink) en conflit : le commit enregistré de chaque côté, au lieu des tailles.
+    pub submodule: Option<GitlinkSides>,
+}
+
+/// Commits enregistrés d'un submodule en conflit (`None` : absent de ce côté).
+#[derive(Serialize, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct GitlinkSides {
+    pub base: Option<String>,
+    pub ours: Option<String>,
+    pub theirs: Option<String>,
+}
+
+/// Entrées de `ls-files -u -z` pour `file` : (mode, sha, étape).
+fn unmerged(out: &str, file: &str) -> Vec<(String, String, String)> {
+    out.split('\0')
+        .filter_map(|entry| {
+            let (meta, name) = entry.split_once('\t')?;
+            if name != file {
+                return None;
+            }
+            let mut parts = meta.split(' ');
+            Some((parts.next()?.to_string(), parts.next()?.to_string(), parts.next()?.to_string()))
+        })
+        .collect()
 }
 
 pub fn conflict_sides(path: &Path, file: &str) -> Result<ConflictSides, String> {
     check_dir(path)?;
     check_relative(file)?;
     let out = run_raw(Some(path), &["ls-files", "-u", "-z", "--", file])?;
+    let entries = unmerged(&out, file);
+    if entries.is_empty() {
+        return Err("not_conflicted".into());
+    }
     let mut sides = ConflictSides::default();
-    for entry in out.split('\0').filter(|e| !e.is_empty()) {
-        let Some((meta, name)) = entry.split_once('\t') else { continue };
-        if name != file {
-            continue;
+    if entries.iter().any(|(mode, _, _)| mode == "160000") {
+        // Le commit d'un submodule n'est pas dans ce dépôt : pas de taille à lire.
+        let mut link = GitlinkSides::default();
+        for (mode, sha, stage) in entries {
+            let sha = (mode == "160000").then_some(sha);
+            match stage.as_str() {
+                "1" => link.base = sha,
+                "2" => link.ours = sha,
+                "3" => link.theirs = sha,
+                _ => {}
+            }
         }
-        let mut parts = meta.split(' ');
-        let (_, Some(sha), Some(stage)) = (parts.next(), parts.next(), parts.next()) else { continue };
-        let size = run(Some(path), &["cat-file", "-s", sha]).ok().and_then(|s| s.trim().parse().ok());
-        match stage {
+        sides.submodule = Some(link);
+        return Ok(sides);
+    }
+    for (_, sha, stage) in entries {
+        let size = run(Some(path), &["cat-file", "-s", &sha]).ok().and_then(|s| s.trim().parse().ok());
+        match stage.as_str() {
             "1" => sides.base = size,
             "2" => sides.ours = size,
             "3" => sides.theirs = size,
             _ => {}
         }
-    }
-    if sides.ours.is_none() && sides.theirs.is_none() && sides.base.is_none() {
-        return Err("not_conflicted".into());
     }
     Ok(sides)
 }
@@ -747,6 +788,20 @@ pub fn conflict_sides(path: &Path, file: &str) -> Result<ConflictSides, String> 
 /// à le supprimer.
 pub fn resolve_conflict_with(path: &Path, file: &str, choice: &str) -> Result<(), String> {
     let sides = conflict_sides(path, file)?;
+    if let Some(link) = sides.submodule {
+        // Submodule : on enregistre le commit choisi dans l'index (le dossier du submodule n'est
+        // pas touché ; la section le montre ensuite « décalé » s'il est ailleurs).
+        let sha = match choice {
+            "ours" => link.ours,
+            "theirs" => link.theirs,
+            "delete" => None,
+            _ => return Err("invalid_choice".into()),
+        };
+        return match sha {
+            Some(sha) => run(Some(path), &["update-index", "--cacheinfo", &format!("160000,{sha},{file}")]).map(|_| ()),
+            None => run(Some(path), &["rm", "-q", "--cached", "--ignore-unmatch", "--", file]).map(|_| ()),
+        };
+    }
     let keep = match choice {
         "ours" => sides.ours.map(|_| "--ours"),
         "theirs" => sides.theirs.map(|_| "--theirs"),

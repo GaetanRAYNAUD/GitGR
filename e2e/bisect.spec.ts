@@ -19,7 +19,7 @@ test("bisect : un mauvais, un bon, des verdicts jusqu'au premier mauvais commit,
   await graph(page).getByRole("option").nth(12).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Bisect : marquer comme bon" }).click();
   await expect(banner(page)).toContainText(/testez [0-9a-f]{7} \(extrait\)/);
-  await expect(page.locator(".branch-chip-label")).toHaveText("HEAD détachée");
+  await expect(page.locator(".branch-chip-label")).toHaveText(/^détachée à [0-9a-f]{7}$/);
   await expect(graph(page).locator(".bisect-mark.current")).toHaveCount(1);
   await expect(graph(page).locator(".commit-row.dim").first()).toBeVisible();
   // Les commits marqués, dans le bandeau : un clic va au commit.

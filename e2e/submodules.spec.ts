@@ -58,3 +58,61 @@ test("ouvrir un submodule dans un onglet, puis Alt+↑ revient au dépôt parent
   await page.keyboard.press("Alt+ArrowUp");
   await expect(tab(page, "GitGR")).toHaveAttribute("aria-selected", "true");
 });
+
+test("fil d'Ariane complet pour un submodule imbriqué, chaque maillon ramène à son dépôt", async ({ page }) => {
+  // L'imbriqué s'ouvre depuis le dépôt du haut ; son parent (git) est themes/base.
+  await sidebar(page).getByRole("group", { name: "Submodules" }).getByRole("treeitem", { name: "fonts" }).click();
+  await expect(tab(page, "fonts")).toHaveAttribute("aria-selected", "true");
+  const crumb = page.getByRole("navigation", { name: "Dépôts parents" });
+  await expect(crumb.getByRole("button")).toHaveText(["GitGR", "themes/base"]);
+  await crumb.getByRole("button", { name: "GitGR" }).click();
+  await expect(tab(page, "GitGR")).toHaveAttribute("aria-selected", "true");
+});
+
+test("l'onglet d'un submodule s'ouvre juste après celui de son parent", async ({ page }) => {
+  await openNextRepo(page, "api-backend");
+  await tab(page, "GitGR").click();
+  await sidebar(page).getByRole("group", { name: "Submodules" }).getByRole("treeitem", { name: "libs/moteur" }).click();
+  await expect(tab(page, "moteur")).toHaveAttribute("aria-selected", "true");
+  const names = await page.getByRole("tab").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? e.textContent ?? ""));
+  const at = (n: string) => names.findIndex((x) => x.includes(n));
+  expect(at("moteur")).toBe(at("GitGR") + 1);
+  expect(at("api-backend")).toBeGreaterThan(at("moteur"));
+});
+
+test("Entrée sur un commit du diff d'un submodule le sélectionne dans l'onglet du submodule", async ({ page }) => {
+  await graph(page).getByRole("option").first().click();
+  await details(page).locator(".file-row", { hasText: "moteur" }).click();
+  const list = page.getByRole("region", { name: "Diff de libs/moteur" }).getByRole("listbox", { name: "Commits de libs/moteur" });
+  await list.focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(tab(page, "moteur")).toHaveAttribute("aria-selected", "true");
+  // Deuxième commit de la liste : le deuxième de l'historique simulé du submodule.
+  await expect(graph(page).getByRole("option", { selected: true })).toHaveAttribute("aria-posinset", "2");
+});
+
+test("conflit sur un submodule : les deux commits, garder un côté", async ({ page }) => {
+  await page.evaluate(() => (window as unknown as { __mockConflict: (p: string, f: string, t: string) => void }).__mockConflict("C:/Users/demo/Projects/GitGR", "libs/moteur", ""));
+  await page.keyboard.press("F5");
+  const panel = page.getByRole("complementary", { name: "Modifications en cours" });
+  await panel.getByRole("listbox", { name: "Conflits" }).getByRole("option").filter({ hasText: "moteur" }).click();
+  const view = page.getByRole("region", { name: "Résolution du conflit de libs/moteur" });
+  await expect(view).toContainText("Submodule en conflit");
+  await expect(view.getByRole("listbox", { name: "Commits de libs/moteur" }).getByRole("option")).toHaveCount(3);
+  await expect(view.getByRole("button", { name: "Ouvrir dans un onglet" })).toBeEnabled();
+  await view.getByRole("button", { name: /^Garder : .* 9f8e7d6$/ }).click();
+  await expect(panel.getByRole("listbox", { name: "Conflits" })).toHaveCount(0);
+});
+
+test("HEAD détachée sur le commit d'une branche : « Passer sur main (même commit) »", async ({ page }) => {
+  const head = graph(page).getByRole("option", { name: /main \(branche courante\)/ });
+  await head.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Checkout de ce commit (HEAD détachée)" }).click();
+  await expect(page.locator(".branch-chip-label")).toHaveText(/^détachée à [0-9a-f]{7}$/);
+  const banner = page.getByRole("status").filter({ hasText: "HEAD détachée" });
+  await expect(banner).toContainText("le commit de main");
+  await banner.getByRole("button", { name: "Passer sur main (même commit)" }).click();
+  await expect(page.locator(".branch-chip-label")).toHaveText("main");
+  await expect(banner).toHaveCount(0);
+});

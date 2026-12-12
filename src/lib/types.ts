@@ -687,6 +687,8 @@ export interface ConflictSides {
   base: number | null;
   ours: number | null;
   theirs: number | null;
+  /** Submodule (gitlink) en conflit : le commit enregistré de chaque côté (`null` : absent). */
+  submodule?: { base: string | null; ours: string | null; theirs: string | null } | null;
 }
 
 /** Un worktree du dépôt (src-tauri/src/worktrees.rs). */

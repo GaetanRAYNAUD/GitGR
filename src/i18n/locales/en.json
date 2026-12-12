@@ -321,7 +321,10 @@
     "pushShow": "show what a push sends",
     "pullShow": "show what a pull brings",
     "noUpstreamShort": "No upstream branch",
-    "submodules": "git submodule update"
+    "submodules": "git submodule update",
+    "detachedAt": "detached at {{sha}}",
+    "detachedOn": "Detached HEAD at {{sha}}, the commit of {{branch}}.",
+    "detachedSwitch": "Switch to {{branch}} (same commit)"
   },
   "graph": {
     "label": "Commit history",
@@ -1390,7 +1393,9 @@
       "deletedTheirs": "Changed in “{{ours}}”, deleted in “{{theirs}}”: keep the changed version or confirm the deletion.",
       "keep": "Keep: {{side}}",
       "takeDeletion": "Delete (as in {{side}})",
-      "delete": "Delete the file"
+      "delete": "Delete the file",
+      "submodule": "Submodule in conflict: “{{ours}}” and “{{theirs}}” each record a different commit. Keep one of them, or open the submodule to pick another one, then record it in the parent.",
+      "openSubmoduleHint": "Pick another commit in the submodule, then “Record this commit in the parent”"
     },
     "label": "Conflict resolution of {{file}}",
     "title": "Resolve {{file}}",
@@ -2332,7 +2337,8 @@
     "icons_unavailable": "GitGR’s icon folder is unavailable.",
     "lfs_missing": "Git LFS is not installed on this machine.",
     "invalid_pattern": "This pattern is not valid.",
-    "submodule_dirty": "The submodule has uncommitted changes: commit or stash them inside the submodule first."
+    "submodule_dirty": "The submodule has uncommitted changes: commit or stash them inside the submodule first.",
+    "conflict_submodule": "Submodule in conflict: keep the commit of one side."
   },
   "profiles": {
     "title": "Profiles",
@@ -3013,6 +3019,9 @@
     "initToSee": "Initialize the submodule to see the commits.",
     "commitsLabel": "Commits of {{name}}",
     "removedCommit": "removed",
-    "truncated": "List limited to the first 200 commits."
+    "truncated": "List limited to the first 200 commits.",
+    "resolve": "Resolve the conflict…",
+    "commitNotFound": "Commit {{sha}} is not in the submodule's history (not fetched yet, or on no branch).",
+    "crumb": "Parent repositories"
   }
 }

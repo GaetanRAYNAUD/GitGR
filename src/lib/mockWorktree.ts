@@ -4,6 +4,9 @@
 
 import type { ConflictSides, ConflictVersions, DiffLine, FileDiff, LineRef, StatusFile, WorkFileStatus, WorkStatus } from "./types";
 import { parseConflicts } from "./conflicts";
+import { mockIsSubmodule, mockRecordSubmodule, SUB_FROM, SUB_TO } from "./mockSubmodules";
+
+const SUB_BASE = "5a5e000000000000000000000000000000000004";
 
 interface Side {
   status: WorkFileStatus;
@@ -77,6 +80,7 @@ export function mockConflictVersions(path: string, file: string): ConflictVersio
   // Conventions des tests : une image est binaire, « supprime » dans le nom = supprimé d'un côté.
   if (file.endsWith(".png")) throw "conflict_binary";
   if (file.includes("supprime")) throw "conflict_deleted";
+  if (mockIsSubmodule(path, file)) throw "conflict_submodule";
   if (c.versions) return { ...c.versions, working: c.text };
   const parsed = parseConflicts(c.text);
   const side = (k: "ours" | "theirs" | "base") =>
@@ -87,6 +91,7 @@ export function mockConflictVersions(path: string, file: string): ConflictVersio
 
 export function mockConflictSides(path: string, file: string): ConflictSides {
   if (!conflicts.get(path)?.has(file)) throw "not_conflicted";
+  if (mockIsSubmodule(path, file)) return { base: null, ours: null, theirs: null, submodule: { base: SUB_BASE, ours: SUB_FROM, theirs: SUB_TO } };
   if (file.includes("supprime")) return { base: 40, ours: 52, theirs: null };
   return { base: 1000, ours: 1200, theirs: 1850 };
 }
@@ -94,6 +99,12 @@ export function mockConflictSides(path: string, file: string): ConflictSides {
 export function mockResolveConflictWith(path: string, file: string, choice: "ours" | "theirs" | "delete") {
   const sides = mockConflictSides(path, file);
   conflicts.get(path)?.delete(file);
+  if (sides.submodule) {
+    const sha = choice === "ours" ? sides.submodule.ours : choice === "theirs" ? sides.submodule.theirs : null;
+    mockRecordSubmodule(path, file, sha);
+    files(path).push({ path: file, staged: { status: sha ? "M" : "D", lines: [] } });
+    return;
+  }
   const kept = choice === "ours" ? sides.ours : choice === "theirs" ? sides.theirs : null;
   files(path).push({ path: file, staged: { status: kept === null ? "D" : "M", lines: [add(1, `version ${choice}`)] } });
 }

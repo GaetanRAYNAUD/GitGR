@@ -321,7 +321,10 @@
     "pushShow": "voir ce qui part au push",
     "pullShow": "voir ce qui arrive au pull",
     "noUpstreamShort": "Pas de branche suivie",
-    "submodules": "git submodule update"
+    "submodules": "git submodule update",
+    "detachedAt": "détachée à {{sha}}",
+    "detachedOn": "HEAD détachée à {{sha}}, le commit de {{branch}}.",
+    "detachedSwitch": "Passer sur {{branch}} (même commit)"
   },
   "graph": {
     "label": "Historique des commits",
@@ -1390,7 +1393,9 @@
       "deletedTheirs": "Modifié dans « {{ours}} », supprimé de « {{theirs}} » : gardez la version modifiée ou confirmez la suppression.",
       "keep": "Garder : {{side}}",
       "takeDeletion": "Supprimer (comme {{side}})",
-      "delete": "Supprimer le fichier"
+      "delete": "Supprimer le fichier",
+      "submodule": "Submodule en conflit : « {{ours}} » et « {{theirs}} » enregistrent chacun un commit différent. Gardez l’un des deux, ou ouvrez le submodule pour en choisir un autre, puis enregistrez-le dans le parent.",
+      "openSubmoduleHint": "Choisir un autre commit dans le submodule, puis « Enregistrer ce commit dans le parent »"
     },
     "label": "Résolution du conflit de {{file}}",
     "title": "Résoudre {{file}}",
@@ -2332,7 +2337,8 @@
     "icons_unavailable": "Le dossier des icônes de GitGR est indisponible.",
     "lfs_missing": "Git LFS n’est pas installé sur cette machine.",
     "invalid_pattern": "Ce motif n’est pas valide.",
-    "submodule_dirty": "Le submodule a des modifications en cours : commitez-les ou mettez-les de côté dans le submodule d’abord."
+    "submodule_dirty": "Le submodule a des modifications en cours : commitez-les ou mettez-les de côté dans le submodule d’abord.",
+    "conflict_submodule": "Submodule en conflit : gardez le commit d’un des deux côtés."
   },
   "profiles": {
     "title": "Profils",
@@ -3013,6 +3019,9 @@
     "initToSee": "Initialisez le submodule pour voir les commits.",
     "commitsLabel": "Commits de {{name}}",
     "removedCommit": "retiré",
-    "truncated": "Liste limitée aux 200 premiers commits."
+    "truncated": "Liste limitée aux 200 premiers commits.",
+    "resolve": "Résoudre le conflit…",
+    "commitNotFound": "Le commit {{sha}} n’est pas dans l’historique du submodule (pas encore récupéré, ou sur aucune branche).",
+    "crumb": "Dépôts parents"
   }
 }
