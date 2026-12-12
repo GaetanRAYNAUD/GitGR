@@ -343,10 +343,10 @@ pub fn connect(kind: &str, url: &str, token: &str) -> Result<Account, String> {
 }
 
 /// Le token enregistré ouvre-t-il encore ce compte ? Renvoie le compte, nom à jour.
-/// `token_missing` : plus de token (trousseau, ou mémoire et pas donné à la demande) ; `token_invalid` : refusé, ou devenu
+/// `token_missing` : plus de token dans le trousseau ; `token_invalid` : refusé, ou devenu
 /// celui d'un autre compte.
 pub fn check(account: &Account) -> Result<Account, String> {
-    let token = crate::secrets::token_or_ask(&account.id).ok_or("token_missing")?;
+    let token = crate::secrets::token(&account.id).ok_or("token_missing")?;
     let fresh = verify(Kind::parse(&account.kind)?, &account.url, &token)?;
     if fresh.id != account.id {
         return Err("token_invalid".into());
@@ -583,7 +583,7 @@ fn restricted_orgs(api: &str, token: &str, repos: &[ProviderRepo]) -> Vec<Restri
 
 /// Dépôts du compte, avec son token du trousseau.
 pub fn list_repos(account: &Account) -> Result<RepoList, String> {
-    let token = crate::secrets::token_or_ask(&account.id).ok_or("token_missing")?;
+    let token = crate::secrets::token(&account.id).ok_or("token_missing")?;
     let kind = Kind::parse(&account.kind)?;
     let instance = instance(kind, &account.url)?;
     list_repos_with(kind, &instance.api, &token)
@@ -648,7 +648,7 @@ fn list_namespaces_with(kind: Kind, api: &str, token: &str) -> Result<Vec<Namesp
 
 /// Où le compte peut créer un dépôt : lui-même d'abord, puis ses organisations / groupes.
 pub fn list_namespaces(account: &Account) -> Result<Vec<Namespace>, String> {
-    let token = crate::secrets::token_or_ask(&account.id).ok_or("token_missing")?;
+    let token = crate::secrets::token(&account.id).ok_or("token_missing")?;
     let kind = Kind::parse(&account.kind)?;
     list_namespaces_with(kind, &instance(kind, &account.url)?.api, &token)
 }
@@ -710,7 +710,7 @@ fn create_repo_with(kind: Kind, api: &str, token: &str, repo: &NewRepo) -> Resul
 
 /// Crée le dépôt distant (vide) sur le compte ; renvoie ses adresses.
 pub fn create_repo(account: &Account, repo: &NewRepo) -> Result<ProviderRepo, String> {
-    let token = crate::secrets::token_or_ask(&account.id).ok_or("token_missing")?;
+    let token = crate::secrets::token(&account.id).ok_or("token_missing")?;
     let kind = Kind::parse(&account.kind)?;
     create_repo_with(kind, &instance(kind, &account.url)?.api, &token, repo)
 }
@@ -855,7 +855,7 @@ fn key_entries_with(kind: Kind, api: &str, token: &str, keys: &[LocalKey]) -> Re
 }
 
 pub fn key_entries(account: &Account, keys: &[LocalKey]) -> Result<Vec<KeyEntry>, String> {
-    let token = crate::secrets::token_or_ask(&account.id).ok_or("token_missing")?;
+    let token = crate::secrets::token(&account.id).ok_or("token_missing")?;
     let kind = Kind::parse(&account.kind)?;
     key_entries_with(kind, &instance(kind, &account.url)?.api, &token, keys)
 }
@@ -901,7 +901,7 @@ fn add_key_with(kind: Kind, api: &str, token: &str, key: &LocalKey, all: &[Local
 }
 
 pub fn add_key(account: &Account, key: &LocalKey, all: &[LocalKey], title: &str) -> Result<(), String> {
-    let token = crate::secrets::token_or_ask(&account.id).ok_or("token_missing")?;
+    let token = crate::secrets::token(&account.id).ok_or("token_missing")?;
     let kind = Kind::parse(&account.kind)?;
     add_key_with(kind, &instance(kind, &account.url)?.api, &token, key, all, title)
 }

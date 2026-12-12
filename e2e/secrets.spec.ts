@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openRepos } from "./fixtures";
 
-// Rangement des secrets (phrases de passe, tokens) : choisi au premier secret saisi, modifiable
-// dans Réglages › Sécurité ; en mémoire, un secret qui manque est demandé au premier usage.
+// Rangement des phrases de passe : choisi à la première saisie, modifiable
+// dans Réglages › Sécurité ; en mémoire, une phrase de passe qui manque est demandée au premier usage.
 
 const profiles = (page: Page) => page.locator(".profiles-page");
 
@@ -18,12 +18,12 @@ async function lockedKeyProfile(page: Page) {
   await expect(profiles(page)).toContainText("Protégée par une phrase de passe : enregistrez-la");
 }
 
-const choice = (page: Page) => page.getByRole("alertdialog", { name: "Où garder vos secrets ?" });
+const choice = (page: Page) => page.getByRole("alertdialog", { name: "Où garder vos phrases de passe ?" });
 
 async function openSecurity(page: Page) {
   await page.getByRole("button", { name: "Réglages" }).click();
   await page.getByRole("navigation", { name: "Sections des réglages" }).getByRole("button", { name: "Sécurité" }).click();
-  return page.getByRole("radiogroup", { name: "Rangement des phrases de passe et des tokens" });
+  return page.getByRole("radiogroup", { name: "Rangement des phrases de passe" });
 }
 
 test.beforeEach(async ({ page }) => {
@@ -44,7 +44,7 @@ test("premier secret : le rangement est demandé une fois, puis modifiable dans 
   // Mémoire choisie : la phrase de passe est demandée, gardée jusqu'à la fermeture.
   await page.getByRole("button", { name: "Enregistrer la phrase de passe…" }).click();
   await choice(page).getByRole("radio", { name: /Mémoire de GitGR/ }).check();
-  await expect(choice(page)).toContainText("Jamais écrits sur le disque");
+  await expect(choice(page)).toContainText("Jamais écrites sur le disque");
   await choice(page).getByRole("button", { name: "Continuer" }).click();
   const pass = page.getByRole("dialog", { name: "Phrase de passe de la clé" });
   await expect(pass).toContainText("gardée en mémoire jusqu’à la fermeture de GitGR");
@@ -64,16 +64,24 @@ test("premier secret : le rangement est demandé une fois, puis modifiable dans 
   const storage = await openSecurity(page);
   await expect(storage.getByRole("radio", { name: "Mémoire de GitGR" })).toHaveAttribute("aria-checked", "true");
   await storage.getByRole("radio", { name: "Trousseau du système" }).click();
-  await expect(page.getByText("Secrets rangés dans le trousseau du système.")).toBeVisible();
+  await expect(page.getByText("Phrases de passe rangées dans le trousseau du système.")).toBeVisible();
   await expect(storage.getByRole("radio", { name: "Trousseau du système" })).toHaveAttribute("aria-checked", "true");
   // Vers la mémoire : confirmé (les secrets quittent le trousseau).
   await storage.getByRole("radio", { name: "Mémoire de GitGR" }).click();
-  const confirm = page.getByRole("alertdialog", { name: "Garder les secrets en mémoire ?" });
+  const confirm = page.getByRole("alertdialog", { name: "Garder les phrases de passe en mémoire ?" });
   await confirm.getByRole("button", { name: "Retour" }).click();
   await expect(storage.getByRole("radio", { name: "Trousseau du système" })).toHaveAttribute("aria-checked", "true");
   await storage.getByRole("radio", { name: "Mémoire de GitGR" }).click();
   await confirm.getByRole("button", { name: "Retirer du trousseau" }).click();
   await expect(storage.getByRole("radio", { name: "Mémoire de GitGR" })).toHaveAttribute("aria-checked", "true");
+});
+
+test("compte GitHub / GitLab : son token va au trousseau, aucune question de rangement", async ({ page }) => {
+  await lockedKeyProfile(page);
+  await page.getByRole("navigation", { name: "Sections du profil" }).getByRole("button", { name: "Comptes" }).click();
+  await page.getByRole("form", { name: "Comptes GitHub / GitLab" }).getByRole("button", { name: "Connecter un compte…" }).click();
+  await expect(page.getByRole("dialog", { name: "Connecter un compte au profil « Boulot »" })).toBeVisible();
+  await expect(choice(page)).toHaveCount(0);
 });
 
 test("trousseau indisponible : seule la mémoire est proposée", async ({ page }) => {
@@ -88,31 +96,30 @@ test("trousseau indisponible : seule la mémoire est proposée", async ({ page }
 });
 
 test("secret qui manque en mémoire : demandé au premier usage, une demande à la fois", async ({ page }) => {
-  type Win = { __mockSecretPrompt: (kind: string, subject: string) => Promise<string | null>; __answers: (string | null)[] };
+  type Win = { __mockSecretPrompt: (subject: string) => Promise<string | null>; __answers: (string | null)[] };
   await page.evaluate(() => {
     const w = window as unknown as Win;
     w.__answers = [];
-    void w.__mockSecretPrompt("token", "gitlab|https://gitlab.exemple.fr|camille").then((v) => w.__answers.push(v));
-    void w.__mockSecretPrompt("passphrase", "C:/Users/demo/.ssh/id_ed25519").then((v) => w.__answers.push(v));
+    void w.__mockSecretPrompt("C:/Users/demo/.ssh/id_ed25519").then((v) => w.__answers.push(v));
+    void w.__mockSecretPrompt("C:/Users/demo/.ssh/travail").then((v) => w.__answers.push(v));
   });
   const answers = () => page.evaluate(() => (window as unknown as Win).__answers);
 
-  const token = page.getByRole("dialog", { name: "Token GitLab" });
-  await expect(token).toContainText("Compte camille sur gitlab.exemple.fr");
-  await expect(page.getByRole("dialog")).toHaveCount(1);
-  await token.locator("input[type=password]").fill("glpat-xyz");
-  await token.getByRole("button", { name: "Continuer" }).click();
-  await expect.poll(answers).toEqual(["glpat-xyz"]);
-
-  // La suivante, une fois la première fermée ; refusée (Échap).
   const pass = page.getByRole("dialog", { name: "Phrase de passe de la clé SSH" });
   await expect(pass).toContainText("C:/Users/demo/.ssh/id_ed25519");
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await pass.locator("input[type=password]").fill("phrase");
+  await pass.getByRole("button", { name: "Continuer" }).click();
+  await expect.poll(answers).toEqual(["phrase"]);
+
+  // La suivante, une fois la première fermée ; refusée (Échap).
+  await expect(pass).toContainText("C:/Users/demo/.ssh/travail");
   await page.keyboard.press("Escape");
-  await expect.poll(answers).toEqual(["glpat-xyz", null]);
+  await expect.poll(answers).toEqual(["phrase", null]);
 
   // Abandonnée par le backend (délai dépassé) : la fenêtre se ferme.
   const id = await page.evaluate(() => {
-    void (window as unknown as Win).__mockSecretPrompt("passphrase", "C:/k");
+    void (window as unknown as Win).__mockSecretPrompt("C:/k");
     return 3;
   });
   await expect(pass).toBeVisible();

@@ -1,13 +1,13 @@
-// Rangement des secrets (phrases de passe des clés, tokens des comptes) : trousseau du système
-// ou mémoire de GitGR (cf. secrets.rs). Choisi au premier secret saisi (`ensureSecretStorage`),
-// modifiable dans Réglages › Sécurité (`changeSecretStorage`). En mémoire, un secret qui manque
-// est demandé par le backend au premier usage : `listenSecretPrompts` affiche ces demandes, une
-// à la fois, sans couper une fenêtre déjà ouverte.
+// Rangement des phrases de passe des clés (ce dont Git a besoin) : trousseau du système ou
+// mémoire de GitGR (cf. secrets.rs) ; les tokens des comptes restent toujours dans le trousseau.
+// Choisi à la première phrase de passe saisie (`ensureSecretStorage`), modifiable dans
+// Réglages › Sécurité (`changeSecretStorage`). En mémoire, une phrase de passe qui manque est
+// demandée par le backend au premier usage : `listenSecretPrompts` affiche ces demandes, une à
+// la fois, sans couper une fenêtre déjà ouverte.
 
 import i18n from "../i18n";
 import { api, errorCode } from "../lib/api";
-import { PROVIDER_NAMES } from "../lib/providers";
-import type { ProviderKind, SecretPrompt, SecretStorage } from "../lib/types";
+import type { SecretPrompt, SecretStorage } from "../lib/types";
 import { useApp } from "./app";
 import { useDialogs } from "./dialogs";
 
@@ -70,13 +70,9 @@ export async function changeSecretStorage(storage: SecretStorage): Promise<boole
   return ok;
 }
 
-/** Libellés de la fenêtre qui demande un secret. */
+/** Libellés de la fenêtre qui demande une phrase de passe. */
 export function promptText(p: SecretPrompt) {
-  if (p.kind === "passphrase") return { title: t("secrets.askPassphraseTitle"), subtitle: p.subject, label: t("secrets.askPassphraseLabel") };
-  const [kind, url, login] = p.subject.split("|");
-  const host = url?.replace(/^https?:\/\//, "") ?? "";
-  const provider = PROVIDER_NAMES[kind as ProviderKind] ?? kind;
-  return { title: t("secrets.askTokenTitle", { provider }), subtitle: t("secrets.askTokenSubtitle", { login, host }), label: t("secrets.askTokenLabel") };
+  return { title: t("secrets.askPassphraseTitle"), subtitle: p.subject, label: t("secrets.askPassphraseLabel") };
 }
 
 /** Écoute les demandes du backend et les affiche l'une après l'autre, chacune une fois la

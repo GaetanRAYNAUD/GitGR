@@ -304,13 +304,11 @@ export function ProfilesPage() {
     }
   };
 
-  /** Connexion d'un compte : son token sera rangé, le rangement des secrets est choisi avant. */
-  const openAccountDialog = async (initial: Account | null) => {
-    if (await ensureSecretStorage()) setAccountDialog({ initial });
-  };
+  /** Connexion d'un compte (son token va toujours dans le trousseau du système). */
+  const openAccountDialog = (initial: Account | null) => setAccountDialog({ initial });
 
-  /** Demande une phrase de passe (masquée) ; `null` si annulé. Le rangement des secrets est
-   *  choisi avant, au premier secret. */
+  /** Demande une phrase de passe (masquée) ; `null` si annulé. Leur rangement est choisi
+   *  avant, à la première. */
   const askPassphrase = async (key: string) => {
     if (!(await ensureSecretStorage())) return null;
     const answer = await useDialogs.getState().input({

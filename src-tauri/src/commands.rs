@@ -211,8 +211,8 @@ pub async fn secret_storage_info() -> Result<SecretStorageInfo, String> {
     blocking(|| Ok(SecretStorageInfo { storage: crate::secrets::storage().map(|s| s.as_str().to_string()), keyring_available: crate::secrets::keyring_available() })).await
 }
 
-/// Choisit le rangement des secrets ("keyring" | "memory") et y déplace ceux des profils et
-/// des comptes (cf. `secrets::switch`).
+/// Choisit le rangement des phrases de passe ("keyring" | "memory") et y déplace celles des
+/// profils (cf. `secrets::switch` ; les tokens restent dans le trousseau).
 #[tauri::command]
 pub async fn set_secret_storage(storage: String, store: StoreState<'_>) -> Result<(), String> {
     let to = crate::secrets::Storage::parse(&storage).ok_or("invalid_secret_storage")?;
@@ -1079,7 +1079,7 @@ fn find_account(store: &StoreState<'_>, account: &str) -> Result<Account, String
 /// Le token du compte est-il toujours valable ? (`token_missing`, `token_invalid`…)
 #[tauri::command]
 pub async fn check_account(account: String, store: StoreState<'_>) -> Result<Account, String> {
-    // Hors du runtime async : le token peut être demandé à l'utilisateur (secrets en mémoire).
+    // Hors du runtime async : lecture du trousseau et requête à l'API.
     let a = find_account(&store, &account)?;
     blocking(move || providers::check(&a)).await
 }
@@ -1263,8 +1263,8 @@ async fn pull_access(store: &StoreState<'_>, account: Option<String>, kind: &str
     let k = providers::Kind::parse(kind)?;
     let api = providers::instance(k, url)?.api;
     let id = instance_account(store, account, kind, url).ok_or("account_missing")?;
-    // Secrets en mémoire : le token qui manque est demandé à l'utilisateur, hors du runtime async.
-    let token = blocking(move || crate::secrets::token_or_ask(&id).ok_or_else(|| "token_missing".to_string())).await?;
+    // Hors du runtime async : le trousseau peut être lent à répondre.
+    let token = blocking(move || crate::secrets::token(&id).ok_or_else(|| "token_missing".to_string())).await?;
     Ok((k, api, token))
 }
 
@@ -1544,9 +1544,9 @@ pub async fn person_avatars(kind: String, url: String, account: Option<String>, 
 // --- Notifications ----------------------------------------------------------------
 
 /// Compte enregistré (dans n'importe quel profil) et son token.
-/// À appeler hors du runtime async (`blocking`) : le token peut être demandé à l'utilisateur.
+/// À appeler hors du runtime async (`blocking`) : le trousseau peut être lent à répondre.
 fn account_token(account: &providers::Account) -> Result<String, String> {
-    crate::secrets::token_or_ask(&account.id).ok_or_else(|| "token_missing".to_string())
+    crate::secrets::token(&account.id).ok_or_else(|| "token_missing".to_string())
 }
 
 /// Notifications du compte ; `changed: false` si rien n'a bougé depuis la lecture précédente.

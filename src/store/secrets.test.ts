@@ -81,12 +81,8 @@ describe("changeSecretStorage", () => {
 });
 
 describe("promptText", () => {
-  it("phrase de passe : la clé ; token : le compte et son instance", () => {
-    expect(promptText({ id: 1, kind: "passphrase", subject: "C:/k/id" })).toMatchObject({ title: "Phrase de passe de la clé SSH", subtitle: "C:/k/id" });
-    expect(promptText({ id: 2, kind: "token", subject: "gitlab|https://git.exemple.fr:8443|camille" })).toMatchObject({
-      title: "Token GitLab",
-      subtitle: "Compte camille sur git.exemple.fr:8443",
-    });
+  it("la clé en sous-titre", () => {
+    expect(promptText({ id: 1, subject: "C:/k/id" })).toMatchObject({ title: "Phrase de passe de la clé SSH", subtitle: "C:/k/id" });
   });
 });
 
@@ -96,8 +92,8 @@ describe("listenSecretPrompts", () => {
   it("remplacée par une autre fenêtre : pas refusée, redemandée une fois celle-ci fermée", async () => {
     const stop = await listenSecretPrompts();
     const answered = vi.spyOn(api, "answerSecretPrompt");
-    const ask = (window as unknown as { __mockSecretPrompt: (kind: string, subject: string) => Promise<string | null> }).__mockSecretPrompt;
-    const value = ask("passphrase", "/k/id");
+    const ask = (window as unknown as { __mockSecretPrompt: (subject: string) => Promise<string | null> }).__mockSecretPrompt;
+    const value = ask("/k/id");
     await vi.waitFor(() => expect(title()).toBe("Phrase de passe de la clé SSH"));
     const other = useDialogs.getState().choose({ title: "Autre", body: "", choices: [] });
     await vi.waitFor(() => expect(title()).toBe("Autre"));

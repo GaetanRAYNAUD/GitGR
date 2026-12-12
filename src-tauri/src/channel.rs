@@ -1,13 +1,13 @@
 //! Canal local entre GitGR et ses copies lancées par ssh (askpass, cf. `askpass`) et par git
 //! (gestionnaire d'identifiants, cf. `credential`).
 //!
-//! Ces copies n'ont pas les secrets gardés en mémoire par l'app (cf. `secrets`) : elles les
+//! Ces copies n'ont pas les phrases de passe gardées en mémoire par l'app (cf. `secrets`) : elles les
 //! demandent au processus principal, qui écoute sur `127.0.0.1` (port choisi par le système).
 //! L'adresse et un jeton aléatoire, tiré au démarrage, passent aux commandes git dans
 //! `GITGR_SECRETS` (cf. `git::git_command`) ; jamais un secret lui-même, ni dans une variable
 //! d'environnement ni dans un fichier. Une demande sans le bon jeton n'a pas de réponse. Le
-//! processus principal répond comme il le ferait pour lui-même : secret du rangement choisi,
-//! demandé à l'utilisateur s'il manque en mémoire.
+//! processus principal répond comme il le ferait pour lui-même : phrase de passe du rangement
+//! choisi, demandée à l'utilisateur si elle manque en mémoire ; token du trousseau.
 //!
 //! Une ligne JSON dans chaque sens : `{"auth": …, "op": "askpass" | "credential", …}`, puis
 //! `{"value": "…" | null}`.
@@ -95,11 +95,11 @@ fn serve(stream: TcpStream, token: &str, answer: fn(Request) -> Option<String>) 
 }
 
 /// Réponse de l'app : celle qu'elle se donnerait à elle-même (cf. `askpass`, `credential`),
-/// secret demandé à l'utilisateur s'il manque en mémoire.
+/// phrase de passe demandée à l'utilisateur si elle manque en mémoire.
 pub fn answer_from_app(request: Request) -> Option<String> {
     match request {
         Request::Askpass { prompt, keys } => crate::askpass::answer_with(&prompt, &keys, crate::secrets::passphrase, crate::secrets::passphrase_or_ask),
-        Request::Credential { account, input } => crate::credential::answer(&account, &input, crate::secrets::token_or_ask),
+        Request::Credential { account, input } => crate::credential::answer(&account, &input, crate::secrets::token),
     }
 }
 
@@ -166,10 +166,6 @@ mod tests {
         let prompt = format!("Enter passphrase for key '{key}': ");
         assert_eq!(answer_from_app(Request::Askpass { prompt, keys: key.clone() }).as_deref(), Some("en mémoire"));
         assert_eq!(answer_from_app(Request::Askpass { prompt: "Are you sure (yes/no)? ".into(), keys: key }), None);
-        let account = "github|https://github.com|moi";
-        crate::secrets::set_token(account, "ghp_t").unwrap();
-        let input = "protocol=https\nhost=github.com\n".to_string();
-        assert_eq!(answer_from_app(Request::Credential { account: account.into(), input }).as_deref(), Some("username=moi\npassword=ghp_t\n"));
     }
 
     #[test]
