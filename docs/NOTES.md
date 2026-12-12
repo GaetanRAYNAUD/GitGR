@@ -53,7 +53,6 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 
 - [ ] **Tour guidé** : au premier lancement (et relançable depuis les réglages ou l'aide), une visite courte des zones de l'app : onglets et accueil, graphe, barre latérale, panneau des modifications et commit, barre d'outils (pull / push / fetch), profils et comptes. Bulles ancrées sur chaque zone, « Suivant » / « Passer », sans bloquer l'app ; FR / EN.
 - [ ] **Signaler un bug / proposer une amélioration** : un bouton (aide, palette de commandes, Réglages › À propos) ouvre une issue sur le dépôt de GitGR, avec un modèle par type (bug : version de l'app, OS, étapes ; idée : besoin, proposition). Avec un compte GitHub connecté : la fenêtre « Nouvelle issue » de l'app (`IssueDialog`), qui montre le compte GitHub utilisé pour la créer et permet d'en choisir un autre s'il y en a plusieurs. Sans compte GitHub : le navigateur s'ouvre sur la page de création de l'issue, déjà remplie (`issues/new?template=…&title=…&body=…`). À prévoir : rien de personnel ajouté d'office (chemins, noms de dépôts) ; l'utilisateur voit tout le texte avant l'envoi.
-- [ ] **Raccourcis modifiables dans les autres zones** : graphe, barre latérale, modifications, diff, conflits (leurs écouteurs ont encore les touches écrites en dur), et les combinaisons citées en dur dans quelques infobulles (« Nouvel onglet (Ctrl T) »…). « Partout », la barre d'outils et « Fermer l'onglet » : faits, cf. [FAIT.md](FAIT.md).
 
 ### Idées (basse priorité)
 

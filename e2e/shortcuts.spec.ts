@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openRepos } from "./fixtures";
 
 test("F1 : la liste des raccourcis, groupée par zone, avec une recherche", async ({ page }) => {
   await page.goto("/");
@@ -52,4 +53,45 @@ test("raccourcis modifiables : refus d'une combinaison prise, nouvelle combinais
   await page.keyboard.press("F1");
   await section.getByRole("button", { name: "Rétablir tous les raccourcis" }).click();
   await expect(section.getByRole("row", { name: /Palette de commandes/ })).toContainText("CtrlP");
+});
+
+test("raccourcis des zones modifiables : Chercher dans le graphe et Commiter suivent la combinaison choisie", async ({ page }) => {
+  await page.goto("/");
+  await openRepos(page, 2);
+  await page.getByRole("button", { name: "Réglages" }).click();
+  await page.getByRole("navigation", { name: "Sections des réglages" }).getByRole("button", { name: "Raccourcis clavier" }).click();
+  const section = page.getByRole("region", { name: "Raccourcis clavier" });
+
+  const change = async (name: string, combo: string) => {
+    const row = section.getByRole("row", { name: new RegExp(`^${name}`) });
+    await row.getByRole("button", { name: `Modifier le raccourci de « ${name} »` }).click();
+    await page.keyboard.press(combo);
+    await expect(row).toContainText("modifié");
+    return row;
+  };
+  // Dans une zone : refus de ce que la zone prend déjà (Ctrl+A : tout sélectionner).
+  const commitRow = section.getByRole("row", { name: /^Commiter/ });
+  await commitRow.getByRole("button", { name: "Modifier le raccourci de « Commiter »" }).click();
+  await page.keyboard.press("Control+a");
+  await expect(commitRow.getByRole("alert")).toContainText("déjà le raccourci de « Tout sélectionner »");
+  await page.keyboard.press("Escape");
+  await change("Commiter", "Control+Alt+Enter");
+  await change("Chercher dans le graphe", "Control+Alt+F");
+  await page.getByRole("button", { name: "Réglages" }).click();
+
+  // Aide du commit : la nouvelle combinaison.
+  const panel = page.getByRole("complementary", { name: "Modifications en cours" });
+  await panel.getByPlaceholder("Résumé").fill("feat: x");
+  const commit = panel.getByRole("button", { name: /^Commiter/ });
+  await expect(commit).toHaveAccessibleDescription("Ctrl+Alt+Entrée pour commiter.");
+  await expect(commit).toHaveAttribute("aria-keyshortcuts", "Control+Alt+Enter");
+
+  // Graphe : Ctrl+F ne fait plus rien, Ctrl+Alt+F ouvre la recherche.
+  const graph = page.getByRole("listbox", { name: "Historique des commits" });
+  await graph.getByRole("option").first().click();
+  const bar = page.getByRole("search", { name: "Chercher dans le graphe" });
+  await page.keyboard.press("Control+f");
+  await expect(bar).toHaveCount(0);
+  await page.keyboard.press("Control+Alt+f");
+  await expect(bar.getByRole("textbox")).toBeFocused();
 });

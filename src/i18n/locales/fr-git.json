@@ -112,7 +112,7 @@
     "merge": "Commit de merge : fichiers comparés au premier parent ({{sha}})."
   },
   "diff": {
-    "keysSelect": "Flèches : ligne par ligne ; Espace : choisir la ligne ; Maj+flèches : plage ; Ctrl+A : toutes ; Entrée : stage ou unstage ; Suppr : abandonner ; F7 / Maj+F7 : bloc suivant / précédent.",
+    "keysSelect": "Flèches : ligne par ligne ; Espace : choisir la ligne ; Maj+flèches : plage ; Ctrl+A : toutes ; Entrée : stage ou unstage ; Suppr : abandonner ; {{next}} / {{prev}} : bloc suivant / précédent.",
     "wsHidden": "Espaces ignorés : le stage par bloc ou par ligne n’est pas possible dans cet affichage.",
     "fullHidden": "Fichier entier : le stage par bloc ou par ligne n’est pas possible dans cet affichage.",
     "blameStaged": "Pas d’annotations sur la version stagée : ouvrez la version de travail."
@@ -136,7 +136,7 @@
     "stageHunk": "Stage du bloc",
     "stageLines_one": "Stage de la ligne",
     "stageLines_other": "Stage de {{count}} lignes",
-    "linesHint": "Clic ou Espace : choisir des lignes (Maj : plage) · Entrée : stage · Suppr : abandonner · F7 : bloc suivant",
+    "linesHint": "Clic ou Espace : choisir des lignes (Maj : plage) · Entrée : stage · Suppr : abandonner · {{next}} : bloc suivant",
     "stageFiles_one": "Stage du fichier",
     "stageFiles_other": "Stage de {{count}} fichiers",
     "unstage": "Unstage",
@@ -164,7 +164,7 @@
     "unstageOne": "Unstage de {{file}}",
     "stageSelHint": "Stage des {{count}} fichiers sélectionnés",
     "unstageSelHint": "Unstage des {{count}} fichiers sélectionnés",
-    "linesHintStaged": "Clic ou Espace : choisir des lignes (Maj : plage) · Entrée : unstage · F7 : bloc suivant",
+    "linesHintStaged": "Clic ou Espace : choisir des lignes (Maj : plage) · Entrée : unstage · {{next}} : bloc suivant",
     "untrackedHint": "Fichier non suivi : stagez-le en entier, puis unstagez les lignes à garder hors du commit."
   },
   "commit": {

@@ -48,6 +48,7 @@ import { FileHistoryView } from "../components/graph/FileHistoryView";
 import { BlameView } from "../components/graph/BlameView";
 import { ConflictView } from "../components/graph/ConflictView";
 import { PULLS_SECTION } from "../components/graph/PullsSection";
+import { useShortcuts } from "../lib/useShortcut";
 
 const STRATEGIES: PullStrategy[] = ["ff-only", "merge", "rebase"];
 
@@ -270,6 +271,7 @@ interface ToolOpts {
  *  d'un bouton à l'autre ; une action impossible reste focalisable et dit pourquoi. */
 function Tools({ path, changes }: { path: string; changes: number }) {
   const { t } = useTranslation();
+  const shortcut = useShortcuts();
   const data = useApp((s) => s.summaries[path]?.data);
   const strategy = useApp((s) => s.settings.pullStrategy) ?? "ff-only";
   const update = useApp((s) => s.updateSettings);
@@ -439,14 +441,14 @@ function Tools({ path, changes }: { path: string; changes: number }) {
 
   const undoTool = (dir: "undo" | "redo") => {
     const entry = dir === "undo" ? undoNext : redoNext;
-    const keys = dir === "undo" ? "Ctrl+Z" : "Ctrl+Y";
+    const keys = shortcut.label(dir);
     const why = busyWhy ?? (entry ? null : t(`undo.${dir}None`));
     return (
       <button
         className="tbtn"
         aria-disabled={!!why || undefined}
         aria-description={why ?? undefined}
-        aria-keyshortcuts={dir === "undo" ? "Control+Z" : "Control+Y"}
+        aria-keyshortcuts={shortcut.aria(dir)}
         title={why ?? (entry ? t(`undo.${dir}Hint`, { label: t(`undo.label.${entry.label}`), keys }) : undefined)}
         onClick={() => {
           if (!why) void ops.replay(path, dir);
@@ -667,6 +669,7 @@ function NetworkPill({ path }: { path: string }) {
 }
 
 export function RepoView({ path }: { path: string }) {
+  const shortcut = useShortcuts();
   const { t } = useTranslation();
   const repo = useApp((s) => s.repos.find((r) => r.path === path));
   const summary = useApp((s) => s.summaries[path]);
@@ -873,8 +876,8 @@ export function RepoView({ path }: { path: string }) {
           type="button"
           className="branch-chip-more"
           aria-label={t("repo.recentBranches")}
-          title={`${t("repo.recentBranches")} (${t("keys.ctrlShift", { key: "O" })})`}
-          aria-keyshortcuts="Control+Shift+O"
+          title={`${t("repo.recentBranches")} (${shortcut.label("recentBranches")})`}
+          aria-keyshortcuts={shortcut.aria("recentBranches")}
           aria-haspopup="menu"
           aria-expanded={recentOpen}
           onClick={() => void recentMenu()}
