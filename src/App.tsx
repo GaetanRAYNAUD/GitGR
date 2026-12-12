@@ -26,6 +26,7 @@ import { IssueDialogHost } from "./components/IssueDialog";
 import { CiDispatchHost } from "./components/CiDispatchDialog";
 import { useProfiles } from "./store/profiles";
 import { listenSecretPrompts } from "./store/secrets";
+import { listenAgents } from "./store/agents";
 import { ProfilesPage } from "./views/ProfilesPage";
 import { SettingsPage } from "./views/SettingsPage";
 import { RepoView } from "./views/RepoView";
@@ -218,6 +219,18 @@ function useWatchActiveRepo() {
     let stop: (() => void) | undefined;
     let gone = false;
     listenSecretPrompts()
+      .then((u) => (gone ? u() : (stop = u)))
+      .catch(() => {});
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, []);
+  // Agents (serveur MCP) : appels d'outils passés par le backend.
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let gone = false;
+    listenAgents()
       .then((u) => (gone ? u() : (stop = u)))
       .catch(() => {});
     return () => {

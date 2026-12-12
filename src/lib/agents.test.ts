@@ -1,0 +1,50 @@
+import { describe, expect, it } from "vitest";
+import { AGENT_TOOLS, decide, fail, ok, safeRelative, summarize, toolKind } from "./agents";
+
+describe("outils des agents", () => {
+  it("classe chaque outil, selon ses arguments pour reset et push", () => {
+    expect(toolKind("status", {})).toBe("read");
+    expect(toolKind("commit", {})).toBe("write");
+    expect(toolKind("delete_branch", {})).toBe("destructive");
+    expect(toolKind("reset", { mode: "mixed" })).toBe("write");
+    expect(toolKind("reset", { mode: "hard" })).toBe("destructive");
+    expect(toolKind("push", {})).toBe("write");
+    expect(toolKind("push", { force_with_lease: true })).toBe("destructive");
+    expect(toolKind("rm", {})).toBeNull();
+    expect(AGENT_TOOLS.every((tool) => toolKind(tool, {}) !== null)).toBe(true);
+  });
+
+  it("le niveau décide : faire, demander ou refuser", () => {
+    expect(decide("read", "read")).toBe("run");
+    expect(decide("read", "write")).toBe("deny");
+    expect(decide("common", "write")).toBe("run");
+    expect(decide("common", "destructive")).toBe("confirm");
+    expect(decide("all", "destructive")).toBe("run");
+  });
+
+  it("refuse les chemins qui sortent du dépôt", () => {
+    expect(safeRelative("src/a.ts")).toBe(true);
+    expect(safeRelative("../a")).toBe(false);
+    expect(safeRelative("a/../../b")).toBe(false);
+    expect(safeRelative("/etc/passwd")).toBe(false);
+    expect(safeRelative("C:\\Windows")).toBe(false);
+  });
+
+  it("résume un appel sans contenu de fichier", () => {
+    expect(summarize("commit", { repo: "/r", message: "Fix: le bug\n\ncorps" })).toBe("commit Fix: le bug");
+    expect(summarize("stage", { repo: "/r", paths: ["a", "b", "c", "d", "e"] })).toBe("stage a, b, c (+2)");
+    expect(summarize("push", { repo: "/r", force_with_lease: true })).toBe("push --force-with-lease");
+    expect(summarize("fetch", { repo: "/r" })).toBe("fetch");
+  });
+
+  it("répond à l'agent en anglais, au format MCP", () => {
+    const err = fail("refused_by_user");
+    expect(err.isError).toBe(true);
+    expect(err.structuredContent).toMatchObject({ error: "refused_by_user", message: "The user refused this action in GitGR." });
+    expect(err.content[0].text).toMatch(/^refused_by_user: /);
+    expect(fail("auth_failed").structuredContent?.message).not.toMatch(/[éè]/);
+    const page = ok({ text: "diff\n", totalLines: 900, truncated: true, nextOffset: 400 });
+    expect(page.content[0].text).toContain("offset=400");
+    expect(ok({ sha: "abc" }).content[0].text).toContain('"sha": "abc"');
+  });
+});

@@ -101,6 +101,44 @@ export interface Settings {
   /** Rangement des phrases de passe des clés (absent : pas encore choisi, demandé à la première
    *  saisie). Les tokens restent dans le trousseau. Changé seulement par `api.setSecretStorage`. */
   secretStorage?: SecretStorage;
+  /** Serveur MCP : les agents peuvent utiliser GitGR (défaut : non). Lu aussi par le backend. */
+  agentsEnabled?: boolean;
+  /** Niveau d'accès des agents (défaut : `common`). */
+  agentsLevel?: AgentLevel;
+  /** Pas de message après chaque action d'un agent (défaut : messages affichés). */
+  agentsNotifyOff?: boolean;
+  /** Dépôts (racines) où les agents sont autorisés pour de bon. */
+  agentRepos?: string[];
+}
+
+/** Niveau d'accès des agents : lecture seule, actions courantes (destructives confirmées),
+ *  tout sans confirmation. */
+export type AgentLevel = "read" | "common" | "all";
+
+/** Appel d'outil d'un agent (serveur MCP, cf. mcp.rs). */
+export interface McpCall {
+  id: number;
+  /** Nom de l'agent (`clientInfo` de MCP). */
+  client: string;
+  tool: string;
+  args: Record<string, unknown>;
+}
+
+/** Entrée du journal des agents (Réglages › Agents › Activité). */
+export interface AgentLogEntry {
+  /** Date, en millisecondes. */
+  at: number;
+  client: string;
+  /** Racine du dépôt (`null` : dépôt introuvable). */
+  repo: string | null;
+  tool: string;
+  /** Ce qui a été fait ou demandé, en une ligne (jamais de contenu de fichier). */
+  summary: string;
+  result: "done" | "refused" | "error";
+  /** Code d'erreur ou de refus. */
+  error?: string;
+  /** Commit à révéler dans le graphe. */
+  sha?: string;
 }
 
 /** `keyring` : trousseau du système ; `memory` : mémoire de GitGR, oubliés à la fermeture. */

@@ -2932,7 +2932,8 @@
       "commit": "commit",
       "amend": "amend"
     },
-    "undoKeys": "Undo ({{keys}})"
+    "undoKeys": "Undo ({{keys}})",
+    "byAgent": "{{agent}}'s {{label}}"
   },
   "wip": {
     "stash": "Stash changes",
@@ -3023,5 +3024,98 @@
     "resolve": "Resolve the conflict…",
     "commitNotFound": "Commit {{sha}} is not in the submodule's history (not fetched yet, or on no branch).",
     "crumb": "Parent repositories"
+  },
+  "agents": {
+    "title": "Agents",
+    "enable": "Allow agents (MCP server)",
+    "enableHint": "An agent (Claude Code…) commits, pushes, pulls… with GitGR's profiles, keys and settings. Every action goes through GitGR, visible and undoable here.",
+    "levelTitle": "Access level",
+    "levels": {
+      "read": "Read only",
+      "common": "Common actions",
+      "all": "Everything, without confirmation"
+    },
+    "levelHint": {
+      "read": "The agent reads the status, history and diffs; any change is refused.",
+      "common": "Stage, commit, pull, push, switch branches… Destructive actions (reset --hard, deleting a branch, force push, rebase…) are asked to you.",
+      "all": "Every action, destructive ones included, without asking you. Never --force: --force-with-lease only."
+    },
+    "notify": "Message after each agent action",
+    "notifyHint": "Consecutive actions are grouped into one message, with “Undo”.",
+    "claudeCommand": "Claude Code",
+    "claudeCommandHint": "Run once in a terminal. GitGR must be open when the agent uses it.",
+    "otherClients": "Other agents",
+    "otherClientsHint": "MCP configuration (stdio) for Cursor, Codex, Claude Desktop…",
+    "copy": "Copy",
+    "copied": "Copied",
+    "repos": "Allowed repositories",
+    "reposEmpty": "Each repository is allowed at an agent's first call.",
+    "thisSession": "until GitGR closes",
+    "revokeRepo": "Revoke agents' access to {{repo}}",
+    "cutAccess": "Revoke access",
+    "revokeHere": "Revoke agents' access to this repository",
+    "activity": "Agent activity",
+    "activityEmpty": "No agent action yet.",
+    "result": {
+      "done": "done",
+      "refused": "refused",
+      "error": "error"
+    },
+    "reveal": "Reveal",
+    "allowRepo": "Allow {{agent}} on {{repo}}?",
+    "allowRepoBody": "The agent will be able to act in {{path}} within the access level chosen in Settings › Agents.",
+    "allowOnce": "Allow until GitGR closes",
+    "allowAlways": "Always allow",
+    "refuse": "Refuse",
+    "allow": "Allow",
+    "confirm": "{{agent}} wants to {{action}}.",
+    "confirmBody": "Refusing tells the agent you said no. Without an answer within 2 minutes, it is refused.",
+    "working": "{{agent}} is working in this repository",
+    "pill": "{{agent}}: {{tool}}",
+    "pillNet": "{{agent}}: {{tool}} for {{elapsed}}",
+    "notice": "{{agent}} ({{repo}}): {{actions}}",
+    "undo": "Undo",
+    "do": {
+      "discard_one": "discard the changes to {{files}}",
+      "discard_other": "discard the changes to {{count}} files ({{files}})",
+      "deleteBranch": "delete the branch {{branch}}",
+      "deleteUnmerged_one": "delete the branch {{branch}} (not merged, {{count}} commit)",
+      "deleteUnmerged_other": "delete the branch {{branch}} (not merged, {{count}} commits)",
+      "deleteRemote": "delete the branch {{branch}} on the server",
+      "dropStash": "delete the stash {{stash}}",
+      "rebase": "rebase {{branch}} onto {{onto}}",
+      "resetHard": "move {{branch}} to {{target}} and discard the changes (reset --hard)",
+      "forcePush": "force push {{branch}} (--force-with-lease)",
+      "amendPushed": "amend the last commit, already pushed"
+    },
+    "did": {
+      "stage_one": "{{count}} file staged",
+      "stage_other": "{{count}} files staged",
+      "unstage_one": "{{count}} file unstaged",
+      "unstage_other": "{{count}} files unstaged",
+      "mark_resolved_one": "{{count}} conflict resolved",
+      "mark_resolved_other": "{{count}} conflicts resolved",
+      "commit": "commit “{{subject}}”",
+      "fetch": "fetch",
+      "pull": "pull of {{branch}}",
+      "push": "{{branch}} pushed to {{remote}}",
+      "checkout": "switched to {{target}}",
+      "create_branch": "branch {{name}} created",
+      "create_tag": "tag {{name}} created",
+      "stash": "changes stashed",
+      "stash_pop": "stash re-applied",
+      "merge": "merge of {{branch}}",
+      "cherry_pick_one": "{{count}} commit cherry-picked",
+      "cherry_pick_other": "{{count}} commits cherry-picked",
+      "continue_operation": "operation continued",
+      "abort_operation": "operation aborted",
+      "undo": "last action undone",
+      "reset": "{{branch}} reset to {{target}} ({{mode}})",
+      "discard_one": "changes to {{count}} file discarded",
+      "discard_other": "changes to {{count}} files discarded",
+      "delete_branch": "branch {{branch}} deleted",
+      "drop_stash": "stash deleted",
+      "rebase": "{{branch}} rebased onto {{onto}}"
+    }
   }
 }

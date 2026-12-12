@@ -28,6 +28,7 @@ const PATHS = {
   commit: "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM3 12h5M16 12h5",
   tag: "M3 12V4h8l9 9-8 8-9-9ZM7.5 8h.01",
   copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+  agent: "M5 9h14v10H5zM12 5v4M12 4h.01M9 13h.01M15 13h.01M9.5 16h5M3 13v2M21 13v2",
   chevron: "m6 9 6 6 6-6",
   back: "M19 12H5m6-6-6 6 6 6",
   arrow: "M5 12h14m-6-6 6 6-6 6",

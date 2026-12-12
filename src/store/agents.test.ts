@@ -1,0 +1,109 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../lib/api";
+import { mockHistory } from "../lib/mockHistory";
+import type { McpCall } from "../lib/types";
+import { REPO_A } from "../test/utils";
+import { useAgents } from "./agents";
+import { useApp } from "./app";
+import { useDialogs } from "./dialogs";
+import { nextEntry } from "./undo";
+
+let seq = 0;
+const call = (tool: string, args: Record<string, unknown> = {}): McpCall => ({ id: ++seq, client: "Claude Code", tool, args: { repo: REPO_A, ...args } });
+const run = (tool: string, args: Record<string, unknown> = {}) => useAgents.getState().handle(call(tool, args));
+const error = (r: { structuredContent?: Record<string, unknown> }) => r.structuredContent?.error;
+
+/** Attend la fenêtre de demande, puis y répond ; renvoie son titre. */
+async function answer(value: string | null) {
+  await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
+  const title = useDialogs.getState().current!.request.title;
+  useDialogs.getState().answer(value);
+  return title;
+}
+
+beforeEach(() => {
+  useApp.setState((s) => ({ settings: { ...s.settings, agentsEnabled: true, agentsLevel: undefined, agentRepos: [REPO_A] } }));
+  useAgents.setState({ session: [], active: {}, log: [] });
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe("agents (serveur MCP)", () => {
+  it("rien sans les agents activés", async () => {
+    useApp.setState((s) => ({ settings: { ...s.settings, agentsEnabled: false } }));
+    expect(error(await run("status"))).toBe("disabled");
+  });
+
+  it("demande l'autorisation au premier appel sur un dépôt, une seule fois", async () => {
+    useApp.setState((s) => ({ settings: { ...s.settings, agentRepos: [] } }));
+    const first = run("status");
+    const second = run("branches");
+    expect(await answer("always")).toBe("Autoriser Claude Code sur GitGR ?");
+    expect(error(await first)).toBeUndefined();
+    expect(error(await second)).toBeUndefined();
+    expect(useApp.getState().settings.agentRepos).toEqual([REPO_A]);
+    // Déjà autorisé : plus de question.
+    expect(error(await run("status"))).toBeUndefined();
+    expect(useDialogs.getState().current).toBeNull();
+  });
+
+  it("un refus d'autorisation est rendu à l'agent et noté au journal", async () => {
+    useApp.setState((s) => ({ settings: { ...s.settings, agentRepos: [] } }));
+    const r = run("status");
+    await answer(null);
+    expect(error(await r)).toBe("repo_refused");
+    expect(useAgents.getState().log?.slice(-1)[0]).toMatchObject({ tool: "status", result: "refused", repo: REPO_A });
+  });
+
+  it("« jusqu'à la fermeture » n'enregistre pas l'autorisation", async () => {
+    useApp.setState((s) => ({ settings: { ...s.settings, agentRepos: [] } }));
+    const r = run("status");
+    await answer("once");
+    await r;
+    expect(useAgents.getState().session).toEqual([REPO_A]);
+    expect(useApp.getState().settings.agentRepos).toEqual([]);
+  });
+
+  it("lecture seule : l'écriture est refusée", async () => {
+    useApp.setState((s) => ({ settings: { ...s.settings, agentsLevel: "read" } }));
+    expect(error(await run("fetch"))).toBe("not_allowed");
+    expect(error(await run("status"))).toBeUndefined();
+  });
+
+  it("actions courantes : une action destructive est confirmée, le refus revient à l'agent", async () => {
+    const spy = vi.spyOn(api, "deleteBranch");
+    const r = run("delete_branch", { branch: "feature/graph-rendering" });
+    expect(await answer(null)).toBe("Claude Code veut supprimer la branche feature/graph-rendering (non fusionnée, 3 commits).");
+    expect(error(await r)).toBe("refused_by_user");
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("tout : l'action destructive passe sans question, et s'annule au nom de l'agent", async () => {
+    useApp.setState((s) => ({ settings: { ...s.settings, agentsLevel: "all" } }));
+    const r = await run("delete_branch", { branch: "feature/profils" });
+    expect(error(r)).toBeUndefined();
+    expect(mockHistory(REPO_A).refs.refs.some((x) => x.short === "feature/profils" && x.kind === "local")).toBe(false);
+    expect(nextEntry(REPO_A, "undo")).toMatchObject({ label: "deleteBranch", agent: "Claude Code" });
+    expect(error(await run("undo"))).toBeUndefined();
+    expect(mockHistory(REPO_A).refs.refs.some((x) => x.short === "feature/profils" && x.kind === "local")).toBe(true);
+  });
+
+  it("annuler ne touche pas à une action de l'utilisateur", async () => {
+    expect(error(await run("undo"))).toBe("nothing_to_undo");
+  });
+
+  it("une écriture montre le bandeau et passe par la file du dépôt", async () => {
+    const r = await run("create_branch", { name: "agent/essai", checkout: false });
+    expect(error(r)).toBeUndefined();
+    expect(useAgents.getState().active[REPO_A]?.agent).toBe("Claude Code");
+    expect(mockHistory(REPO_A).refs.refs.some((x) => x.short === "agent/essai")).toBe(true);
+    useAgents.getState().revoke(REPO_A);
+    expect(useAgents.getState().active[REPO_A]).toBeUndefined();
+    expect(useApp.getState().settings.agentRepos).toEqual([]);
+  });
+
+  it("refuse un nom de branche invalide et un chemin hors du dépôt", async () => {
+    expect(error(await run("create_branch", { name: "-x" }))).toBe("invalid_argument");
+    expect(error(await run("stage", { paths: ["../secret"] }))).toBe("invalid_path");
+    expect(error(await run("status", { repo: "" }))).toBe("missing_argument");
+  });
+});

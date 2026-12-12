@@ -4,6 +4,7 @@
 
 import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AgentsSection } from "../components/AgentsSection";
 import { BranchColorsEditor } from "../components/BranchColorsEditor";
 import { Flag } from "../components/Flag";
 import { Icon } from "../components/Icon";
@@ -27,6 +28,7 @@ const SECTIONS = [
   { id: "notif", label: "settings.sectionNotifications", icon: "bell" },
   { id: "graph", label: "settings.sectionGraph", icon: "commit" },
   { id: "security", label: "settings.sectionSecurity", icon: "lock" },
+  { id: "agents", label: "agents.title", icon: "agent" },
   { id: "keys", label: "settings.sectionKeys", icon: "key" },
   { id: "about", label: "settings.sectionAbout", icon: "cloud" },
 ] as const satisfies readonly { id: string; label: string; icon: IconName }[];
@@ -306,6 +308,14 @@ export function SettingsPage() {
                 {t("settings.sectionSecurity")}
               </h2>
               <SecuritySection />
+            </section>
+          )}
+          {active === "agents" && (
+            <section id="st-sec-agents" className="st-page" aria-labelledby="st-h-agents">
+              <h2 id="st-h-agents" className="st-page-title">
+                {t("agents.title")}
+              </h2>
+              <AgentsSection />
             </section>
           )}
           {active === "keys" && (

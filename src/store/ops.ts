@@ -26,10 +26,22 @@ import { useDialogs } from "./dialogs";
 import { useGraph, WIP } from "./graph";
 import { useProfiles } from "./profiles";
 import { useWork } from "./worktree";
-import { matches, plan, snapshot, unchanged } from "../lib/undo";
+import { matches, plan, snapshot, unchanged, type UndoEntry } from "../lib/undo";
 import { nextEntry, useUndo } from "./undo";
 
-export type OpName = "checkout" | "branch" | "fetch" | "pull" | "push" | "stash" | "pop" | "operation" | "remote" | "submodules";
+export type OpName = "checkout" | "branch" | "fetch" | "pull" | "push" | "stash" | "pop" | "operation" | "remote" | "submodules" | "work";
+
+/** Opération lancée par un agent (serveur MCP) : son nom et l'outil appelé. */
+export interface AgentOp {
+  agent: string;
+  tool: string;
+}
+
+/** Options d'une opération : agent qui la lance, annulation par `reset --soft` (commit). */
+interface ExecOpts {
+  agent?: AgentOp;
+  soft?: boolean;
+}
 
 /** Commandes qui parlent au remote : arrêtables (bouton Annuler, `api.cancelNetwork`). */
 export const isNetworkOp = (op: OpName): op is "fetch" | "pull" | "push" | "submodules" => op === "fetch" || op === "pull" || op === "push" || op === "submodules";
@@ -41,6 +53,8 @@ export type Outcome<T> = { ok: true; value: T } | { ok: false; error: string };
 interface OpsStore {
   /** Commande en cours par dépôt. */
   running: Record<string, OpName | undefined>;
+  /** Commande en cours lancée par un agent, par dépôt (pastille « Claude Code : push »). */
+  agentOps: Record<string, AgentOp | undefined>;
 
   checkout(path: string, branch: string): Promise<boolean>;
   /** Cherry-pick des commits donnés (du plus ancien au plus récent) sur la branche courante. */
@@ -112,6 +126,9 @@ interface OpsStore {
   /** Lance `fn` comme une opération du dépôt (indicateur « en cours », relecture après), sans
    *  message : le résultat est rendu à l'appelant (actions de groupe). */
   quiet<T>(path: string, op: OpName, fn: () => Promise<T>): Promise<Outcome<T>>;
+  /** Comme `quiet`, pour un agent : sa pastille, et l'opération notée à son nom pour
+   *  l'annuler (`[nom, libellé]`, `soft` : un commit). */
+  forAgent<T>(path: string, agent: AgentOp, op: OpName | [OpName, string], fn: () => Promise<T>, soft?: boolean): Promise<Outcome<T>>;
   /** `strategy` absente : celle des réglages. */
   pull(path: string, strategy?: PullStrategy): Promise<boolean>;
   /** Tire la branche courante depuis un autre remote (« Tirer depuis… ») : la branche du même
@@ -222,6 +239,12 @@ function moveRemoteUi(path: string, old: string, next: string | null) {
   if (ui.collapsed.some(mine) || ui.hidden.some(mine)) app.setRepoUi(path, { ...ui, collapsed: move(ui.collapsed), hidden: move(ui.hidden) });
 }
 
+/** Libellé d'une opération à annuler : « commit », ou « commit de Claude Code » pour un agent. */
+export function undoLabel(entry: UndoEntry): string {
+  const label = t(`undo.label.${entry.label}`);
+  return entry.agent ? t("undo.byAgent", { label, agent: entry.agent }) : label;
+}
+
 /** Dernière commande de bisect automatique, par dépôt (le temps de la session). */
 const lastBisectCommand = new Map<string, string>();
 
@@ -229,10 +252,10 @@ export const useOps = create<OpsStore>((set, get) => {
   /** Lance `fn` à son tour dans la file du dépôt, puis relit le dépôt. `[nom, libellé]` :
    *  opération notée pour l'annuler (libellé `undo.label.*`) si elle a déplacé des branches
    *  locales ou HEAD ; un nom seul : jamais notée. */
-  const exec = <T>(path: string, op: OpName | [OpName, string], fn: () => Promise<T>): Promise<Outcome<T>> => {
+  const exec = <T>(path: string, op: OpName | [OpName, string], fn: () => Promise<T>, opts: ExecOpts = {}): Promise<Outcome<T>> => {
     const [name, label] = Array.isArray(op) ? op : [op, null];
     const run = async (): Promise<Outcome<T>> => {
-      set((s) => ({ running: { ...s.running, [path]: name } }));
+      set((s) => ({ running: { ...s.running, [path]: name }, agentOps: { ...s.agentOps, [path]: opts.agent } }));
       // État avant, relu à l'instant (pas celui de l'interface, qui peut dater).
       const before = label ? await api.repoRefs(path).then(snapshot, () => null) : null;
       const opBefore = useWork.getState().repos[path]?.status?.operation ?? null;
@@ -257,10 +280,10 @@ export const useOps = create<OpsStore>((set, get) => {
         }
         if (label && before && refs && !pending) {
           const after = snapshot(refs);
-          if (!unchanged(before, after)) useUndo.getState().record(path, { label, before, after, soft: false });
+          if (!unchanged(before, after)) useUndo.getState().record(path, { label, before, after, soft: !!opts.soft, agent: opts.agent?.agent });
         }
       } finally {
-        set((s) => ({ running: { ...s.running, [path]: undefined } }));
+        set((s) => ({ running: { ...s.running, [path]: undefined }, agentOps: { ...s.agentOps, [path]: undefined } }));
       }
       return out;
     };
@@ -309,6 +332,7 @@ export const useOps = create<OpsStore>((set, get) => {
 
   return {
     running: {},
+    agentOps: {},
 
     checkout: (path, branch) => switchTo(path, (stash) => api.checkout(path, branch, stash), branch),
 
@@ -779,7 +803,7 @@ export const useOps = create<OpsStore>((set, get) => {
       const entry = nextEntry(path, dir);
       if (!entry) return false;
       const [from, to] = dir === "undo" ? [entry.after, entry.before] : [entry.before, entry.after];
-      const label = t(`undo.label.${entry.label}`);
+      const label = undoLabel(entry);
       let done = 0;
       const out = await exec(path, "operation", async () => {
         if (!matches(snapshot(await api.repoRefs(path)), from, to)) throw "undo_stale";
@@ -832,6 +856,7 @@ export const useOps = create<OpsStore>((set, get) => {
     },
 
     quiet: (path, op, fn) => exec(path, op, fn),
+    forAgent: (path, agent, op, fn, soft) => exec(path, op, fn, { agent, soft }),
 
     async fetch(path, silent = false) {
       if (silent && get().running[path]) return false;

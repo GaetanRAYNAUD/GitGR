@@ -67,7 +67,7 @@ function ChoiceDialog({ request }: { request: ChoiceRequest }) {
         )}
         <div className="dialog-actions">
           <button className="btn" ref={cancelRef} onClick={() => answer(null)}>
-            {t("confirm.cancel")}
+            {request.cancelLabel ?? t("confirm.cancel")}
           </button>
           {option && (
             <button className={option.danger ? "btn danger" : "btn primary"} onClick={() => answer(option.id)}>

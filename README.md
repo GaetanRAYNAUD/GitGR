@@ -99,7 +99,7 @@ src/                 interface React
   views/             écrans (accueil, dépôt, profils)
   store/             état global (zustand) : app.ts (onglets, réglages), graph.ts (historique),
                      worktree.ts (copie de travail), ops.ts (branches, réseau), profiles.ts
-                     (profils, profil actif par dépôt), dialogs.ts
+                     (profils, profil actif par dépôt), dialogs.ts, agents.ts (appels MCP)
   lib/profiles.ts    règles de sélection automatique des profils
   lib/providers.ts   providers : adresse d'une instance, provider et compte d'un remote
   lib/api.ts         façade vers le backend (Tauri ou simulé)
@@ -118,6 +118,7 @@ src-tauri/src/       backend Rust (tests dans un module `tests` en bas de chaque
   signing.rs         clés GPG (signature des commits)
   secrets.rs         trousseau du système (phrases de passe, tokens des comptes)
   askpass.rs         l'exécutable répond à ssh (phrase de passe) quand ssh le lance
+  mcp.rs             serveur MCP des agents : relais `GitGR mcp` (stdio), canal nommé, lecture
   store.rs           état persistant (dépôts, onglets, réglages, profils)
   commands.rs        commandes exposées à l'interface
 ```

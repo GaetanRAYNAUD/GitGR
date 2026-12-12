@@ -1,0 +1,188 @@
+// Réglages › Agents (serveur MCP, cf. store/agents.ts) : activation, niveau d'accès, commande à
+// donner à l'agent, dépôts autorisés et journal de leurs actions.
+
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { api } from "../lib/api";
+import type { AgentLevel, AgentLogEntry } from "../lib/types";
+import { useApp } from "../store/app";
+import { repoLabel, useAgents } from "../store/agents";
+import { useGraph } from "../store/graph";
+import { Icon } from "./Icon";
+import { Check, Row, Segmented } from "./SettingRows";
+
+/** `"C:\…\GitGR.exe"` : entre guillemets si le chemin a des espaces. */
+const quoted = (exe: string) => (/\s/.test(exe) ? `"${exe}"` : exe);
+
+/** Bloc de commande à chasse fixe, avec « Copier ». */
+function CopyBlock({ id, text, label }: { id: string; text: string; label: string }) {
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  return (
+    <div className="ag-copy">
+      <pre id={id} className="ag-code mono" tabIndex={0} aria-label={label}>
+        {text}
+      </pre>
+      <button
+        className="btn ag-copy-btn"
+        aria-describedby={id}
+        onClick={() => void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => {})}
+      >
+        <Icon name={copied ? "check" : "copy"} size={14} />
+        {copied ? t("agents.copied") : t("agents.copy")}
+      </button>
+    </div>
+  );
+}
+
+/** Ouvre le dépôt d'une entrée du journal et y montre son commit. */
+async function reveal(entry: AgentLogEntry) {
+  if (!entry.repo || !entry.sha) return;
+  const opened = await useApp.getState().openPath(entry.repo);
+  if (opened) await useGraph.getState().reveal(opened, entry.sha);
+}
+
+/** Journal des actions des agents, la plus récente en haut : liste à une tabulation (↑ ↓,
+ *  Entrée révèle le commit). */
+function ActivityList() {
+  const { t, i18n } = useTranslation();
+  const log = useAgents((s) => s.log);
+  const [cursor, setCursor] = useState(0);
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    void useAgents.getState().loadLog();
+  }, []);
+  const entries = [...(log ?? [])].reverse();
+  const at = Math.min(cursor, Math.max(0, entries.length - 1));
+  useEffect(() => {
+    listRef.current?.querySelector<HTMLElement>(`[data-index="${at}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [at]);
+  if (log === null) return null;
+  if (entries.length === 0) return <p className="st-status">{t("agents.activityEmpty")}</p>;
+  const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: "short", timeStyle: "short" });
+  return (
+    <ul
+      ref={listRef}
+      className="ag-log"
+      role="listbox"
+      tabIndex={0}
+      aria-label={t("agents.activity")}
+      aria-activedescendant={`ag-log-${at}`}
+      onKeyDown={(e) => {
+        const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: entries.length - 1 }[e.key];
+        if (next !== undefined) {
+          e.preventDefault();
+          setCursor(Math.max(0, Math.min(entries.length - 1, next)));
+        } else if (e.key === "Enter" && entries[at]?.sha) {
+          e.preventDefault();
+          void reveal(entries[at]);
+        }
+      }}
+    >
+      {entries.map((e, i) => (
+        <li
+          key={`${e.at}-${i}`}
+          id={`ag-log-${i}`}
+          data-index={i}
+          role="option"
+          aria-selected={i === at}
+          className={i === at ? "ag-log-row on" : "ag-log-row"}
+          onClick={() => setCursor(i)}
+          onDoubleClick={() => void reveal(e)}
+        >
+          <span className={`ag-dot ${e.result}`} aria-hidden="true" />
+          <span className="ag-log-main">
+            <span className="ag-log-summary mono">{e.summary}</span>
+            <span className="ag-log-meta">
+              {[date.format(new Date(e.at)), e.client, e.repo ? repoLabel(e.repo) : null].filter(Boolean).join(" · ")}
+            </span>
+          </span>
+          <span className={`ag-log-result ${e.result}`}>{t(`agents.result.${e.result}`)}{e.error && e.result === "error" ? ` (${e.error})` : ""}</span>
+          {e.sha && e.repo && (
+            <button className="link ag-log-reveal" tabIndex={-1} onClick={() => void reveal(e)}>
+              {t("agents.reveal")}
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function AgentsSection() {
+  const { t } = useTranslation();
+  const settings = useApp((s) => s.settings);
+  const update = useApp((s) => s.updateSettings);
+  const session = useAgents((s) => s.session);
+  const [exe, setExe] = useState<string | null>(null);
+  useEffect(() => {
+    void api.mcpCommand().then(setExe, () => setExe(null));
+  }, []);
+  const enabled = !!settings.agentsEnabled;
+  const level: AgentLevel = settings.agentsLevel ?? "common";
+  const repos = [...new Set([...(settings.agentRepos ?? []), ...session])];
+  const command = exe ? `claude mcp add gitgr -- ${quoted(exe)} mcp` : "";
+  const json = exe ? JSON.stringify({ mcpServers: { gitgr: { command: exe, args: ["mcp"] } } }, null, 2) : "";
+  return (
+    <>
+      <Check id="st-agents" title={t("agents.enable")} help={t("agents.enableHint")} checked={enabled} onChange={(v) => update({ agentsEnabled: v })} />
+      {enabled && (
+        <>
+          <Row id="st-agents-level" title={t("agents.levelTitle")}>
+            <Segmented<AgentLevel>
+              labelledBy="st-agents-level"
+              value={level}
+              onChange={(agentsLevel) => update({ agentsLevel })}
+              options={(["read", "common", "all"] as const).map((l) => ({ value: l, label: t(`agents.levels.${l}`), hint: t(`agents.levelHint.${l}`) }))}
+            />
+          </Row>
+          <Check
+            id="st-agents-notify"
+            title={t("agents.notify")}
+            help={t("agents.notifyHint")}
+            checked={!settings.agentsNotifyOff}
+            onChange={(v) => update({ agentsNotifyOff: !v })}
+          />
+          {exe && (
+            <>
+              <Row id="st-agents-claude" title={t("agents.claudeCommand")} help={t("agents.claudeCommandHint")}>
+                <CopyBlock id="st-agents-claude-cmd" text={command} label={t("agents.claudeCommand")} />
+              </Row>
+              <Row id="st-agents-json" title={t("agents.otherClients")} help={t("agents.otherClientsHint")}>
+                <CopyBlock id="st-agents-json-cmd" text={json} label={t("agents.otherClients")} />
+              </Row>
+            </>
+          )}
+          <h3 className="ag-heading" id="st-agents-repos">
+            {t("agents.repos")}
+          </h3>
+          {repos.length === 0 ? (
+            <p className="st-status">{t("agents.reposEmpty")}</p>
+          ) : (
+            <ul className="ag-repos" aria-labelledby="st-agents-repos">
+              {repos.map((r) => (
+                <li key={r} className="ag-repo">
+                  <span className="ag-repo-name">{repoLabel(r)}</span>
+                  <span className="ag-repo-path mono" title={r}>
+                    {r}
+                  </span>
+                  {!(settings.agentRepos ?? []).includes(r) && <span className="ag-repo-once">{t("agents.thisSession")}</span>}
+                  <button className="btn ag-repo-revoke" aria-label={t("agents.revokeRepo", { repo: repoLabel(r) })} onClick={() => useAgents.getState().revoke(r)}>
+                    {t("agents.cutAccess")}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+      <h3 className="ag-heading">{t("agents.activity")}</h3>
+      <ActivityList />
+    </>
+  );
+}
