@@ -131,7 +131,7 @@
     "title": "Dépôts",
     "subtitle": "Ouvrez, clonez ou créez un dépôt. Il s’ouvrira dans un nouvel onglet.",
     "open": "Ouvrir un dépôt",
-    "openHint": "Dossier local existant · Ctrl O",
+    "openHint": "Dossier local existant · {{keys}}",
     "clone": "Cloner",
     "cloneHint": "Depuis une URL, GitHub ou GitLab",
     "init": "Initialiser",
@@ -161,7 +161,7 @@
     "current": "onglet actif",
     "hint": "↑ ↓ pour choisir · Entrée pour ouvrir · Échap pour fermer",
     "noOther": "Aucun autre dépôt récent.",
-    "openOther": "Ouvrir un dépôt… (Ctrl+O)"
+    "openOther": "Ouvrir un dépôt… ({{keys}})"
   },
   "clone": {
     "restricted": {
@@ -492,7 +492,7 @@
     "noHead": "sans commit"
   },
   "shortcuts": {
-    "editableHint": "Les raccourcis de « Partout », de la barre d’outils et « Fermer l’onglet » se changent ; les autres sont fixes.",
+    "editableHint": "Les raccourcis qui ont un bouton « Modifier » se changent. Restent fixes : les touches des listes (flèches, Entrée, Espace, Suppr, Échap), les onglets, le presse-papiers et les paires de directions (Alt+← / →).",
     "change": "Modifier",
     "changeLabel": "Modifier le raccourci de « {{action}} »",
     "reset": "Rétablir",
@@ -586,11 +586,14 @@
       "diffPick": "Choisir la ligne",
       "diffApply": "Indexer / retirer la sélection ou le bloc",
       "diffDiscard": "Abandonner la sélection ou le bloc",
-      "diffHunk": "Bloc suivant / précédent",
+      "diffHunkNext": "Bloc suivant",
+      "diffHunkPrev": "Bloc précédent",
       "diffCopy": "Copier les lignes ou le bloc (patch)",
       "diffBlame": "Annoter (marge de blame)",
       "diffClose": "Vider la sélection, puis fermer le diff",
-      "conflictNext": "Conflit suivant",
+      "conflictNext": "Conflit à régler suivant",
+      "conflictPrev": "Conflit à régler précédent",
+      "conflictAny": "Modification suivante (réglée ou non)",
       "conflictSide": "Prendre le côté gauche / droit",
       "conflictMove": "Déplacer la ligne du résultat",
       "conflictSave": "Enregistrer le résultat"
@@ -1408,8 +1411,8 @@
     "skipped_one": "{{count}} ligne identique",
     "skipped_other": "{{count}} lignes identiques",
     "expand": "Afficher ces lignes",
-    "prev": "Conflit à régler précédent (Maj+F7)",
-    "next": "Conflit à régler suivant (F7 ; Alt+F7 : toute modification)",
+    "prev": "Conflit à régler précédent ({{keys}})",
+    "next": "Conflit à régler suivant ({{keys}} ; {{any}} : toute modification)",
     "prevFile": "Fichier en conflit précédent",
     "nextFile": "Fichier en conflit suivant",
     "fileOf": "Fichier {{index}} / {{count}}",
@@ -1472,7 +1475,7 @@
     "lineLabel": "{{side}}, ligne {{line}} : {{text}}",
     "resolvedOne": "réglé",
     "magicShort": "Résoudre ({{count}})",
-    "keys": "Clic : prendre une ligne · Alt+← / → : un côté · F7 : suivant · Ctrl+S : enregistrer"
+    "keys": "Clic : prendre une ligne · Alt+← / → : un côté · {{next}} : suivant · {{save}} : enregistrer"
   },
   "reflog": {
     "label": "Reflog",
@@ -1677,8 +1680,8 @@
     "removed_one": "{{count}} ligne supprimée",
     "removed_other": "{{count}} lignes supprimées",
     "lines": "Lignes du diff",
-    "keys": "Flèches : ligne par ligne ; F7 / Maj+F7 : bloc suivant / précédent.",
-    "keysSelect": "Flèches : ligne par ligne ; Espace : choisir la ligne ; Maj+flèches : plage ; Ctrl+A : toutes ; Entrée : indexer ou retirer ; Suppr : abandonner ; F7 / Maj+F7 : bloc suivant / précédent.",
+    "keys": "Flèches : ligne par ligne ; {{next}} / {{prev}} : bloc suivant / précédent.",
+    "keysSelect": "Flèches : ligne par ligne ; Espace : choisir la ligne ; Maj+flèches : plage ; Ctrl+A : toutes ; Entrée : indexer ou retirer ; Suppr : abandonner ; {{next}} / {{prev}} : bloc suivant / précédent.",
     "srAdd": "Ajout, ligne {{n}} :",
     "srDel": "Suppression, ligne {{n}} :",
     "srContext": "Ligne {{n}} :",
@@ -1824,7 +1827,7 @@
     "discardLines_other": "Abandonner {{count}} lignes",
     "linesSelected_one": "{{count}} ligne sélectionnée",
     "linesSelected_other": "{{count}} lignes sélectionnées",
-    "linesHint": "Clic ou Espace : choisir des lignes (Maj : plage) · Entrée : indexer · Suppr : abandonner · F7 : bloc suivant",
+    "linesHint": "Clic ou Espace : choisir des lignes (Maj : plage) · Entrée : indexer · Suppr : abandonner · {{next}} : bloc suivant",
     "clearSelection": "Désélectionner",
     "resolved": "Marquer résolu",
     "resolvedFiles_one": "Marquer le fichier résolu",
@@ -1870,7 +1873,7 @@
     "unstageOne": "Retirer {{file}} de l’index",
     "stageSelHint": "Indexer les {{count}} fichiers sélectionnés",
     "unstageSelHint": "Retirer de l’index les {{count}} fichiers sélectionnés",
-    "linesHintStaged": "Clic ou Espace : choisir des lignes (Maj : plage) · Entrée : retirer de l’index · F7 : bloc suivant",
+    "linesHintStaged": "Clic ou Espace : choisir des lignes (Maj : plage) · Entrée : retirer de l’index · {{next}} : bloc suivant",
     "untrackedHint": "Fichier non suivi : indexez-le en entier, puis retirez les lignes à garder hors du commit."
   },
   "commit": {
@@ -1891,7 +1894,7 @@
     "skipHooks": "Ignorer les hooks",
     "skipHooksHint": "Commiter et merger sans lancer les hooks pre-commit, pre-merge-commit et commit-msg (--no-verify). Mémorisé pour ce dépôt",
     "needSummary": "Écrivez un résumé pour commiter.",
-    "shortcutHint": "Ctrl+Entrée pour commiter.",
+    "shortcutHint": "{{keys}} pour commiter.",
     "as": "Commit en tant que",
     "noIdentity": "Aucune identité : git refusera le commit. Choisissez un profil.",
     "countHint": "Résumé conseillé : {{limit}} caractères au plus"
@@ -2903,7 +2906,7 @@
       "commit": "commit",
       "amend": "amend"
     },
-    "undoKeys": "Annuler (Ctrl+Z)"
+    "undoKeys": "Annuler ({{keys}})"
   },
   "wip": {
     "stash": "Stasher les modifications",

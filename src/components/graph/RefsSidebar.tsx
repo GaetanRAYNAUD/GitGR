@@ -32,6 +32,7 @@ import { useWorktrees } from "../../store/worktrees";
 import { pullOfRef, usePullContexts, usePullList } from "../../store/pullList";
 import { pullRef } from "../../lib/pulls";
 import { ResizableBlock } from "../Splitter";
+import { pressed } from "../../lib/useShortcut";
 
 /** Par défaut, les tags sont repliés (souvent nombreux). */
 export const DEFAULT_REPO_UI: RepoUi = { collapsed: ["tags"], hidden: [] };
@@ -112,11 +113,11 @@ export function RefsSidebar({ path }: { path: string }) {
     if (menuOpen) menuRef.current?.querySelector<HTMLInputElement>(".sections-menu input")?.focus();
   }, [menuOpen]);
 
-  // Ctrl+Maj+E : le focus dans l'arbre (comme l'explorateur d'un éditeur).
+  // Ctrl+Maj+E (modifiable) : le focus dans l'arbre (comme l'explorateur d'un éditeur).
   const focusTree = tree.focus;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || e.key.toUpperCase() !== "E") return;
+      if (!pressed(e, "sidebarFocus")) return;
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
       e.preventDefault();
       focusTree();

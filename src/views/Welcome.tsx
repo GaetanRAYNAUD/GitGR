@@ -11,6 +11,7 @@ import { relativeTime } from "../lib/format";
 import type { RepoEntry, RepoGroup, RepoSummary } from "../lib/types";
 import { repoColor, repoName, useApp } from "../store/app";
 import { TabMark } from "../components/TabMark";
+import { useShortcuts } from "../lib/useShortcut";
 
 function useRelativeTime() {
   const { t } = useTranslation();
@@ -151,6 +152,7 @@ const unfoldedGroups = new Set<string>();
 /** Écran d'accueil : actions d'ouverture et dépôts récents. */
 export function Welcome() {
   const { t } = useTranslation();
+  const shortcut = useShortcuts();
   const repos = useApp((s) => s.repos);
   const git = useApp((s) => s.git);
   const openPath = useApp((s) => s.openPath);
@@ -335,7 +337,7 @@ export function Welcome() {
           <Action
             icon="folder"
             title={t("welcome.open")}
-            hint={t("welcome.openHint")}
+            hint={t("welcome.openHint", { keys: shortcut.label("openRepo") })}
             onClick={() => pickAndOpen(t("welcome.pickTitle"))}
           />
           <Action icon="pull" title={t("welcome.clone")} hint={t("welcome.cloneHint")} onClick={() => setCloning(true)} />

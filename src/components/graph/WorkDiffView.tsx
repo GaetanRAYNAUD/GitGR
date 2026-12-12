@@ -3,6 +3,7 @@
 // au clavier, Espace, Maj+flèches, Entrée, Suppr).
 
 import { api, errorCode } from "../../lib/api";
+import { useShortcuts } from "../../lib/useShortcut";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { FileDiff, LineRef } from "../../lib/types";
@@ -30,6 +31,7 @@ function changedLines(data: FileDiff | undefined, hunk?: number): LineRef[] {
 
 export function WorkDiffView({ path, diff }: { path: string; diff: WorkDiff }) {
   const { t } = useTranslation();
+  const shortcut = useShortcuts();
   const w = useWork.getState();
   const busy = useWork((s) => !!s.repos[path]?.busy);
   const closeDiff = useWork((s) => s.closeDiff);
@@ -191,7 +193,7 @@ export function WorkDiffView({ path, diff }: { path: string; diff: WorkDiff }) {
       <div className={count ? "line-bar on" : "line-bar"}>
         <span role="status">{count > 0 && t("staging.linesSelected", { count })}</span>
         {count === 0 ? (
-          <span className="muted line-hint">{t(area === "staged" ? "staging.linesHintStaged" : "staging.linesHint")}</span>
+          <span className="muted line-hint">{t(area === "staged" ? "staging.linesHintStaged" : "staging.linesHint", { next: shortcut.label("diffHunkNext") })}</span>
         ) : (
           <span className="line-bar-actions">
             <button className="mini" onClick={() => setSelected(new Set())} title={`${t("staging.clearSelection")} (${t("keys.escape")})`}>

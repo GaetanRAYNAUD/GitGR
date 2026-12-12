@@ -15,6 +15,7 @@ import { useWork } from "../../store/worktree";
 import { Icon } from "../Icon";
 import { ProfilePill } from "../ProfilePill";
 import { DEFAULT_REPO_UI } from "./RefsSidebar";
+import { pressed, useShortcuts } from "../../lib/useShortcut";
 
 /** Dernier message de merge proposé, par dépôt. */
 const prefilledMerge = new Map<string, string>();
@@ -53,6 +54,7 @@ function OperationBanner({ path, op, edit }: { path: string; op: Operation; edit
 /** `onStash` : stash partiel (fenêtre des fichiers à mettre de côté) ; absent : bouton désactivé. */
 export function CommitBox({ path, onStash }: { path: string; onStash?: () => void }) {
   const { t } = useTranslation();
+  const shortcut = useShortcuts();
   const work = useWork((s) => s.repos[path]);
   const setDraft = useWork((s) => s.setDraft);
   const setAmend = useWork((s) => s.setAmend);
@@ -115,7 +117,7 @@ export function CommitBox({ path, onStash }: { path: string; onStash?: () => voi
     if ((await commit(path)) && pushAfter) await push(path);
   };
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+    if (pressed(e.nativeEvent, "commit")) {
       e.preventDefault();
       submit();
     }
@@ -213,7 +215,7 @@ export function CommitBox({ path, onStash }: { path: string; onStash?: () => voi
         <ProfilePill path={path} className="commit-profile" />
       </div>
       <p id={`commit-hint-${path}`} className="commit-hint">
-        {hint ?? t("commit.shortcutHint")}
+        {hint ?? t("commit.shortcutHint", { keys: shortcut.label("commit") })}
       </p>
       <div className="commit-actions">
         {/* Grisé mais focalisable : sa raison est lue avec lui. */}
@@ -222,8 +224,8 @@ export function CommitBox({ path, onStash }: { path: string; onStash?: () => voi
           className="btn primary commit-btn"
           aria-disabled={!canCommit || undefined}
           aria-describedby={`commit-hint-${path}`}
-          aria-keyshortcuts="Control+Enter"
-          title={t("commit.shortcut")}
+          aria-keyshortcuts={shortcut.aria("commit")}
+          title={shortcut.label("commit")}
         >
           {draft.amend ? t("commit.amendButton") : t("commit.button", { count: staged })}
         </button>

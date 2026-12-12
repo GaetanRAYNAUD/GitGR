@@ -12,6 +12,7 @@ import { Icon } from "./Icon";
 import { NotificationsBell } from "./NotificationsBell";
 import { Logo } from "./Logo";
 import { useProfiles } from "../store/profiles";
+import { useShortcuts } from "../lib/useShortcut";
 
 /** Distance (px) à parcourir avant qu'un appui devienne un glisser. */
 const DRAG_THRESHOLD = 5;
@@ -240,6 +241,7 @@ function useMaximized() {
  *  Les zones vides déplacent la fenêtre (double-clic = agrandir), cf. `dragRegion`. */
 export function TitleBar() {
   const { t } = useTranslation();
+  const shortcut = useShortcuts();
   const tabs = useApp((s) => s.tabs);
   const groups = useApp((s) => s.groups);
   const active = useApp((s) => s.active);
@@ -386,7 +388,7 @@ export function TitleBar() {
         className={active === null ? "brand on" : "brand"}
         aria-current={active === null ? "page" : undefined}
         onClick={() => activate(null)}
-        title={`${t("tabs.home")} (Ctrl T)`}
+        title={`${t("tabs.home")} (${shortcut.label("home")})`}
         aria-label={`${t("tabs.home")} – ${t("app.name")}`}
       >
         <Logo size={20} tile={false} />
@@ -501,7 +503,7 @@ export function TitleBar() {
                 className="tab-close"
                 tabIndex={-1}
                 aria-label={t(group ? "groups.closeNamed" : "tabs.close", { name })}
-                title={group ? t("groups.close") : `${t("tabs.closeTab")} (Ctrl W)`}
+                title={group ? t("groups.close") : `${t("tabs.closeTab")} (${shortcut.label("closeTab")})`}
                 onClick={close}
               >
                 <Icon name="close" size={13} />
@@ -516,13 +518,13 @@ export function TitleBar() {
           className="tab-new"
           aria-label={t("tabs.all")}
           aria-haspopup="menu"
-          title={`${t("tabs.all")} (Ctrl E)`}
+          title={`${t("tabs.all")} (${shortcut.label("quickOpen")})`}
           onClick={(e) => openMenuBelow(e.currentTarget, allTabsMenu())}
         >
           <Icon name="chevron" size={15} />
         </button>
       )}
-      <button className="tab-new" aria-label={t("tabs.new")} title={`${t("tabs.new")} (Ctrl T)`} onClick={() => activate(null)}>
+      <button className="tab-new" aria-label={t("tabs.new")} title={`${t("tabs.new")} (${shortcut.label("home")})`} onClick={() => activate(null)}>
         <Icon name="plus" size={15} />
       </button>
 

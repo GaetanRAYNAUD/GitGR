@@ -41,6 +41,7 @@ import { pullCtxKey, pullOfRef, usePullContexts, usePullList, type PullContext }
 import { pullRef } from "../../lib/pulls";
 import type { PullSummary, Worktree } from "../../lib/types";
 import { useWorktrees } from "../../store/worktrees";
+import { pressed } from "../../lib/useShortcut";
 
 export const ROW_H = 28;
 const LANE_W = 14;
@@ -631,7 +632,7 @@ export function CommitGraph({ path, changes }: Props) {
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "f") return;
+      if (!pressed(e, "find")) return;
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
       e.preventDefault();
       useGraphFind.getState().open(path);
