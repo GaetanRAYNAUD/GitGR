@@ -750,14 +750,15 @@ export function RepoView({ path }: { path: string }) {
   const work = useWork((s) => s.repos[path]);
   const parentRepo = useSubmodules((s) => s.parents[path] ?? null);
   // Alt+↑ (modifiable) : retour au dépôt parent depuis l'onglet d'un submodule, avant les
-  // listes qui prendraient la flèche (capture) ; laissé à la résolution de conflits (déplacer
-  // une ligne) et aux champs de saisie.
+  // listes qui prendraient la flèche (capture) ; laissé aux champs de saisie et aux zones où
+  // Alt+↑ a déjà un sens : résolution de conflits et rebase interactif (déplacer une ligne),
+  // arbre de la barre latérale et en-têtes des listes de modifications (hauteur).
   useEffect(() => {
     if (!parentRepo) return;
     const onKey = (e: KeyboardEvent) => {
       if (!pressed(e, "parentRepo") || useApp.getState().active !== path) return;
       const el = e.target as HTMLElement | null;
-      if (el?.closest("input, textarea, [contenteditable], .conflict-view") || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      if (el?.closest('input, textarea, [contenteditable], .conflict-view, .rebase-view, [role="tree"], .stage-toggle') || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
       e.preventDefault();
       e.stopPropagation();
       useSubmodules.getState().openParent(path);

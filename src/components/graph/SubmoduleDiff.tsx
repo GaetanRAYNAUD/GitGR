@@ -29,6 +29,7 @@ export function SubmoduleDiff({ path, sub, change }: { path: string; sub: string
     let live = true;
     setLog(null);
     setError(null);
+    setActive(0);
     api.submoduleLog(path, sub, change.from, change.to).then(
       (l) => live && setLog(l),
       (e) => live && setError(errorCode(e)),

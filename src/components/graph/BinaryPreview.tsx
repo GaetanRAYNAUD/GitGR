@@ -11,6 +11,7 @@ import { api, errorCode } from "../../lib/api";
 import { errorMessage } from "../../lib/errors";
 import { onRadioGroupKeyDown, radioTabIndex } from "../../lib/radioKeys";
 import type { BlobPreview, BlobSide } from "../../lib/types";
+import { useOps } from "../../store/ops";
 
 export interface BinarySides {
   path: string;
@@ -114,13 +115,13 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
     const files = [...new Set([sides.old?.file, sides.new?.file].filter((f): f is string => !!f))];
     const revs = [sides.old?.rev, sides.new?.rev].filter((r): r is string => !!r && !r.startsWith(":"));
     setPulling({ busy: true });
-    try {
-      await api.lfsPull(sides.path, files, [...new Set(revs)]);
+    // `git lfs pull` réécrit des fichiers de la copie de travail : dans la file des opérations
+    // du dépôt (pas en même temps qu'un commit ou un checkout), état relu après.
+    const out = await useOps.getState().quiet(sides.path, "operation", () => api.lfsPull(sides.path, files, [...new Set(revs)]));
+    if (out.ok) {
       setPulling(null);
       setReload((n) => n + 1);
-    } catch (e) {
-      setPulling({ busy: false, error: errorCode(e) });
-    }
+    } else setPulling({ busy: false, error: out.error });
   };
   const lfsLine = lfs && (
     <div className="bin-lfs">
