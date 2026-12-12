@@ -211,6 +211,9 @@ describe("<DiffBody /> copie du code", () => {
     expect(selectedCode(select(codeCell("a", 1), codeCell("e")), true)).toBe("a\nB\nd\ne");
     // À gauche (ancienne version).
     expect(selectedCode(select(codeCell("a", 0), codeCell("d", 0)), true)).toBe("a\nb\nc\nd");
+    // Commencée sur l'en-tête du bloc : le côté gauche, sans erreur.
+    const hunk = document.querySelector("tr.diff-hunk td")!;
+    expect(selectedCode(select(hunk, codeCell("d", 0)), true)).toBe("a\nb\nc\nd");
   });
 });
 

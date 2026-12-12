@@ -3,9 +3,11 @@
 //!
 //! Ces copies n'ont pas les phrases de passe gardées en mémoire par l'app (cf. `secrets`) : elles les
 //! demandent au processus principal, qui écoute sur `127.0.0.1` (port choisi par le système).
-//! L'adresse et un jeton aléatoire, tiré au démarrage, passent aux commandes git dans
-//! `GITGR_SECRETS` (cf. `git::git_command`) ; jamais un secret lui-même, ni dans une variable
-//! d'environnement ni dans un fichier. Une demande sans le bon jeton n'a pas de réponse. Le
+//! L'adresse et un jeton aléatoire passent dans `GITGR_SECRETS`, posé seulement sur les
+//! commandes git qui en ont besoin (cf. `git::injected`, `clone`) ; jamais un secret lui-même,
+//! ni dans une variable d'environnement ni dans un fichier. Chaque jeton (`grant`) ne vaut que
+//! pour les clés SSH et les comptes de sa commande : un programme lancé par git (hook…) qui le
+//! lirait n'obtiendrait rien d'autre. Une demande sans jeton connu n'a pas de réponse. Le
 //! processus principal répond comme il le ferait pour lui-même : phrase de passe du rangement
 //! choisi, demandée à l'utilisateur si elle manque en mémoire ; token du trousseau.
 //!
@@ -15,7 +17,7 @@
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 /// Variable posée sur les commandes git : `<adresse> <jeton>`.
@@ -26,14 +28,30 @@ const MAX_REQUEST: u64 = 64 * 1024;
 /// Attente de la réponse : le temps que l'utilisateur donne le secret (cf. `secrets`).
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(150);
 
-/// `<adresse> <jeton>`, une fois le canal ouvert.
-static ENDPOINT: OnceLock<String> = OnceLock::new();
+/// Adresse du canal, une fois ouvert.
+static ENDPOINT: OnceLock<SocketAddr> = OnceLock::new();
+
+/// Ce qu'un jeton permet de demander : les clés SSH candidates de sa commande (une par
+/// ligne, cf. `askpass::answer`) et ses comptes (identifiants, cf. `credential`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Grant {
+    pub keys: String,
+    pub accounts: Vec<String>,
+}
+
+/// Jetons tirés, chacun avec ce qu'il permet. Un même ensemble de clés et de comptes garde son
+/// jeton : la liste ne grandit qu'avec les combinaisons distinctes (quelques-unes par dépôt).
+static GRANTS: Mutex<Vec<(String, Grant)>> = Mutex::new(Vec::new());
+
+fn grants() -> std::sync::MutexGuard<'static, Vec<(String, Grant)>> {
+    GRANTS.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 #[serde(tag = "op", rename_all = "lowercase")]
 pub enum Request {
-    /// Question de ssh et clés candidates, une par ligne (cf. `askpass::answer`).
-    Askpass { prompt: String, keys: String },
+    /// Question de ssh (les clés candidates sont celles du jeton).
+    Askpass { prompt: String },
     /// Demande `get` de git pour ce compte (cf. `credential::answer`).
     Credential { account: String, input: String },
 }
@@ -62,50 +80,75 @@ fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// Ouvre le canal (au démarrage de l'app) ; `answer` répond à chaque demande authentifiée.
-pub fn start(answer: fn(Request) -> Option<String>) -> std::io::Result<()> {
+type Answer = fn(&Grant, Request) -> Option<String>;
+
+/// Ouvre le canal (au démarrage de l'app) ; `answer` répond à chaque demande authentifiée,
+/// dans les limites de son jeton.
+pub fn start(answer: Answer) -> std::io::Result<()> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
-    let addr = listener.local_addr()?;
-    let token = new_token().ok_or_else(|| std::io::Error::other("no randomness"))?;
-    let _ = ENDPOINT.set(format!("{addr} {token}"));
+    let _ = ENDPOINT.set(listener.local_addr()?);
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            let token = token.clone();
             // Une demande peut attendre l'utilisateur : chacune son fil.
-            std::thread::spawn(move || serve(stream, &token, answer));
+            std::thread::spawn(move || serve(stream, answer));
         }
     });
     Ok(())
 }
 
-fn serve(stream: TcpStream, token: &str, answer: fn(Request) -> Option<String>) {
+/// Ce que permet le jeton `auth` (comparé en entier à chaque jeton tiré).
+fn granted(auth: &str) -> Option<Grant> {
+    grants().iter().filter(|(t, _)| same(t, auth)).map(|(_, g)| g.clone()).next()
+}
+
+fn serve(stream: TcpStream, answer: Answer) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let mut line = String::new();
     if BufReader::new((&stream).take(MAX_REQUEST)).read_line(&mut line).is_err() {
         return;
     }
     let Ok(envelope) = serde_json::from_str::<Envelope>(&line) else { return };
-    if !same(&envelope.auth, token) {
-        return;
-    }
-    let reply = Reply { value: answer(envelope.request) };
+    let Some(grant) = granted(&envelope.auth) else { return };
+    let reply = Reply { value: answer(&grant, envelope.request) };
     let Ok(mut out) = serde_json::to_string(&reply) else { return };
     out.push('\n');
     let _ = (&stream).write_all(out.as_bytes()).and_then(|_| (&stream).flush());
 }
 
 /// Réponse de l'app : celle qu'elle se donnerait à elle-même (cf. `askpass`, `credential`),
-/// phrase de passe demandée à l'utilisateur si elle manque en mémoire.
-pub fn answer_from_app(request: Request) -> Option<String> {
+/// phrase de passe demandée à l'utilisateur si elle manque en mémoire. Seulement pour les clés
+/// et les comptes du jeton.
+pub fn answer_from_app(grant: &Grant, request: Request) -> Option<String> {
     match request {
-        Request::Askpass { prompt, keys } => crate::askpass::answer_with(&prompt, &keys, crate::secrets::passphrase, crate::secrets::passphrase_or_ask),
-        Request::Credential { account, input } => crate::credential::answer(&account, &input, crate::secrets::token),
+        Request::Askpass { prompt } => crate::askpass::answer_with(&prompt, &grant.keys, crate::secrets::passphrase, crate::secrets::passphrase_or_ask),
+        Request::Credential { account, input } => {
+            grant.accounts.contains(&account).then(|| crate::credential::answer(&account, &input, crate::secrets::token)).flatten()
+        }
     }
 }
 
-/// Variable à poser sur une commande git, si le canal est ouvert.
-pub fn env() -> Option<(&'static str, String)> {
-    ENDPOINT.get().map(|e| (VAR, e.clone()))
+/// Variable à poser sur une commande git qui peut demander la phrase de passe de `keys` (une
+/// par ligne, cf. `askpass`) ou le token de `accounts` : un jeton qui ne vaut que pour eux.
+/// `None` si le canal n'est pas ouvert, ou s'il n'y a rien à demander.
+pub fn grant(keys: &[String], accounts: &[String]) -> Option<(&'static str, String)> {
+    if keys.is_empty() && accounts.is_empty() {
+        return None;
+    }
+    let addr = ENDPOINT.get()?;
+    let mut accounts = accounts.to_vec();
+    accounts.sort();
+    accounts.dedup();
+    let wanted = Grant { keys: keys.join("\n"), accounts };
+    let mut list = grants();
+    let token = match list.iter().find(|(_, g)| *g == wanted) {
+        Some((t, _)) => t.clone(),
+        None => {
+            let t = new_token()?;
+            list.push((t.clone(), wanted));
+            t
+        }
+    };
+    Some((VAR, format!("{addr} {token}")))
 }
 
 /// Côté copie (askpass, gestionnaire d'identifiants) : demande au processus principal.
@@ -132,30 +175,38 @@ fn ask_at(endpoint: &str, request: Request) -> Option<Option<String>> {
 mod tests {
     use super::*;
 
-    fn echo(request: Request) -> Option<String> {
+    fn echo(grant: &Grant, request: Request) -> Option<String> {
         match request {
-            Request::Askpass { prompt, keys } => Some(format!("{prompt}|{keys}")),
-            Request::Credential { account, .. } => (account != "aucun").then(|| account.to_uppercase()),
+            Request::Askpass { prompt } => Some(format!("{prompt}|{}", grant.keys)),
+            Request::Credential { account, .. } => grant.accounts.contains(&account).then(|| account.to_uppercase()),
         }
     }
 
     #[test]
-    fn answers_only_with_the_token() {
+    fn answers_only_with_a_token_and_within_it() {
         start(echo).unwrap();
-        let (_, endpoint) = env().unwrap();
+        assert_eq!(grant(&[], &[]), None, "rien à demander : pas de jeton");
+        let (var, endpoint) = grant(&["/k".into()], &["moi".into()]).unwrap();
+        assert_eq!(var, VAR);
         let (addr, token) = endpoint.split_once(' ').unwrap();
         assert_eq!(token.len(), 64);
+        // Mêmes clés et comptes : même jeton ; autres : un autre.
+        assert_eq!(grant(&["/k".into()], &["moi".into()]).unwrap().1, endpoint);
+        let (_, other) = grant(&["/autre".into()], &[]).unwrap();
+        assert_ne!(other, endpoint);
         let ask = |e: &str, r| ask_at(e, r);
-        assert_eq!(ask(&endpoint, Request::Askpass { prompt: "p".into(), keys: "/k".into() }), Some(Some("p|/k".into())));
+        assert_eq!(ask(&endpoint, Request::Askpass { prompt: "p".into() }), Some(Some("p|/k".into())));
+        assert_eq!(ask(&other, Request::Askpass { prompt: "p".into() }), Some(Some("p|/autre".into())));
         assert_eq!(ask(&endpoint, Request::Credential { account: "moi".into(), input: String::new() }), Some(Some("MOI".into())));
-        assert_eq!(ask(&endpoint, Request::Credential { account: "aucun".into(), input: String::new() }), Some(None));
+        // Un compte que le jeton ne cite pas : pas de token.
+        assert_eq!(ask(&other, Request::Credential { account: "moi".into(), input: String::new() }), Some(None));
         // Mauvais jeton : pas de réponse.
         let wrong = format!("{addr} {}", "0".repeat(64));
-        assert_eq!(ask(&wrong, Request::Askpass { prompt: "p".into(), keys: "/k".into() }), None);
-        assert_eq!(ask("pas une adresse", Request::Askpass { prompt: "p".into(), keys: "/k".into() }), None);
+        assert_eq!(ask(&wrong, Request::Askpass { prompt: "p".into() }), None);
+        assert_eq!(ask("pas une adresse", Request::Askpass { prompt: "p".into() }), None);
     }
 
-    /// L'app répond aux copies askpass et gestionnaire d'identifiants depuis sa mémoire.
+    /// L'app répond aux copies askpass depuis sa mémoire, pour les clés du jeton seulement.
     #[test]
     fn the_app_answers_from_memory() {
         let _keyring = crate::secrets::tests::keyring_lock();
@@ -164,8 +215,13 @@ mod tests {
         let key = format!("/gitgr-tests/channel-{}/id", std::process::id());
         crate::secrets::set_passphrase(&key, "en mémoire").unwrap();
         let prompt = format!("Enter passphrase for key '{key}': ");
-        assert_eq!(answer_from_app(Request::Askpass { prompt, keys: key.clone() }).as_deref(), Some("en mémoire"));
-        assert_eq!(answer_from_app(Request::Askpass { prompt: "Are you sure (yes/no)? ".into(), keys: key }), None);
+        let mine = Grant { keys: key.clone(), accounts: Vec::new() };
+        assert_eq!(answer_from_app(&mine, Request::Askpass { prompt: prompt.clone() }).as_deref(), Some("en mémoire"));
+        assert_eq!(answer_from_app(&mine, Request::Askpass { prompt: "Are you sure (yes/no)? ".into() }), None);
+        let other = Grant { keys: "/gitgr-tests/autre/id".into(), accounts: Vec::new() };
+        assert_eq!(answer_from_app(&other, Request::Askpass { prompt }), None, "clé hors du jeton");
+        assert_eq!(answer_from_app(&other, Request::Credential { account: "github|https://github.com|moi".into(), input: String::new() }), None);
+        crate::secrets::delete_passphrase(&key).unwrap();
     }
 
     #[test]

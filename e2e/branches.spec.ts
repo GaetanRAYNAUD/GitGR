@@ -10,7 +10,7 @@ const tools = (page: Page) => page.locator(".tools");
 const tool = (page: Page, name: string) =>
   page
     .locator(".tools")
-    .getByRole("button", { name: new RegExp(`^${name}`) })
+    .getByRole("button", { name: new RegExp(`^${name}($|,)`) })
     .locator("xpath=(ancestor::*[contains(concat(' ', @class, ' '), ' tool-badged ')] | .)[1]");
 const current = (page: Page) => page.locator(".branch-chip-label");
 const sidebar = (page: Page) => page.getByRole("navigation", { name: "Branches et tags" });

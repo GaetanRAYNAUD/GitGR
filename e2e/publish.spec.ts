@@ -10,7 +10,7 @@ const dialog = (page: Page) => page.getByRole("dialog", { name: "Publier sur Git
 const tool = (page: Page, name: string) =>
   page
     .locator(".tools")
-    .getByRole("button", { name: new RegExp(`^${name}`) })
+    .getByRole("button", { name: new RegExp(`^${name}($|,)`) })
     .locator("xpath=(ancestor::*[contains(concat(' ', @class, ' '), ' tool-badged ')] | .)[1]");
 
 async function seedProfile(page: Page) {

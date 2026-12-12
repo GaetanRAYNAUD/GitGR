@@ -140,7 +140,8 @@ function SecuritySection() {
           setBusy(false);
         }}
         options={[
-          { value: "keyring", label: t("secrets.keyring"), hint: t("secrets.keyringHint") },
+          // Trousseau qui ne répond pas : l'option est grisée (la bascule serait refusée).
+          { value: "keyring", label: t("secrets.keyring"), hint: t("secrets.keyringHint"), disabled: !keyring && storage !== "keyring" },
           { value: "memory", label: t("secrets.memory"), hint: t("secrets.memoryHint") },
         ]}
       />

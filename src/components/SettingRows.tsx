@@ -82,7 +82,8 @@ export function Segmented<T extends string>({
   /** La ligne a une aide (`<labelledBy>-help`) : le groupe la cite aussi. */
   rowHelp?: boolean;
   value: T;
-  options: { value: T; label: string; icon?: ReactNode; hint?: string }[];
+  /** `disabled` : option indisponible (grisée, sautée par les flèches). */
+  options: { value: T; label: string; icon?: ReactNode; hint?: string; disabled?: boolean }[];
   disabled?: boolean;
   onChange: (v: T) => void;
 }) {
@@ -90,6 +91,7 @@ export function Segmented<T extends string>({
   // Aide de la ligne (`rowHelp`) et aide de l'option choisie.
   const describedBy = [rowHelp ? `${labelledBy}-help` : "", hint ? `${labelledBy}-option` : ""].filter(Boolean).join(" ") || undefined;
   const anyChecked = options.some((o) => o.value === value);
+  const firstEnabled = options.findIndex((o) => !o.disabled);
   return (
     <>
       <div
@@ -105,8 +107,8 @@ export function Segmented<T extends string>({
             type="button"
             role="radio"
             aria-checked={o.value === value}
-            tabIndex={radioTabIndex(o.value === value, i === 0, anyChecked)}
-            disabled={disabled}
+            tabIndex={radioTabIndex(o.value === value, i === firstEnabled, anyChecked)}
+            disabled={disabled || o.disabled}
             className={o.value === value ? "seg on" : "seg"}
             onClick={() => onChange(o.value)}
           >

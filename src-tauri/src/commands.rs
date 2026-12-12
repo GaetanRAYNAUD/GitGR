@@ -216,11 +216,24 @@ pub async fn secret_storage_info() -> Result<SecretStorageInfo, String> {
 #[tauri::command]
 pub async fn set_secret_storage(storage: String, store: StoreState<'_>) -> Result<(), String> {
     let to = crate::secrets::Storage::parse(&storage).ok_or("invalid_secret_storage")?;
-    let known = crate::secrets::known_names(&store.lock().unwrap().state.profiles);
-    blocking(move || crate::secrets::switch(to, &known)).await?;
-    let mut s = store.lock().unwrap();
-    s.state.settings.secret_storage = Some(to.as_str().to_string());
-    s.save()
+    // Le réglage d'abord : s'il ne s'enregistre pas, rien n'a bougé (sinon, passé en mémoire,
+    // les phrases de passe quitteraient le trousseau sans que le choix survive au redémarrage).
+    let (known, before) = {
+        let mut s = store.lock().unwrap();
+        let before = s.state.settings.secret_storage.replace(to.as_str().to_string());
+        if let Err(e) = s.save() {
+            s.state.settings.secret_storage = before;
+            return Err(e);
+        }
+        (crate::secrets::known_names(&s.state.profiles), before)
+    };
+    let moved = blocking(move || crate::secrets::switch(to, &known)).await;
+    if moved.is_err() {
+        let mut s = store.lock().unwrap();
+        s.state.settings.secret_storage = before;
+        let _ = s.save();
+    }
+    moved
 }
 
 /// Réponse de l'utilisateur à une demande de secret (`null` : refusée) ; `false` si elle
@@ -1206,9 +1219,11 @@ pub async fn add_account_key(profile: String, account: String, kind: String, sto
 // --- Avatars ---------------------------------------------------------------------
 
 /// Token du compte `account`, seulement s'il est de l'instance `url` du provider `kind` : il
-/// ne part jamais vers une autre adresse.
-fn instance_token(store: &StoreState<'_>, account: Option<String>, kind: &str, url: &str) -> Option<String> {
-    crate::secrets::token(&instance_account(store, account, kind, url)?)
+/// ne part jamais vers une autre adresse. Lu hors du runtime async : le trousseau peut être lent
+/// à répondre (déverrouillage du Secret Service…).
+async fn instance_token(store: &StoreState<'_>, account: Option<String>, kind: &str, url: &str) -> Option<String> {
+    let id = instance_account(store, account, kind, url)?;
+    blocking(move || Ok(crate::secrets::token(&id))).await.ok().flatten()
 }
 
 /// Identifiant du compte `account`, seulement s'il est de l'instance `url` du provider `kind`.
@@ -1223,8 +1238,8 @@ fn instance_account(store: &StoreState<'_>, account: Option<String>, kind: &str,
 /// data URL. `account` : compte dont le token est joint (seulement s'il est de cette instance).
 #[tauri::command]
 pub async fn owner_avatar(kind: String, url: String, owner: String, account: Option<String>, store: StoreState<'_>) -> Result<Option<String>, String> {
-    let token = instance_token(&store, account, &kind, &url);
-    crate::avatars::owner_avatar(&kind, &url, &owner, token.as_deref())
+    let token = instance_token(&store, account, &kind, &url).await;
+    blocking(move || crate::avatars::owner_avatar(&kind, &url, &owner, token.as_deref())).await
 }
 
 /// Avatars des auteurs de commits (adresse en minuscules → data URL, ou `None`). `kind`, `url`
@@ -1240,7 +1255,7 @@ pub async fn author_avatars(
     store: StoreState<'_>,
 ) -> Result<HashMap<String, Option<String>>, String> {
     let token = match (&kind, &url) {
-        (Some(k), Some(u)) => instance_token(&store, account, k, u),
+        (Some(k), Some(u)) => instance_token(&store, account, k, u).await,
         _ => None,
     };
     // Plusieurs téléchargements, parfois lents : sur un fil à part.
@@ -1537,7 +1552,7 @@ pub async fn checkout_pull(path: String, remote: String, kind: String, number: u
 pub async fn person_avatars(kind: String, url: String, account: Option<String>, urls: Vec<String>, store: StoreState<'_>) -> Result<HashMap<String, Option<String>>, String> {
     let k = providers::Kind::parse(&kind)?;
     let inst = providers::instance(k, &url)?.url;
-    let token = instance_token(&store, account, &kind, &url);
+    let token = instance_token(&store, account, &kind, &url).await;
     blocking(move || Ok(crate::avatars::image_avatars(k, &inst, token.as_deref(), &urls).into_iter().collect())).await
 }
 

@@ -10,11 +10,16 @@ l'app affiche à la mise à jour).
 ### Nouveautés et améliorations
 
 - **Phrases de passe** : celles des clés SSH sont gardées au choix dans le trousseau du système ou seulement dans la mémoire de GitGR (jamais écrites sur le disque, redemandées une fois par lancement, au premier usage). La question est posée à la première phrase de passe saisie ; modifiable dans Réglages › Sécurité. Les tokens des comptes GitHub / GitLab restent dans le trousseau.
+<<<<<<< HEAD
 - **Vocabulaire Git** : en français, l'interface dit push, pull, fetch, stage / unstage et merge au lieu de pousser, tirer, récupérer, indexer / retirer et fusionner. Pour revenir au français : Réglages › Apparence › « Vocabulaire Git en anglais ».
+=======
+- **Groupes** : « Ajouter au groupe » › « Nouveau groupe » ouvre directement le nom du groupe en édition.
+>>>>>>> origin/main
 
 ### Corrections
 
 - **Diff** : Ctrl+A sélectionne tout le code du diff, et seulement lui ; la copie (Ctrl+C, texte sélectionné à la souris) ne garde que le code, sans numéros de ligne ni « Ajout, ligne N : ».
+- **Diff** : côte à côte, une sélection qui commence sur l'en-tête d'un bloc se copie aussi.
 - **Diff** : les boutons « Copier » copient le code du fichier ou du bloc ; le diff au format patch reste au clic droit sur le fichier (« Copier le diff »).
 
 ## [0.5.3] — 2026-12-03

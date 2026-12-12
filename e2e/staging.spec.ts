@@ -58,7 +58,7 @@ test("fichier entier : bascule mémorisée, découpage indisponible ; pas d'anno
   const diff = page.getByRole("region", { name: "Diff de src/graph/render.ts" });
   await diff.getByRole("button", { name: "Fichier entier" }).click();
   await expect(diff.getByRole("button", { name: "Fichier entier" })).toHaveAttribute("aria-pressed", "true");
-  await expect(diff).toContainText("Fichier entier : l’indexation par bloc ou par ligne n’est pas possible");
+  await expect(diff).toContainText("Fichier entier : le stage par bloc ou par ligne n’est pas possible");
   await expect(diff.getByRole("button", { name: "Stage du bloc" })).toHaveCount(0);
   await diff.getByRole("button", { name: "Afficher les blocs seuls" }).click();
   await expect(diff.getByRole("button", { name: "Stage du bloc" })).toBeVisible();
@@ -362,7 +362,7 @@ test("conflits sur plusieurs fichiers : Accepter, passage au fichier suivant apr
   await panel.getByRole("listbox", { name: "Conflits" }).getByRole("option").filter({ hasText: "a.txt" }).click();
   const viewA = page.getByRole("region", { name: "Résolution du conflit de a.txt" });
   await expect(viewA.getByText("Fichier 1 / 2")).toBeVisible();
-  // Merge en cours : les côtés s'appellent « notre branche » et « branche fusionnée ».
+  // Merge en cours : les côtés s'appellent « notre branche » et « branche mergée ».
   await viewA.getByRole("button", { name: "Prendre la branche mergée" }).click();
   await expect(viewA.locator(".conflict-status")).toHaveText("Tout est résolu");
   await expect(viewA.getByRole("group", { name: /^Conflit 1 \/ 2/ }).getByRole("textbox")).toHaveValue("let a = 1, b = 20;");
@@ -418,7 +418,7 @@ test("conflits au clavier : focus dans le résultat, F7 saute ce qui est réglé
 
   // Des choix faits : « Prendre la branche fusionnée » demande confirmation avant de tout remplacer.
   await view.getByRole("button", { name: "Prendre la branche mergée" }).click();
-  const confirm = page.getByRole("alertdialog", { name: "Tout remplacer par « Branche fusionnée » ?" });
+  const confirm = page.getByRole("alertdialog", { name: "Tout remplacer par « Branche mergée » ?" });
   await expect(confirm).toBeVisible();
   await confirm.getByRole("button", { name: "Remplacer" }).click();
   await expect(r1).toHaveValue("let a = 1, b = 20;");
@@ -475,13 +475,13 @@ test("conflit binaire puis fichier supprimé d'un côté : réglés en gardant u
   await expect(view).toContainText("Fichier binaire en conflit : gardez une des deux versions, ou supprimez le fichier.");
   await expect(view.getByRole("img", { name: "Notre branche" })).toBeVisible();
   await expect(view.locator(".bin-label").first()).toHaveText("Notre branche");
-  await view.getByRole("button", { name: "Garder : Branche fusionnée" }).click();
+  await view.getByRole("button", { name: "Garder : Branche mergée" }).click();
 
   // Fichier suivant : supprimé de l'autre côté.
   const next = page.getByRole("region", { name: "Résolution du conflit de supprime.txt" });
-  await expect(next).toContainText("supprimé de « Branche fusionnée »");
+  await expect(next).toContainText("supprimé de « Branche mergée »");
   await expect(next.getByRole("button", { name: "Supprimer le fichier" })).toHaveCount(0);
-  await next.getByRole("button", { name: "Supprimer (comme Branche fusionnée)" }).click();
+  await next.getByRole("button", { name: "Supprimer (comme Branche mergée)" }).click();
   await expect(next).toHaveCount(0);
   await expect(panel.getByRole("listbox", { name: "Conflits" })).toHaveCount(0);
 });

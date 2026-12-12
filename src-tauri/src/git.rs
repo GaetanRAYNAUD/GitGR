@@ -183,9 +183,12 @@ fn injected(cwd: Option<&Path>, network: bool) -> (Vec<String>, Vec<(&'static st
     let mut args: Vec<String> = id.iter().flat_map(Identity::config).flat_map(|(k, v)| ["-c".to_string(), format!("{k}={v}")]).collect();
     let mut keys = id.as_ref().map(Identity::askpass_keys).unwrap_or_default();
     let mut env = Vec::new();
+    let mut accounts = Vec::new();
     if network {
         // Remotes HTTPS : token du compte du profil de chaque remote (cf. `credential`).
-        args.extend(crate::credential::config_args(&crate::remotes::https_accounts(dir)));
+        let https = crate::remotes::https_accounts(dir);
+        args.extend(crate::credential::config_args(&https));
+        accounts.extend(https.into_iter().map(|a| a.account));
         let ssh = crate::remotes::ssh_setup(dir, id.as_ref().and_then(|i| i.ssh_key.as_deref()));
         let command = ssh.as_ref().map(|s| s.command.clone());
         for key in ssh.into_iter().flat_map(|s| s.keys) {
@@ -198,6 +201,8 @@ fn injected(cwd: Option<&Path>, network: bool) -> (Vec<String>, Vec<(&'static st
     if !keys.is_empty() {
         env.extend(askpass_env(&keys));
     }
+    // Canal local, pour ces clés et ces comptes seulement (cf. `channel::grant`).
+    env.extend(crate::channel::grant(&keys, &accounts));
     (args, env)
 }
 
@@ -358,11 +363,6 @@ fn git_command() -> Command {
     }
     if let Some(path) = login_path() {
         cmd.env("PATH", path);
-    }
-    // Adresse du canal local : l'askpass et le gestionnaire d'identifiants y demandent les
-    // secrets (cf. `channel`).
-    if let Some((key, value)) = crate::channel::env() {
-        cmd.env(key, value);
     }
     cmd
 }

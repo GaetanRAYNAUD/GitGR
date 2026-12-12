@@ -51,7 +51,7 @@ test("vocabulaire Git en anglais par défaut, en français sur demande ; rien à
   const terms = menu.getByRole("checkbox", { name: "Vocabulaire Git en anglais" });
   await expect(terms).toBeChecked();
   await terms.uncheck();
-  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Réglages" }).click();
   await expect(bar.getByRole("button", { name: "1 commit à pousser" })).toBeVisible();
   // Dates et nombres : toujours le français.
   await expect(page.locator("html")).toHaveAttribute("lang", "fr");

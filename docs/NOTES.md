@@ -39,7 +39,6 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 ### Étape 9 — organisation multi-dépôt
 
 - [ ] **Refonte de l'accueil** (`Welcome`, sortie de l'étape 13 : la page sera de toute façon retravaillée pour les groupes) : la passer par `/impeccable shape` puis critique / polish en même temps que les groupes — actions, dépôts récents avec leur état, recherche, état vide, clavier (liste à une tabulation), clair / sombre.
-- [ ] **« Ajouter au groupe » › « Nouveau groupe »** : le nouveau groupe s'ouvre directement avec son nom en édition (champ sélectionné, Entrée pour valider, Échap pour garder le nom par défaut).
 
 ### Étape 10 — conflits et v2
 

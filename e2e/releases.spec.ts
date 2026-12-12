@@ -38,8 +38,8 @@ test("release d'un tag : notes tirées des commits, créée sur GitLab avec le c
   await expect(d).toContainText("Sur GitLab, demo/gitgr");
   const notes = d.getByLabel("Notes (Markdown)");
   await expect(notes).toHaveValue(/### Corrections\n\n- correctif local pas encore poussé/);
-  // Merge requests fusionnées depuis le tag précédent, en tête, avec leur numéro GitLab.
-  await expect(notes).toHaveValue(/^### Merge requests fusionnées\n\n- Graphe virtualisé \(!14\)\n- Profils par dépôt \(!12\)\n/);
+  // Merge requests mergées depuis le tag précédent, en tête, avec leur numéro GitLab.
+  await expect(notes).toHaveValue(/^### Merge requests mergées\n\n- Graphe virtualisé \(!14\)\n- Profils par dépôt \(!12\)\n/);
   // GitLab : ni brouillon ni pré-version, et la fenêtre dit que la release sera publique.
   await expect(d.getByRole("checkbox", { name: /^Brouillon/ })).toHaveCount(0);
   await expect(d).toContainText("GitLab publie la release tout de suite");

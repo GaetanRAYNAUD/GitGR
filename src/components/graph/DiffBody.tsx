@@ -324,7 +324,9 @@ export function selectedCode(range: Range, split: boolean): string {
     const td = (start instanceof Element ? start : start.parentElement)?.closest("td");
     const cells = [...(td?.closest("tr")?.querySelectorAll("td.code") ?? [])];
     const k = td ? cells.findIndex((c) => c === td || !!(td.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING)) : -1;
-    col = k < 0 ? cells.length - 1 : k;
+    // Après la dernière cellule de code : le côté droit. Rangée sans code (en-tête de bloc,
+    // note) : le côté gauche.
+    col = k < 0 ? Math.max(cells.length - 1, 0) : k;
   }
   const lines: string[] = [];
   rows.forEach((r, i) => {
@@ -338,7 +340,7 @@ export function selectedCode(range: Range, split: boolean): string {
       if (cells.length > col) c = cells[col];
       else return;
     }
-    if (c.classList.contains("empty")) return;
+    if (!c || c.classList.contains("empty")) return;
     lines.push(c.textContent ?? "");
   });
   return lines.join("\n");
