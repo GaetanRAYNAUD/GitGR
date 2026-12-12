@@ -438,6 +438,9 @@ fatal: failed to write commit object"));
     fn ssh_signing_from_the_profile() {
         let repo = temp_repo();
         let p = repo.path();
+        // Le programme de signature de Git, pas celui que la config globale de la machine
+        // pourrait imposer (qui signerait sans regarder la clé).
+        run(Some(p), &["config", "gpg.ssh.program", "ssh-keygen"]).unwrap();
         let keys = tempfile::tempdir().unwrap();
         let key = keys.path().join("sign_ed25519").to_string_lossy().to_string();
         crate::profiles::generate_key(&key, "signe@exemple.fr", None).unwrap();

@@ -253,6 +253,8 @@ test("lancer un workflow GitHub (dépôt simulé sur GitHub) : workflow, paramè
     );
   });
   await page.reload();
+  // Onglet du dépôt ouvert : la palette connaît ses commandes (Ctrl+P plus tôt serait perdu).
+  await expect(page.getByRole("tab", { name: "site-web" })).toBeVisible();
   await page.keyboard.press("Control+p");
   await page.getByRole("combobox").fill("lancer un workflow");
   await page.keyboard.press("Enter");

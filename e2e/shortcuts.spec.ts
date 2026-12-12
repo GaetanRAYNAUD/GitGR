@@ -3,6 +3,8 @@ import { openRepos } from "./fixtures";
 
 test("F1 : la liste des raccourcis, groupée par zone, avec une recherche", async ({ page }) => {
   await page.goto("/");
+  // Accueil affiché : l'app écoute le clavier (F1 pressée plus tôt serait perdue).
+  await expect(page.getByRole("heading", { name: "Dépôts", level: 1 })).toBeVisible();
   await page.keyboard.press("F1");
   const section = page.getByRole("region", { name: "Raccourcis clavier" });
   await expect(section.getByRole("heading", { name: "Barre d’outils du dépôt" })).toBeVisible();
@@ -25,6 +27,8 @@ test("F1 : la liste des raccourcis, groupée par zone, avec une recherche", asyn
 
 test("raccourcis modifiables : refus d'une combinaison prise, nouvelle combinaison active, rétablir", async ({ page }) => {
   await page.goto("/");
+  // Accueil affiché : l'app écoute le clavier (F1 pressée plus tôt serait perdue).
+  await expect(page.getByRole("heading", { name: "Dépôts", level: 1 })).toBeVisible();
   await page.keyboard.press("F1");
   const section = page.getByRole("region", { name: "Raccourcis clavier" });
   const row = section.getByRole("row", { name: /Palette de commandes/ });

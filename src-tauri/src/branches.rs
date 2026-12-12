@@ -1761,7 +1761,9 @@ mod tests {
         std::fs::write(a.path().join("f.txt"), "local
 ").unwrap();
 
-        // Le rebase doit re-signer le commit local, avec une clé qui n'existe pas.
+        // Le rebase doit re-signer le commit local, avec une clé qui n'existe pas (programme de
+        // signature de Git, pas celui que la config globale de la machine pourrait imposer).
+        git(a.path(), &["config", "gpg.ssh.program", "ssh-keygen"]);
         let absent = a.path().join("absente").to_string_lossy().to_string();
         let id = crate::git::Identity { name: "A".into(), email: "a@exemple.fr".into(), ssh_key: None, signing: crate::git::Signing::Ssh(absent) };
         crate::git::tests::set_identity(a.path(), Some(id));
