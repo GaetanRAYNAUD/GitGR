@@ -7,7 +7,9 @@ import i18n from "../i18n";
 import { api, errorCode } from "../lib/api";
 import type { Submodule } from "../lib/types";
 import { useApp } from "./app";
+import { useGraph } from "./graph";
 import { useOps } from "./ops";
+import { useProfiles } from "./profiles";
 
 const t = (key: string, opts: Record<string, unknown> = {}) => i18n.t(key, opts);
 
@@ -27,10 +29,14 @@ interface SubmodulesState {
   dismiss(path: string): void;
   /** `git submodule update --recursive` (`--init` pour ceux pas initialisés) ; `paths` vide : tous. */
   update(path: string, paths: string[], opts?: { confirm?: boolean }): Promise<boolean>;
-  /** Ouvre le submodule dans un onglet (dépôt à part entière). */
-  open(path: string, sub: string): void;
+  /** Ouvre le submodule dans un onglet (dépôt à part entière), juste après celui du parent ;
+   *  à la première ouverture, il prend la couleur et le profil du parent. `sha` : commit à
+   *  sélectionner dans son graphe. */
+  open(path: string, sub: string, sha?: string): Promise<void>;
   /** Revient à l'onglet du dépôt parent (ou le rouvre). */
   openParent(path: string): boolean;
+  /** Montre l'onglet de `path` (ou le rouvre) : un maillon du fil d'Ariane. */
+  show(path: string): void;
 }
 
 /** Dossier d'un submodule : la racine du dépôt + son chemin. */
@@ -39,6 +45,59 @@ export const subDir = (path: string, sub: string) => `${path.replace(/[\\/]+$/, 
 /** Ceux que le bandeau signale : pas initialisés, ou laissés en retard par une opération. */
 export function outdated(list: Submodule[], stale: string[]): Submodule[] {
   return list.filter((s) => s.state === "uninit" || (s.state === "moved" && stale.includes(s.path)));
+}
+
+const slash = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
+const samePath = (a: string, b: string) => slash(a) === slash(b);
+
+/** Première ouverture d'un submodule : la couleur d'onglet et le profil de son parent (un
+ *  submodule d'un dépôt client pousse avec l'identité du client) ; modifiables ensuite. */
+function inherit(parent: string, sub: string) {
+  const app = useApp.getState();
+  const color = app.repos.find((r) => r.path === parent)?.color;
+  if (color && !app.repos.find((r) => r.path === sub)?.color) app.setRepoColor(sub, color);
+  const profiles = useProfiles.getState();
+  const profile = profiles.repoProfiles[parent]?.active;
+  if (profile && !profiles.repoProfiles[sub]?.active) void profiles.setActive(sub, profile);
+}
+
+/** Attend la première page du graphe d'un onglet qui vient de s'ouvrir (faux : rien après 15 s). */
+function graphLoaded(path: string): Promise<boolean> {
+  const ready = () => {
+    const g = useGraph.getState().graphs[path];
+    return !!g && (g.commits.length > 0 || g.done || !!g.error);
+  };
+  if (ready()) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const stop = useGraph.subscribe(() => {
+      if (!ready()) return;
+      stop();
+      clearTimeout(timer);
+      resolve(true);
+    });
+    const timer = setTimeout(() => {
+      stop();
+      resolve(false);
+    }, 15_000);
+  });
+}
+
+
+/** Nom du dossier d'un dépôt. */
+export const baseName = (p: string) => slash(p).split("/").pop() ?? p;
+
+/** Chemin de `child` dans `parent` (`libs/moteur`), sinon son nom de dossier. */
+export function relativeTo(parent: string, child: string): string {
+  const a = slash(parent);
+  const b = slash(child);
+  return b.toLowerCase().startsWith(`${a.toLowerCase()}/`) ? b.slice(a.length + 1) : baseName(child);
+}
+
+/** Dépôts dont `path` est un submodule, du plus haut au plus proche (fil d'Ariane). */
+export function ancestors(parents: Record<string, string | null | undefined>, path: string): string[] {
+  const out: string[] = [];
+  for (let p = parents[path]; p && !out.includes(p) && p !== path && out.length < 16; p = parents[p]) out.unshift(p);
+  return out;
 }
 
 export const useSubmodules = create<SubmodulesState>((set, get) => ({
@@ -112,16 +171,30 @@ export const useSubmodules = create<SubmodulesState>((set, get) => ({
     return true;
   },
 
-  open(path, sub) {
-    void useApp.getState().openPath(subDir(path, sub));
+  async open(path, sub, sha) {
+    const app = useApp.getState();
+    const dir = subDir(path, sub);
+    const known = app.repos.some((r) => samePath(r.path, dir));
+    const opened = await app.openPath(dir, { after: path });
+    if (!opened) return;
+    // Le parent est connu (sauf pour un imbriqué, ouvert depuis le dépôt du haut : git le dira).
+    if (!get().lists[path]?.find((s) => s.path === sub)?.parent) set((s) => ({ parents: { ...s.parents, [opened]: path } }));
+    if (!known) inherit(path, opened);
+    if (!sha) return;
+    const found = (await graphLoaded(opened)) && (await useGraph.getState().reveal(opened, sha));
+    if (!found) useApp.getState().notify(t("submodules.commitNotFound", { sha: sha.slice(0, 7) }));
   },
 
   openParent(path) {
     const parent = get().parents[path];
     if (!parent) return false;
-    const app = useApp.getState();
-    if (app.tabs.includes(parent)) app.activate(parent);
-    else void app.openPath(parent);
+    get().show(parent);
     return true;
+  },
+
+  show(path) {
+    const app = useApp.getState();
+    if (app.tabs.includes(path)) app.activate(path);
+    else void app.openPath(path);
   },
 }));

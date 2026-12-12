@@ -8732,7 +8732,8 @@ body.commit-dragging * {
   margin-left: 4px;
 }
 
-.status-crumb {
+.status-crumb,
+.status-crumb-item {
   display: inline-flex;
   align-items: center;
   gap: 4px;

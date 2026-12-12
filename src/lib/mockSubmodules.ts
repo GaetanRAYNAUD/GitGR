@@ -1,6 +1,7 @@
 // Submodules simulés : GitGR en a quatre (un décalé, un pas initialisé, un modifié avec un
 // submodule imbriqué) ; les autres dépôts aucun.
 
+import { mockHistory } from "./mockHistory";
 import type { Submodule, SubmoduleLog } from "./types";
 
 export const SUB_FROM = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
@@ -38,12 +39,14 @@ export function mockSubmoduleLog(path: string, sub: string, from: string | null,
   const s = mockSubmodules(path).find((x) => x.path === sub);
   if (!s?.head || !from || !to) return { added: [], removed: [], unavailable: !s?.head, truncated: false };
   const day = 86_400;
+  const inner = mockHistory(`${path}/${sub}`).commits.map((c) => c.sha);
   const t0 = Date.UTC(2026, 11, 2, 9) / 1000;
   return {
     added: [
       { sha: SUB_TO, author: "Alex Martin", time: t0, summary: "fix(audio): fuite mémoire du mixeur" },
-      { sha: "4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f", author: "Alex Martin", time: t0 - day, summary: "feat(audio): réverbération" },
-      { sha: "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567", author: "Sam Leroy", time: t0 - 2 * day, summary: "chore: mise à jour des dépendances" },
+      // Commits pris dans l'historique simulé du submodule : Entrée les retrouve dans son onglet.
+      { sha: inner[1], author: "Alex Martin", time: t0 - day, summary: "feat(audio): réverbération" },
+      { sha: inner[2], author: "Sam Leroy", time: t0 - 2 * day, summary: "chore: mise à jour des dépendances" },
     ],
     removed: [],
     unavailable: false,
@@ -55,8 +58,22 @@ export function mockSubmoduleLog(path: string, sub: string, from: string | null,
 export function mockSubmoduleParent(path: string): string | null {
   for (const parent of lists.keys()) {
     const sub = mockSubmodules(parent).find((s) => path === `${parent}/${s.path}` && s.head);
-    if (sub) return parent;
+    // Imbriqué : son parent est le submodule qui le contient, pas le dépôt du haut.
+    if (sub) return sub.parent ? `${parent}/${sub.parent}` : parent;
   }
+  const nested = /^(.*GitGR\/themes\/base)\/fonts$/.exec(path);
+  if (nested) return nested[1];
   const m = /^(.*GitGR)\/(libs\/moteur|themes\/base)$/.exec(path);
   return m ? m[1] : null;
+}
+
+/** Submodule en conflit simulé (gitlink) : le chemin est un submodule du dépôt. */
+export const mockIsSubmodule = (path: string, file: string) => mockSubmodules(path).some((s) => s.path === file);
+
+/** Le commit choisi pour un submodule en conflit devient le commit enregistré. */
+export function mockRecordSubmodule(path: string, file: string, sha: string | null) {
+  lists.set(
+    path,
+    mockSubmodules(path).map((s) => (s.path === file ? { ...s, recorded: sha, state: s.head && s.head !== sha ? ("moved" as const) : s.state } : s)),
+  );
 }

@@ -204,3 +204,19 @@ export function goneBranches(info: RefsInfo | null): GitRef[] {
     .filter((r) => r.kind === "local" && r.gone && r.short !== info?.headBranch)
     .sort((a, b) => a.short.localeCompare(b.short));
 }
+
+/** HEAD détachée (cas normal d'un submodule) : branche à proposer qui pointe sur le même
+ *  commit. Une locale d'abord (main / master en premier) ; sinon une distante dont la locale
+ *  du même nom n'existe pas encore (elle sera créée et la suivra). `null` : aucune. */
+export function sameCommitBranch(refs: GitRef[], remotes: string[], head: string): { branch: string; local: string; remote: boolean } | null {
+  const rank = (name: string) => (name === "main" || name === "master" ? 0 : 1);
+  const locals = refs.filter((r) => r.kind === "local" && r.target === head).sort((a, b) => rank(a.short) - rank(b.short));
+  if (locals.length) return { branch: locals[0].short, local: locals[0].short, remote: false };
+  const taken = new Set(refs.filter((r) => r.kind === "local").map((r) => r.short));
+  const candidates = refs
+    .filter((r) => r.kind === "remote" && r.target === head)
+    .map((r) => ({ r, split: splitRemoteBranch(remotes, r.short) }))
+    .filter((x): x is { r: GitRef; split: { remote: string; local: string } } => !!x.split && x.split.local !== "HEAD" && !taken.has(x.split.local))
+    .sort((a, b) => rank(a.split.local) - rank(b.split.local) || Number(b.split.remote === "origin") - Number(a.split.remote === "origin"));
+  return candidates.length ? { branch: candidates[0].r.short, local: candidates[0].split.local, remote: true } : null;
+}

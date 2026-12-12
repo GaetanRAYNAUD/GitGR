@@ -4,7 +4,8 @@ import { api } from "../lib/api";
 import type { Submodule } from "../lib/types";
 import { submoduleState } from "../components/graph/SubmodulesSection";
 import { useApp } from "./app";
-import { outdated, subDir, useSubmodules } from "./submodules";
+import { ancestors, outdated, relativeTo, subDir, useSubmodules } from "./submodules";
+import { useProfiles } from "./profiles";
 
 const sub = (over: Partial<Submodule>): Submodule => ({
   path: "libs/x",
@@ -39,6 +40,37 @@ describe("submodules", () => {
 
   it("dossier d'un submodule", () => {
     expect(subDir("C:/p/GitGR/", "libs/x")).toBe("C:/p/GitGR/libs/x");
+  });
+
+  it("fil d'Ariane : dépôts parents du plus haut au plus proche, noms relatifs", () => {
+    const parents = { "/g/a/b/c": "/g/a/b", "/g/a/b": "/g", "/g": null };
+    expect(ancestors(parents, "/g/a/b/c")).toEqual(["/g", "/g/a/b"]);
+    expect(ancestors(parents, "/g")).toEqual([]);
+    // Boucle (ne devrait pas arriver) : coupée.
+    expect(ancestors({ x: "y", y: "x" }, "x")).toEqual(["y"]);
+    expect(relativeTo("C:\\p\\GitGR", "C:/p/GitGR/libs/moteur")).toBe("libs/moteur");
+    expect(relativeTo("/ailleurs", "/p/x")).toBe("x");
+  });
+
+  it("première ouverture d'un submodule : couleur et profil du parent, onglet juste après lui", async () => {
+    const parent = "/p/GitGR";
+    const dir = "/p/GitGR/libs/x";
+    useApp.setState({ repos: [{ path: parent, name: "GitGR", lastOpened: 0, color: "teal" }], tabs: [parent, "/autre"], groups: [] });
+    useProfiles.setState({ repoProfiles: { [parent]: { active: "client", allowed: ["client"] } } });
+    vi.spyOn(api, "openRepo").mockResolvedValue({ path: dir, name: "x", lastOpened: 1 });
+    vi.spyOn(api, "setRepoColor").mockResolvedValue(undefined as never);
+    const active = vi.spyOn(useProfiles.getState(), "setActive").mockResolvedValue(true);
+    vi.spyOn(useApp.getState(), "refreshSummary").mockResolvedValue();
+    await useSubmodules.getState().open(parent, "libs/x");
+    expect(useApp.getState().tabs).toEqual([parent, dir, "/autre"]);
+    expect(useApp.getState().repos.find((r) => r.path === dir)?.color).toBe("teal");
+    expect(active).toHaveBeenCalledWith(dir, "client");
+    expect(useSubmodules.getState().parents[dir]).toBe(parent);
+    // Déjà connu (rouvert) : rien n'est imposé.
+    active.mockClear();
+    useApp.setState({ tabs: [parent] });
+    await useSubmodules.getState().open(parent, "libs/x");
+    expect(active).not.toHaveBeenCalled();
   });
 
   it("bandeau : pas initialisés, et décalés par une opération du dépôt (pas par l'utilisateur)", async () => {

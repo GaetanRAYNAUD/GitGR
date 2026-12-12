@@ -1,7 +1,7 @@
 # Cadrage — submodules
 
 Étape 10 de la feuille de route (`NOTES.md`). Cadrage écrit et validé le 12/12/2026, puis
-réalisé (cf. `FAIT.md` ; ce qui en reste est dans `NOTES.md`). Il décrit ce que l'utilisateur
+réalisé en entier (cf. `FAIT.md`). Il décrit ce que l'utilisateur
 voit et fait ; les choix techniques sont en fin de document.
 
 ## Le besoin

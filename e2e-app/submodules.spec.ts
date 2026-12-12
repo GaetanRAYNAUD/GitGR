@@ -1,5 +1,6 @@
 // Submodules dans la vraie app : bandeau d'un submodule pas initialisé après un clone, mise à
-// jour, commit dans le submodule enregistré dans le parent, onglet du submodule et retour.
+// jour, commit dans le submodule enregistré dans le parent, onglet du submodule et retour ;
+// conflit sur un submodule et HEAD détachée dans son onglet.
 
 import { join } from "node:path";
 import { expect, git, launchApp, test } from "./app";
@@ -51,6 +52,62 @@ test("submodule : initialisé depuis le bandeau, commit enregistré dans le pare
     await expect(page.getByRole("region", { name: "Barre d’état" }).getByRole("button", { name: "theirs", exact: true })).toBeVisible();
     await page.keyboard.press("Alt+ArrowUp");
     await expect(page.getByRole("tab", { name: "theirs", exact: true })).toHaveAttribute("aria-selected", "true");
+  } finally {
+    await app.close();
+  }
+});
+
+test("submodule en conflit après un merge : commit de l'autre côté gardé ; onglet en HEAD détachée → main", async ({ sandbox }) => {
+  const libRemote = join(sandbox.root, "lib.git");
+  git(sandbox.root, "init", "-q", "--bare", "-b", "main", libRemote);
+  const libWork = join(sandbox.root, "lib-work");
+  git(sandbox.root, "clone", "-q", libRemote, libWork);
+  sandbox.write(libWork, "lib.txt", "1\n");
+  git(libWork, "add", "lib.txt");
+  git(libWork, ...ID, "commit", "-q", "-m", "lib");
+  git(libWork, "push", "-q", "origin", "HEAD:main");
+
+  const mine = sandbox.clone("mine");
+  git(mine, "-c", "protocol.file.allow=always", "submodule", "add", "-q", libRemote, "libs/lib");
+  git(mine, "commit", "-q", "-m", "ajout du submodule");
+  const inner = join(mine, "libs/lib");
+  const base = git(inner, "rev-parse", "HEAD");
+  // Chaque branche du parent enregistre son propre commit du submodule.
+  git(mine, "switch", "-q", "-c", "sujet");
+  git(inner, ...ID, "commit", "-q", "--allow-empty", "-m", "leur");
+  const theirsSha = git(inner, "rev-parse", "HEAD");
+  git(mine, "commit", "-qam", "submodule : leur commit");
+  git(mine, "switch", "-q", "main");
+  git(inner, "switch", "-q", "-c", "nous", base);
+  git(inner, ...ID, "commit", "-q", "--allow-empty", "-m", "nôtre");
+  git(mine, "commit", "-qam", "submodule : notre commit");
+  try {
+    git(mine, "merge", "-q", "sujet");
+  } catch {
+    // Conflit attendu sur le gitlink.
+  }
+  // Le submodule revient en HEAD détachée sur le commit de main (le sien), comme après un update.
+  git(inner, "switch", "-q", "--detach", "main");
+
+  const app = await launchApp(sandbox, [mine], {}, FILE_OK);
+  try {
+    const { page } = app;
+    const conflicts = page.getByRole("complementary", { name: "Modifications en cours" }).getByRole("listbox", { name: "Conflits" });
+    await conflicts.getByRole("option").filter({ hasText: "libs/lib" }).click();
+    const view = page.getByRole("region", { name: "Résolution du conflit de libs/lib" });
+    await expect(view).toContainText("Submodule en conflit");
+    await view.getByRole("button", { name: `Garder : Branche fusionnée ${theirsSha.slice(0, 7)}` }).click();
+    await expect.poll(() => git(mine, "ls-files", "-u")).toBe("");
+    expect(git(mine, "rev-parse", ":libs/lib")).toBe(theirsSha);
+
+    // Onglet du submodule : HEAD détachée sur le commit de main, proposée.
+    const section = page.getByRole("navigation", { name: "Branches et tags" }).getByRole("group", { name: "Submodules" });
+    await section.getByRole("treeitem", { name: "libs/lib" }).click();
+    await expect(page.getByRole("tab", { name: "lib", exact: true })).toHaveAttribute("aria-selected", "true");
+    const banner = page.getByRole("status").filter({ hasText: "HEAD détachée" });
+    await banner.getByRole("button", { name: "Passer sur main (même commit)" }).click();
+    await expect.poll(() => git(inner, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
+    await expect(banner).toHaveCount(0);
   } finally {
     await app.close();
   }

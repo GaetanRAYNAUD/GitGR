@@ -9,6 +9,7 @@ import { sectionKey } from "../../lib/layout";
 import type { RepoUi, Submodule } from "../../lib/types";
 import { useApp } from "../../store/app";
 import { useOps } from "../../store/ops";
+import { useConflictView } from "../../store/range";
 import { subDir, useSubmodules } from "../../store/submodules";
 import { useWork } from "../../store/worktree";
 import { openContextMenu, type MenuItem } from "../ContextMenu";
@@ -52,8 +53,9 @@ export function submoduleMenu(t: TFunction, path: string, s: Submodule): MenuIte
   const busy = !!useOps.getState().running[path];
   const why = busy ? t("repo.busy") : undefined;
   const items: MenuItem[] = [{ header: s.path }];
-  if (s.head) items.push({ label: t("submodules.openTab"), onClick: () => store.open(path, s.path) });
+  if (s.head) items.push({ label: t("submodules.openTab"), onClick: () => void store.open(path, s.path) });
   if (s.state === "uninit") items.push({ label: t("submodules.init"), disabled: busy, title: why, onClick: () => void store.update(path, [s.path]) });
+  if (s.state === "conflict" && s.depth === 0) items.push({ label: t("submodules.resolve"), onClick: () => useConflictView.getState().show(path, s.path) });
   if (s.state === "moved") {
     items.push(
       { label: t("submodules.reset"), title: why ?? t("submodules.resetHint"), disabled: busy, onClick: () => void store.update(path, [s.path], { confirm: true }) },
@@ -147,7 +149,9 @@ export function SubmodulesSection({ path, query, ui }: { path: string; query: st
                     aria-label={s.parent ? s.path.slice(s.parent.length + 1) : s.path}
                     aria-description={state}
                     title={[s.path, s.url, state].filter(Boolean).join("\n")}
-                    onClick={() => s.head && useSubmodules.getState().open(path, s.path)}
+                    onClick={() => {
+                      if (s.head) void useSubmodules.getState().open(path, s.path);
+                    }}
                     onContextMenu={(e) => openContextMenu(e, submoduleMenu(t, path, s))}
                   >
                     {(s.state === "missing" || s.state === "conflict") && (

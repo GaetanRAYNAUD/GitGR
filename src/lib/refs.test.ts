@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chipsByCommit, fitChips, folderHolds, goneBranches, recentBranches, refSections, refTree, sectionLabel } from "./refs";
+import { chipsByCommit, fitChips, folderHolds, goneBranches, recentBranches, refSections, refTree, sameCommitBranch, sectionLabel } from "./refs";
 import type { GitRef, RefsInfo } from "./types";
 
 const ref = (kind: GitRef["kind"], short: string, target: string): GitRef => ({
@@ -180,5 +180,21 @@ describe("folderHolds", () => {
     // Une distante du même nom ne compte pas.
     const remote = refTree([ref("remote", "origin/feature/api", "b")]);
     expect(remote.some((n) => folderHolds(n, "origin/feature/api"))).toBe(false);
+  });
+});
+
+describe("sameCommitBranch", () => {
+  const remotes = ["origin", "upstream"];
+  it("propose une locale sur le même commit, main en premier", () => {
+    const refs = [ref("local", "dev", "a"), ref("local", "main", "a"), ref("remote", "origin/main", "a")];
+    expect(sameCommitBranch(refs, remotes, "a")).toEqual({ branch: "main", local: "main", remote: false });
+  });
+  it("sinon une distante dont la locale n'existe pas, origin d'abord", () => {
+    const refs = [ref("local", "main", "z"), ref("remote", "upstream/main", "a"), ref("remote", "origin/HEAD", "a"), ref("remote", "upstream/release", "a"), ref("remote", "origin/release", "a")];
+    // main existe ailleurs : pas proposée ; HEAD ignorée ; origin avant upstream.
+    expect(sameCommitBranch(refs, remotes, "a")).toEqual({ branch: "origin/release", local: "release", remote: true });
+  });
+  it("aucune branche sur ce commit", () => {
+    expect(sameCommitBranch([ref("local", "main", "b"), ref("tag", "v1", "a")], remotes, "a")).toBeNull();
   });
 });

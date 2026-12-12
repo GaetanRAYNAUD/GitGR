@@ -47,7 +47,9 @@ interface AppStore {
 
   init(): Promise<void>;
   recheckGit(): Promise<void>;
-  openPath(path: string): Promise<void>;
+  /** Ouvre le dépôt dans un onglet (`after` : juste après cet onglet, cf. `insertTab`) ;
+   *  renvoie sa racine telle que l'app la connaît, `null` s'il n'a pas pu être ouvert. */
+  openPath(path: string, opts?: { after?: string }): Promise<string | null>;
   /** Dossier qui n'est pas un dépôt : ses sous-dossiers qui en sont, à cocher, ouverts dans un
    *  groupe à son nom (ou celui du « + » de la deuxième barre). `false` : aucun dépôt trouvé. */
   openReposIn(path: string): Promise<boolean>;
@@ -166,7 +168,7 @@ export const useApp = create<AppStore>((set, get) => ({
     set({ git: await api.gitInfo() });
   },
 
-  async openPath(path) {
+  async openPath(path, opts) {
     try {
       const entry = await api.openRepo(path);
       // « + » de la deuxième barre : le dépôt ouvert entre dans ce groupe.
@@ -176,7 +178,7 @@ export const useApp = create<AppStore>((set, get) => ({
         if (get().groups.some((g) => g.id === join)) get().addToGroup(join, entry.path);
       }
       const { repos, tabs, groups } = get();
-      const nextTabs = insertTab(tabs, entry.path, groups);
+      const nextTabs = insertTab(tabs, entry.path, groups, opts?.after);
       set({
         repos: [entry, ...repos.filter((r) => r.path !== entry.path)],
         tabs: nextTabs,
@@ -190,10 +192,12 @@ export const useApp = create<AppStore>((set, get) => ({
       // Dernier dépôt consulté de son groupe, comme par `activate`.
       const g = groupOf(get().groups, entry.path);
       if (g && g.last !== entry.path) saveGroups(set, get, get().groups.map((x) => (x.id === g.id ? { ...x, last: entry.path } : x)));
+      return entry.path;
     } catch (e) {
       const code = errorCode(e);
-      if (code === "not_a_repo" && (await get().openReposIn(path))) return;
+      if (code === "not_a_repo" && (await get().openReposIn(path))) return null;
       set({ error: code });
+      return null;
     }
   },
 

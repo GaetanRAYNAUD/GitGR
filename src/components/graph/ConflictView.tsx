@@ -20,6 +20,8 @@ import { useTranslation } from "react-i18next";
 import { api, errorCode } from "../../lib/api";
 import type { ConflictSides } from "../../lib/types";
 import { BinaryPreview } from "./BinaryPreview";
+import { SubmoduleDiff } from "./SubmoduleDiff";
+import { useSubmodules } from "../../store/submodules";
 import { dropIndex, moveLineTo, moveLines, parseConflicts, sideDiff } from "../../lib/conflicts";
 
 import { errorMessage } from "../../lib/errors";
@@ -354,7 +356,7 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
       setSaving(false);
     }
   };
-  const whole = error === "conflict_binary" || error === "conflict_deleted";
+  const whole = error === "conflict_binary" || error === "conflict_deleted" || error === "conflict_submodule";
   const ready = !!data && conflictsLeft + changesLeft === 0 && !saving;
   const save = async () => {
     if (!data || conflictsLeft + changesLeft > 0 || saving) return;
@@ -876,6 +878,7 @@ function WholeConflict({
   if (error) return <p className="details-note" role="alert">{errorMessage(t, error)}</p>;
   if (!sides) return <p className="muted pull-pad" role="status">{t("details.loading")}</p>;
   const [ours, theirs] = names;
+  if (sides.submodule) return <GitlinkConflict path={path} file={file} link={sides.submodule} names={names} busy={busy} saveError={saveError} onChoose={onChoose} />;
   const what =
     sides.ours === null && sides.theirs !== null
       ? t("conflict.whole.deletedOurs", { ours, theirs })
@@ -914,6 +917,74 @@ function WholeConflict({
             {t("conflict.whole.delete")}
           </button>
         )}
+      </div>
+      <p className="visually-hidden" role="status">
+        {busy ? t("conflict.saving") : ""}
+      </p>
+    </div>
+  );
+}
+
+/** Submodule (gitlink) en conflit : chaque côté enregistre son commit. On garde l'un des deux,
+ *  ou on ouvre le submodule pour en choisir un autre (puis « Enregistrer ce commit dans le
+ *  parent »). Les commits entre les deux côtés sont listés comme dans un diff de submodule. */
+function GitlinkConflict({
+  path,
+  file,
+  link,
+  names,
+  busy,
+  saveError,
+  onChoose,
+}: {
+  path: string;
+  file: string;
+  link: NonNullable<ConflictSides["submodule"]>;
+  names: [string, string];
+  busy: boolean;
+  saveError: string | null;
+  onChoose: (choice: "ours" | "theirs" | "delete") => void;
+}) {
+  const { t } = useTranslation();
+  const [ours, theirs] = names;
+  const initialized = useSubmodules((s) => s.lists[path]?.find((x) => x.path === file)?.head != null);
+  const label = (side: "ours" | "theirs") => {
+    const name = side === "ours" ? ours : theirs;
+    const sha = side === "ours" ? link.ours : link.theirs;
+    return sha ? t("conflict.whole.keep", { side: name }) : t("conflict.whole.takeDeletion", { side: name });
+  };
+  const sha = (side: "ours" | "theirs") => {
+    const v = side === "ours" ? link.ours : link.theirs;
+    return v ? <span className="mono muted"> {v.slice(0, 7)}</span> : null;
+  };
+  return (
+    <div className="whole-conflict">
+      <p className="details-note">{t("conflict.whole.submodule", { ours, theirs })}</p>
+      {saveError && (
+        <p className="notice error conflict-error" role="alert">
+          <Icon name="alert" size={14} />
+          <span>{errorMessage(t, saveError)}</span>
+        </p>
+      )}
+      {link.ours && link.theirs && <SubmoduleDiff path={path} sub={file} change={{ from: link.ours, to: link.theirs, dirty: false }} actions={false} />}
+      <div className="whole-conflict-actions">
+        <button type="button" className="btn sm" disabled={busy} onClick={() => onChoose("ours")}>
+          {label("ours")}
+          {sha("ours")}
+        </button>
+        <button type="button" className="btn sm" disabled={busy} onClick={() => onChoose("theirs")}>
+          {label("theirs")}
+          {sha("theirs")}
+        </button>
+        <button
+          type="button"
+          className="btn sm"
+          disabled={!initialized}
+          title={initialized ? t("conflict.whole.openSubmoduleHint") : t("submodules.notInitialized")}
+          onClick={() => void useSubmodules.getState().open(path, file)}
+        >
+          {t("submodules.openTab")}
+        </button>
       </div>
       <p className="visually-hidden" role="status">
         {busy ? t("conflict.saving") : ""}

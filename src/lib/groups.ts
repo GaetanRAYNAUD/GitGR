@@ -48,12 +48,17 @@ export function normalizeTabs(tabs: string[], groups: RepoGroup[]): string[] {
   return tabUnits(tabs, groups).flatMap((u) => (u.kind === "repo" ? [u.path] : u.open));
 }
 
-/** Onglets après l'ouverture de `path` : à la suite des dépôts ouverts de son groupe, sinon à
- *  la fin. */
-export function insertTab(tabs: string[], path: string, groups: RepoGroup[]): string[] {
+/** Onglets après l'ouverture de `path` : à la suite des dépôts ouverts de son groupe, sinon
+ *  juste après l'onglet `after` (submodule ouvert depuis son parent ; après le groupe de
+ *  `after` s'il en a un), sinon à la fin. */
+export function insertTab(tabs: string[], path: string, groups: RepoGroup[], after?: string | null): string[] {
   if (tabs.includes(path)) return tabs;
-  const g = groupOf(groups, path);
-  const last = g ? Math.max(-1, ...tabs.map((p, i) => (g.repos.includes(p) ? i : -1))) : -1;
+  const g = groupOf(groups, path) ?? (after && tabs.includes(after) ? groupOf(groups, after) : undefined);
+  const last = g
+    ? Math.max(-1, ...tabs.map((p, i) => (g.repos.includes(p) ? i : -1)))
+    : after
+      ? tabs.indexOf(after)
+      : -1;
   if (last < 0) return [...tabs, path];
   return [...tabs.slice(0, last + 1), path, ...tabs.slice(last + 1)];
 }

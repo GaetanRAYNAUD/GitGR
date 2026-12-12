@@ -19,6 +19,10 @@ describe("groupes de dépôts", () => {
   it("un dépôt ouvert rejoint les siens", () => {
     expect(insertTab(["a", "front", "b"], "infra", groups)).toEqual(["a", "front", "infra", "b"]);
     expect(insertTab(["a"], "c", groups)).toEqual(["a", "c"]);
+    // Submodule ouvert depuis son parent : juste après lui, ou après le groupe du parent.
+    expect(insertTab(["a", "b", "c"], "a/sub", groups, "a")).toEqual(["a", "a/sub", "b", "c"]);
+    expect(insertTab(["a", "front", "b"], "front/sub", groups, "front")).toEqual(["a", "front", "front/sub", "b"]);
+    expect(insertTab(["a"], "x/sub", groups, "x")).toEqual(["a", "x/sub"]);
     expect(insertTab(["a", "front"], "front", groups)).toEqual(["a", "front"]);
   });
 

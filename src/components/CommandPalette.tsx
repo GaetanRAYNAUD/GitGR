@@ -241,7 +241,7 @@ export function buildCommands(t: TFunction): Command[] {
     if (subList.length) {
       const late = subList.some((s) => s.state === "uninit" || s.state === "moved");
       list.push(cmd("submodulesUpdate", t("palette.submodulesUpdate"), r, () => void subs.update(path, [], { confirm: true }), late ? busy : t("submodules.allUpToDate")));
-      for (const s of subList.filter((x) => x.head)) list.push(cmd(`submoduleOpen:${s.path}`, t("palette.submoduleOpen", { name: s.path }), r, () => subs.open(path, s.path)));
+      for (const s of subList.filter((x) => x.head)) list.push(cmd(`submoduleOpen:${s.path}`, t("palette.submoduleOpen", { name: s.path }), r, () => void subs.open(path, s.path)));
     }
     if (subs.parents[path]) list.push(cmd("parentRepo", t("shortcuts.items.parentRepo"), r, () => subs.openParent(path)));
     if (running && isNetworkOp(running)) list.push(cmd("cancelNetwork", t("repo.netCancelOp", { op: t(`repo.${running}`) }), r, () => void api.cancelNetwork(path)));

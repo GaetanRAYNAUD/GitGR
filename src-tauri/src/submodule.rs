@@ -457,4 +457,38 @@ mod tests {
         let d = crate::worktree::file_diff(&top, "libs/sub", None, "unstaged", false, false).unwrap();
         assert!(d.submodule.unwrap().dirty);
     }
+
+    /// Deux branches qui déplacent le submodule chacune vers son commit : le merge est en
+    /// conflit sur le gitlink, réglé en gardant un côté (l'index reçoit ce commit).
+    #[test]
+    fn a_conflicted_submodule_keeps_one_side() {
+        use crate::worktree::{conflict_sides, conflict_versions, resolve_conflict_with};
+        let (_root, _sub, top, _clone) = setup();
+        let inner = top.join("libs/sub");
+        let empty = |m: &str| run(Some(&inner), &["-c", "user.name=T", "-c", "user.email=t@x", "commit", "-q", "--allow-empty", "-m", m]).unwrap();
+        let base = sha(&inner);
+        run(Some(&top), &["checkout", "-q", "-b", "autre"]).unwrap();
+        empty("leur");
+        let theirs = sha(&inner);
+        run(Some(&top), &["commit", "-qam", "sub leur"]).unwrap();
+        run(Some(&top), &["checkout", "-q", "main"]).unwrap();
+        run(Some(&inner), &["checkout", "-q", &base]).unwrap();
+        empty("nôtre");
+        let ours = sha(&inner);
+        run(Some(&top), &["commit", "-qam", "sub nôtre"]).unwrap();
+        assert!(run(Some(&top), &["merge", "-q", "autre"]).is_err());
+
+        assert_eq!(conflict_versions(&top, "libs/sub").unwrap_err(), "conflict_submodule");
+        let s = conflict_sides(&top, "libs/sub").unwrap();
+        let link = s.submodule.expect("gitlink en conflit");
+        assert_eq!((link.base.as_deref(), link.ours.as_deref(), link.theirs.as_deref()), (Some(base.as_str()), Some(ours.as_str()), Some(theirs.as_str())));
+
+        resolve_conflict_with(&top, "libs/sub", "theirs").unwrap();
+        assert!(run(Some(&top), &["ls-files", "-u"]).unwrap().is_empty());
+        let staged = run(Some(&top), &["rev-parse", ":libs/sub"]).unwrap();
+        assert_eq!(staged, theirs);
+        // Le dossier du submodule n'a pas bougé : la section le montre décalé.
+        assert_eq!(list(&top).unwrap()[0].state, "moved");
+        assert_eq!(conflict_sides(&top, "libs/sub").unwrap_err(), "not_conflicted");
+    }
 }
