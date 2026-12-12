@@ -42,7 +42,6 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 
 ### Étape 10 — conflits et v2
 
-- [ ] **Rebase interactif d'une plage qui contient des merges** (`--rebase-merges` : garder les merges et montrer la forme des branches ; le reste du rebase interactif est fait, cf. [FAIT.md](FAIT.md)).
 - [ ] Submodules, Git LFS.
 
 ### Étape 11 — agents

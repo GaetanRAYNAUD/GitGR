@@ -895,10 +895,16 @@
     "ontoHint": "Rejouer les commits de {{branch}} sur {{onto}}, en choisissant leur sort",
     "why": {
       "allDropped": "Tous les commits sont retirés.",
-      "squashFirst": "Le premier commit gardé ne peut pas être réuni à un précédent.",
+      "squashFirst": "Le premier commit gardé (de la plage ou d’une branche) ne peut pas être réuni à un précédent.",
       "emptyMessage": "Un commit à renommer n’a pas de message.",
-      "nothing": "Rien n’a changé."
-    }
+      "nothing": "Rien n’a changé.",
+      "mergeEmpty": "Tous les commits d’une branche fusionnée sont retirés."
+    },
+    "mergesKeys": "Plage avec des fusions : elles sont gardées, avec la forme des branches. Un commit se déplace seulement dans sa branche (en retrait) ; une fusion se garde (P) ou se renomme (R).",
+    "mergeRow": "fusion",
+    "side": "dans la branche fusionnée par {{sha}}",
+    "segmentLimit": "Un commit ne quitte pas sa branche : il se déplace seulement entre ses voisins.",
+    "mergeOnly": "Une fusion se garde ou se renomme seulement."
   },
   "signature": {
     "status": {
@@ -2152,7 +2158,10 @@
     "rebase_plan_changed": "La branche a changé : rouvrez le rebase interactif.",
     "rebase_too_many": "Trop de commits (plus de 500) pour un rebase interactif.",
     "rebase_nothing": "Aucun commit à réécrire.",
-    "rebase_merges": "La plage contient des merges : le rebase interactif les aplatirait.",
+    "rebase_merges_root": "Depuis le premier commit, une plage avec des fusions ne peut pas être rejouée : partez d’un commit plus récent.",
+    "rebase_merges_complex": "Cette forme d’historique n’est pas prise en charge : une fusion à l’intérieur d’une branche fusionnée, une branche partie d’une autre branche fusionnée, ou une fusion de plus de deux branches.",
+    "rebase_segment_moved": "Un commit ne peut pas quitter sa branche : déplacez-le seulement entre ses voisins.",
+    "rebase_merge_empty": "Tous les commits d’une branche fusionnée sont retirés : la fusion n’aurait plus rien à ramener.",
     "release_tag_missing": "Le tag n’est pas sur le dépôt distant : poussez-le d’abord.",
     "release_push_failed": "Le tag n’a pas pu être poussé : la release n’a pas été créée (voir le message de l’envoi).",
     "release_exists": "Une release existe déjà pour ce tag.",

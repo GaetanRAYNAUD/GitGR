@@ -2,6 +2,7 @@
 // refs de l'historique simulé (mockHistory) comme le ferait git, en restant simples.
 
 import { mockHistory, mockNewCommit } from "./mockHistory";
+type MockCommit = ReturnType<typeof mockHistory>["commits"][number];
 import { mockChangeCount, mockDiscardAll, mockRestore, mockSnapshot } from "./mockWorktree";
 import { AUTOSTASH_PREFIX, validBranchName, validRemoteName } from "./branchName";
 import type { AutoStash, BisectState, RebasePlan, RebaseStep, Worktree, FileChange, GitRef, OpResult, PullStrategy, ReflogEntry, RemoteInfo, ResetMode, StashChanges, StashEntry } from "./types";
@@ -677,23 +678,50 @@ export function mockPruneWorktrees(path: string) {
 
 // --- Rebase interactif simulé ------------------------------------------------
 
-/** Commits de la branche courante après `base` (premiers parents), du plus ancien au plus récent. */
+/** Commits de la branche courante après `base`, du plus ancien au plus récent ; avec des merges,
+ *  rangés par segment comme `rebase.rs` (`shape`) : tronçon principal, branche ramenée (linéaire),
+ *  merge, tronçon suivant. */
 export function mockRebasePlan(path: string, base: string | null): RebasePlan {
   const h = mockHistory(path);
   if (!h.refs.headBranch) throw "detached_head";
   const byId = new Map(h.commits.map((c) => [c.sha, c]));
   const baseSha = base ? (h.refs.refs.find((r) => r.short === base || r.name === base)?.target ?? base) : null;
   const stop = baseSha ? ancestors(path, baseSha) : new Set<string>();
-  const out = [];
-  for (let s: string | undefined = h.refs.head ?? undefined; s && !stop.has(s) && out.length < 50; ) {
+  const main: MockCommit[] = [];
+  for (let s: string | undefined = h.refs.head ?? undefined; s && !stop.has(s) && main.length < 50; ) {
     const c = byId.get(s);
     if (!c) break;
-    if (c.parents.length > 1) throw "rebase_merges";
-    out.push({ sha: c.sha, subject: c.subject, message: c.subject, author: c.author, time: c.time, pushed: false });
+    main.push(c);
     s = c.parents[0];
   }
-  if (!out.length) throw "rebase_nothing";
-  return { commits: out.reverse(), base: baseSha };
+  if (!main.length) throw "rebase_nothing";
+  main.reverse();
+  const merges = main.some((c) => c.parents.length > 1);
+  if (merges && !baseSha) throw "rebase_merges_root";
+  const inMain = new Set(main.map((c) => c.sha));
+  const row = (c: MockCommit, segment: number, side = false) => ({ sha: c.sha, subject: c.subject, message: c.subject, author: c.author, time: c.time, pushed: false, segment, merge: c.parents.length > 1, side });
+  const out = [];
+  let segment = 0;
+  for (const c of main) {
+    if (c.parents.length > 2) throw "rebase_merges_complex";
+    if (c.parents.length === 2) {
+      const side: MockCommit[] = [];
+      for (let s: string | undefined = c.parents[1]; s && !stop.has(s) && !inMain.has(s); ) {
+        const x = byId.get(s);
+        if (!x) break;
+        if (x.parents.length > 1) throw "rebase_merges_complex";
+        side.push(x);
+        s = x.parents[0];
+      }
+      if (side.length) {
+        segment++;
+        for (const x of side.reverse()) out.push(row(x, segment, true));
+      }
+      out.push(row(c, ++segment));
+      segment++;
+    } else out.push(row(c, segment));
+  }
+  return { commits: out, base: baseSha, merges };
 }
 
 /** Rebase simulé : les commits retirés quittent la branche (le graphe simulé ne réécrit pas

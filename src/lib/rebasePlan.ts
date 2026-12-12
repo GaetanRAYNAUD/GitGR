@@ -1,5 +1,7 @@
 // Plan d'un rebase interactif (fonctions pures, testées dans rebasePlan.test.ts) : lignes
-// réordonnées, actions, ce qui empêche de lancer, résumé.
+// réordonnées, actions, ce qui empêche de lancer, résumé. Avec des merges, chaque ligne a son
+// segment (tronçon de la ligne principale, branche fusionnée, merge seul) : un commit ne
+// change pas de segment, et ne se réunit qu'à un commit de son segment.
 
 export type RebaseAction = "pick" | "reword" | "edit" | "squash" | "fixup" | "drop";
 
@@ -22,6 +24,30 @@ export interface PlanRow {
   pushed: boolean;
   /** Date du commit (secondes Unix). */
   time: number;
+  /** Segment (plage avec des merges ; 0 sinon). */
+  segment?: number;
+  /** Commit de merge : garder ou renommer seulement. */
+  merge?: boolean;
+  /** Commit d'une branche fusionnée. */
+  side?: boolean;
+}
+
+const seg = (r: PlanRow) => r.segment ?? 0;
+
+/** Actions possibles sur une ligne : un merge se garde ou se renomme. */
+export function actionsFor(row: PlanRow): RebaseAction[] {
+  return row.merge ? ["pick", "reword"] : ACTIONS;
+}
+
+/** La ligne `from` peut-elle aller en position `to` (même segment) ? */
+export function canMove(rows: PlanRow[], from: number, to: number): boolean {
+  return from !== to && to >= 0 && to < rows.length && seg(rows[from]) === seg(rows[to]);
+}
+
+/** Merge qui ramène la branche de la ligne `i` (ligne d'une branche fusionnée). */
+export function mergeOf(rows: PlanRow[], i: number): PlanRow | null {
+  if (!rows[i]?.side) return null;
+  return rows.find((r) => r.merge && seg(r) === seg(rows[i]) + 1) ?? null;
 }
 
 /** Commits qui se fondent dans la ligne `i` : les `squash` / `fixup` qui la suivent (les
@@ -29,7 +55,7 @@ export interface PlanRow {
 export function followers(rows: PlanRow[], i: number): number[] {
   const out: number[] = [];
   if (["squash", "fixup", "drop"].includes(rows[i].action)) return out;
-  for (let k = i + 1; k < rows.length; k++) {
+  for (let k = i + 1; k < rows.length && seg(rows[k]) === seg(rows[i]); k++) {
     const a = rows[k].action;
     if (a === "drop") continue;
     if (a !== "squash" && a !== "fixup") break;
@@ -72,8 +98,12 @@ export function moveRow<T>(rows: T[], from: number, to: number): T[] {
  *  `onto` : rejoué sur une autre branche, ce qui change déjà quelque chose. */
 export function planProblem(rows: PlanRow[], original: string[], onto = false): string | null {
   if (!rows.some((r) => r.action !== "drop")) return "rebase.why.allDropped";
-  const first = rows.findIndex((r) => r.action !== "drop");
-  if (rows[first].action === "squash" || rows[first].action === "fixup") return "rebase.why.squashFirst";
+  // Dans chaque segment, le premier commit gardé n'a rien avant lui à quoi se réunir.
+  const firsts = new Map<number, PlanRow>();
+  for (const r of rows) if (r.action !== "drop" && !firsts.has(seg(r))) firsts.set(seg(r), r);
+  if ([...firsts.values()].some((r) => r.action === "squash" || r.action === "fixup")) return "rebase.why.squashFirst";
+  // Une branche fusionnée entièrement retirée : son merge n'aurait plus rien à ramener.
+  if (rows.some((r) => r.side && !firsts.has(seg(r)))) return "rebase.why.mergeEmpty";
   if (rows.some((r, i) => (r.action === "reword" || followers(rows, i).length > 0) && stepMessage(rows, i) !== null && !stepMessage(rows, i)!.trim())) return "rebase.why.emptyMessage";
   if (!onto && !changed(rows, original)) return "rebase.why.nothing";
   return null;

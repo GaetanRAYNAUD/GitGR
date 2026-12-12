@@ -6,11 +6,15 @@
 // Clavier : une seule tabulation pour la liste (↑ / ↓, Début / Fin), Entrée sur un commit à
 // renommer amène dans son message, Échap revient à la liste puis ferme la vue, Ctrl+Entrée
 // lance le rebase. Un commit réuni dit dans quel commit il se fond.
+//
+// Plage avec des merges (`--rebase-merges`) : les commits d'une branche fusionnée sont en
+// retrait, juste avant le merge qui la ramène ; un commit ne se déplace que dans sa branche (ou
+// son tronçon de la ligne principale), un merge se garde ou se renomme.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, errorCode } from "../../lib/api";
-import { ACTION_KEYS, ACTIONS, followers, moveRow, planProblem, type PlanRow, proposedMessage, type RebaseAction, rewritesPushed, stepMessage, summary } from "../../lib/rebasePlan";
+import { ACTION_KEYS, actionsFor, canMove, followers, mergeOf, moveRow, planProblem, type PlanRow, proposedMessage, type RebaseAction, rewritesPushed, stepMessage, summary } from "../../lib/rebasePlan";
 import { useGraph } from "../../store/graph";
 import { useOps } from "../../store/ops";
 import { useRebaseView } from "../../store/range";
@@ -20,9 +24,10 @@ import { BackButton } from "./DiffView";
 import { Icon } from "../Icon";
 import { confirmAction, RetryNotice, scrollRow, useCommitWhen } from "./viewKit";
 
-/** Commit dans lequel la ligne `i` (réunie) se fond : le précédent qui n'est pas retiré. */
+/** Commit dans lequel la ligne `i` (réunie) se fond : le précédent de son segment qui n'est
+ *  pas retiré. */
 export function squashTarget(rows: PlanRow[], i: number): PlanRow | null {
-  for (let k = i - 1; k >= 0; k--) if (rows[k].action !== "drop") return rows[k];
+  for (let k = i - 1; k >= 0 && (rows[k].segment ?? 0) === (rows[i].segment ?? 0); k--) if (rows[k].action !== "drop") return rows[k];
   return null;
 }
 
@@ -58,6 +63,9 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
   const [reload, setReload] = useState(0);
   const [at, setAt] = useState(0);
   const [dragging, setDragging] = useState<number | null>(null);
+  /** Pourquoi la dernière touche n'a rien fait (merge, déplacement hors de la branche). */
+  const [notice, setNotice] = useState<string | null>(null);
+  const [merges, setMerges] = useState(false);
   const { when, full } = useCommitWhen();
 
   useEffect(() => {
@@ -65,7 +73,8 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
     api.rebasePlan(path, base, onto).then(
       (p) => {
         if (!live) return;
-        setRows(p.commits.map((c) => ({ sha: c.sha, subject: c.subject, original: c.message, action: "pick", message: c.message, pushed: c.pushed, time: c.time })));
+        setRows(p.commits.map((c) => ({ sha: c.sha, subject: c.subject, original: c.message, action: "pick", message: c.message, pushed: c.pushed, time: c.time, segment: c.segment, merge: c.merge, side: c.side })));
+        setMerges(p.merges);
         setOriginal(p.commits.map((c) => c.sha));
         setError(null);
       },
@@ -97,15 +106,24 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
   }, [rows]);
 
   const list = rows ?? [];
+  // Lignes à jour pour le glisser (ses écouteurs vivent le temps du geste).
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
   const cur = Math.min(at, Math.max(0, list.length - 1));
   const problem = rows ? planProblem(rows, original, onto) : null;
   dirty.current = !!rows && rows.some((r, i) => r.sha !== original[i] || r.action !== "pick");
   const sum = useMemo(() => summary(list, original), [list, original]);
   const pushed = rows ? rewritesPushed(rows, original, onto) : false;
 
-  const setAction = (i: number, action: RebaseAction) => setRows((rs) => rs && rs.map((r, k) => (k === i ? { ...r, action } : r)));
+  const setAction = (i: number, action: RebaseAction) => {
+    if (list[i] && !actionsFor(list[i]).includes(action)) return setNotice(t("rebase.mergeOnly"));
+    setNotice(null);
+    setRows((rs) => rs && rs.map((r, k) => (k === i ? { ...r, action } : r)));
+  };
   const move = (from: number, to: number) => {
     if (to < 0 || to >= list.length) return;
+    if (!canMove(list, from, to)) return setNotice(t("rebase.segmentLimit"));
+    setNotice(null);
     moveTo(from, to);
     scrollRow(`rb-${to}`);
   };
@@ -130,7 +148,8 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
       }
       const over = document.elementFromPoint(m.clientX, m.clientY)?.closest<HTMLElement>(".rebase-row");
       const to = over ? Number(over.id.replace("rb-", "")) : NaN;
-      if (Number.isNaN(to) || to === from) return;
+      // Un commit reste dans sa branche (plage avec des merges).
+      if (Number.isNaN(to) || to === from || !canMove(rowsRef.current ?? [], from, to)) return;
       moveTo(from, to);
       from = to;
       setDragging(to);
@@ -158,7 +177,7 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
   const actionMenu = (i: number, el: HTMLElement) =>
     openMenuBelow(
       el,
-      ACTIONS.map(
+      actionsFor(list[i]).map(
         (a): MenuItem => ({
           label: t(`rebase.actions.${a}`),
           checked: list[i]?.action === a,
@@ -213,6 +232,7 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
         <span className="pull-view-title">{t(onto ? "rebase.titleOnto" : "rebase.title", { branch, base: label })}</span>
       </header>
       {rows && rows.length > 0 && <p className="muted reflog-hint rebase-hint">{t("rebase.keys")}</p>}
+      {rows && rows.length > 0 && merges && <p className="muted reflog-hint rebase-hint">{t("rebase.mergesKeys")}</p>}
       {error && <RetryNotice error={error} onRetry={() => setReload((n) => n + 1)} />}
       {!rows ? (
         !error && <p className="muted pull-pad">{t("details.loading")}</p>
@@ -231,6 +251,7 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
           >
             {rows.map((r, i) => {
               const into = r.action === "squash" || r.action === "fixup" ? squashTarget(rows, i) : null;
+              const mergedBy = mergeOf(rows, i);
               // Commits qui s'y fondent : le message du commit réuni se voit et se modifie ici.
               const group = followers(rows, i);
               const text = r.action === "reword" || group.length > 0;
@@ -241,8 +262,8 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
                 role="option"
                 aria-selected={i === cur}
                 aria-label={`${r.subject}, ${t(`rebase.actions.${r.action}`)}`}
-                aria-description={[into && t("rebase.into", { sha: into.sha.slice(0, 7) }), r.pushed && t("rebase.pushed"), r.sha.slice(0, 7), when(r.time)].filter(Boolean).join(", ")}
-                className={["rebase-row", `act-${r.action}`, i === cur && "on active", dragging === i && "dragging"].filter(Boolean).join(" ")}
+                aria-description={[r.merge && t("rebase.mergeRow"), mergedBy && t("rebase.side", { sha: mergedBy.sha.slice(0, 7) }), into && t("rebase.into", { sha: into.sha.slice(0, 7) }), r.pushed && t("rebase.pushed"), r.sha.slice(0, 7), when(r.time)].filter(Boolean).join(", ")}
+                className={["rebase-row", `act-${r.action}`, r.side && "side", r.merge && "merge", i === cur && "on active", dragging === i && "dragging"].filter(Boolean).join(" ")}
                 onPointerDown={(e) => startRowDrag(e, i)}
                 onClick={() => setAt(i)}
               >
@@ -255,7 +276,7 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
                   tabIndex={-1}
                   className={`rebase-action act-${r.action}`}
                   aria-haspopup="menu"
-                  title={t("rebase.actionHint")}
+                  title={r.merge ? t("rebase.mergeOnly") : t("rebase.actionHint")}
                   // Le focus reste sur la liste : ses touches (P, R, S, F, D…) marchent encore.
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={(e) => {
@@ -313,6 +334,11 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
                     </>
                   ) : (
                     <span className="rebase-subject" title={r.original}>
+                      {r.merge && (
+                        <span className="rebase-merge-mark" aria-hidden="true">
+                          <Icon name="merge" size={12} />
+                        </span>
+                      )}
                       {r.subject}
                     </span>
                   )}
@@ -328,6 +354,11 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
             })}
           </ul>
           <footer className="conflict-foot rebase-foot">
+            {notice && (
+              <span className="rebase-notice" role="status">
+                {notice}
+              </span>
+            )}
             <span className="muted rebase-summary" role="status">
               {[
                 t("rebase.count", { count: rows.length }),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { followers, moveRow, planProblem, type PlanRow, proposedMessage, rewritesPushed, stepMessage, summary } from "./rebasePlan";
+import { actionsFor, canMove, followers, mergeOf, moveRow, planProblem, type PlanRow, proposedMessage, rewritesPushed, stepMessage, summary } from "./rebasePlan";
 
 const row = (sha: string, extra: Partial<PlanRow> = {}): PlanRow => ({ sha, subject: sha, original: sha, action: "pick", message: sha, pushed: false, time: 0, ...extra });
 const orig = ["a", "b", "c"];
@@ -60,5 +60,47 @@ describe("message d'un commit réuni", () => {
     expect(stepMessage(r, 0)).toBe("Tout");
     r[0] = { ...r[0], groupMessage: "  " };
     expect(planProblem(r, ["a", "x", "b", "c", "d"])).toBe("rebase.why.emptyMessage");
+  });
+});
+
+describe("plage avec des merges", () => {
+  // a (principal), f1 f2 (branche), M (merge), c (principal).
+  const rows = () => [
+    row("a", { segment: 0 }),
+    row("f1", { segment: 1, side: true }),
+    row("f2", { segment: 1, side: true }),
+    row("M", { segment: 2, merge: true }),
+    row("c", { segment: 3 }),
+  ];
+  const o = ["a", "f1", "f2", "M", "c"];
+
+  it("un commit ne se déplace que dans son segment ; un merge se garde ou se renomme", () => {
+    expect(canMove(rows(), 1, 2)).toBe(true);
+    expect(canMove(rows(), 0, 1)).toBe(false);
+    expect(canMove(rows(), 3, 4)).toBe(false);
+    expect(actionsFor(rows()[3])).toEqual(["pick", "reword"]);
+    expect(actionsFor(rows()[1])).toContain("squash");
+    expect(mergeOf(rows(), 2)?.sha).toBe("M");
+    expect(mergeOf(rows(), 0)).toBeNull();
+  });
+
+  it("réunir s'arrête à son segment ; branche entière retirée refusée", () => {
+    const r = rows();
+    r[1].action = "squash";
+    expect(planProblem(r, o)).toBe("rebase.why.squashFirst");
+    const d = rows();
+    d[1].action = "drop";
+    d[2].action = "drop";
+    expect(planProblem(d, o)).toBe("rebase.why.mergeEmpty");
+    // c réuni : rien avant lui dans son tronçon (le merge est un autre segment).
+    const c = rows();
+    c[4].action = "fixup";
+    expect(planProblem(c, o)).toBe("rebase.why.squashFirst");
+    // f2 réuni dans f1 : f1 ne prend pas le merge.
+    const f = rows();
+    f[2].action = "squash";
+    expect(followers(f, 1)).toEqual([2]);
+    expect(followers(rows(), 2)).toEqual([]);
+    expect(planProblem(f, o)).toBeNull();
   });
 });

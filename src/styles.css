@@ -9255,6 +9255,28 @@ body.row-dragging * {
   font-size: 12px;
 }
 
+/* Plage avec des merges : une branche fusionnée en retrait, avec un filet à gauche ; le merge
+   qui la ramène, marqué de son icône. */
+.rebase-row.side {
+  margin-left: 14px;
+  padding-left: 12px;
+  border-left: 2px solid var(--border-strong);
+}
+
+.rebase-merge-mark {
+  display: inline-flex;
+  vertical-align: -2px;
+  margin-right: 6px;
+  color: var(--muted);
+}
+
+/* Pourquoi la dernière touche n'a rien fait (merge, commit hors de sa branche). */
+.rebase-notice {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 /* Signature d'un commit (détails) : discrète, verte si vérifiée, rouge si invalide. */
 .signature-line {
   display: flex;

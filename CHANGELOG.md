@@ -14,6 +14,7 @@ site, qu'ouvre l'app.
 - **Groupes** : « Ajouter au groupe » › « Nouveau groupe » ouvre directement le nom du groupe en édition.
 - **Raccourcis clavier** : ceux du graphe, de la barre latérale, du commit, du diff et de la résolution de conflits se changent aussi (Réglages › Raccourcis clavier) ; les infobulles et les aides montrent la combinaison choisie.
 - **Notes de version** : les liens « Notes de version » et « Nouveautés » ouvrent la page des notes sur le site de GitGR, à la version concernée.
+- **Rebase interactif** : une plage qui contient des merges peut être rejouée ; les merges sont gardés avec la forme des branches, et les commits d'une branche fusionnée se réordonnent, se renomment, se réunissent ou se retirent dans leur branche.
 
 ### Corrections
 
