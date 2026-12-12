@@ -445,9 +445,17 @@ pub(crate) mod tests {
         }
         assert!(memory().is_empty(), "jamais en mémoire");
         assert_eq!(keyring_get(&token_name(&account)).as_deref(), Some("ghp"));
-        // Changer de rangement ne les déplace pas.
-        switch(Storage::Keyring, &[]).unwrap();
-        switch(Storage::Memory, &[token_name(&account)]).unwrap();
+        // Changer de rangement ne les déplace pas : les noms à déplacer ne citent que les clés.
+        let profile = crate::store::Profile {
+            ssh_key: Some("/gitgr-tests/k".into()),
+            accounts: vec![crate::providers::Account { id: account.clone(), ..Default::default() }],
+            ..Default::default()
+        };
+        let known = known_names(&[profile]);
+        assert_eq!(known, [self::account("/gitgr-tests/k")]);
+        switch(Storage::Keyring, &known).unwrap();
+        switch(Storage::Memory, &known).unwrap();
+        assert!(memory().is_empty());
         assert_eq!(token(&account).as_deref(), Some("ghp"));
     }
 
