@@ -1,0 +1,42 @@
+// Git LFS dans la vraie app : suivre un type de fichier au clic droit (git lfs track), puis
+// voir le fichier derrière le pointeur dans le diff du commit.
+
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, git, launchApp, test } from "./app";
+
+// PNG de 1 × 1 px.
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+
+test("suivre les *.png avec Git LFS, puis le commit montre l'image et non le pointeur", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  git(mine, "lfs", "install", "--local");
+  writeFileSync(join(mine, "logo.png"), PNG);
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    const unstaged = page.getByRole("complementary", { name: "Modifications en cours" }).getByRole("listbox", { name: "Non indexés", exact: true });
+    await unstaged.getByText("logo.png").click({ button: "right" });
+    await page.getByRole("menu").getByRole("menuitem", { name: "Suivre les fichiers *.png avec Git LFS" }).click();
+    await expect(page.getByText("Les fichiers *.png sont maintenant suivis avec Git LFS.")).toBeVisible();
+    expect(readFileSync(join(mine, ".gitattributes"), "utf8")).toContain("*.png filter=lfs diff=lfs merge=lfs -text");
+    // Motif suivi : plus proposé.
+    await unstaged.getByText("logo.png").click({ button: "right" });
+    await expect(page.getByRole("menu").getByRole("menuitem", { name: /Git LFS/ })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    git(mine, "add", "logo.png");
+    git(mine, "commit", "-q", "-m", "ajout du logo");
+    expect(git(mine, "cat-file", "-p", "HEAD:logo.png")).toMatch(/^version https:\/\/git-lfs\.github\.com\/spec\/v1/);
+
+    await page.getByRole("button", { name: "Actualiser" }).click();
+    await page.getByRole("listbox", { name: "Historique des commits" }).getByRole("option", { name: /ajout du logo/ }).click();
+    await page.getByRole("complementary", { name: "Détails du commit" }).locator(".file-row", { hasText: "logo.png" }).click();
+    const diff = page.getByRole("region", { name: "Diff de logo.png" });
+    await expect(diff.locator(".bin-lfs")).toHaveText(/LFS\s*Fichier rangé avec Git LFS$/);
+    await expect(diff.getByRole("img").first()).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});

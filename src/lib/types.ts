@@ -427,6 +427,8 @@ export interface Hunk {
 
 export interface FileDiff {
   binary: boolean;
+  /** Pointeur Git LFS : montré comme le fichier qu'il désigne (`binary` aussi). */
+  lfs?: boolean;
   truncated: boolean;
   hunks: Hunk[];
   /** Empreinte du diff brut, renvoyée avec une sélection de lignes (contrôle de fraîcheur). */
@@ -711,8 +713,21 @@ export interface BlobPreview {
   size: number;
   /** Type d'image reconnu à l'extension ; `null` pour les autres binaires. */
   mime: string | null;
-  /** Data URL de l'image ; `null` si ce n'en est pas une ou si elle est trop lourde. */
+  /** Data URL de l'image ; `null` si ce n'en est pas une, si elle est trop lourde ou si c'est
+   *  un fichier LFS pas encore téléchargé. */
   data: string | null;
+  /** Fichier rangé par Git LFS : `size` est celle du vrai fichier. */
+  lfs?: { oid: string; downloaded: boolean } | null;
+}
+
+/** Git LFS dans un dépôt (src-tauri/src/lfs.rs). */
+export interface LfsInfo {
+  /** `git lfs` répond. */
+  installed: boolean;
+  /** Le dépôt suit des fichiers avec LFS (`filter=lfs` dans un `.gitattributes`). */
+  used: boolean;
+  /** Motifs suivis (`*.psd`…). */
+  patterns: string[];
 }
 
 /** Où lire une version : `rev` = commit, `""` = index, `null` = copie de travail. */

@@ -677,7 +677,7 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
         <p className="muted">{t("diff.loading")}</p>
       </Delayed>
     );
-  if (data.binary) return binarySides ? <BinaryPreview sides={binarySides} /> : <p className="muted">{t("diff.binary")}</p>;
+  if (data.binary) return binarySides ? <BinaryPreview sides={binarySides} /> : <p className="muted">{t(data.lfs ? "lfs.binary" : "diff.binary")}</p>;
   if (data.hunks.length === 0) {
     if (data.truncated) return <p className="muted">{t("diff.tooBig")}</p>;
     if (ignoreWs)

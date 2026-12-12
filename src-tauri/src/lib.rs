@@ -30,6 +30,7 @@ mod editor;
 mod git;
 mod issues;
 mod history;
+mod lfs;
 mod icons;
 mod profiles;
 mod notifications;
@@ -222,6 +223,9 @@ pub fn run() {
             commands::repo_authors,
             commands::author_commits,
             commands::blob_preview,
+            commands::lfs_info,
+            commands::lfs_pull,
+            commands::lfs_track,
             commands::search_changes,
             commands::search_files,
             commands::file_history,

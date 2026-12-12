@@ -2321,7 +2321,9 @@
     "icon_not_image": "This file isn’t a readable image (PNG, JPEG, GIF, WebP, SVG, BMP, ICO).",
     "icon_too_big": "Image too large (20 MB at most).",
     "icon_bad_name": "Icon not found.",
-    "icons_unavailable": "GitGR’s icon folder is unavailable."
+    "icons_unavailable": "GitGR’s icon folder is unavailable.",
+    "lfs_missing": "Git LFS is not installed on this machine.",
+    "invalid_pattern": "This pattern is not valid."
   },
   "profiles": {
     "title": "Profiles",
@@ -2937,5 +2939,20 @@
   },
   "markdown": {
     "details": "Details"
+  },
+  "lfs": {
+    "stored": "File stored with Git LFS",
+    "notDownloaded": "File stored with Git LFS, not downloaded yet",
+    "notDownloadedShort": "Not downloaded yet",
+    "download": "Download",
+    "downloading": "Downloading…",
+    "binary": "File stored with Git LFS: only its pointer is versioned.",
+    "tracked": "{{pattern}} files are now tracked with Git LFS.",
+    "track": "Track {{pattern}} files with Git LFS",
+    "trackHint": "Adds the pattern to .gitattributes; files already staged move to LFS.",
+    "trackMissing": "Git LFS is not installed on this machine.",
+    "missing": "This repository stores files with Git LFS ({{patterns}}), but Git LFS is not installed: those files stay plain pointers.",
+    "recheck": "Check again",
+    "install": "Install Git LFS"
   }
 }

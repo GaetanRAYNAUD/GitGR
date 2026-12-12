@@ -18,6 +18,7 @@ import { Icon } from "../Icon";
 import { ResizableBlock } from "../Splitter";
 import { CommitBox } from "./CommitBox";
 import { ChangeCounts, FileList, FileViewToggle } from "./FileList";
+import { lfsPatternFor, useLfs } from "../../store/lfs";
 
 type ListKind = "conflicted" | "unstaged" | "staged";
 
@@ -86,9 +87,19 @@ export function StagingPanel({ path }: { path: string }) {
   };
   const stashItem = (f: StatusFile): MenuItem => ({ label: t("staging.stashFile"), disabled: busy, onClick: () => void askStash([f]) });
 
+  /** « Suivre les fichiers *.ext avec LFS » : pas pour un motif déjà suivi, ni sans extension ;
+   *  grisé avec sa raison si git-lfs manque. */
+  const lfsInfo = useLfs((s) => s.info[path]);
+  const lfsItem = (f: StatusFile): MenuItem[] => {
+    const pattern = lfsPatternFor(f.path);
+    if (!pattern || f.status === "D" || !lfsInfo || lfsInfo.patterns.includes(pattern)) return [];
+    const why = !lfsInfo.installed ? t("lfs.trackMissing") : busy ? t("repo.busy") : null;
+    return ["sep", { label: t("lfs.track", { pattern }), title: why ?? t("lfs.trackHint"), disabled: !!why, onClick: () => void useLfs.getState().track(path, pattern) }];
+  };
+
   /** Clic droit sur un fichier : ses actions dans cette liste, avant celles de tout fichier. */
   const stagingItems = (kind: ListKind, f: StatusFile): MenuItem[] => {
-    if (kind === "staged") return [{ label: t("staging.unstage"), disabled: busy, onClick: () => w.unstage(path, [f]) }, stashItem(f)];
+    if (kind === "staged") return [{ label: t("staging.unstage"), disabled: busy, onClick: () => w.unstage(path, [f]) }, stashItem(f), ...lfsItem(f)];
     if (kind === "conflicted")
       return [
         { label: t("conflict.open"), disabled: busy, onClick: () => showConflict(path, f.path) },
@@ -106,6 +117,7 @@ export function StagingPanel({ path }: { path: string }) {
       const [own] = ignoreChoices(f.path);
       items.push("sep", { label: t("staging.ignore.untrack", { name: own.label }), title: t("staging.ignore.untrackHint"), disabled: busy, onClick: () => w.untrack(path, f.path, own.pattern) });
     }
+    items.push(...lfsItem(f));
     return items;
   };
 

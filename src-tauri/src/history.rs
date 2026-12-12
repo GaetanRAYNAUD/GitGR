@@ -706,6 +706,9 @@ pub struct Hunk {
 #[serde(rename_all = "camelCase")]
 pub struct FileDiff {
     pub binary: bool,
+    /// Pointeur Git LFS : le diff porte sur le vrai fichier, montré comme un binaire
+    /// (`binary` aussi), pas sur les trois lignes du pointeur.
+    pub lfs: bool,
     pub truncated: bool,
     pub hunks: Vec<Hunk>,
     /// Empreinte de la sortie brute de git : renvoyée avec une sélection de lignes, elle
@@ -930,6 +933,14 @@ pub(crate) fn parse_diff(out: &str) -> FileDiff {
         hunk.lines.push(DiffLine { kind: kind.into(), old: o, new: n, text: text.into(), no_eol: false });
         count += 1;
     }
+    // Un pointeur Git LFS (toutes les lignes en sont, la première comprise) : on montre le
+    // fichier qu'il désigne, comme un binaire.
+    let lines = || d.hunks.iter().flat_map(|h| &h.lines);
+    if lines().any(|l| l.text.starts_with("version https://git-lfs.github.com/spec/")) && lines().all(|l| crate::lfs::is_pointer_line(&l.text)) {
+        d.lfs = true;
+        d.binary = true;
+        d.hunks.clear();
+    }
     d
 }
 
@@ -961,8 +972,20 @@ pub struct BlobPreview {
     pub size: u64,
     /// Type MIME d'image reconnu à l'extension ; `None` pour les autres binaires.
     pub mime: Option<String>,
-    /// `data:<mime>;base64,…` ; `None` si ce n'est pas une image ou si elle dépasse la limite.
+    /// `data:<mime>;base64,…` ; `None` si ce n'est pas une image ou si elle dépasse la limite
+    /// (ou, pour un fichier LFS, s'il n'est pas encore téléchargé).
     pub data: Option<String>,
+    /// Fichier rangé par Git LFS (la version lue est un pointeur) : `size` est celle du vrai
+    /// fichier.
+    pub lfs: Option<LfsBlob>,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LfsBlob {
+    pub oid: String,
+    /// L'objet est déjà sur cet ordinateur (sinon : à télécharger, `git lfs pull`).
+    pub downloaded: bool,
 }
 
 /// Au-delà, l'image n'est pas envoyée à l'interface (seulement sa taille).
@@ -1000,7 +1023,8 @@ pub fn blob_preview(path: &Path, rev: Option<&str>, file: &str) -> Result<Option
                 Err(e) => return Err(e.to_string()),
             };
             let size = meta.len();
-            let bytes = if mime.is_some() && size <= PREVIEW_LIMIT { Some(std::fs::read(&full).map_err(|e| e.to_string())?) } else { None };
+            // Petit : peut-être un pointeur LFS pas encore remplacé par le fichier.
+            let bytes = if (mime.is_some() && size <= PREVIEW_LIMIT) || size <= crate::lfs::POINTER_MAX { Some(std::fs::read(&full).map_err(|e| e.to_string())?) } else { None };
             (size, bytes)
         }
         Some(rev) => {
@@ -1010,20 +1034,71 @@ pub fn blob_preview(path: &Path, rev: Option<&str>, file: &str) -> Result<Option
             let spec = format!("{rev}:{file}");
             let Ok(size) = run(Some(path), &["cat-file", "-s", &spec]) else { return Ok(None) };
             let size: u64 = size.trim().parse().map_err(|_| "unexpected size".to_string())?;
-            let bytes = if mime.is_some() && size <= PREVIEW_LIMIT { Some(crate::git::run_bytes(Some(path), &["cat-file", "blob", &spec])?) } else { None };
+            let bytes = if (mime.is_some() && size <= PREVIEW_LIMIT) || size <= crate::lfs::POINTER_MAX { Some(crate::git::run_bytes(Some(path), &["cat-file", "blob", &spec])?) } else { None };
             (size, bytes)
         }
+    };
+    // Pointeur Git LFS : la taille et le contenu sont ceux de l'objet qu'il désigne, s'il est
+    // déjà téléchargé.
+    let pointer = bytes.as_deref().and_then(crate::lfs::parse_pointer);
+    let (size, bytes, lfs) = match pointer {
+        Some(p) => {
+            let content = if mime.is_some() && p.size <= PREVIEW_LIMIT { crate::lfs::content(path, &p) } else { None };
+            let downloaded = crate::lfs::downloaded(path, &p);
+            (p.size, content, Some(LfsBlob { oid: p.oid, downloaded }))
+        }
+        None => (size, bytes.filter(|_| mime.is_some() && size <= PREVIEW_LIMIT), None),
     };
     use base64::Engine;
     let data = match (mime, bytes) {
         (Some(m), Some(b)) => Some(format!("data:{m};base64,{}", base64::engine::general_purpose::STANDARD.encode(b))),
         _ => None,
     };
-    Ok(Some(BlobPreview { size, mime: mime.map(str::to_string), data }))
+    Ok(Some(BlobPreview { size, mime: mime.map(str::to_string), data, lfs }))
 }
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn an_lfs_pointer_diff_is_shown_as_the_file() {
+        let out = "diff --git a/a.png b/a.png\nindex 1..2 100644\n--- a/a.png\n+++ b/a.png\n@@ -1,3 +1,3 @@\n version https://git-lfs.github.com/spec/v1\n-oid sha256:8d23838e6fdcd02763cb7647a3bd2648661e7f741d164954099f896d23e1d4b5\n-size 8\n+oid sha256:c0fa21dd89162e34756ad111e2c179fc4c7b93c34b1fb25c463c5f6bdbf1a6a5\n+size 9\n";
+        let d = parse_diff(out);
+        assert!(d.lfs && d.binary && d.hunks.is_empty());
+        // Un texte qui parle de LFS sans être un pointeur reste du texte.
+        let d = parse_diff("@@ -1 +1,2 @@\n version https://git-lfs.github.com/spec/v1\n+fn main() {}\n");
+        assert!(!d.lfs && !d.binary);
+    }
+
+    #[test]
+    fn previews_the_file_behind_an_lfs_pointer() {
+        if !crate::lfs::installed() {
+            eprintln!("git-lfs absent : test sauté");
+            return;
+        }
+        let repo = crate::git::tests::temp_repo();
+        let p = repo.path();
+        run(Some(p), &["lfs", "install", "--local"]).unwrap();
+        run(Some(p), &["lfs", "track", "*.png"]).unwrap();
+        std::fs::write(p.join("a.png"), "PNGDATA1").unwrap();
+        run(Some(p), &["add", ".gitattributes", "a.png"]).unwrap();
+        run(Some(p), &["commit", "-qm", "image"]).unwrap();
+        let sha = run(Some(p), &["rev-parse", "HEAD"]).unwrap();
+        let d = diff(p, &sha, "a.png", None, false, false).unwrap();
+        assert!(d.lfs && d.binary);
+        // Commit, index et copie de travail : le vrai fichier (8 octets), pas le pointeur.
+        for rev in [Some(sha.as_str()), Some(""), None] {
+            let b = blob_preview(p, rev, "a.png").unwrap().unwrap();
+            assert_eq!(b.size, 8, "{rev:?}");
+            assert_eq!(b.data.as_deref(), Some("data:image/png;base64,UE5HREFUQTE="), "{rev:?}");
+            assert_eq!(b.lfs.as_ref().map(|l| l.downloaded), if rev.is_none() { None } else { Some(true) }, "{rev:?}");
+        }
+        // Objet absent de cet ordinateur : taille connue, pas d'image, « à télécharger ».
+        let common = run(Some(p), &["rev-parse", "--path-format=absolute", "--git-common-dir"]).unwrap();
+        std::fs::remove_dir_all(std::path::Path::new(&common).join("lfs").join("objects")).unwrap();
+        let b = blob_preview(p, Some(&sha), "a.png").unwrap().unwrap();
+        assert_eq!((b.size, b.data.is_none(), b.lfs.map(|l| l.downloaded)), (8, true, Some(false)));
+    }
 
     #[test]
     fn file_history_follows_renames() {

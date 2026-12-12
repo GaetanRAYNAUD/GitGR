@@ -1,7 +1,9 @@
 // Aperçu d'un fichier binaire dans le diff : une image avant / après (côte à côte, en fondu, ou
 // en rideau qu'on tire sur l'image ; dimensions et poids), ou, pour les autres binaires, leur
 // taille. Dans un conflit, les deux côtés portent le nom des branches dans tous les modes. Les
-// versions sont lues par `blob_preview` (commit, index ou copie de travail).
+// versions sont lues par `blob_preview` (commit, index ou copie de travail). Un fichier rangé par
+// Git LFS est montré comme le fichier qu'il désigne ; pas encore téléchargé, « Télécharger » le
+// récupère (`git lfs fetch` des commits montrés, puis `git lfs pull`).
 
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -40,6 +42,8 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
   // Images que la WebView n'a pas su décoder (fichier abîmé, format non pris en charge).
   const [broken, setBroken] = useState<{ old?: boolean; new?: boolean }>({});
   const [reload, setReload] = useState(0);
+  /** Téléchargement LFS en cours, ou son erreur. */
+  const [pulling, setPulling] = useState<{ busy: boolean; error?: string } | null>(null);
   const key = JSON.stringify(sides);
 
   useEffect(() => {
@@ -103,9 +107,42 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
     </p>
   );
 
+  // Git LFS : d'où vient le fichier, et s'il reste à le télécharger.
+  const lfs = !!(before?.lfs || after?.lfs);
+  const missing = [before, after].some((b) => b?.lfs && !b.lfs.downloaded);
+  const download = async () => {
+    const files = [...new Set([sides.old?.file, sides.new?.file].filter((f): f is string => !!f))];
+    const revs = [sides.old?.rev, sides.new?.rev].filter((r): r is string => !!r && !r.startsWith(":"));
+    setPulling({ busy: true });
+    try {
+      await api.lfsPull(sides.path, files, [...new Set(revs)]);
+      setPulling(null);
+      setReload((n) => n + 1);
+    } catch (e) {
+      setPulling({ busy: false, error: errorCode(e) });
+    }
+  };
+  const lfsLine = lfs && (
+    <div className="bin-lfs">
+      <span className="bin-lfs-tag">LFS</span>
+      <span className="muted">{missing ? t("lfs.notDownloaded") : t("lfs.stored")}</span>
+      {missing && (
+        <button type="button" className="btn sm" disabled={pulling?.busy} onClick={() => void download()}>
+          {pulling?.busy ? t("lfs.downloading") : t("lfs.download")}
+        </button>
+      )}
+      {pulling?.error && (
+        <span className="dialog-why" role="alert">
+          {errorMessage(t, pulling.error)}
+        </span>
+      )}
+    </div>
+  );
+
   if (!image)
     return (
       <div className="bin-preview">
+        {lfsLine}
         <p className="muted">{t("binary.noPreview")}</p>
         {sizes}
       </div>
@@ -128,6 +165,8 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
         <div className="bin-frame">
           {!b ? (
             <span className="muted">{t(which === "old" ? "binary.added" : "binary.deleted")}</span>
+          ) : b.lfs && !b.lfs.downloaded ? (
+            <span className="muted">{t("lfs.notDownloadedShort")}</span>
           ) : tooBig(b) ? (
             <span className="muted">{t("binary.tooBig", { max: size(16 * 1024 * 1024) })}</span>
           ) : broken[which] ? (
@@ -151,6 +190,7 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
 
   return (
     <div className="bin-preview">
+      {lfsLine}
       <div className="bin-bar">
         {sizes}
         {canFade && (

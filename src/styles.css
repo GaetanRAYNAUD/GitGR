@@ -8605,6 +8605,25 @@ body.commit-dragging * {
   flex-wrap: wrap;
 }
 
+/* Fichier rangé par Git LFS : repère neutre, état du téléchargement et son bouton. */
+.bin-lfs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.bin-lfs-tag {
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
 .bin-sizes {
   margin: 0;
   font-size: 12px;
