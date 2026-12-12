@@ -130,3 +130,47 @@ test("rebase interactif : deux commits inversés en glissant une ligne à la sou
     await app.close();
   }
 });
+test("rebase interactif d'une plage avec des merges : merge gardé, commit de la branche renommé, ordre dans la ligne principale", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  sandbox.commit(mine, "a.txt", "a\n", "ajout de a");
+  git(mine, "switch", "-q", "-c", "feature");
+  for (const name of ["f1", "f2"]) sandbox.commit(mine, `${name}.txt`, `${name}\n`, `ajout de ${name}`);
+  git(mine, "switch", "-q", "main");
+  sandbox.commit(mine, "b.txt", "b\n", "ajout de b");
+  git(mine, "merge", "-q", "--no-ff", "-m", "Fusion de feature", "feature");
+  sandbox.commit(mine, "c.txt", "c\n", "ajout de c");
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    const graph = page.getByRole("listbox", { name: "Historique des commits" });
+    await graph.getByRole("option", { name: /^ajout de a/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Rebase interactif à partir d’ici…" }).click();
+    const view = page.getByRole("region", { name: "Rebase interactif" });
+    const list = view.getByRole("listbox");
+    // a, b (ligne principale), f1, f2 (branche), le merge, c.
+    await expect(list.getByRole("option")).toHaveCount(6);
+    await expect(view).toContainText("Plage avec des fusions");
+    await expect(list).toBeFocused();
+
+    // b remonté avant a ; f1 renommé.
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Alt+ArrowUp");
+    await list.getByRole("option", { name: /^ajout de f1/ }).click();
+    await page.keyboard.press("r");
+    await page.keyboard.press("Enter");
+    await view.getByRole("textbox").fill("f1, renommé");
+    await page.keyboard.press("Escape");
+    await view.getByRole("button", { name: "Lancer le rebase" }).click();
+    await expect(page.getByText("Rebase de main terminé.")).toBeVisible();
+
+    // Le merge est refait (deux parents, même message), la branche garde sa forme.
+    expect(git(mine, "log", "--format=%s", "-n", "2").split("\n")).toEqual(["ajout de c", "Fusion de feature"]);
+    expect(git(mine, "rev-list", "--parents", "-n", "1", "HEAD~1").split(" ")).toHaveLength(3);
+    expect(git(mine, "log", "--format=%s", "HEAD~1^1", "-n", "2").split("\n")).toEqual(["ajout de a", "ajout de b"]);
+    expect(git(mine, "log", "--format=%s", "HEAD~1^2", "-n", "2").split("\n")).toEqual(["ajout de f2", "f1, renommé"]);
+    expect(git(mine, "status", "--porcelain")).toBe("");
+  } finally {
+    await app.close();
+  }
+});

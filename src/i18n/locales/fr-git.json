@@ -57,7 +57,14 @@
     "pushed": "pushé",
     "pushedWarn": "Des commits déjà pushés seront réécrits.",
     "pushedTitle": "Réécrire des commits déjà pushés ?",
-    "pushedBody": "Ils ont déjà été partagés : il faudra un push forcé, et ceux qui les ont fetchés devront s’adapter."
+    "pushedBody": "Ils ont déjà été partagés : il faudra un push forcé, et ceux qui les ont fetchés devront s’adapter.",
+    "mergesKeys": "Plage avec des merges : ils sont gardés, avec la forme des branches. Un commit se déplace seulement dans sa branche (en retrait) ; un merge se garde (P) ou se renomme (R).",
+    "mergeRow": "merge",
+    "side": "dans la branche mergée par {{sha}}",
+    "mergeOnly": "Un merge se garde ou se renomme seulement.",
+    "why": {
+      "mergeEmpty": "Tous les commits d’une branche mergée sont retirés."
+    }
   },
   "ci": {
     "dispatch": {
@@ -213,7 +220,10 @@
     "pull_not_mergeable": "Le serveur refuse le merge : les conditions ne sont pas remplies (checks, approbations, conflits…).",
     "rebase_edit_unstaged": "Des modifications sont unstagées : stagez celles à ajouter au commit (ou annulez-les), puis continuez.",
     "merge_method_invalid": "Mode de merge non permis.",
-    "pull_base_missing": "La branche cible n’est pas fetchée en local : faites un fetch."
+    "pull_base_missing": "La branche cible n’est pas fetchée en local : faites un fetch.",
+    "rebase_merges_root": "Depuis le premier commit, une plage avec des merges ne peut pas être rejouée : partez d’un commit plus récent.",
+    "rebase_merges_complex": "Cette forme d’historique n’est pas prise en charge : un merge à l’intérieur d’une branche mergée, une branche partie d’une autre branche mergée, ou un merge de plus de deux branches.",
+    "rebase_merge_empty": "Tous les commits d’une branche mergée sont retirés : le merge n’aurait plus rien à ramener."
   },
   "pr": {
     "closesIssue": "Ferme l’issue #{{number}} « {{title}} » au merge.",

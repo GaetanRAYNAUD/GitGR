@@ -545,8 +545,12 @@ export interface CommitSignature {
 
 /** Commits d'un rebase interactif (src-tauri/src/rebase.rs). */
 export interface RebasePlan {
-  commits: { sha: string; subject: string; message: string; author: string; time: number; pushed: boolean }[];
+  /** Dans l'ordre de la liste ; avec des merges, rangés par segment (`segment` : tronçon de la
+   *  ligne principale, branche fusionnée — `side` — ou merge seul — `merge`). */
+  commits: { sha: string; subject: string; message: string; author: string; time: number; pushed: boolean; segment: number; merge: boolean; side: boolean }[];
   base: string | null;
+  /** La plage contient des merges : gardés (`--rebase-merges`). */
+  merges: boolean;
 }
 
 export interface RebaseStep {

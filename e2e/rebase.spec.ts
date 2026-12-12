@@ -23,7 +23,7 @@ test("rebase interactif : depuis un commit, actions au clavier, déplacement, re
 
   // Le premier ne peut pas être réuni à un précédent.
   await page.keyboard.press("s");
-  await expect(view).toContainText("Le premier commit gardé ne peut pas être réuni à un précédent.");
+  await expect(view).toContainText("Le premier commit gardé (de la plage ou d’une branche) ne peut pas être réuni à un précédent.");
   await page.keyboard.press("p");
   // Déplacé en bas (Alt+↓), puis le nouveau premier renommé.
   await page.keyboard.press("Alt+ArrowDown");
@@ -106,4 +106,41 @@ test("rebase interactif : une ligne glissée à la souris change de place, Écha
   await page.keyboard.press("Escape");
   await page.mouse.up();
   await expect(rows.nth(0)).toHaveAttribute("aria-label", second);
+});
+test("rebase interactif d'une plage avec des merges : branche en retrait, merge gardé, déplacement limité à sa branche", async ({ page }) => {
+  await page.goto("/");
+  await openNextRepo(page, "GitGR");
+  // Ligne 7 du graphe simulé : sous le merge de feature/sujet-79.
+  await graph(page).getByRole("option").nth(7).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Rebase interactif à partir d’ici…" }).click();
+  const view = page.getByRole("region", { name: "Rebase interactif" });
+  const list = view.getByRole("listbox", { name: "Commits à rejouer, du plus ancien au plus récent" });
+  await expect(list).toBeFocused();
+  await expect(view).toContainText("Plage avec des merges : ils sont gardés, avec la forme des branches.");
+  const merge = list.getByRole("option", { name: /^Merge branch 'feature\/sujet-79', Garder$/ });
+  await expect(merge).toHaveAccessibleDescription(/^merge, /);
+  const side = list.locator(".rebase-row.side");
+  const n = await side.count();
+  expect(n).toBeGreaterThanOrEqual(1);
+  await expect(side.first()).toHaveAccessibleDescription(/dans la branche mergée par 4975832/);
+
+  // Le merge : garder ou renommer seulement.
+  await merge.click();
+  await page.keyboard.press("s");
+  await expect(view.getByRole("status").filter({ hasText: "Un merge se garde ou se renomme seulement." })).toBeVisible();
+  await expect(merge).toHaveAttribute("aria-label", /, Garder$/);
+  await view.locator("#" + (await merge.getAttribute("id"))!).getByRole("button").click();
+  await expect(page.getByRole("menuitemradio")).toHaveCount(2);
+  await page.keyboard.press("Escape");
+
+  // Le dernier commit de la branche ne passe pas sous le merge.
+  await side.last().click();
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(view.getByRole("status").filter({ hasText: "Un commit ne quitte pas sa branche" })).toBeVisible();
+  await page.keyboard.press("r");
+  await page.keyboard.press("Enter");
+  await view.getByRole("textbox").first().fill("Commit de la branche renommé");
+  await page.keyboard.press("Escape");
+  await view.getByRole("button", { name: "Lancer le rebase" }).click();
+  await expect(page.getByText("Rebase de main terminé.")).toBeVisible();
 });
