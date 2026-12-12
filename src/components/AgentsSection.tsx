@@ -9,6 +9,8 @@ import { useApp } from "../store/app";
 import { repoLabel, useAgents } from "../store/agents";
 import { useGraph } from "../store/graph";
 import { Icon } from "./Icon";
+import { agentLevelItems } from "./groupMenus";
+import { Picker } from "./Picker";
 import { Check, Row, Segmented } from "./SettingRows";
 
 /** `"C:\…\GitGR.exe"` : entre guillemets si le chemin a des espaces. */
@@ -172,6 +174,9 @@ export function AgentsSection() {
                     {r}
                   </span>
                   {!(settings.agentRepos ?? []).includes(r) && <span className="ag-repo-once">{t("agents.thisSession")}</span>}
+                  <Picker label={t("agents.repoLevel", { repo: repoLabel(r) })} items={() => agentLevelItems(t, r)}>
+                    {settings.agentRepoLevels?.[r] ? t(`agents.levels.${settings.agentRepoLevels[r]}`) : t("agents.levelDefault", { level: t(`agents.levels.${level}`) })}
+                  </Picker>
                   <button className="btn ag-repo-revoke" aria-label={t("agents.revokeRepo", { repo: repoLabel(r) })} onClick={() => useAgents.getState().revoke(r)}>
                     {t("agents.cutAccess")}
                   </button>

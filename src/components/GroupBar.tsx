@@ -13,7 +13,7 @@ import { repoColor, repoName, useApp } from "../store/app";
 import { groupKey } from "../lib/groups";
 import { useProfiles } from "../store/profiles";
 import { CloneDialog } from "./CloneDialog";
-import { autoStashSub, locateRepo, removeFromGroupUndoable, renameRepoDialog } from "./groupMenus";
+import { agentsSub, autoStashSub, locateRepo, removeFromGroupUndoable, renameRepoDialog } from "./groupMenus";
 import { TabColorPopover } from "./TabColorPopover";
 import { TabIconPopover } from "./TabIconPopover";
 import { TabMark } from "./TabMark";
@@ -105,6 +105,7 @@ export function GroupBar() {
       { label: t("tabs.color"), onClick: () => setColoring(p) },
       { label: t("tabIcon.menu"), onClick: () => setIconing(p) },
       autoStashSub(t, p),
+      ...[agentsSub(t, p)].filter((x): x is MenuItem => !!x),
       "sep",
       ...move,
       remove,

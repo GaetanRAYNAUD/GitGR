@@ -73,3 +73,38 @@ test("agents : activés dans les réglages, dépôt autorisé au premier appel, 
   await page.getByRole("button", { name: "Couper l’accès des agents à GitGR" }).click();
   await expect(page.getByText("Chaque dépôt est autorisé au premier appel d’un agent.")).toBeVisible();
 });
+
+test("agents : niveau propre au dépôt (menu de l'onglet), annulation par l'agent", async ({ page }) => {
+  await page.goto("/");
+  await openNextRepo(page, "GitGR");
+  await openAgents(page);
+  await page.getByRole("checkbox", { name: "Autoriser les agents (serveur MCP)" }).check();
+  await page.getByRole("button", { name: "Réglages" }).click();
+
+  // Menu de l'onglet › Agents › Lecture seule : l'écriture est refusée dans ce dépôt.
+  await page.getByRole("tab", { name: /GitGR/ }).first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Agents" }).click();
+  await expect(page.getByRole("menuitemradio", { name: "Niveau général (Actions courantes)" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("menuitemradio", { name: "Lecture seule" }).click();
+  const fetch = await agentCall(page, "fetch");
+  await page.getByRole("alertdialog", { name: "Autoriser Claude Code sur GitGR ?" }).getByRole("button", { name: "Toujours autoriser" }).click();
+  await expect.poll(async () => (await fetch())?.structuredContent?.error).toBe("not_allowed");
+
+  // Réglages › Agents : le niveau du dépôt, modifiable dans la liste des dépôts autorisés.
+  await openAgents(page);
+  const picker = page.getByRole("button", { name: /Niveau d’accès des agents dans GitGR/ });
+  await expect(picker).toContainText("Lecture seule");
+  await picker.click();
+  await page.getByRole("menuitemradio", { name: /Niveau général/ }).click();
+  await expect(picker).toContainText("Niveau général (Actions courantes)");
+  await page.getByRole("button", { name: "Réglages" }).click();
+
+  // Confirmation en cours : l'agent annule, la fenêtre se ferme d'elle-même.
+  const del = await agentCall(page, "delete_branch", { branch: "feature/graph-rendering" });
+  const confirm = page.getByRole("alertdialog", { name: /Claude Code veut supprimer la branche/ });
+  await expect(confirm).toBeVisible();
+  await page.evaluate(() => (window as unknown as { __mockMcpCancelLast: () => number }).__mockMcpCancelLast());
+  await expect(confirm).toHaveCount(0);
+  await expect.poll(async () => (await del())?.structuredContent?.error).toBe("cancelled");
+  await expect(page.getByRole("treeitem", { name: /graph-rendering/ }).first()).toBeVisible();
+});

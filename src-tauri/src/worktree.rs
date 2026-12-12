@@ -290,7 +290,7 @@ pub fn stash_files(path: &Path, message: &str, files: &[String]) -> Result<(), S
 
 /// Une ligne d'un diff : indice du hunk, puis indice de la ligne dans le hunk
 /// (mêmes indices que `FileDiff.hunks[h].lines[l]` envoyé à l'interface).
-#[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct LineRef {
     pub hunk: usize,
     pub line: usize,
@@ -463,6 +463,42 @@ pub fn stage_lines(
     }
     args.push("-");
     run_input(Some(path), &args, &patch).map(|_| ())
+}
+
+/// Lignes désignées comme dans un diff (`('+', 12)` : ligne 12 du nouveau fichier, ajoutée ;
+/// `('-', 7)` : ligne 7 de l'ancien, retirée) → indices de ces lignes dans le diff actuel du
+/// fichier (non indexé, ou indexé avec `unstage`), et son empreinte, pour `stage_lines`
+/// (agents). `line_not_changed` si l'une n'est pas une ligne modifiée.
+pub fn line_refs(path: &Path, file: &str, specs: &[(char, u32)], unstage: bool) -> Result<(Vec<LineRef>, String), String> {
+    check_dir(path)?;
+    check_relative(file)?;
+    let raw = run_raw(Some(path), &diff_args(if unstage { "staged" } else { "unstaged" }, file, None)?)?;
+    let (_, hunks) = split_raw(&raw);
+    let mut wanted: HashSet<(char, u32)> = specs.iter().copied().collect();
+    let mut found = vec![];
+    for (h, hunk) in hunks.iter().enumerate() {
+        let (mut old, mut new) = (hunk.old_start, hunk.new_start);
+        for l in &hunk.lines {
+            let Some(i) = l.index else { continue };
+            let (side, n) = match l.kind {
+                '-' => ('-', &mut old),
+                '+' => ('+', &mut new),
+                _ => {
+                    old += 1;
+                    new += 1;
+                    continue;
+                }
+            };
+            if wanted.remove(&(side, *n)) {
+                found.push(LineRef { hunk: h, line: i });
+            }
+            *n += 1;
+        }
+    }
+    if !wanted.is_empty() {
+        return Err("line_not_changed".into());
+    }
+    Ok((found, fingerprint(&raw)))
 }
 
 /// Abandonne les lignes choisies (changements non indexés) en réécrivant le fichier de travail.

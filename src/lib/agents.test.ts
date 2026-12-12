@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_TOOLS, decide, fail, ok, safeRelative, summarize, toolKind } from "./agents";
+import { AGENT_TOOLS, decide, fail, ok, pageText, safeRelative, summarize, toolKind } from "./agents";
 
 describe("outils des agents", () => {
   it("classe chaque outil, selon ses arguments pour reset et push", () => {
@@ -46,5 +46,24 @@ describe("outils des agents", () => {
     const page = ok({ text: "diff\n", totalLines: 900, truncated: true, nextOffset: 400 });
     expect(page.content[0].text).toContain("offset=400");
     expect(ok({ sha: "abc" }).content[0].text).toContain('"sha": "abc"');
+  });
+
+  it("classe les outils de forge, du stage par lignes et de l'affichage", () => {
+    expect(toolKind("pulls", {})).toBe("read");
+    expect(toolKind("ci_log", {})).toBe("read");
+    expect(toolKind("show_in_gitgr", {})).toBe("read");
+    expect(toolKind("create_pull", {})).toBe("write");
+    expect(toolKind("stage_lines", {})).toBe("write");
+    expect(toolKind("activity", {})).toBeNull();
+  });
+
+  it("découpe un long texte par lignes, avec la suite", () => {
+    const text = Array.from({ length: 1000 }, (_, i) => `ligne ${i}`).join("\n") + "\n";
+    const first = pageText(text, 0, 100);
+    expect(first.truncated).toBe(true);
+    expect(first.text.length).toBeLessThanOrEqual(100);
+    const next = pageText(text, first.nextOffset!, 100);
+    expect(next.text.startsWith(`ligne ${first.nextOffset}\n`)).toBe(true);
+    expect(pageText("a\nb\n", 0)).toEqual({ text: "a\nb\n", totalLines: 2, truncated: false, nextOffset: null });
   });
 });

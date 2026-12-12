@@ -289,7 +289,11 @@
       "cherry_pick_one": "{{count}} commit cherry-pické",
       "cherry_pick_other": "{{count}} commits cherry-pickés",
       "reset": "reset de {{branch}} sur {{target}} ({{mode}})",
-      "rebase": "rebase de {{branch}} sur {{onto}}"
+      "rebase": "rebase de {{branch}} sur {{onto}}",
+      "stage_lines_one": "{{count}} ligne de {{path}} stagée",
+      "stage_lines_other": "{{count}} lignes de {{path}} stagées",
+      "unstage_lines_one": "{{count}} ligne de {{path}} unstagée",
+      "unstage_lines_other": "{{count}} lignes de {{path}} unstagées"
     }
   }
 }

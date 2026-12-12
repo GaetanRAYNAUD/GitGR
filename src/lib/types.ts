@@ -109,6 +109,8 @@ export interface Settings {
   agentsNotifyOff?: boolean;
   /** Dépôts (racines) où les agents sont autorisés pour de bon. */
   agentRepos?: string[];
+  /** Niveau d'accès propre à un dépôt (racine), à la place de `agentsLevel`. */
+  agentRepoLevels?: Record<string, AgentLevel>;
 }
 
 /** Niveau d'accès des agents : lecture seule, actions courantes (destructives confirmées),

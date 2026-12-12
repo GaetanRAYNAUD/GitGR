@@ -1647,6 +1647,12 @@ pub fn mcp_reply(id: u64, result: serde_json::Value) -> bool {
     crate::mcp::deliver(id, result)
 }
 
+/// Progression d'un appel en cours, relayée à l'agent (`notifications/progress`).
+#[tauri::command]
+pub fn mcp_progress(id: u64, message: String) -> bool {
+    crate::mcp::progress(id, message)
+}
+
 /// Racine du dépôt qui contient `path` (`not_a_repo`, `path_not_found`).
 #[tauri::command]
 pub async fn mcp_root(path: String) -> Result<String, String> {

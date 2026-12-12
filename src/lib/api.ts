@@ -203,6 +203,10 @@ export interface Api {
   // Serveur MCP des agents (cf. mcp.rs, lib/agents.ts)
   /** Appel d'outil d'un agent, à exécuter puis à rendre par `mcpReply`. */
   onMcpCall(cb: (call: McpCall) => void): Promise<() => void>;
+  /** Appel annulé par l'agent (`notifications/cancelled`) : son numéro. */
+  onMcpCancel(cb: (id: number) => void): Promise<() => void>;
+  /** Où en est un appel (« en attente de l'utilisateur »…), relayé à l'agent. */
+  mcpProgress(id: number, message: string): Promise<boolean>;
   /** L'interface écoute les appels : le serveur peut les lui passer. */
   mcpReady(): Promise<void>;
   /** Résultat d'un appel (`CallToolResult` de MCP) ; `false` s'il n'est plus attendu. */
@@ -697,6 +701,11 @@ const tauriApi: Api = {
     const { listen } = await import("@tauri-apps/api/event");
     return listen<McpCall>("mcp-call", (e) => cb(e.payload));
   },
+  async onMcpCancel(cb) {
+    const { listen } = await import("@tauri-apps/api/event");
+    return listen<number>("mcp-cancel", (e) => cb(e.payload));
+  },
+  mcpProgress: (id, message) => invoke("mcp_progress", { id, message }),
   mcpReady: () => invoke("mcp_ready"),
   mcpReply: (id, result) => invoke("mcp_reply", { id, result }),
   mcpRoot: (path) => invoke("mcp_root", { path }),
@@ -1102,7 +1111,10 @@ if (typeof window !== "undefined") {
 // comme le serveur MCP ; la promesse rend le résultat de l'outil.
 const mockMcpListeners = new Set<(call: McpCall) => void>();
 const mockMcpWaiting = new Map<number, (result: unknown) => void>();
+const mockMcpCancelListeners = new Set<(id: number) => void>();
 const mockAgentsLog: AgentLogEntry[] = [];
+/** Progressions envoyées, par appel (lues par les tests : `__mockMcpProgress`). */
+const mockMcpProgress: Record<number, string[]> = {};
 let mockMcpSeq = 0;
 if (typeof window !== "undefined") {
   Object.assign(window, {
@@ -1112,6 +1124,12 @@ if (typeof window !== "undefined") {
         mockMcpWaiting.set(call.id, resolve);
         mockMcpListeners.forEach((cb) => cb(call));
       }),
+    /** Annule le dernier appel passé, comme `notifications/cancelled` ; son numéro. */
+    __mockMcpCancelLast: () => {
+      mockMcpCancelListeners.forEach((cb) => cb(mockMcpSeq));
+      return mockMcpSeq;
+    },
+    __mockMcpProgress: mockMcpProgress,
   });
 }
 
@@ -1312,6 +1330,14 @@ const mockApi: Api = {
     mockMcpListeners.add(cb);
     return () => mockMcpListeners.delete(cb);
   },
+  async onMcpCancel(cb) {
+    mockMcpCancelListeners.add(cb);
+    return () => mockMcpCancelListeners.delete(cb);
+  },
+  async mcpProgress(id, message) {
+    (mockMcpProgress[id] ??= []).push(message);
+    return mockMcpWaiting.has(id);
+  },
   async mcpReady() {},
   async mcpReply(id, result) {
     const waiting = mockMcpWaiting.get(id);
@@ -1332,6 +1358,7 @@ const mockApi: Api = {
     }
     if (tool === "branch_unmerged") return { count: 3 };
     if (tool === "head_pushed") return { pushed: false };
+    if (tool === "line_refs") return { lines: [{ hunk: 0, line: 1 }], fingerprint: "mock" };
     if (tool === "resolve") {
       const rev = String(args.rev ?? "");
       const sha =
