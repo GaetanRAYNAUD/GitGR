@@ -42,13 +42,22 @@ export function autoStashSub(t: TFunction, path: string): MenuItem {
   };
 }
 
-/** « Ajouter au groupe » d'un dépôt : un nouveau groupe, ou un groupe existant. */
-export function addToGroupSub(t: TFunction, path: string): MenuItem {
+/** « Ajouter au groupe » d'un dépôt : un nouveau groupe, ou un groupe existant. Le nouveau
+ *  groupe s'ouvre avec son nom en édition : `rename` (champ dans l'onglet), sinon la fenêtre
+ *  « Renommer le groupe » ; annulé, il garde son nom par défaut. */
+export function addToGroupSub(t: TFunction, path: string, rename?: (id: string) => void): MenuItem {
   const app = useApp.getState();
+  const create = () => {
+    const id = app.createGroup(nextGroupName(app.groups, t("groups.defaultName")), [path]);
+    const g = useApp.getState().groups.find((x) => x.id === id);
+    if (!g) return;
+    if (rename) rename(id);
+    else void renameGroupDialog(t, g);
+  };
   return {
     label: t("groups.addTo"),
     items: [
-      { label: t("groups.new"), onClick: () => app.createGroup(nextGroupName(app.groups, t("groups.defaultName")), [path]) },
+      { label: t("groups.new"), onClick: create },
       ...(app.groups.length ? (["sep"] as MenuItem[]) : []),
       ...app.groups.map((g): MenuItem => ({ label: g.name, checked: g.repos.includes(path), swatch: groupColor(g), onClick: () => app.addToGroup(g.id, path) })),
     ],
