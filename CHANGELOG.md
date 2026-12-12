@@ -2,8 +2,8 @@
 
 Les changements de chaque version de GitGR. Chaque PR ajoute ses lignes sous « Non publié »
 (« Nouveautés et améliorations » ou « Corrections ») ; le workflow « Nouvelle version » en fait
-la section de la version, et ce texte devient les notes de la release GitHub (et celles que
-l'app affiche à la mise à jour).
+la section de la version, et ce texte devient les notes de la release GitHub et la page « Changelog » du
+site, qu'ouvre l'app.
 
 ## Non publié
 
@@ -12,6 +12,7 @@ l'app affiche à la mise à jour).
 - **Phrases de passe** : celles des clés SSH sont gardées au choix dans le trousseau du système ou seulement dans la mémoire de GitGR (jamais écrites sur le disque, redemandées une fois par lancement, au premier usage). La question est posée à la première phrase de passe saisie ; modifiable dans Réglages › Sécurité. Les tokens des comptes GitHub / GitLab restent dans le trousseau.
 - **Vocabulaire Git** : en français, l'interface dit push, pull, fetch, stage / unstage et merge au lieu de pousser, tirer, récupérer, indexer / retirer et fusionner. Pour revenir au français : Réglages › Apparence › « Vocabulaire Git en anglais ».
 - **Groupes** : « Ajouter au groupe » › « Nouveau groupe » ouvre directement le nom du groupe en édition.
+- **Notes de version** : les liens « Notes de version » et « Nouveautés » ouvrent la page des notes sur le site de GitGR, à la version concernée.
 
 ### Corrections
 

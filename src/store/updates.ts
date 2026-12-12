@@ -51,7 +51,7 @@ async function loadKind(): Promise<InstallKind> {
 
 const notesAction = (update: UpdateInfo) => ({
   label: t("updates.notes"),
-  onClick: () => void api.openUrl(releaseUrl(update.version)).catch(() => {}),
+  onClick: () => void api.openUrl(releaseUrl(update.version, i18n.language)).catch(() => {}),
   keep: true,
 });
 

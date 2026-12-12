@@ -11,7 +11,7 @@ import { Check, Row, Segmented } from "../components/SettingRows";
 import { resolveLanguage } from "../i18n";
 import { api } from "../lib/api";
 import type { LanguageSetting, PullStrategy, SecretStorage, ThemeSetting } from "../lib/types";
-import { RELEASES_URL, releaseUrl, updateMode } from "../lib/updates";
+import { changelogUrl, releaseUrl, updateMode } from "../lib/updates";
 import { useApp } from "../store/app";
 import { useDialogs } from "../store/dialogs";
 import { changeSecretStorage } from "../store/secrets";
@@ -151,7 +151,7 @@ function SecuritySection() {
 
 /** Section « À propos » : version installée, recherche et installation des mises à jour. */
 function AboutSection() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { kind, status, update, percent, error, check, install } = useUpdates();
   const autoOff = useApp((s) => s.settings.autoUpdateOff);
   const updateSettings = useApp((s) => s.updateSettings);
@@ -175,7 +175,7 @@ function AboutSection() {
         <button type="button" className="btn primary sm" onClick={() => void install()}>
           {t("updates.restartNow")}
         </button>
-        <button type="button" className="link" onClick={() => open(releaseUrl(update.version))}>
+        <button type="button" className="link" onClick={() => open(releaseUrl(update.version, i18n.language))}>
           {t("updates.notes")}
         </button>
       </>
@@ -190,7 +190,7 @@ function AboutSection() {
             {t("updates.install")}
           </button>
         )}
-        <button type="button" className="link" onClick={() => open(releaseUrl(update.version))}>
+        <button type="button" className="link" onClick={() => open(releaseUrl(update.version, i18n.language))}>
           {t("updates.notes")}
         </button>
       </>
@@ -211,7 +211,7 @@ function AboutSection() {
               {t("updates.check")}
             </button>
           )}
-          <button type="button" className="link" onClick={() => open(RELEASES_URL)}>
+          <button type="button" className="link" onClick={() => open(changelogUrl(i18n.language))}>
             {t("settings.releaseNotes")}
           </button>
         </div>
