@@ -5,8 +5,8 @@ import { openRepos, tab } from "./fixtures";
 // (dont un non suivi) et 2 indexés ; voir src/lib/mockWorktree.ts.
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "Modifications en cours" });
-const unstaged = (page: Page) => panel(page).getByRole("listbox", { name: "Non indexés", exact: true });
-const staged = (page: Page) => panel(page).getByRole("listbox", { name: "Indexés", exact: true });
+const unstaged = (page: Page) => panel(page).getByRole("listbox", { name: "Unstaged", exact: true });
+const staged = (page: Page) => panel(page).getByRole("listbox", { name: "Staged", exact: true });
 const graph = (page: Page) => page.getByRole("listbox", { name: "Historique des commits" });
 
 test.beforeEach(async ({ page }) => {
@@ -21,7 +21,7 @@ test("diff indexable au clavier : grille, Espace, Entrée, Échap en deux temps"
   const diff = page.getByRole("region", { name: "Diff de src/graph/render.ts" });
   const grid = diff.getByRole("grid", { name: "Lignes du diff" });
   // Les boutons des blocs ne sont pas des arrêts de tabulation.
-  await expect(diff.getByRole("button", { name: "Indexer le bloc" })).toHaveAttribute("tabindex", "-1");
+  await expect(diff.getByRole("button", { name: "Stage du bloc" })).toHaveAttribute("tabindex", "-1");
   await grid.focus();
   // Première ligne modifiée, puis la suivante ; Espace les choisit.
   await page.keyboard.press("Space");
@@ -48,9 +48,9 @@ test("ignorer les espaces : bascule mémorisée, découpage indisponible", async
   await diff.getByRole("button", { name: "Ignorer les espaces" }).click();
   await expect(diff.getByRole("button", { name: "Ignorer les espaces" })).toHaveAttribute("aria-pressed", "true");
   await expect(diff).toContainText("Espaces ignorés");
-  await expect(diff.getByRole("button", { name: "Indexer le bloc" })).toHaveCount(0);
+  await expect(diff.getByRole("button", { name: "Stage du bloc" })).toHaveCount(0);
   await diff.getByRole("button", { name: "Afficher les espaces" }).click();
-  await expect(diff.getByRole("button", { name: "Indexer le bloc" })).toBeVisible();
+  await expect(diff.getByRole("button", { name: "Stage du bloc" })).toBeVisible();
 });
 
 test("fichier entier : bascule mémorisée, découpage indisponible ; pas d'annotations sur l'indexé", async ({ page }) => {
@@ -58,15 +58,15 @@ test("fichier entier : bascule mémorisée, découpage indisponible ; pas d'anno
   const diff = page.getByRole("region", { name: "Diff de src/graph/render.ts" });
   await diff.getByRole("button", { name: "Fichier entier" }).click();
   await expect(diff.getByRole("button", { name: "Fichier entier" })).toHaveAttribute("aria-pressed", "true");
-  await expect(diff).toContainText("Fichier entier : l’indexation par bloc ou par ligne n’est pas possible");
-  await expect(diff.getByRole("button", { name: "Indexer le bloc" })).toHaveCount(0);
+  await expect(diff).toContainText("Fichier entier : le stage par bloc ou par ligne n’est pas possible");
+  await expect(diff.getByRole("button", { name: "Stage du bloc" })).toHaveCount(0);
   await diff.getByRole("button", { name: "Afficher les blocs seuls" }).click();
-  await expect(diff.getByRole("button", { name: "Indexer le bloc" })).toBeVisible();
+  await expect(diff.getByRole("button", { name: "Stage du bloc" })).toBeVisible();
 
   // Côté indexé : la marge de blame n'est pas possible, et le diff le dit.
   await page.keyboard.press("Control+Alt+b");
   await staged(page).getByRole("option").first().click();
-  await expect(page.locator(".diff-note")).toContainText("Pas d’annotations sur la version indexée");
+  await expect(page.locator(".diff-note")).toContainText("Pas d’annotations sur la version stagée");
 });
 
 test("la ligne « en cours » est sélectionnée d'office et liste les fichiers", async ({ page }) => {
@@ -80,16 +80,16 @@ test("la ligne « en cours » est sélectionnée d'office et liste les fichiers"
 test("indexer des lignes choisies depuis le diff, puis commiter", async ({ page }) => {
   await unstaged(page).getByText("render.ts").click();
   const diff = page.getByRole("region", { name: "Diff de src/graph/render.ts" });
-  await expect(diff).toContainText("Non indexé");
+  await expect(diff).toContainText("Unstaged");
 
   // Sélection d'une plage (clic puis Maj+clic) puis indexation.
   await diff.locator("tr", { hasText: "rows.length * 34" }).click();
   await diff.locator("tr", { hasText: "const width" }).click({ modifiers: ["Shift"] });
   await expect(page.getByText("3 lignes sélectionnées")).toBeVisible();
-  await page.getByRole("button", { name: "Indexer 3 lignes" }).click();
+  await page.getByRole("button", { name: "Stage de 3 lignes" }).click();
 
   // Tout le fichier est indexé : le diff passe côté « Indexé ».
-  await expect(diff).toContainText("Indexé");
+  await expect(diff).toContainText("Staged");
   await expect(staged(page)).toContainText("render.ts");
   await expect(unstaged(page)).not.toContainText("render.ts");
 
@@ -98,7 +98,7 @@ test("indexer des lignes choisies depuis le diff, puis commiter", async ({ page 
   await page.getByRole("button", { name: "Commiter 3 fichiers" }).click();
 
   await expect(staged(page)).toHaveCount(0);
-  await expect(panel(page)).toContainText("Rien d’indexé pour l’instant.");
+  await expect(panel(page)).toContainText("Rien de stagé pour l’instant.");
   await expect(page.getByPlaceholder("Résumé")).toHaveValue("");
   await expect(graph(page).getByRole("option").nth(1)).toContainText("feat: rendu du canvas");
 });
@@ -128,13 +128,13 @@ test("diff : glisser dans le texte d'une ligne modifiée sélectionne du texte, 
 test("indexer / retirer des fichiers et tout indexer", async ({ page }) => {
   const row = unstaged(page).locator("li", { hasText: "notes.txt" });
   await row.hover();
-  await row.getByRole("button", { name: "Indexer notes.txt" }).click();
+  await row.getByRole("button", { name: "Stage de notes.txt" }).click();
   await expect(staged(page)).toContainText("notes.txt");
 
-  await panel(page).getByRole("button", { name: "Tout retirer" }).click();
-  await expect(panel(page)).toContainText("Rien d’indexé pour l’instant.");
-  await panel(page).getByRole("button", { name: "Tout indexer" }).click();
-  await expect(panel(page)).toContainText("Rien à indexer.");
+  await panel(page).getByRole("button", { name: "Tout unstager" }).click();
+  await expect(panel(page)).toContainText("Rien de stagé pour l’instant.");
+  await panel(page).getByRole("button", { name: "Tout stager" }).click();
+  await expect(panel(page)).toContainText("Rien à stager.");
 });
 
 test("tout annuler (avec confirmation) nettoie la copie de travail", async ({ page }) => {
@@ -159,10 +159,10 @@ test("amend : reprend le message du dernier commit", async ({ page }) => {
 test("clic droit sur un fichier : indexer, retirer, ignorer un fichier non suivi", async ({ page }) => {
   const menu = page.getByRole("menu");
   await unstaged(page).getByText("render.ts").click({ button: "right" });
-  await menu.getByRole("menuitem", { name: "Indexer" }).click();
+  await menu.getByRole("menuitem", { name: "Stage" }).click();
   await expect(staged(page)).toContainText("render.ts");
   await staged(page).getByText("render.ts").click({ button: "right" });
-  await menu.getByRole("menuitem", { name: "Retirer" }).click();
+  await menu.getByRole("menuitem", { name: "Unstage" }).click();
   await expect(unstaged(page)).toContainText("render.ts");
 
   // Non suivi : ce fichier, son extension (pas de dossier : il est à la racine).
@@ -198,7 +198,7 @@ test("stash partiel de plusieurs fichiers : cochés dans la fenêtre, puis une l
   const submit = dialog.getByRole("button", { name: "Mettre de côté" });
   // Tout est coché au départ : on décoche ce qu'on garde.
   for (const box of await dialog.getByRole("checkbox").all()) await expect(box).toBeChecked();
-  await expect(dialog.locator("li", { hasText: "lanes.ts" })).toContainText("indexé");
+  await expect(dialog.locator("li", { hasText: "lanes.ts" })).toContainText("stagé");
   await expect(dialog.locator("li", { hasText: "notes.txt" })).toContainText("non suivi");
   await dialog.getByRole("checkbox", { name: /lanes\.ts/ }).uncheck();
   await dialog.getByRole("checkbox", { name: /log\.rs/ }).uncheck();
@@ -236,7 +236,7 @@ test("sélection multiple : Ctrl+clic puis clic droit, les actions portent sur t
   await unstaged(page).locator(".file-row", { hasText: "notes.txt" }).click({ button: "right" });
   const menu = page.getByRole("menu");
   await expect(menu.getByRole("menuitem", { name: "Abandonner les modifications de 2 fichiers…" })).toBeVisible();
-  await menu.getByRole("menuitem", { name: "Indexer 2 fichiers" }).click();
+  await menu.getByRole("menuitem", { name: "Stage de 2 fichiers" }).click();
   await expect(staged(page)).toContainText("render.ts");
   await expect(staged(page)).toContainText("notes.txt");
   await expect(unstaged(page)).toContainText("log.rs");
@@ -257,15 +257,15 @@ test("Maj+clic prend la plage, puis stash de la sélection avec les fichiers dé
 
 test("arborescence : clic droit sur un dossier, actions sur ses fichiers", async ({ page }) => {
   await panel(page).getByRole("button", { name: "Arborescence" }).click();
-  const dir = panel(page).getByRole("tree", { name: "Non indexés", exact: true }).locator(".file-dir-row", { hasText: "graph" });
+  const dir = panel(page).getByRole("tree", { name: "Unstaged", exact: true }).locator(".file-dir-row", { hasText: "graph" });
   await dir.click({ button: "right" });
   const menu = page.getByRole("menu");
   await expect(menu.getByRole("menuitem", { name: "Ouvrir le dossier" })).toBeVisible();
   // Fichiers suivis : pas d'« ignorer le dossier ».
   await expect(menu.getByRole("menuitem", { name: /Ignorer/ })).toHaveCount(0);
-  await menu.getByRole("menuitem", { name: "Indexer le fichier" }).click();
-  await expect(panel(page).getByRole("tree", { name: "Indexés", exact: true })).toContainText("render.ts");
-  await expect(panel(page).getByRole("tree", { name: "Non indexés", exact: true })).not.toContainText("render.ts");
+  await menu.getByRole("menuitem", { name: "Stage du fichier" }).click();
+  await expect(panel(page).getByRole("tree", { name: "Staged", exact: true })).toContainText("render.ts");
+  await expect(panel(page).getByRole("tree", { name: "Unstaged", exact: true })).not.toContainText("render.ts");
 });
 
 type MockConflict = (p: string, f: string, t: string, v?: { base: string | null; ours: string; theirs: string }) => void;
@@ -350,8 +350,8 @@ test("résoudre un conflit en 3 panneaux : baguette, » puis «, lignes une à u
 
   await view.getByRole("button", { name: "Enregistrer et marquer résolu" }).click();
   await expect(view).toHaveCount(0);
-  await expect(page.getByText("conflit.txt résolu et indexé.")).toBeVisible();
-  await expect(panel.getByRole("listbox", { name: "Indexés", exact: true })).toContainText("conflit.txt");
+  await expect(page.getByText("conflit.txt résolu et stagé.")).toBeVisible();
+  await expect(panel.getByRole("listbox", { name: "Staged", exact: true })).toContainText("conflit.txt");
 });
 
 test("conflits sur plusieurs fichiers : Accepter, passage au fichier suivant après l'enregistrement", async ({ page }) => {
@@ -362,8 +362,8 @@ test("conflits sur plusieurs fichiers : Accepter, passage au fichier suivant apr
   await panel.getByRole("listbox", { name: "Conflits" }).getByRole("option").filter({ hasText: "a.txt" }).click();
   const viewA = page.getByRole("region", { name: "Résolution du conflit de a.txt" });
   await expect(viewA.getByText("Fichier 1 / 2")).toBeVisible();
-  // Merge en cours : les côtés s'appellent « notre branche » et « branche fusionnée ».
-  await viewA.getByRole("button", { name: "Prendre la branche fusionnée" }).click();
+  // Merge en cours : les côtés s'appellent « notre branche » et « branche mergée ».
+  await viewA.getByRole("button", { name: "Prendre la branche mergée" }).click();
   await expect(viewA.locator(".conflict-status")).toHaveText("Tout est résolu");
   await expect(viewA.getByRole("group", { name: /^Conflit 1 \/ 2/ }).getByRole("textbox")).toHaveValue("let a = 1, b = 20;");
   await viewA.getByRole("button", { name: "Enregistrer et marquer résolu" }).click();
@@ -371,7 +371,7 @@ test("conflits sur plusieurs fichiers : Accepter, passage au fichier suivant apr
   const viewB = page.getByRole("region", { name: "Résolution du conflit de b.txt" });
   await expect(viewB).toBeVisible();
   // L'enregistrement du précédent est annoncé en haut (pas de toast sur les boutons du pied).
-  await expect(viewB.getByText("a.txt résolu et indexé.")).toBeVisible();
+  await expect(viewB.getByText("a.txt résolu et stagé.")).toBeVisible();
   await expect(viewB.locator(".conflict-status")).toHaveText("2 conflits à résoudre");
   // Quitter avec des choix faits : confirmation.
   await viewB.getByRole("button", { name: "Garder notre branche" }).click();
@@ -417,8 +417,8 @@ test("conflits au clavier : focus dans le résultat, F7 saute ce qui est réglé
   await expect(second).toHaveAttribute("tabindex", "0");
 
   // Des choix faits : « Prendre la branche fusionnée » demande confirmation avant de tout remplacer.
-  await view.getByRole("button", { name: "Prendre la branche fusionnée" }).click();
-  const confirm = page.getByRole("alertdialog", { name: "Tout remplacer par « Branche fusionnée » ?" });
+  await view.getByRole("button", { name: "Prendre la branche mergée" }).click();
+  const confirm = page.getByRole("alertdialog", { name: "Tout remplacer par « Branche mergée » ?" });
   await expect(confirm).toBeVisible();
   await confirm.getByRole("button", { name: "Remplacer" }).click();
   await expect(r1).toHaveValue("let a = 1, b = 20;");
@@ -435,7 +435,7 @@ test("au clavier : Entrée depuis le graphe, flèches, Maj+↓, Espace indexe, S
 
   // Maj+↓ : sélection de deux fichiers, l'action de la liste devient « Indexer (2) ».
   await page.keyboard.press("Shift+ArrowDown");
-  await expect(panel(page).getByRole("button", { name: "Indexer (2)" })).toBeVisible();
+  await expect(panel(page).getByRole("button", { name: "Stage (2)" })).toBeVisible();
   // Espace : les deux passent dans les indexés.
   await page.keyboard.press("Space");
   await expect(staged(page)).toContainText("render.ts");
@@ -475,13 +475,13 @@ test("conflit binaire puis fichier supprimé d'un côté : réglés en gardant u
   await expect(view).toContainText("Fichier binaire en conflit : gardez une des deux versions, ou supprimez le fichier.");
   await expect(view.getByRole("img", { name: "Notre branche" })).toBeVisible();
   await expect(view.locator(".bin-label").first()).toHaveText("Notre branche");
-  await view.getByRole("button", { name: "Garder : Branche fusionnée" }).click();
+  await view.getByRole("button", { name: "Garder : Branche mergée" }).click();
 
   // Fichier suivant : supprimé de l'autre côté.
   const next = page.getByRole("region", { name: "Résolution du conflit de supprime.txt" });
-  await expect(next).toContainText("supprimé de « Branche fusionnée »");
+  await expect(next).toContainText("supprimé de « Branche mergée »");
   await expect(next.getByRole("button", { name: "Supprimer le fichier" })).toHaveCount(0);
-  await next.getByRole("button", { name: "Supprimer (comme Branche fusionnée)" }).click();
+  await next.getByRole("button", { name: "Supprimer (comme Branche mergée)" }).click();
   await expect(next).toHaveCount(0);
   await expect(panel.getByRole("listbox", { name: "Conflits" })).toHaveCount(0);
 });

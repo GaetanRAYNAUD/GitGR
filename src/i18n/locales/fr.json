@@ -72,6 +72,8 @@
     "themeDark": "Sombre",
     "language": "Langue",
     "languageSystem": "Système",
+    "gitTerms": "Vocabulaire Git en anglais",
+    "gitTermsHint": "Push, pull, fetch, stage, merge… plutôt que pousser, tirer, récupérer, indexer, fusionner. Le reste de l’interface reste en français.",
     "autoStash": "Auto-stash au changement de branche et au pull",
     "pullStrategy": "Stratégie de pull",
     "autoFetch": "Fetch automatique",

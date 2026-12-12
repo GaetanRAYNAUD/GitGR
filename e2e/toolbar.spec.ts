@@ -15,7 +15,7 @@ test.beforeEach(async ({ page }) => {
 test("une seule tabulation, flèches d'un outil à l'autre, noms avec les compteurs", async ({ page }) => {
   await expect(bar(page).locator('button[tabindex="0"]')).toHaveCount(1);
   // Push porte le nombre de commits à pousser dans son nom.
-  await expect(bar(page).getByRole("button", { name: "Push, 1 commit à pousser" })).toBeVisible();
+  await expect(bar(page).getByRole("button", { name: "Push, 1 commit à pusher" })).toBeVisible();
   // Grisé mais focalisable, avec sa raison.
   const pop = bar(page).getByRole("button", { name: "Pop" });
   await expect(pop).toHaveAttribute("aria-disabled", "true");
@@ -82,7 +82,7 @@ test("barre d'état : ↑ ouvre ce qui part au push, lu en toutes lettres", asyn
   await page.goto("/");
   await openRepos(page, 2);
   const bar = page.getByRole("region", { name: "Barre d’état" });
-  await bar.getByRole("button", { name: "1 commit à pousser" }).click();
+  await bar.getByRole("button", { name: "1 commit à pusher" }).click();
   await expect(page.getByRole("region", { name: "Ce qui part au push" })).toBeVisible();
 });
 

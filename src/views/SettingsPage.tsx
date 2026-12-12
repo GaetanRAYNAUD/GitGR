@@ -8,6 +8,7 @@ import { BranchColorsEditor } from "../components/BranchColorsEditor";
 import { Flag } from "../components/Flag";
 import { Icon } from "../components/Icon";
 import { Check, Row, Segmented } from "../components/SettingRows";
+import { resolveLanguage } from "../i18n";
 import { api } from "../lib/api";
 import type { LanguageSetting, PullStrategy, SecretStorage, ThemeSetting } from "../lib/types";
 import { RELEASES_URL, releaseUrl, updateMode } from "../lib/updates";
@@ -344,6 +345,16 @@ export function SettingsPage() {
                 ]}
               />
             </Row>
+            {/* Seulement pour l'interface en français (en anglais, rien à choisir). */}
+            {resolveLanguage(settings.language, true) === "fr" && (
+              <Check
+                id="st-git-terms"
+                title={t("settings.gitTerms")}
+                help={t("settings.gitTermsHint")}
+                checked={!settings.gitTermsFrench}
+                onChange={(v) => update({ gitTermsFrench: !v })}
+              />
+            )}
           </section>
           )}
 

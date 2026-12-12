@@ -43,6 +43,26 @@ test("passer en anglais, conservé après redémarrage", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Repositories" })).toBeVisible();
 });
 
+test("vocabulaire Git en anglais par défaut, en français sur demande ; rien à choisir en anglais", async ({ page }) => {
+  await openRepos(page, 2);
+  const bar = page.getByRole("region", { name: "Barre d’état" });
+  await expect(bar.getByRole("button", { name: "1 commit à pusher" })).toBeVisible();
+  const menu = await openSettings(page);
+  const terms = menu.getByRole("checkbox", { name: "Vocabulaire Git en anglais" });
+  await expect(terms).toBeChecked();
+  await terms.uncheck();
+  await page.getByRole("button", { name: "Réglages" }).click();
+  await expect(bar.getByRole("button", { name: "1 commit à pousser" })).toBeVisible();
+  // Dates et nombres : toujours le français.
+  await expect(page.locator("html")).toHaveAttribute("lang", "fr");
+  await page.reload();
+  await expect(bar.getByRole("button", { name: "1 commit à pousser" })).toBeVisible();
+  // En anglais : le réglage disparaît.
+  const again = await openSettings(page);
+  await again.getByRole("radio", { name: "English" }).click();
+  await expect(again.getByRole("checkbox", { name: /Git terms in English|Vocabulaire Git/ })).toHaveCount(0);
+});
+
 test("la page se ferme avec Échap ou le bouton Réglages", async ({ page }) => {
   let settings = await openSettings(page);
   await page.keyboard.press("Escape");
@@ -246,7 +266,7 @@ test("éditeur des fichiers : blame de la copie de travail, « à la ligne N » 
   await page.getByRole("button", { name: /^Réglages$/ }).click();
 
   await openRepos(page, 2);
-  const unstaged = page.getByRole("complementary", { name: "Modifications en cours" }).getByRole("listbox", { name: "Non indexés", exact: true });
+  const unstaged = page.getByRole("complementary", { name: "Modifications en cours" }).getByRole("listbox", { name: "Unstaged", exact: true });
   await unstaged.getByText("render.ts").click({ button: "right" });
   await page.getByRole("menu").getByRole("menuitem", { name: "Blame", exact: true }).click();
   const view = page.getByRole("region", { name: "Blame" });
@@ -267,7 +287,7 @@ test("éditeur des fichiers : diff des modifications en cours, « à la ligne N 
   await page.getByRole("button", { name: /^Réglages$/ }).click();
 
   await openRepos(page, 2);
-  const unstaged = page.getByRole("complementary", { name: "Modifications en cours" }).getByRole("listbox", { name: "Non indexés", exact: true });
+  const unstaged = page.getByRole("complementary", { name: "Modifications en cours" }).getByRole("listbox", { name: "Unstaged", exact: true });
   await unstaged.getByText("render.ts").click();
   const diff = page.getByRole("region", { name: "Diff de src/graph/render.ts" });
   const row = diff.locator("tr.add").first();

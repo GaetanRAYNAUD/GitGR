@@ -10,7 +10,7 @@ const dialog = (page: Page) => page.getByRole("dialog", { name: "Publier sur Git
 const tool = (page: Page, name: string) =>
   page
     .locator(".tools")
-    .getByRole("button", { name: new RegExp(`^${name}`) })
+    .getByRole("button", { name: new RegExp(`^${name}($|,)`) })
     .locator("xpath=(ancestor::*[contains(concat(' ', @class, ' '), ' tool-badged ')] | .)[1]");
 
 async function seedProfile(page: Page) {
@@ -69,7 +69,7 @@ test("publier : dépôt créé, remote ajouté, branche poussée et suivie", asy
   await expect(d.getByLabel("Nom du dépôt")).toHaveValue("GitGR");
   await expect(d.getByLabel("Nom du remote")).toHaveValue("origin");
   await expect(d.getByRole("radio", { name: "Privé" })).toHaveAttribute("aria-checked", "true");
-  await expect(d.getByRole("checkbox", { name: "Pousser main vers origin et la suivre" })).toBeChecked();
+  await expect(d.getByRole("checkbox", { name: "Push de main vers origin, puis la suivre" })).toBeChecked();
   await expect(d.getByText("Sera créé sur GitHub : octo-demo/GitGR")).toBeVisible();
 
   // Nom invalide : refusé avant tout envoi (les espaces deviennent des « - »).
@@ -89,7 +89,7 @@ test("publier : dépôt créé, remote ajouté, branche poussée et suivie", asy
   // Le remote pointe vers le nouveau dépôt, la branche le suit : le bouton Push revient.
   await expect(sidebar(page).locator(".section-btn", { hasText: "origin" })).toHaveAttribute("title", /git@github\.com:octo-demo\/GitGR\.git/);
   await expect(tool(page, "Push")).toBeVisible();
-  await expect(tool(page, "Push")).toHaveAttribute("title", "Pousser vers origin/main (Ctrl+Maj+K)");
+  await expect(tool(page, "Push")).toHaveAttribute("title", "Push vers origin/main (Ctrl+Maj+K)");
 });
 
 test("publier depuis la barre latérale, dans une organisation, sans pousser", async ({ page }) => {
@@ -100,7 +100,7 @@ test("publier depuis la barre latérale, dans une organisation, sans pousser", a
   await page.getByRole("menu").getByRole("menuitemradio", { name: "acme" }).click();
   await d.getByRole("radio", { name: "Public" }).click();
   await d.getByRole("radio", { name: "HTTPS" }).click();
-  await d.getByRole("checkbox", { name: /^Pousser main/ }).uncheck();
+  await d.getByRole("checkbox", { name: /^Push de main/ }).uncheck();
   await expect(d.getByText("Sera créé sur GitHub : acme/GitGR")).toBeVisible();
   await d.getByRole("button", { name: "Publier" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Dépôt acme/GitGR publié." })).toBeVisible();

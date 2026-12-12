@@ -55,7 +55,7 @@ test("clic droit sur une autre branche : MR de la branche courante vers celle-ci
   // Deux commits : titre tiré de la branche, description = liste des commits.
   await expect(d.getByLabel("Titre")).toHaveValue("Feature/profils");
   await expect(d.getByLabel("Description")).toHaveValue("- Début de feature/profils\n- Fin de feature/profils");
-  await expect(d.getByText("feature/profils sera d’abord poussée vers origin.")).toBeVisible();
+  await expect(d.getByText("feature/profils sera d’abord pushée vers origin.")).toBeVisible();
   // Un modèle nommé du dépôt : il remplace la description (proposée, donc sans confirmation).
   await d.getByRole("button", { name: /^Modèle/ }).click();
   await page.getByRole("menuitemradio", { name: "feature" }).click();
@@ -273,7 +273,7 @@ test("MR depuis une branche qui n'est pas la courante, et vers un dépôt hors d
   await menu(page).getByRole("menuitem", { name: "Créer une merge request depuis feature/profils…" }).click();
   const d = dialog(page);
   await expect(d.locator(".pull-route")).toHaveText(/feature\/profils.*origin\/main/);
-  await expect(d.getByText("feature/profils sera d’abord poussée vers origin.")).toBeVisible();
+  await expect(d.getByText("feature/profils sera d’abord pushée vers origin.")).toBeVisible();
 
   // Autre dépôt : le dépôt d'origine d'un fork, sur la même forge.
   await d.getByRole("button", { name: /^Remote cible/ }).click();

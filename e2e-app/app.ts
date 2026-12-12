@@ -166,7 +166,9 @@ export async function launchApp(
     session: { openTabs: tops, active: tops[tops.length - 1] ?? null },
     // Pas de fetch automatique pendant les tests : rien ne bouge sans qu'on le demande. Secrets
     // dans le trousseau, déjà choisi (la question du premier secret a son propre test).
-    settings: { theme: "dark", language: "fr", autoFetchMinutes: 0, secretStorage: "keyring", ...extraSettings },
+    // Vocabulaire Git en français (indexer, pousser…) : celui des libellés que ces tests
+    // cherchent ; le vocabulaire anglais, par défaut, est vérifié par les E2E simulés.
+    settings: { theme: "dark", language: "fr", gitTermsFrench: true, autoFetchMinutes: 0, secretStorage: "keyring", ...extraSettings },
     ...rest,
   };
   writeFileSync(join(config, "state.json"), JSON.stringify(state));

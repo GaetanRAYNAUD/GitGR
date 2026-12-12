@@ -205,7 +205,7 @@ test("issues : la branche d'une issue est liée, et sa PR / MR la ferme", async 
   await page.keyboard.press("Enter");
   const pull = page.getByRole("dialog", { name: "Créer une merge request" });
   await expect(pull.getByRole("textbox", { name: "Description" })).toHaveValue(/Closes #12$/);
-  await expect(pull).toContainText("Ferme l’issue #12 « Le graphe saute au rechargement » à la fusion.");
+  await expect(pull).toContainText("Ferme l’issue #12 « Le graphe saute au rechargement » au merge.");
   // Rien de saisi à la main : Échap ferme sans confirmation.
   await page.keyboard.press("Escape");
   await expect(pull).toHaveCount(0);
