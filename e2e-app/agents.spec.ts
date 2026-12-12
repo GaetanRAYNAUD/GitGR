@@ -11,6 +11,10 @@ class McpClient {
   private buf = "";
   private seq = 0;
   private waiting = new Map<number, (msg: { result?: Record<string, unknown>; error?: unknown }) => void>();
+  /** Notifications reçues (`notifications/progress`…), dans l'ordre. */
+  notifications: { method: string; params: Record<string, unknown> }[] = [];
+  /** Réponses reçues, par id (pour vérifier qu'un appel annulé n'en a pas). */
+  answered = new Set<number>();
 
   constructor(sandbox: Sandbox) {
     this.proc = spawn(EXE, ["mcp"], { env: { ...process.env, GITGR_CONFIG_DIR: join(sandbox.root, "config") }, stdio: ["pipe", "pipe", "inherit"] });
@@ -22,6 +26,11 @@ class McpClient {
         this.buf = this.buf.slice(nl + 1);
         if (!line.trim()) continue;
         const msg = JSON.parse(line);
+        if (msg.id === undefined) {
+          this.notifications.push(msg);
+          continue;
+        }
+        this.answered.add(msg.id);
         this.waiting.get(msg.id)?.(msg);
         this.waiting.delete(msg.id);
       }
@@ -29,10 +38,19 @@ class McpClient {
   }
 
   request(method: string, params: Record<string, unknown> = {}) {
+    return this.send(method, params).reply;
+  }
+
+  /** Requête, avec son id (pour l'annuler). */
+  send(method: string, params: Record<string, unknown> = {}) {
     const id = ++this.seq;
     const reply = new Promise<{ result?: Record<string, unknown>; error?: unknown }>((r) => this.waiting.set(id, r));
     this.proc.stdin!.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
-    return reply;
+    return { id, reply };
+  }
+
+  notify(method: string, params: Record<string, unknown>) {
+    this.proc.stdin!.write(JSON.stringify({ jsonrpc: "2.0", method, params }) + "\n");
   }
 
   /** Appel d'outil : son résultat structuré (`error` en cas d'erreur). */
@@ -113,6 +131,61 @@ test("agent MCP : refusé GitGR fermé, puis commit avec le profil, refus d'une 
     // GitGR refermé : de nouveau refusé.
     expect((await client.call("status", { repo: mine })).error).toMatch(/^app_(not_running|closed)$/);
   } finally {
+    client.close();
+  }
+});
+
+test("agent MCP : progression, appels en parallèle, annulation, stage par lignes, ressources, montrer dans GitGR", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  const top = sandbox.top(mine);
+  git(mine, "switch", "-q", "-c", "sujet");
+  sandbox.commit(mine, "s.txt", "s\n", "sujet non fusionné");
+  git(mine, "switch", "-q", "main");
+  sandbox.write(mine, "lignes.txt", "a\nb\nc\n");
+  git(mine, "add", "lignes.txt");
+  git(mine, "commit", "-q", "-m", "lignes");
+
+  const client = new McpClient(sandbox);
+  const app = await launchApp(sandbox, [mine], { settings: { agentsEnabled: true, agentRepos: [top] } });
+  try {
+    const { page } = app;
+    await client.request("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code" }, capabilities: {} });
+
+    // Suppression confirmée dans GitGR : pendant qu'elle attend, un status répond (en parallèle),
+    // et la progression dit à l'agent ce qu'on attend.
+    const del = client.send("tools/call", { name: "delete_branch", arguments: { repo: mine, branch: "sujet" }, _meta: { progressToken: "del" } });
+    const confirm = page.getByRole("alertdialog", { name: /Claude Code veut supprimer la branche sujet/ });
+    await expect(confirm).toBeVisible();
+    expect((await client.call("status", { repo: mine })).branch).toBe("main");
+    await expect.poll(() => client.notifications.filter((n) => n.params.progressToken === "del").map((n) => n.params.message)).toContain("Waiting for the user to confirm this action in GitGR.");
+    // L'agent annule : la fenêtre se ferme, pas de réponse, la branche reste.
+    client.notify("notifications/cancelled", { requestId: del.id, reason: "test" });
+    await expect(confirm).toHaveCount(0);
+    expect(client.answered.has(del.id)).toBe(false);
+    expect(git(mine, "branch", "--list", "sujet")).toContain("sujet");
+
+    // Stage par lignes : seule la ligne ajoutée `+2` est indexée.
+    sandbox.write(mine, "lignes.txt", "a\nx\nb\nc\ny\n");
+    expect((await client.call("stage_lines", { repo: mine, path: "lignes.txt", lines: ["+2"] })).error).toBeUndefined();
+    expect(git(mine, "diff", "--cached", "-U0", "--", "lignes.txt")).toContain("+x");
+    expect(git(mine, "diff", "--cached", "-U0", "--", "lignes.txt")).not.toContain("+y");
+    expect((await client.call("stage_lines", { repo: mine, path: "lignes.txt", lines: ["+9"] })).error).toBe("line_not_changed");
+
+    // Montrer dans GitGR : le diff du fichier s'ouvre.
+    expect((await client.call("show_in_gitgr", { repo: mine, path: "lignes.txt" })).error).toBeUndefined();
+    await expect(page.locator('section.diff-view[aria-label*="lignes.txt"]')).toBeVisible();
+
+    // Ressources : l'état du dépôt, et le journal (dépôts autorisés seulement).
+    const list = await client.request("resources/list");
+    expect((list.result?.resources as { uri: string }[])[0].uri).toBe("gitgr://activity");
+    const st = await client.request("resources/read", { uri: `gitgr://status?repo=${encodeURIComponent(mine)}` });
+    const text = (st.result?.contents as { text: string }[])[0].text;
+    expect(JSON.parse(text).branch).toBe("main");
+    const act = await client.request("resources/read", { uri: "gitgr://activity" });
+    const entries = JSON.parse((act.result?.contents as { text: string }[])[0].text).entries as { tool: string }[];
+    expect(entries.map((e) => e.tool)).toContain("stage_lines");
+  } finally {
+    await app.close();
     client.close();
   }
 });

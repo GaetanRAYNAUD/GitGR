@@ -1,7 +1,7 @@
 # Cadrage — serveur MCP pour les agents
 
-Étape 11 de la feuille de route (`NOTES.md`). Cadrage écrit et validé le 12/12/2026 (cf.
-« Décisions » en fin de document). Il décrit ce que l'utilisateur voit et fait ;
+Étape 11 de la feuille de route. Cadrage écrit et validé le 12/12/2026 (cf. « Décisions » en
+fin de document). **Fait**, « Plus tard » compris (cf. FAIT.md, étape 11). Il décrit ce que l'utilisateur voit et fait ;
 les choix techniques sont à la fin.
 
 ## Le besoin

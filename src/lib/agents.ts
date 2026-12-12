@@ -8,7 +8,8 @@ import type { AgentLevel } from "./types";
 /** Lecture, action courante, action destructive (confirmée au niveau « Actions courantes »). */
 export type ToolKind = "read" | "write" | "destructive";
 
-const READ = ["status", "log", "show_commit", "diff", "branches", "stashes", "tags", "remotes", "blame", "profile"];
+/** `show_in_gitgr` ne change rien au dépôt (il montre un commit ou un diff) : permis en lecture seule. */
+const READ = ["status", "log", "show_commit", "diff", "branches", "stashes", "tags", "remotes", "blame", "profile", "pulls", "ci_runs", "ci_jobs", "ci_log", "show_in_gitgr"];
 const WRITE = [
   "stage",
   "unstage",
@@ -28,6 +29,8 @@ const WRITE = [
   "abort_operation",
   "undo",
   "reset",
+  "stage_lines",
+  "create_pull",
 ];
 const DESTRUCTIVE = ["discard", "delete_branch", "drop_stash", "rebase"];
 
@@ -81,6 +84,16 @@ const AGENT_ERRORS: Record<string, string> = {
   unknown_ref: "No such branch or commit.",
   nothing_to_undo: "The last undoable action in this repository is not an agent's (or there is none).",
   not_conflicted: "These files are not in conflict.",
+  cancelled: "Cancelled by the agent.",
+  no_remote: "The repository has no remote.",
+  unknown_remote: "No such remote in this repository.",
+  no_forge: "This remote is not on GitHub or GitLab (or on an instance GitGR does not know).",
+  no_account: "No GitHub / GitLab account for this remote in the repository's GitGR profile: ask the user to add one (Settings › Profiles).",
+  unknown_reviewer: "These reviewers are not among the people GitGR knows for this repository.",
+  same_branch: "The source and target branches are the same.",
+  line_not_changed: "One of these lines is not a changed line of the file (check the numbers with `diff`).",
+  no_changes: "This file has no such changes.",
+  commit_not_shown: "GitGR could not show this commit in the graph (hidden by a filter, or not loaded).",
 };
 
 /** Résultat d'erreur : code de GitGR et phrase en anglais pour l'agent. */
@@ -95,6 +108,23 @@ export function fail(code: string, extra?: Record<string, unknown>): ToolResult 
 
 function englishError(code: string): string {
   return errorMessage(i18n.getFixedT("en"), code);
+}
+
+/** Texte long découpé par lignes, au plus `max` caractères à partir de la ligne `offset`
+ *  (comme `page` de mcp.rs). */
+export function pageText(text: string, offset: number, max = 40_000): { text: string; totalLines: number; truncated: boolean; nextOffset: number | null } {
+  const lines = text.split("\n");
+  if (lines[lines.length - 1] === "") lines.pop();
+  let out = "";
+  let next: number | null = null;
+  for (let i = offset; i < lines.length; i++) {
+    if (out.length + lines[i].length + 1 > max && out) {
+      next = i;
+      break;
+    }
+    out += lines[i] + "\n";
+  }
+  return { text: out, totalLines: lines.length, truncated: next !== null, nextOffset: next };
 }
 
 /** Chaîne non vide d'un argument, ou `null`. */
@@ -119,9 +149,12 @@ export function safeRelative(path: string): boolean {
 /** Résumé d'un appel pour le journal et les messages : outil et arguments principaux, jamais un
  *  contenu de fichier (le message de commit, si : c'est ce qu'on veut retrouver). */
 export function summarize(tool: string, args: Record<string, unknown>): string {
-  const paths = strings(args, "paths") ?? strings(args, "commits");
+  const paths = strings(args, "paths") ?? strings(args, "commits") ?? strings(args, "lines");
   const parts = [
     str(args, "message")?.split("\n")[0],
+    str(args, "title"),
+    str(args, "path"),
+    str(args, "commit"),
     str(args, "target"),
     str(args, "branch"),
     str(args, "onto"),

@@ -3,8 +3,10 @@
 //!
 //! - **Relais** : l'agent lance `GitGR.exe mcp` (cf. `run_if_requested`, appelé par `main`).
 //!   Cette copie, sans fenêtre, parle JSON-RPC (MCP) sur son entrée / sa sortie standard. Elle
-//!   répond elle-même à `initialize`, `ping` et `tools/list`, et passe chaque `tools/call` à
-//!   GitGR ouvert. GitGR fermé : `app_not_running`, rien n'est lancé.
+//!   répond elle-même à `initialize`, `ping`, `tools/list` et `resources/list`, et passe chaque
+//!   `tools/call` (et `resources/read`) à GitGR ouvert. GitGR fermé : `app_not_running`, rien
+//!   n'est lancé. Progression (`notifications/progress`) et annulation
+//!   (`notifications/cancelled`) relayées.
 //! - **Canal** : un point d'entrée par utilisateur, qu'on trouve sans variable ni fichier de
 //!   jeton : canal nommé sous Windows (`\\.\pipe\gitgr-mcp-<empreinte du dossier de config>`,
 //!   clients distants refusés, écriture réservée à l'utilisateur par la DACL par défaut) ;
@@ -13,12 +15,14 @@
 //!   différents (tests) ont chacun le leur.
 //! - **App** : chaque appel devient l'évènement `mcp-call` pour l'interface, qui vérifie
 //!   l'autorisation et le niveau, exécute l'outil (la lecture par `mcp_read`, l'écriture par
-//!   la file d'opérations, comme un clic) et répond par `mcp_reply`.
+//!   la file d'opérations, comme un clic) et répond par `mcp_reply` ; en attendant, il dit où
+//!   en est l'appel par `mcp_progress`. Une annulation de l'agent devient `mcp-cancel`.
 //!
-//! Sur le canal, une ligne JSON par appel : `{"client": "…", "tool": "…", "args": {…}}`, puis
-//! `{"result": <CallToolResult>}`. Le relais attend la réponse avant de lire l'appel suivant :
-//! un seul échange à la fois sur une connexion (un canal nommé synchrone ne lit et n'écrit pas
-//! en même temps).
+//! Sur le canal, une connexion par appel : une ligne `{"client", "tool", "args", "key"}`, puis
+//! des lignes `{"progress": "…"}` et enfin `{"result": <CallToolResult>}`. Pendant l'appel, la
+//! connexion ne sert que dans un sens (un canal nommé synchrone ne lit et n'écrit pas en même
+//! temps) : une annulation de l'agent passe par une autre connexion, `{"cancel": "<key>"}`. Le
+//! relais traite plusieurs appels à la fois, chacun dans son fil.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -232,6 +236,74 @@ fn tools() -> Vec<Tool> {
             vec![("onto", s("Local or remote branch."))],
             &["onto"],
         ),
+        (
+            "stage_lines",
+            Write,
+            "Stage (or unstage) only some changed lines of a file. Lines are numbered as in `diff`: `+12` is line 12 of the new file (an added line), `-7` is line 7 of the old file (a removed line); ranges: `+12..20`.",
+            vec![
+                ("path", s("File, relative to the repository root.")),
+                ("lines", list("Changed lines: `+N` (added), `-N` (removed), or ranges `+N..M` / `-N..M`.")),
+                ("unstage", b("Unstage these lines (numbered as in the staged diff) instead.")),
+            ],
+            &["path", "lines"],
+        ),
+        (
+            "pulls",
+            Read,
+            "Open pull requests (GitHub) or merge requests (GitLab) of a remote, read with the account of the repository's GitGR profile.",
+            vec![("remote", s("Remote (default: origin, else the first one)."))],
+            &[],
+        ),
+        (
+            "create_pull",
+            Write,
+            "Open a pull request (GitHub) or merge request (GitLab) for a branch, with the account of the repository's GitGR profile. The branch is pushed first if needed. Returns the existing one if there is already one for these branches.",
+            vec![
+                ("title", s("Title.")),
+                ("body", s("Description (Markdown).")),
+                ("branch", s("Local branch to propose (default: the current one).")),
+                ("target", s("Branch to merge into, on the same remote (default: the remote's default branch).")),
+                ("draft", b("Open it as a draft.")),
+                ("reviewers", list("Reviewers (logins), among the people GitGR knows for this repository.")),
+            ],
+            &["title"],
+        ),
+        (
+            "ci_runs",
+            Read,
+            "Latest CI runs (GitHub Actions workflows, GitLab pipelines) of a branch or a commit.",
+            vec![
+                ("branch", s("Branch on the remote (default: the current branch).")),
+                ("sha", s("Only the runs of this commit (full SHA).")),
+                ("remote", s("Remote (default: the branch's upstream remote, else origin).")),
+            ],
+            &[],
+        ),
+        (
+            "ci_jobs",
+            Read,
+            "Jobs of a CI run, with their state and steps.",
+            vec![("run", n("Run id (from `ci_runs`).")), ("remote", s("Remote (default: origin)."))],
+            &["run"],
+        ),
+        (
+            "ci_log",
+            Read,
+            "Log of a CI job (truncated, see `offset`).",
+            vec![("job", n("Job id (from `ci_jobs`).")), ("remote", s("Remote (default: origin).")), ("offset", n(OFFSET))],
+            &["job"],
+        ),
+        (
+            "show_in_gitgr",
+            Read,
+            "Show something to the user in GitGR: a commit (selected in the graph) or the current changes of a file (its diff opened). Changes nothing in the repository.",
+            vec![
+                ("commit", s("Commit to reveal in the graph.")),
+                ("path", s("File whose current changes to open, relative to the repository root.")),
+                ("staged", b("Open the staged changes of `path` instead of the unstaged ones.")),
+            ],
+            &[],
+        ),
     ]
 }
 
@@ -259,7 +331,7 @@ pub fn tool_list() -> Value {
                 "annotations": {
                     "readOnlyHint": kind == Kind::Read,
                     "destructiveHint": kind == Kind::Destructive,
-                    "openWorldHint": matches!(name, "fetch" | "pull" | "push" | "delete_branch"),
+                    "openWorldHint": matches!(name, "fetch" | "pull" | "push" | "delete_branch" | "pulls" | "create_pull" | "ci_runs" | "ci_jobs" | "ci_log"),
                 },
             })
         })
@@ -342,19 +414,42 @@ pub struct Call {
     pub tool: String,
     #[serde(default)]
     pub args: Value,
+    /// Clé tirée au hasard par le relais : sert à annuler l'appel (`{"cancel": clé}`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
 }
 
+/// Ligne reçue par l'app : un appel, ou l'annulation d'un appel en cours (envoyée par le relais
+/// sur une autre connexion, celle de l'appel étant occupée à attendre la réponse).
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Incoming {
+    Cancel { cancel: String },
+    Call(Call),
+}
+
+/// Ligne envoyée par l'app pendant un appel : des progressions, puis le résultat.
 #[derive(Serialize, Deserialize)]
-struct Reply {
-    result: Value,
+#[serde(untagged)]
+enum Outgoing {
+    Result { result: Value },
+    Progress { progress: String },
 }
 
-type Handler = std::sync::Arc<dyn Fn(Call) -> Value + Send + Sync>;
+/// Répond à un appel : `progress` envoie une ligne de progression à l'agent.
+type Handler = std::sync::Arc<dyn Fn(Call, &mut dyn FnMut(&str)) -> Value + Send + Sync>;
+/// Annulation d'un appel par sa clé.
+type Canceller = std::sync::Arc<dyn Fn(&str) + Send + Sync>;
 
 /// Ouvre le point d'entrée (au démarrage de l'app) ; `handle` répond à chaque appel (il peut
-/// attendre l'utilisateur : chaque connexion a son fil).
-pub fn start(endpoint: &Path, handle: impl Fn(Call) -> Value + Send + Sync + 'static) -> std::io::Result<()> {
+/// attendre l'utilisateur : chaque connexion a son fil), `cancel` reçoit les annulations.
+pub fn start(
+    endpoint: &Path,
+    handle: impl Fn(Call, &mut dyn FnMut(&str)) -> Value + Send + Sync + 'static,
+    cancel: impl Fn(&str) + Send + Sync + 'static,
+) -> std::io::Result<()> {
     let handle: Handler = std::sync::Arc::new(handle);
+    let cancel: Canceller = std::sync::Arc::new(cancel);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -386,8 +481,8 @@ pub fn start(endpoint: &Path, handle: impl Fn(Call) -> Value + Send + Sync + 'st
         let listener = bound?;
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let handle = handle.clone();
-                std::thread::spawn(move || serve(stream, handle));
+                let (handle, cancel) = (handle.clone(), cancel.clone());
+                std::thread::spawn(move || serve(stream, handle, cancel));
             }
         });
         Ok(())
@@ -411,8 +506,8 @@ pub fn start(endpoint: &Path, handle: impl Fn(Call) -> Value + Send + Sync + 'st
                     },
                 };
                 if let Some(file) = win::accept(current) {
-                    let handle = handle.clone();
-                    std::thread::spawn(move || serve(file, handle));
+                    let (handle, cancel) = (handle.clone(), cancel.clone());
+                    std::thread::spawn(move || serve(file, handle, cancel));
                 }
             }
         });
@@ -462,8 +557,9 @@ mod win {
     }
 }
 
-/// Une connexion du relais : un appel, sa réponse, et ainsi de suite.
-fn serve<S: Read + Write>(stream: S, handle: Handler) {
+/// Une connexion du relais : un appel (ses progressions puis sa réponse), et ainsi de suite ;
+/// ou une annulation.
+fn serve<S: Read + Write>(stream: S, handle: Handler, cancel: Canceller) {
     let mut reader = BufReader::new(stream);
     loop {
         let mut line = String::new();
@@ -471,14 +567,32 @@ fn serve<S: Read + Write>(stream: S, handle: Handler) {
             Ok(0) | Err(_) => return,
             Ok(_) => {}
         }
-        let result = match serde_json::from_str::<Call>(&line) {
-            Ok(call) => handle(call),
+        let stream = reader.get_mut();
+        let mut send = |out: &Outgoing| -> bool {
+            let Ok(mut text) = serde_json::to_string(out) else { return false };
+            text.push('\n');
+            stream.write_all(text.as_bytes()).and_then(|_| stream.flush()).is_ok()
+        };
+        let result = match serde_json::from_str::<Incoming>(&line) {
+            Ok(Incoming::Cancel { cancel: key }) => {
+                cancel(&key);
+                continue;
+            }
+            Ok(Incoming::Call(call)) => {
+                // Relais parti (l'agent a coupé) : les progressions suivantes sont perdues, la
+                // réponse aussi ; l'appel va quand même au bout (rien ne l'arrête, à la
+                // différence d'une annulation par l'agent).
+                let mut gone = false;
+                let mut progress = |message: &str| {
+                    if !gone {
+                        gone = !send(&Outgoing::Progress { progress: message.to_string() });
+                    }
+                };
+                handle(call, &mut progress)
+            }
             Err(_) => tool_error("bad_request", "Malformed call."),
         };
-        let Ok(mut out) = serde_json::to_string(&Reply { result }) else { return };
-        out.push('\n');
-        let stream = reader.get_mut();
-        if stream.write_all(out.as_bytes()).and_then(|_| stream.flush()).is_err() {
+        if !send(&Outgoing::Result { result }) {
             return;
         }
     }
@@ -488,8 +602,16 @@ fn serve<S: Read + Write>(stream: S, handle: Handler) {
 // Appels en attente de l'interface
 // ---------------------------------------------------------------------------
 
+/// Ce que l'interface renvoie pour un appel : des progressions, puis le résultat.
+enum Msg {
+    Progress(String),
+    Result(Value),
+}
+
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
-static PENDING: Mutex<Option<HashMap<u64, mpsc::Sender<Value>>>> = Mutex::new(None);
+static PENDING: Mutex<Option<HashMap<u64, mpsc::Sender<Msg>>>> = Mutex::new(None);
+/// Clé d'annulation du relais → numéro de l'appel côté interface.
+static KEYS: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
 /// L'interface écoute les appels (`mcp_ready`) : avant, la fenêtre se charge encore.
 pub static READY: AtomicBool = AtomicBool::new(false);
 /// Appel reçu pendant que la fenêtre se charge (GitGR vient d'être ouvert, ou rechargé) : il
@@ -508,33 +630,91 @@ fn wait_ready(limit: Duration) -> bool {
     true
 }
 
-fn pending() -> std::sync::MutexGuard<'static, Option<HashMap<u64, mpsc::Sender<Value>>>> {
+fn pending() -> std::sync::MutexGuard<'static, Option<HashMap<u64, mpsc::Sender<Msg>>>> {
     PENDING.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Passe l'appel à l'interface par `emit(id, call)` et attend sa réponse (`deliver`).
-pub fn ask_ui(call: Call, emit: impl FnOnce(u64, &Call) -> bool) -> Value {
+fn keys() -> std::sync::MutexGuard<'static, Option<HashMap<String, u64>>> {
+    KEYS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Passe l'appel à l'interface par `emit(id, call)` et attend sa réponse (`deliver`) ; les
+/// progressions qu'elle envoie en attendant (`progress`) passent à `on_progress`.
+pub fn ask_ui(call: Call, emit: impl FnOnce(u64, &Call) -> bool, on_progress: &mut dyn FnMut(&str)) -> Value {
     if !wait_ready(READY_WAIT) {
         return tool_error("app_not_ready", "GitGR is starting; try again in a few seconds.");
     }
     let id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
     let (tx, rx) = mpsc::channel();
     pending().get_or_insert_with(HashMap::new).insert(id, tx);
+    if let Some(key) = &call.key {
+        // Sous le verrou des annulations en avance (pris aussi par `cancel_key`) : une
+        // annulation arrive soit avant (retrouvée ici), soit après (elle trouve la clé).
+        let mut early = early();
+        let before = early.len();
+        early.retain(|k| k != key);
+        if early.len() != before {
+            pending().get_or_insert_with(HashMap::new).remove(&id);
+            return tool_error("cancelled", "Cancelled by the agent.");
+        }
+        keys().get_or_insert_with(HashMap::new).insert(key.clone(), id);
+    }
     let result = if emit(id, &call) {
-        rx.recv_timeout(REPLY_TIMEOUT).unwrap_or_else(|_| tool_error("timeout", "GitGR did not answer in time."))
+        let deadline = std::time::Instant::now() + REPLY_TIMEOUT;
+        loop {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            match rx.recv_timeout(left) {
+                Ok(Msg::Progress(message)) => on_progress(&message),
+                Ok(Msg::Result(value)) => break value,
+                Err(_) => break tool_error("timeout", "GitGR did not answer in time."),
+            }
+        }
     } else {
         tool_error("app_not_ready", "GitGR could not receive the call.")
     };
     pending().get_or_insert_with(HashMap::new).remove(&id);
+    if let Some(key) = &call.key {
+        keys().get_or_insert_with(HashMap::new).remove(key);
+    }
     result
 }
 
 /// Réponse de l'interface à l'appel `id` ; `false` s'il n'est plus attendu.
 pub fn deliver(id: u64, result: Value) -> bool {
     match pending().as_mut().and_then(|m| m.remove(&id)) {
-        Some(tx) => tx.send(result).is_ok(),
+        Some(tx) => tx.send(Msg::Result(result)).is_ok(),
         None => false,
     }
+}
+
+/// Progression d'un appel en cours (« en attente de la confirmation de l'utilisateur »…).
+pub fn progress(id: u64, message: String) -> bool {
+    match pending().as_ref().and_then(|m| m.get(&id)) {
+        Some(tx) => tx.send(Msg::Progress(message)).is_ok(),
+        None => false,
+    }
+}
+
+/// Annulations arrivées avant leur appel (deux connexions : l'ordre n'est pas garanti).
+static EARLY: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Annulation par l'agent : le numéro, côté interface, de l'appel qui a cette clé ; pas encore
+/// arrivé (`None`) : il sera refusé dès son arrivée.
+pub fn cancel_key(key: &str) -> Option<u64> {
+    // Verrous pris dans le même ordre que `ask_ui` (annulations en avance, puis clés).
+    let mut early = early();
+    if let Some(id) = keys().as_ref().and_then(|m| m.get(key).copied()) {
+        return Some(id);
+    }
+    if early.len() >= 100 {
+        early.remove(0);
+    }
+    early.push(key.to_string());
+    None
+}
+
+fn early() -> std::sync::MutexGuard<'static, Vec<String>> {
+    EARLY.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 // ---------------------------------------------------------------------------
@@ -552,74 +732,178 @@ pub fn run_if_requested() {
     };
     let ep = endpoint(&dir);
     let stdin = std::io::stdin();
-    let stdout = std::io::stdout();
-    relay(stdin.lock(), stdout.lock(), || connect(&ep));
+    relay(stdin.lock(), std::io::stdout(), move || connect(&ep));
     std::process::exit(0);
 }
 
+/// Clé d'annulation d'un appel : 16 octets au hasard.
+fn new_key() -> String {
+    let mut bytes = [0u8; 16];
+    if getrandom::fill(&mut bytes).is_err() {
+        // Sans hasard du système : unique quand même dans ce relais.
+        let n = NEXT_ID.fetch_add(1, Ordering::SeqCst);
+        bytes[..8].copy_from_slice(&n.to_le_bytes());
+        bytes[8..12].copy_from_slice(&std::process::id().to_le_bytes());
+    }
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Appel en cours dans le relais (par identifiant JSON-RPC).
+struct InFlight {
+    key: String,
+    cancelled: std::sync::Arc<AtomicBool>,
+}
+
+/// État partagé du relais entre ses fils (un par appel en cours).
+struct Relay<O, C> {
+    output: Mutex<O>,
+    connect: C,
+    client: Mutex<String>,
+    calls: Mutex<HashMap<String, InFlight>>,
+}
+
+impl<O: Write, C> Relay<O, C> {
+    /// Écrit un message JSON-RPC (une ligne) ; `false` si l'agent est parti.
+    fn send(&self, msg: &Value) -> bool {
+        let Ok(mut text) = serde_json::to_string(msg) else { return true };
+        text.push('\n');
+        let mut out = self.output.lock().unwrap_or_else(|e| e.into_inner());
+        out.write_all(text.as_bytes()).and_then(|_| out.flush()).is_ok()
+    }
+}
+
 /// Boucle du relais : `input` (JSON-RPC, une ligne par message), `output`, et de quoi joindre
-/// GitGR (`connect`, retenté à chaque appel tant qu'il ne répond pas).
-pub fn relay(input: impl BufRead, mut output: impl Write, connect: impl Fn() -> Option<Box<dyn Conn>>) {
-    let mut client = String::from("agent");
-    let mut conn: Option<BufReader<Box<dyn Conn>>> = None;
+/// GitGR (`connect`, une connexion par appel). Les appels d'outils s'exécutent en parallèle,
+/// chacun dans son fil ; à la fin de l'entrée, le relais attend ceux en cours.
+pub fn relay<O, C>(input: impl BufRead, output: O, connect: C)
+where
+    O: Write + Send + 'static,
+    C: Fn() -> Option<Box<dyn Conn>> + Send + Sync + 'static,
+{
+    let relay = std::sync::Arc::new(Relay { output: Mutex::new(output), connect, client: Mutex::new("agent".into()), calls: Mutex::new(HashMap::new()) });
+    let mut threads = vec![];
     let mut input = input;
     loop {
         let mut line = String::new();
         match (&mut input).take(MAX_LINE).read_line(&mut line) {
-            Ok(0) | Err(_) => return,
+            Ok(0) | Err(_) => break,
             Ok(_) => {}
         }
         if line.trim().is_empty() {
             continue;
         }
-        let reply = match serde_json::from_str::<Value>(&line) {
-            Ok(msg) => answer(&msg, &mut client, &mut conn, &connect),
-            Err(_) => Some(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": "Parse error" } })),
+        let msg = match serde_json::from_str::<Value>(&line) {
+            Ok(msg) => msg,
+            Err(_) => {
+                if !relay.send(&json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": "Parse error" } })) {
+                    break;
+                }
+                continue;
+            }
         };
-        if let Some(reply) = reply {
-            let Ok(mut out) = serde_json::to_string(&reply) else { continue };
-            out.push('\n');
-            if output.write_all(out.as_bytes()).and_then(|_| output.flush()).is_err() {
-                return;
+        match msg.get("method").and_then(Value::as_str) {
+            Some("notifications/cancelled") => cancel(&relay, &msg["params"]["requestId"]),
+            Some("tools/call" | "resources/read") if msg.get("id").is_some() => {
+                // Inscrit avant le départ de son fil : une annulation qui suit aussitôt le trouve.
+                let flight = InFlight { key: new_key(), cancelled: std::sync::Arc::new(AtomicBool::new(false)) };
+                let (key, cancelled) = (flight.key.clone(), flight.cancelled.clone());
+                relay.calls.lock().unwrap_or_else(|e| e.into_inner()).insert(msg["id"].to_string(), flight);
+                let r = relay.clone();
+                threads.retain(|t: &std::thread::JoinHandle<()>| !t.is_finished());
+                threads.push(std::thread::spawn(move || call(&r, &msg, key, cancelled)));
+            }
+            _ => {
+                if let Some(reply) = answer(&msg, &relay.client)
+                    && !relay.send(&reply)
+                {
+                    break;
+                }
             }
         }
     }
+    for t in threads {
+        let _ = t.join();
+    }
 }
 
-/// Réponse à un message JSON-RPC (`None` : une notification, sans réponse).
-fn answer(msg: &Value, client: &mut String, conn: &mut Option<BufReader<Box<dyn Conn>>>, connect: &impl Fn() -> Option<Box<dyn Conn>>) -> Option<Value> {
+/// Réponse aux messages que le relais traite lui-même (`None` : une notification).
+fn answer(msg: &Value, client: &Mutex<String>) -> Option<Value> {
     let id = msg.get("id").cloned()?;
     let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
     let params = msg.get("params").cloned().unwrap_or(Value::Null);
     let ok = |result: Value| Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }));
-    let err = |code: i64, message: &str| Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } }));
     match method {
         "initialize" => {
             let info = &params["clientInfo"];
             if let Some(name) = info["title"].as_str().or(info["name"].as_str()).filter(|n| !n.trim().is_empty()) {
-                *client = client_name(name);
+                *client.lock().unwrap_or_else(|e| e.into_inner()) = client_name(name);
             }
             let asked = params["protocolVersion"].as_str().unwrap_or(PROTOCOL);
             let version = if PROTOCOLS.contains(&asked) { asked } else { PROTOCOL };
             ok(json!({
                 "protocolVersion": version,
-                "capabilities": { "tools": { "listChanged": false } },
+                "capabilities": { "tools": { "listChanged": false }, "resources": { "listChanged": false, "subscribe": false } },
                 "serverInfo": { "name": "gitgr", "title": "GitGR", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": "Git tools that go through the GitGR desktop app: the repository's GitGR profile (identity, signing, SSH key, account), pull strategy and auto-stash apply, every action shows up in GitGR and can be undone there. GitGR must be open. The user authorises each repository and confirms destructive actions; a refusal returns `refused_by_user`.",
+                "instructions": "Git tools that go through the GitGR desktop app: the repository's GitGR profile (identity, signing, SSH key, account), pull strategy and auto-stash apply, every action shows up in GitGR and can be undone there. GitGR must be open. The user authorises each repository and confirms destructive actions; a refusal returns `refused_by_user`. Pull / merge requests and CI use the account of the repository's profile. `show_in_gitgr` shows a commit or a diff to the user.",
             }))
         }
         "ping" => ok(json!({})),
         "tools/list" => ok(tool_list()),
-        "tools/call" => {
-            let tool = params["name"].as_str().unwrap_or("").to_string();
-            if kind(&tool).is_none() {
-                return err(-32602, &format!("Unknown tool: {tool}"));
-            }
-            let args = params.get("arguments").cloned().unwrap_or(json!({}));
-            ok(forward(&Call { client: client.clone(), tool, args }, conn, connect))
-        }
-        _ => err(-32601, "Method not found"),
+        "resources/list" => ok(json!({ "resources": [{
+            "uri": ACTIVITY_URI,
+            "name": "activity",
+            "title": "GitGR agent activity",
+            "description": "What agents did through GitGR (latest entries), in the repositories this agent may use.",
+            "mimeType": "application/json",
+        }] })),
+        "resources/templates/list" => ok(json!({ "resourceTemplates": [{
+            "uriTemplate": "gitgr://status{?repo}",
+            "name": "status",
+            "title": "Repository status",
+            "description": "Same as the `status` tool: branch, tracking, operation in progress, changed files. `repo`: path of the repository (URL-encoded).",
+            "mimeType": "application/json",
+        }] })),
+        _ => Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "Method not found" } })),
     }
+}
+
+/// Journal des agents, en ressource MCP.
+const ACTIVITY_URI: &str = "gitgr://activity";
+
+/// Ressource demandée → appel d'outil (`None` : adresse inconnue).
+fn resource_call(uri: &str) -> Option<(String, Value)> {
+    if uri == ACTIVITY_URI {
+        return Some(("activity".into(), json!({})));
+    }
+    let query = uri.strip_prefix("gitgr://status?")?;
+    let repo = query.split('&').find_map(|kv| kv.strip_prefix("repo="))?;
+    let repo = percent_decode(repo)?;
+    (!repo.is_empty()).then(|| ("status".into(), json!({ "repo": repo })))
+}
+
+/// Décodage `%XX` (et `+` pour une espace) d'un paramètre d'URL ; `None` si mal formé.
+fn percent_decode(s: &str) -> Option<String> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' => {
+                let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+                out.push(u8::from_str_radix(hex, 16).ok()?);
+                i += 3;
+            }
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 /// Nom d'agent affiché dans GitGR : court, sans caractères de contrôle.
@@ -631,39 +915,101 @@ fn client_name(name: &str) -> String {
     }
 }
 
-/// Passe l'appel à GitGR ; GitGR fermé : `app_not_running`, fermé pendant l'appel : `app_closed`.
-fn forward(call: &Call, conn: &mut Option<BufReader<Box<dyn Conn>>>, connect: &impl Fn() -> Option<Box<dyn Conn>>) -> Value {
-    let not_running = || tool_error("app_not_running", "Open GitGR so that the agent can use it (GitGR is not running). Ask the user to open it.");
-    if conn.is_none() {
-        *conn = connect().map(BufReader::new);
+/// Annulation par l'agent (`notifications/cancelled`) : l'appel ne recevra pas de réponse, et
+/// GitGR l'arrête s'il le peut (cf. `cancel_key`).
+fn cancel<O: Write, C: Fn() -> Option<Box<dyn Conn>>>(relay: &Relay<O, C>, request: &Value) {
+    let key = {
+        let calls = relay.calls.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(c) = calls.get(&request.to_string()) else { return };
+        c.cancelled.store(true, Ordering::SeqCst);
+        c.key.clone()
+    };
+    // La connexion de l'appel attend sa réponse : l'annulation passe par une autre.
+    if let Some(mut conn) = (relay.connect)() {
+        let _ = conn.write_all(format!("{}\n", json!({ "cancel": key })).as_bytes()).and_then(|_| conn.flush());
     }
-    let Some(c) = conn.as_mut() else { return not_running() };
+}
+
+/// Un appel d'outil (ou une lecture de ressource), dans son fil : passé à GitGR, ses
+/// progressions relayées si l'agent en a demandé (`_meta.progressToken`), puis sa réponse.
+fn call<O: Write, C: Fn() -> Option<Box<dyn Conn>>>(relay: &Relay<O, C>, msg: &Value, key: String, cancelled: std::sync::Arc<AtomicBool>) {
+    let id = msg["id"].clone();
+    let slot = id.to_string();
+    let done = || {
+        relay.calls.lock().unwrap_or_else(|e| e.into_inner()).remove(&slot);
+    };
+    let params = &msg["params"];
+    let reply_err = |code: i64, message: &str| {
+        done();
+        relay.send(&json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } }));
+    };
+    let resource = msg["method"] == "resources/read";
+    let (tool, args) = if resource {
+        let uri = params["uri"].as_str().unwrap_or("");
+        match resource_call(uri) {
+            Some(x) => x,
+            None => return reply_err(-32002, &format!("Resource not found: {uri}")),
+        }
+    } else {
+        let tool = params["name"].as_str().unwrap_or("").to_string();
+        if kind(&tool).is_none() {
+            return reply_err(-32602, &format!("Unknown tool: {tool}"));
+        }
+        (tool, params.get("arguments").cloned().unwrap_or(json!({})))
+    };
+    let token = params["_meta"]["progressToken"].clone();
+    let client = relay.client.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let mut step = 0u64;
+    let result = forward(&Call { client, tool, args, key: Some(key) }, &relay.connect, |message| {
+        if token.is_null() || cancelled.load(Ordering::SeqCst) {
+            return;
+        }
+        step += 1;
+        relay.send(&json!({ "jsonrpc": "2.0", "method": "notifications/progress", "params": { "progressToken": token, "progress": step, "message": message } }));
+    });
+    done();
+    // Annulé par l'agent : pas de réponse (MCP).
+    if cancelled.load(Ordering::SeqCst) {
+        return;
+    }
+    if resource {
+        if result["isError"] == true {
+            let text = result["content"][0]["text"].as_str().unwrap_or("error");
+            return reply_err(-32603, text);
+        }
+        let uri = params["uri"].clone();
+        let text = serde_json::to_string_pretty(&result["structuredContent"]).unwrap_or_default();
+        relay.send(&json!({ "jsonrpc": "2.0", "id": id, "result": { "contents": [{ "uri": uri, "mimeType": "application/json", "text": text }] } }));
+    } else {
+        relay.send(&json!({ "jsonrpc": "2.0", "id": id, "result": result }));
+    }
+}
+
+/// Passe l'appel à GitGR sur une connexion à lui ; GitGR fermé : `app_not_running`, fermé
+/// pendant l'appel : `app_closed`.
+fn forward(call: &Call, connect: &impl Fn() -> Option<Box<dyn Conn>>, mut on_progress: impl FnMut(&str)) -> Value {
+    let Some(conn) = connect() else {
+        return tool_error("app_not_running", "Open GitGR so that the agent can use it (GitGR is not running). Ask the user to open it.");
+    };
+    let mut conn = BufReader::new(conn);
     let Ok(mut line) = serde_json::to_string(call) else { return tool_error("bad_request", "Malformed call.") };
     line.push('\n');
     let sent = {
-        let w = c.get_mut();
+        let w = conn.get_mut();
         w.write_all(line.as_bytes()).and_then(|_| w.flush())
     };
     if sent.is_err() {
-        // Connexion d'un GitGR fermé depuis : une nouvelle tentative, sur un GitGR rouvert.
-        *conn = connect().map(BufReader::new);
-        let Some(c) = conn.as_mut() else { return not_running() };
-        let w = c.get_mut();
-        if w.write_all(line.as_bytes()).and_then(|_| w.flush()).is_err() {
-            *conn = None;
-            return not_running();
-        }
+        return tool_error("app_not_running", "Open GitGR so that the agent can use it (GitGR is not running). Ask the user to open it.");
     }
-    let mut reply = String::new();
-    let c = conn.as_mut().expect("connexion ouverte");
-    match c.take(MAX_LINE).read_line(&mut reply) {
-        Ok(n) if n > 0 => match serde_json::from_str::<Reply>(&reply) {
-            Ok(r) => r.result,
-            Err(_) => tool_error("bad_reply", "GitGR sent a malformed answer."),
-        },
-        _ => {
-            *conn = None;
-            tool_error("app_closed", "GitGR was closed during the call; the action may or may not have completed. Check with `status`.")
+    loop {
+        let mut reply = String::new();
+        match (&mut conn).take(MAX_LINE).read_line(&mut reply) {
+            Ok(n) if n > 0 => match serde_json::from_str::<Outgoing>(&reply) {
+                Ok(Outgoing::Progress { progress }) => on_progress(&progress),
+                Ok(Outgoing::Result { result }) => return result,
+                Err(_) => return tool_error("bad_reply", "GitGR sent a malformed answer."),
+            },
+            _ => return tool_error("app_closed", "GitGR was closed during the call; the action may or may not have completed. Check with `status`."),
         }
     }
 }
@@ -727,6 +1073,25 @@ pub fn strip_credentials(url: &str) -> String {
 }
 
 const SEP: char = '\u{1f}';
+
+/// Lignes données par l'agent (`["+12", "-7", "+20..24"]`) ; 10 000 au plus.
+pub fn line_specs(value: &Value) -> Result<Vec<(char, u32)>, String> {
+    let list = value.as_array().filter(|l| !l.is_empty()).ok_or("missing_argument")?;
+    let mut out = vec![];
+    for item in list {
+        let text = item.as_str().ok_or("invalid_argument")?.trim();
+        let side = text.chars().next().filter(|c| *c == '+' || *c == '-').ok_or("invalid_argument")?;
+        let rest = &text[1..];
+        let (from, to) = rest.split_once("..").unwrap_or((rest, rest));
+        let parse = |x: &str| x.trim().strip_prefix(side).unwrap_or(x.trim()).parse::<u32>().map_err(|_| "invalid_argument".to_string());
+        let (from, to) = (parse(from)?, parse(to)?);
+        if from == 0 || to < from || out.len() + (to - from) as usize >= 10_000 {
+            return Err("invalid_argument".into());
+        }
+        out.extend((from..=to).map(|n| (side, n)));
+    }
+    Ok(out)
+}
 
 /// Exécute un outil de lecture dans le dépôt `root` (sa racine, déjà retrouvée).
 pub fn read_tool(root: &Path, tool: &str, args: &Value) -> Result<Value, String> {
@@ -923,6 +1288,14 @@ pub fn read_tool(root: &Path, tool: &str, args: &Value) -> Result<Value, String>
             let sha = run(Some(root), &["rev-parse", "-q", "--verify", &format!("{rev}^{{commit}}")]).map_err(|_| "unknown_ref".to_string())?;
             Ok(json!({ "sha": sha.trim() }))
         }
+        // `stage_lines` : lignes `+N` / `-N` / `+N..M` → indices du diff et son empreinte.
+        "line_refs" => {
+            let file = arg_str(args, "path").ok_or("missing_argument")?;
+            let specs = line_specs(args.get("lines").ok_or("missing_argument")?)?;
+            let unstage = args.get("unstage").and_then(Value::as_bool).unwrap_or(false);
+            let (refs, fingerprint) = crate::worktree::line_refs(root, file, &specs, unstage)?;
+            Ok(json!({ "lines": refs, "fingerprint": fingerprint }))
+        }
         "head_pushed" => {
             let out = run(Some(root), &["branch", "-r", "--contains", "HEAD"]).unwrap_or_default();
             Ok(json!({ "pushed": out.lines().any(|l| !l.trim().is_empty()) }))
@@ -998,11 +1371,29 @@ mod tests {
         dir
     }
 
-    fn rpc(lines: &[Value], connect: impl Fn() -> Option<Box<dyn Conn>>) -> Vec<Value> {
+    /// Sortie du relais partagée entre ses fils, relue après coup.
+    #[derive(Clone, Default)]
+    struct Shared(std::sync::Arc<Mutex<Vec<u8>>>);
+    impl Write for Shared {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Messages écrits par le relais ; les réponses rangées par identifiant (les appels
+    /// s'exécutent en parallèle), les notifications à la fin dans leur ordre.
+    fn rpc(lines: &[Value], connect: impl Fn() -> Option<Box<dyn Conn>> + Send + Sync + 'static) -> Vec<Value> {
         let input: String = lines.iter().map(|l| l.to_string() + "\n").collect();
-        let mut out = Vec::new();
-        relay(Cursor::new(input), &mut out, connect);
-        String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+        let out = Shared::default();
+        relay(Cursor::new(input), out.clone(), connect);
+        let text = String::from_utf8(out.0.lock().unwrap().clone()).unwrap();
+        let mut msgs: Vec<Value> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        msgs.sort_by_key(|m| m["id"].as_i64().unwrap_or(i64::MAX));
+        msgs
     }
 
     #[test]
@@ -1041,12 +1432,12 @@ mod tests {
     fn calls_go_through_the_endpoint_to_the_app_with_the_client_name() {
         let dir = tempfile::tempdir().unwrap();
         let ep = endpoint(dir.path());
-        start(&ep, |call: Call| json!({ "content": [], "structuredContent": { "client": call.client, "tool": call.tool, "args": call.args } })).unwrap();
+        start(&ep, |call: Call, _: &mut dyn FnMut(&str)| json!({ "content": [], "structuredContent": { "client": call.client, "tool": call.tool, "args": call.args } }), |_| {}).unwrap();
         // Socket réservé à l'utilisateur.
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(std::fs::metadata(&ep).unwrap().permissions().mode() & 0o777, 0o600);
         // Un deuxième GitGR avec le même dossier ne prend pas la place du premier.
-        assert!(start(&ep, |_| json!({})).is_err());
+        assert!(start(&ep, |_, _| json!({}), |_| {}).is_err());
         let out = rpc(
             &[
                 json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"claude-code"}}}),
@@ -1054,7 +1445,7 @@ mod tests {
                 json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"fetch","arguments":{"repo":"/r"}}}),
                 json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"rm_rf","arguments":{"repo":"/r"}}}),
             ],
-            || connect(&ep),
+            move || connect(&ep),
         );
         let first = &out[1]["result"]["structuredContent"];
         assert_eq!(first["client"], "Claude Code");
@@ -1065,12 +1456,116 @@ mod tests {
         assert_eq!(out[3]["error"]["code"], -32602);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn calls_run_in_parallel_with_progress_and_the_agent_can_cancel_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let ep = endpoint(dir.path());
+        let (cancel_tx, cancel_rx) = mpsc::channel::<String>();
+        let cancel_rx = Mutex::new(cancel_rx);
+        let cancel_tx = Mutex::new(cancel_tx);
+        start(
+            &ep,
+            move |call: Call, progress: &mut dyn FnMut(&str)| match call.tool.as_str() {
+                // Attend son annulation (5 s au plus), en disant où il en est.
+                "fetch" => {
+                    progress("Waiting for its turn");
+                    let got = cancel_rx.lock().unwrap().recv_timeout(Duration::from_secs(5)).ok();
+                    json!({ "content": [], "structuredContent": { "cancelledKey": got == call.key } })
+                }
+                "pull" => {
+                    progress("Running pull");
+                    progress("Done");
+                    json!({ "content": [], "structuredContent": { "pulled": true } })
+                }
+                _ => json!({ "content": [], "structuredContent": { "tool": call.tool } }),
+            },
+            move |key: &str| cancel_tx.lock().unwrap().send(key.to_string()).unwrap(),
+        )
+        .unwrap();
+        let out = rpc(
+            &[
+                json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"fetch","arguments":{"repo":"/r"},"_meta":{"progressToken":"f"}}}),
+                // Répondu pendant que le fetch attend : les appels ne s'attendent pas.
+                json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"status","arguments":{"repo":"/r"}}}),
+                json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"pull","arguments":{"repo":"/r"},"_meta":{"progressToken":7}}}),
+                json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1,"reason":"user"}}),
+            ],
+            move || connect(&ep),
+        );
+        // Annulé : pas de réponse.
+        assert!(out.iter().all(|m| m["id"] != 1), "{out:?}");
+        assert!(out.iter().any(|m| m["id"] == 2 && m["result"]["structuredContent"]["tool"] == "status"));
+        assert!(out.iter().any(|m| m["id"] == 3 && m["result"]["structuredContent"]["pulled"] == true));
+        let pull_progress: Vec<&Value> = out.iter().filter(|m| m["method"] == "notifications/progress" && m["params"]["progressToken"] == 7).collect();
+        assert_eq!(pull_progress.len(), 2);
+        assert_eq!(pull_progress[0]["params"]["progress"], 1);
+        assert_eq!(pull_progress[1]["params"]["message"], "Done");
+        // Sans `progressToken`, rien n'est envoyé.
+        assert!(out.iter().filter(|m| m["method"] == "notifications/progress").all(|m| m["params"]["progressToken"] != Value::Null));
+    }
+
+    #[test]
+    fn a_cancel_that_arrives_first_refuses_its_call() {
+        READY.store(true, Ordering::SeqCst);
+        assert_eq!(cancel_key("cle-en-avance"), None);
+        let out = ask_ui(Call { client: "a".into(), tool: "fetch".into(), args: json!({}), key: Some("cle-en-avance".into()) }, |_, _| panic!("jamais transmis"), &mut |_| {});
+        assert_eq!(out["structuredContent"]["error"], "cancelled");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resources_are_listed_by_the_relay_and_read_through_the_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let ep = endpoint(dir.path());
+        start(&ep, |call: Call, _: &mut dyn FnMut(&str)| json!({ "content": [], "structuredContent": { "tool": call.tool, "repo": call.args["repo"] } }), |_| {}).unwrap();
+        let out = rpc(
+            &[
+                json!({"jsonrpc":"2.0","id":1,"method":"resources/list"}),
+                json!({"jsonrpc":"2.0","id":2,"method":"resources/templates/list"}),
+                json!({"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"gitgr://status?repo=C%3A%5Cd%C3%A9p%C3%B4t"}}),
+                json!({"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"gitgr://activity"}}),
+                json!({"jsonrpc":"2.0","id":5,"method":"resources/read","params":{"uri":"file:///etc/passwd"}}),
+            ],
+            move || connect(&ep),
+        );
+        assert_eq!(out[0]["result"]["resources"][0]["uri"], ACTIVITY_URI);
+        assert_eq!(out[1]["result"]["resourceTemplates"][0]["uriTemplate"], "gitgr://status{?repo}");
+        let status: Value = serde_json::from_str(out[2]["result"]["contents"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(status, json!({ "tool": "status", "repo": "C:\\dépôt" }));
+        assert_eq!(out[2]["result"]["contents"][0]["uri"], "gitgr://status?repo=C%3A%5Cd%C3%A9p%C3%B4t");
+        let activity: Value = serde_json::from_str(out[3]["result"]["contents"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(activity["tool"], "activity");
+        assert_eq!(out[4]["error"]["code"], -32002);
+    }
+
+    #[test]
+    fn changed_lines_are_found_in_the_diff() {
+        let dir = repo();
+        let p = dir.path();
+        std::fs::write(p.join("a.txt"), "un\ntwo\nthree\n").unwrap();
+        assert_eq!(line_specs(&json!(["+1", "-1", "+2..3"])).unwrap(), vec![('+', 1), ('-', 1), ('+', 2), ('+', 3)]);
+        assert_eq!(line_specs(&json!(["+3..+4"])).unwrap(), vec![('+', 3), ('+', 4)]);
+        for bad in [json!([]), json!(["12"]), json!(["+0"]), json!(["+5..2"]), json!(["+1..99999"])] {
+            assert!(line_specs(&bad).is_err(), "{bad}");
+        }
+        let out = read_tool(p, "line_refs", &json!({ "path": "a.txt", "lines": ["+2"] })).unwrap();
+        // Hunk 0 : `-one`, `+un`, `+two`, `+three` → `+two` est sa ligne 2.
+        assert_eq!(out["lines"], json!([{ "hunk": 0, "line": 2 }]));
+        assert!(out["fingerprint"].as_str().is_some());
+        assert_eq!(read_tool(p, "line_refs", &json!({ "path": "a.txt", "lines": ["+9"] })).unwrap_err(), "line_not_changed");
+        // Le patch construit avec ces indices n'indexe que `two`.
+        let refs: Vec<crate::worktree::LineRef> = serde_json::from_value(out["lines"].clone()).unwrap();
+        crate::worktree::stage_lines(p, "a.txt", None, &refs, out["fingerprint"].as_str().unwrap(), false).unwrap();
+        assert_eq!(run(Some(p), &["show", ":a.txt"]).unwrap(), "one\ntwo");
+    }
+
     #[test]
     fn a_reply_reaches_the_waiting_call_only_once() {
         READY.store(true, Ordering::SeqCst);
         let (id_tx, id_rx) = mpsc::channel();
         let waiting = std::thread::spawn(move || {
-            ask_ui(Call { client: "a".into(), tool: "status".into(), args: json!({}) }, |id, _| id_tx.send(id).is_ok())
+            ask_ui(Call { client: "a".into(), tool: "status".into(), args: json!({}), key: None }, |id, _| id_tx.send(id).is_ok(), &mut |_| {})
         });
         let id = id_rx.recv().unwrap();
         assert!(deliver(id, json!({ "content": [{ "type": "text", "text": "ok" }] })));

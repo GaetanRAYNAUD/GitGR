@@ -10625,6 +10625,13 @@ tr:hover > .ln > .ln-add,
   height: 28px;
 }
 
+/* Niveau propre au dépôt : bouton-menu compact, à la largeur de son libellé. */
+.ag-repo .picker {
+  flex: none;
+  width: auto;
+  height: 28px;
+}
+
 /* Journal : liste à une tabulation, ligne active sur `sel`. */
 .ag-log {
   margin: 0;

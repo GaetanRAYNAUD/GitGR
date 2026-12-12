@@ -12,14 +12,19 @@
 import { create } from "zustand";
 import i18n from "../i18n";
 import { api, errorCode, inTauri } from "../lib/api";
-import { decide, fail, ok, safeRelative, str, strings, summarize, toolKind, type ToolResult } from "../lib/agents";
+import { decide, fail, ok, pageText, safeRelative, str, strings, summarize, toolKind, type ToolResult } from "../lib/agents";
 import { validBranchName } from "../lib/branchName";
-import type { AgentLevel, AgentLogEntry, McpCall, OpResult, PullStrategy } from "../lib/types";
+import { pullSource } from "../lib/pulls";
+import type { AgentLevel, AgentLogEntry, DiffArea, LineRef, McpCall, OpResult, Person, PullStrategy, RefsInfo, StatusFile } from "../lib/types";
+import { remoteMarkOf } from "../components/RemoteMark";
 import { useApp } from "./app";
 import { useDialogs, type ChoiceRequest } from "./dialogs";
+import { useGraph } from "./graph";
 import { useOps, type AgentOp, type OpName } from "./ops";
 import { activeProfile, useProfiles } from "./profiles";
+import { usePullList, type PullContext } from "./pullList";
 import { nextEntry } from "./undo";
+import { areaOf, useWork } from "./worktree";
 
 const t = (key: string, opts: Record<string, unknown> = {}) => i18n.t(key, opts);
 
@@ -56,13 +61,55 @@ interface AgentsStore {
 }
 
 const settings = () => useApp.getState().settings;
-const level = (): AgentLevel => settings().agentsLevel ?? "common";
+/** Niveau d'accès dans un dépôt : le sien (menu de l'onglet › Agents), sinon le général. */
+export const levelOf = (root: string): AgentLevel => settings().agentRepoLevels?.[root] ?? settings().agentsLevel ?? "common";
 const autoStash = (root: string) => useApp.getState().repoUi[root]?.autoStash ?? settings().autoStash ?? true;
 const noVerify = (root: string) => !!useApp.getState().repoUi[root]?.skipHooks;
 /** Nom du dépôt tel que l'app l'affiche. */
 export function repoLabel(root: string): string {
   const r = useApp.getState().repos.find((x) => x.path === root);
   return r?.alias || r?.name || root.split(/[\\/]/).filter(Boolean).pop() || root;
+}
+
+// --- Appel en cours ------------------------------------------------------------------------
+
+/** Un appel d'agent en cours : de quoi dire à l'agent où il en est, et l'arrêter s'il
+ *  l'annule (`notifications/cancelled`). */
+export interface CallState {
+  id: number;
+  /** Au-delà, l'agent a déjà reçu `timeout` (cf. `CALL_TIMEOUT_MS`). */
+  deadline: number;
+  cancelled: boolean;
+  /** Ce qui arrête l'étape en cours (fenêtre ouverte, commande réseau). */
+  stops: Set<() => void>;
+}
+
+/** Appels en cours, par numéro (annulation). */
+const calls = new Map<number, CallState>();
+/** Annulations arrivées avant leur appel (deux évènements émis par deux fils : l'ordre n'est
+ *  pas garanti) ; les 100 dernières. */
+const cancelledEarly = new Set<number>();
+
+/** Appel abandonné : annulé par l'agent, ou déjà répondu `timeout` par le serveur. */
+const gone = (st: CallState) => st.cancelled || Date.now() >= st.deadline;
+
+/** Dit à l'agent où en est l'appel (`notifications/progress`, s'il en a demandé). */
+function progress(st: CallState, message: string) {
+  void api.mcpProgress(st.id, message).catch(() => {});
+}
+
+/** L'agent annule l'appel : l'étape en cours s'arrête (fenêtre refusée, commande réseau
+ *  arrêtée), les suivantes n'ont pas lieu. */
+export function cancelCall(id: number) {
+  const st = calls.get(id);
+  if (!st) {
+    cancelledEarly.add(id);
+    if (cancelledEarly.size > 100) cancelledEarly.delete(cancelledEarly.values().next().value as number);
+    return;
+  }
+  if (st.cancelled) return;
+  st.cancelled = true;
+  for (const stop of st.stops) stop();
 }
 
 // --- Fenêtres de demande --------------------------------------------------------------------
@@ -92,26 +139,27 @@ function attention() {
 }
 
 /** Lance `open` (qui peut ouvrir une fenêtre) à son tour, une fois les fenêtres fermées ; sa
- *  fenêtre est refusée (fermée sans réponse) au bout de 2 min. Appel déjà abandonné par le
- *  serveur (`deadline` passée) : `expired`, sans rien ouvrir. */
-function queued<T>(deadline: number, expired: T, open: () => Promise<T>): Promise<T> {
+ *  fenêtre est refusée (fermée sans réponse) au bout de 2 min, ou dès que l'agent annule. Appel
+ *  déjà abandonné : `expired`, sans rien ouvrir. */
+function queued<T>(st: CallState, expired: T, open: () => Promise<T>): Promise<T> {
   const run = async () => {
+    if (useDialogs.getState().current) progress(st, "Waiting for another dialog in GitGR to be closed.");
     await dialogsFree();
-    if (Date.now() >= deadline) return expired;
+    if (gone(st)) return expired;
     const result = open();
     const id = useDialogs.getState().current?.id;
     if (id === undefined) return result;
     attention();
-    const timer = setTimeout(
-      () => {
-        if (useDialogs.getState().current?.id === id) useDialogs.getState().answer(null);
-      },
-      Math.max(0, Math.min(ASK_TIMEOUT_MS, deadline - Date.now())),
-    );
+    const close = () => {
+      if (useDialogs.getState().current?.id === id) useDialogs.getState().answer(null);
+    };
+    const timer = setTimeout(close, Math.max(0, Math.min(ASK_TIMEOUT_MS, st.deadline - Date.now())));
+    st.stops.add(close);
     try {
       return await result;
     } finally {
       clearTimeout(timer);
+      st.stops.delete(close);
     }
   };
   const next = askQueue.then(run, run);
@@ -120,23 +168,34 @@ function queued<T>(deadline: number, expired: T, open: () => Promise<T>): Promis
 }
 
 /** Pose une question à l'utilisateur pour un agent : refusée (`null`) sans réponse en 2 min. */
-function ask(request: Omit<ChoiceRequest, "kind">, deadline: number): Promise<string | null> {
-  return queued(deadline, null, () => useDialogs.getState().choose(request));
+function ask(request: Omit<ChoiceRequest, "kind">, st: CallState): Promise<string | null> {
+  return queued(st, null, () => useDialogs.getState().choose(request));
 }
 
 /** Garde-fou du profil (cf. `confirmIdentity`) : dans la file des demandes d'agents, pour ne
  *  jamais remplacer une fenêtre ouverte. */
-function confirmIdentity(root: string, deadline: number): Promise<boolean> {
-  return queued(deadline, false, () => useProfiles.getState().confirmIdentity(root));
+function confirmIdentity(root: string, st: CallState): Promise<boolean> {
+  return queued(st, false, () => useProfiles.getState().confirmIdentity(root));
 }
 
-/** Autorisations en cours de demande, par dépôt (plusieurs appels : une seule question). */
-const asking = new Map<string, Promise<boolean>>();
+/** Autorisations en cours de demande, par dépôt (plusieurs appels : une seule question), avec
+ *  l'appel qui l'a posée (sa fenêtre se ferme s'il est annulé ou expiré). */
+const asking = new Map<string, { st: CallState; answer: Promise<boolean> }>();
 
-async function authorize(agent: string, root: string, deadline: number): Promise<boolean> {
-  if ((settings().agentRepos ?? []).includes(root) || useAgents.getState().session.includes(root)) return true;
+/** Dépôt où les agents sont autorisés (pour de bon, ou le temps de la session). */
+export const authorized = (root: string) => (settings().agentRepos ?? []).includes(root) || useAgents.getState().session.includes(root);
+
+async function authorize(agent: string, root: string, st: CallState): Promise<boolean> {
+  if (authorized(root)) return true;
+  progress(st, "Waiting for the user to allow this repository in GitGR.");
   const pending = asking.get(root);
-  if (pending) return pending;
+  if (pending) {
+    const yes = await pending.answer;
+    // Fenêtre fermée parce que l'appel qui l'a posée est annulé (ou expiré), pas par
+    // l'utilisateur : reposée pour celui-ci.
+    if (!yes && gone(pending.st) && !gone(st)) return authorize(agent, root, st);
+    return yes;
+  }
   const question = (async () => {
     const pick = await ask(
       {
@@ -148,7 +207,7 @@ async function authorize(agent: string, root: string, deadline: number): Promise
           { id: "always", label: t("agents.allowAlways") },
         ],
       },
-      deadline,
+      st,
     );
     if (pick !== "once" && pick !== "always") return false;
     // Dépôt jamais ouvert dans GitGR : il entre dans les dépôts récents, sans onglet.
@@ -160,7 +219,7 @@ async function authorize(agent: string, root: string, deadline: number): Promise
     else useAgents.setState((s) => ({ session: [...s.session, root] }));
     return true;
   })();
-  asking.set(root, question);
+  asking.set(root, { st, answer: question });
   try {
     return await question;
   } finally {
@@ -169,7 +228,8 @@ async function authorize(agent: string, root: string, deadline: number): Promise
 }
 
 /** Confirmation d'une action destructive. */
-async function confirm(agent: string, action: string, deadline: number): Promise<boolean> {
+async function confirm(agent: string, action: string, st: CallState): Promise<boolean> {
+  progress(st, "Waiting for the user to confirm this action in GitGR.");
   const pick = await ask(
     {
       title: t("agents.confirm", { agent, action }),
@@ -177,7 +237,7 @@ async function confirm(agent: string, action: string, deadline: number): Promise
       cancelLabel: t("agents.refuse"),
       choices: [{ id: "allow", label: t("agents.allow"), danger: true }],
     },
-    deadline,
+    st,
   );
   return pick === "allow";
 }
@@ -268,20 +328,34 @@ interface Ctx {
   args: Args;
   /** Branche courante (avant l'action). */
   current: string | null;
-  /** Au-delà, l'agent a déjà reçu `timeout` (cf. `CALL_TIMEOUT_MS`). */
-  deadline: number;
+  st: CallState;
 }
 
+/** Opérations qui passent par le réseau : l'annulation de l'agent les arrête. */
+const NETWORK: OpName[] = ["fetch", "pull", "push"];
+
 /** Lance `fn` dans la file du dépôt au nom de l'agent ; pas lancée si l'appel a été abandonné
- *  pendant qu'elle attendait son tour. */
-function run<T>(c: Ctx, op: OpName | [OpName, string], fn: () => Promise<T>, soft = false) {
+ *  (annulé, ou répondu `timeout`) pendant qu'elle attendait son tour. */
+async function run<T>(c: Ctx, op: OpName | [OpName, string], fn: () => Promise<T>, soft = false) {
+  const { st, root } = c;
+  if (st.cancelled) throw "cancelled";
+  if (useOps.getState().running[root]) progress(st, "Waiting for another operation in this repository to finish.");
+  const name = Array.isArray(op) ? op[0] : op;
+  const stop = () => void api.cancelNetwork(root).catch(() => {});
   return useOps.getState().forAgent(
-    c.root,
+    root,
     c.op,
     op,
-    () => {
-      if (Date.now() >= c.deadline) throw "timeout";
-      return fn();
+    async () => {
+      if (st.cancelled) throw "cancelled";
+      if (Date.now() >= st.deadline) throw "timeout";
+      progress(st, `Running ${c.op.tool} in GitGR.`);
+      if (NETWORK.includes(name)) st.stops.add(stop);
+      try {
+        return await fn();
+      } finally {
+        st.stops.delete(stop);
+      }
     },
     soft,
   );
@@ -292,6 +366,103 @@ function run<T>(c: Ctx, op: OpName | [OpName, string], fn: () => Promise<T>, sof
 async function resolve(root: string, rev: string): Promise<string | null> {
   const out = await api.mcpRead(root, "resolve", { rev }).catch(() => null);
   return typeof out?.sha === "string" && out.sha ? out.sha : null;
+}
+
+/** Forge (GitHub / GitLab) d'un remote du dépôt (par défaut origin, sinon le premier), avec
+ *  le compte de son profil : jamais montré à l'agent, il sert aux requêtes. */
+async function forge(root: string, remote: string | null, refs?: RefsInfo): Promise<PullContext> {
+  const info = refs ?? (await api.repoRefs(root));
+  const name = remote ?? (info.remotes.some((r) => r.name === "origin") ? "origin" : info.remotes[0]?.name);
+  const r = info.remotes.find((x) => x.name === name);
+  if (!r) throw remote ? "unknown_remote" : "no_remote";
+  const { profiles, repoProfiles } = useProfiles.getState();
+  const m = remoteMarkOf(profiles, repoProfiles[root], r);
+  if (!m?.url) throw "no_forge";
+  if (!m.account) throw "no_account";
+  return { remote: r.name, kind: m.provider, url: m.url, repo: m.repo, account: m.account };
+}
+
+/** Personnes connues pour ce dépôt (relecteurs possibles), par login. */
+async function people(ctx: PullContext): Promise<Person[]> {
+  const cached = await api.cachedPullOptions(ctx.kind, ctx.url, ctx.repo).catch(() => null);
+  if (cached && !cached.fromOwner) return cached.people;
+  return (await api.refreshPullOptions(ctx.kind, ctx.url, ctx.repo, ctx.account)).people;
+}
+
+/** Ouvre une PR / MR pour une branche du dépôt, poussée d'abord si besoin. */
+async function createPull(c: Ctx): Promise<[ToolResult, string | null]> {
+  const { root, args } = c;
+  const title = str(args, "title");
+  if (!title) return [fail("missing_argument"), null];
+  const refs = await api.repoRefs(root);
+  const branch = str(args, "branch") ?? refs.headBranch;
+  if (!branch) return [fail("detached_head"), null];
+  const source = pullSource(refs, branch);
+  if (!source) return [fail("unknown_ref"), null];
+  if (!source.remote) return [fail("no_remote"), null];
+  const ctx = await forge(root, source.remote, refs);
+  // Relecteurs : parmi les personnes connues du dépôt (GitLab veut leur identifiant).
+  const logins = strings(args, "reviewers") ?? [];
+  let reviewers: Person[] = [];
+  if (logins.length) {
+    const known = await people(ctx);
+    reviewers = logins.map((l) => known.find((p) => p.login.toLowerCase() === l.toLowerCase())).filter((p): p is Person => !!p);
+    const unknown = logins.filter((l) => !known.some((p) => p.login.toLowerCase() === l.toLowerCase()));
+    if (unknown.length) return [fail("unknown_reviewer", { unknown }), null];
+  }
+  const target = str(args, "target") ?? (await api.remoteDefaultBranch(ctx.kind, ctx.url, ctx.repo, ctx.account).catch(() => null));
+  if (!target) return [fail("missing_argument", { hint: "Give `target`: the remote's default branch could not be read." }), null];
+  if (target === source.remoteBranch) return [fail("same_branch"), null];
+  let pushed = false;
+  if (source.needsPush) {
+    if (!(await confirmIdentity(root, c.st))) return [fail("refused_by_user"), null];
+    const tracked = !!refs.refs.find((r) => r.kind === "local" && r.short === branch && r.upstream);
+    const out = await run(c, "push", () =>
+      branch === refs.headBranch ? api.push(root, false, tracked ? null : source.remote) : api.pushBranch(root, branch, false, tracked ? null : source.remote),
+    );
+    if (!out.ok) return [fail(out.error), null];
+    pushed = true;
+  }
+  if (c.st.cancelled) return [fail("cancelled"), null];
+  progress(c.st, "Creating the pull request.");
+  const pull = await api.createPull(ctx.kind, ctx.url, ctx.account, {
+    sourceRepo: ctx.repo,
+    sourceBranch: source.remoteBranch,
+    targetRepo: ctx.repo,
+    targetBranch: target,
+    title,
+    body: str(args, "body") ?? "",
+    draft: args.draft === true,
+    assignees: [],
+    reviewers,
+    labels: [],
+  });
+  void usePullList.getState().ensure(ctx, true);
+  const ref = ctx.kind === "gitlab" ? `MR !${pull.number}` : `PR #${pull.number}`;
+  return [
+    ok({ number: pull.number, url: pull.url, title: pull.title, existing: pull.existing, pushedFirst: pushed, source: source.remoteBranch, target, ...(pull.warnings.length ? { warnings: pull.warnings } : {}) }),
+    pull.existing ? null : did("create_pull", {}, { ref, branch: source.remoteBranch, target }),
+  ];
+}
+
+/** Indexe ou retire de l'index des lignes données comme dans un diff (`+12`, `-7`). */
+async function stageLines(c: Ctx): Promise<[ToolResult, string | null]> {
+  const { root, args } = c;
+  const path = str(args, "path");
+  const lines = strings(args, "lines");
+  if (!path || !lines) return [fail("missing_argument"), null];
+  if (!safeRelative(path)) return [fail("invalid_path"), null];
+  const unstage = args.unstage === true;
+  const out = await run(c, "work", async () => {
+    // Indices lus dans la file : le diff est celui qui sera modifié.
+    const found = await api.mcpRead(root, "line_refs", { path, lines, unstage });
+    const refs = found.lines as LineRef[];
+    await api.stageLines(root, path, null, refs, String(found.fingerprint), unstage);
+    // Lignes du diff (une plage `+12..20` en compte 9), pas éléments de `lines`.
+    return refs.length;
+  });
+  if (!out.ok) return [fail(out.error), null];
+  return [ok({ [unstage ? "unstaged" : "staged"]: { path, lines } }), did(unstage ? "unstage_lines" : "stage_lines", {}, { path, count: out.value })];
 }
 
 /** Exécute un outil d'écriture ; `[résultat, message]` (message : écriture réussie). */
@@ -318,7 +489,7 @@ async function write(tool: string, c: Ctx): Promise<[ToolResult, string | null]>
       const message = str(args, "message");
       if (!message) return failed("missing_argument");
       const amend = args.amend === true;
-      if (!(await confirmIdentity(root, c.deadline))) return failed("refused_by_user");
+      if (!(await confirmIdentity(root, c.st))) return failed("refused_by_user");
       const out = await run(c, ["work", amend ? "amend" : "commit"], () => api.commit(root, message, amend, noVerify(root)), true);
       if (!out.ok) return failed(out.error);
       const profile = activeProfile(root);
@@ -351,7 +522,7 @@ async function write(tool: string, c: Ctx): Promise<[ToolResult, string | null]>
     case "push": {
       const force = args.force_with_lease === true;
       const remote = str(args, "remote");
-      if (!force && !(await confirmIdentity(root, c.deadline))) return failed("refused_by_user");
+      if (!force && !(await confirmIdentity(root, c.st))) return failed("refused_by_user");
       const out = await run(c, "push", () => api.push(root, force, remote));
       return out.ok ? done({ pushed: c.current, remote: remote ?? "upstream", forceWithLease: force }, { branch: c.current, remote: remote ?? "origin" }) : failed(out.error);
     }
@@ -473,6 +644,10 @@ async function write(tool: string, c: Ctx): Promise<[ToolResult, string | null]>
       const out = await run(c, "stash", () => api.stashDrop(root, entry.sha));
       return out.ok ? done({ dropped: entry.sha, message: entry.message }) : failed(out.error);
     }
+    case "stage_lines":
+      return stageLines(c);
+    case "create_pull":
+      return createPull(c);
     default:
       return failed("unknown_tool");
   }
@@ -488,7 +663,97 @@ async function read(tool: string, root: string, args: Args): Promise<ToolResult>
       identity,
     });
   }
-  return ok(await api.mcpRead(root, tool, args));
+  switch (tool) {
+    case "pulls": {
+      const ctx = await forge(root, str(args, "remote"));
+      const list = await api.listPulls(ctx.kind, ctx.url, ctx.repo, ctx.account);
+      return ok({
+        remote: ctx.remote,
+        pulls: list.pulls.map((p) => ({
+          number: p.number,
+          title: p.title,
+          url: p.url,
+          state: p.state,
+          author: p.author?.login ?? null,
+          source: p.sourceBranch,
+          fork: p.fork,
+          target: p.targetBranch,
+          headSha: p.headSha,
+          review: p.review,
+          checks: p.checks,
+          reviewers: p.reviewers.map((x) => x.login),
+          labels: p.labels.map((l) => l.name),
+        })),
+        truncated: list.truncated,
+      });
+    }
+    case "ci_runs": {
+      const refs = await api.repoRefs(root);
+      const sha = str(args, "sha");
+      let branch = str(args, "branch");
+      let remote = str(args, "remote");
+      // Par défaut : la branche courante, telle qu'elle est sur son remote.
+      if (!branch && !sha) {
+        const source = refs.headBranch ? pullSource(refs, refs.headBranch) : null;
+        if (!source) return fail("detached_head");
+        branch = source.remoteBranch;
+        remote ??= source.remote;
+      }
+      const ctx = await forge(root, remote, refs);
+      const runs = await api.ciRuns(ctx.kind, ctx.url, ctx.account, ctx.repo, branch, sha ?? undefined);
+      return ok({
+        remote: ctx.remote,
+        branch,
+        runs: runs.map((r) => ({ id: r.id, name: r.name, title: r.title, state: r.state, branch: r.branch, sha: r.sha, event: r.event, url: r.url, updated: new Date(r.updated * 1000).toISOString() })),
+      });
+    }
+    case "ci_jobs": {
+      const id = Number(args.run);
+      if (!Number.isSafeInteger(id) || id <= 0) return fail("invalid_argument");
+      const ctx = await forge(root, str(args, "remote"));
+      const jobs = await api.ciJobs(ctx.kind, ctx.url, ctx.account, ctx.repo, id);
+      return ok({ jobs: jobs.map((j) => ({ id: j.id, name: j.name, stage: j.stage, state: j.state, url: j.url, steps: j.steps.map((st) => ({ name: st.name, state: st.state })) })) });
+    }
+    case "ci_log": {
+      const id = Number(args.job);
+      if (!Number.isSafeInteger(id) || id <= 0) return fail("invalid_argument");
+      const ctx = await forge(root, str(args, "remote"));
+      const log = await api.ciJobLog(ctx.kind, ctx.url, ctx.account, ctx.repo, id);
+      const offset = Math.max(0, Math.floor(Number(args.offset ?? 0)) || 0);
+      return ok(pageText((log.truncated ? "[only the end of a very long log]\n" : "") + log.text, offset));
+    }
+    case "show_in_gitgr":
+      return showInGitgr(root, args);
+    default:
+      return ok(await api.mcpRead(root, tool, args));
+  }
+}
+
+/** Montre à l'utilisateur un commit (sélectionné dans le graphe) ou les modifications d'un
+ *  fichier (diff ouvert), dans l'onglet du dépôt (ouvert au besoin). */
+async function showInGitgr(root: string, args: Args): Promise<ToolResult> {
+  const commit = str(args, "commit");
+  const path = str(args, "path");
+  if (!commit && !path) return fail("missing_argument");
+  if (path && !safeRelative(path)) return fail("invalid_path");
+  const sha = commit ? await resolve(root, commit) : null;
+  if (commit && !sha) return fail("unknown_ref");
+  let file: StatusFile | null = null;
+  let diffArea: DiffArea = "unstaged";
+  const staged = args.staged === true;
+  if (path) {
+    const st = await api.workStatus(root);
+    const conflicted = staged ? undefined : st.conflicted.find((f) => f.path === path);
+    const found = conflicted ?? (staged ? st.staged : st.unstaged).find((f) => f.path === path);
+    if (!found) return fail("no_changes", { hint: `No ${staged ? "staged" : "unstaged"} changes for this file.` });
+    file = found;
+    diffArea = areaOf(found, conflicted ? "conflicted" : staged ? "staged" : "unstaged");
+  }
+  const opened = await useApp.getState().openPath(root);
+  if (!opened) return fail("not_a_repo");
+  if (sha && !(await useGraph.getState().reveal(opened, sha))) return fail("commit_not_shown");
+  if (file) await useWork.getState().openDiff(opened, file, diffArea);
+  return ok({ shown: { ...(sha ? { commit: sha } : {}), ...(file ? { path, staged } : {}) } });
 }
 
 /** Entrée du journal pour un appel. */
@@ -521,62 +786,22 @@ export const useAgents = create<AgentsStore>((set, get) => ({
   },
 
   async handle(call) {
-    const args = call.args ?? {};
-    const deadline = Date.now() + CALL_TIMEOUT_MS;
-    let root: string | null = null;
-    const finish = (result: ToolResult): ToolResult => {
-      const e = entry(call, root, result);
-      void api.appendAgentsLog(e).catch(() => {});
-      set((s) => ({ log: s.log ? [...s.log, e].slice(-500) : s.log }));
-      return result;
-    };
-    if (!settings().agentsEnabled) return finish(fail("disabled"));
-    const kind0 = toolKind(call.tool, args);
-    if (!kind0) return finish(fail("unknown_tool"));
-    const repo = str(args, "repo");
-    if (!repo) return finish(fail("missing_argument"));
+    const st: CallState = { id: call.id, deadline: Date.now() + CALL_TIMEOUT_MS, cancelled: cancelledEarly.delete(call.id), stops: new Set() };
+    calls.set(call.id, st);
     try {
-      root = await api.mcpRoot(repo);
-    } catch (e) {
-      return finish(fail(errorCode(e)));
+      return await handleCall(call, st);
+    } finally {
+      calls.delete(call.id);
     }
-    if (!(await authorize(call.client, root, deadline))) return finish(fail("repo_refused"));
-    // Amend d'un commit déjà poussé : destructif.
-    let kind = kind0;
-    if (call.tool === "commit" && args.amend === true) {
-      const pushed = await api.mcpRead(root, "head_pushed", {}).catch(() => ({ pushed: false }));
-      if (pushed.pushed) kind = "destructive";
-    }
-    const verdict = decide(level(), kind);
-    if (verdict === "deny") return finish(fail("not_allowed"));
-    const current = (await api.repoRefs(root).catch(() => null))?.headBranch ?? null;
-    if (verdict === "confirm" && !(await confirm(call.client, await describe(root, call.tool, args, current), deadline))) return finish(fail("refused_by_user"));
-    if (kind === "read") {
-      try {
-        return finish(await read(call.tool, root, args));
-      } catch (e) {
-        return finish(fail(errorCode(e)));
-      }
-    }
-    // Écriture : bandeau du dépôt, pendant l'action et un moment après.
-    const r = root;
-    set((s) => ({ active: { ...s.active, [r]: { agent: call.client, at: Date.now() } } }));
-    clearTimeout(idleTimers.get(r));
-    idleTimers.set(r, setTimeout(() => get().idle(r), ACTIVE_MS));
-    let result: ToolResult;
-    let message: string | null = null;
-    try {
-      [result, message] = await write(call.tool, { root, args, current, deadline, op: { agent: call.client, tool: call.tool } });
-    } catch (e) {
-      result = fail(errorCode(e));
-    }
-    if (message) announce(root, call.client, message);
-    return finish(result);
   },
 
   revoke(root) {
     const s = settings();
-    if (s.agentRepos?.includes(root)) useApp.getState().updateSettings({ agentRepos: s.agentRepos.filter((p) => p !== root) });
+    if (s.agentRepos?.includes(root) || s.agentRepoLevels?.[root]) {
+      const levels = { ...s.agentRepoLevels };
+      delete levels[root];
+      useApp.getState().updateSettings({ agentRepos: (s.agentRepos ?? []).filter((p) => p !== root), agentRepoLevels: levels });
+    }
     set((st) => ({ session: st.session.filter((p) => p !== root) }));
     if (useOps.getState().agentOps[root]) void api.cancelNetwork(root).catch(() => {});
     get().idle(root);
@@ -589,6 +814,74 @@ export const useAgents = create<AgentsStore>((set, get) => ({
   },
 }));
 
+/** Journal des agents (ressource `gitgr://activity`) : seulement les dépôts où les agents sont
+ *  autorisés, les 100 dernières entrées. */
+function activity(): ToolResult {
+  const log = useAgents.getState().log ?? [];
+  return ok({ entries: log.filter((e) => e.repo && authorized(e.repo)).slice(-100) });
+}
+
+/** Exécute un appel d'agent : agents activés, dépôt autorisé, niveau, confirmation, puis
+ *  l'outil ; noté dans le journal. */
+async function handleCall(call: McpCall, st: CallState): Promise<ToolResult> {
+  const args = call.args ?? {};
+  let root: string | null = null;
+  const finish = (result: ToolResult): ToolResult => {
+    const e = entry(call, root, result);
+    void api.appendAgentsLog(e).catch(() => {});
+    useAgents.setState((s) => ({ log: s.log ? [...s.log, e].slice(-500) : s.log }));
+    return result;
+  };
+  if (!settings().agentsEnabled) return finish(fail("disabled"));
+  if (call.tool === "activity") {
+    if (useAgents.getState().log === null) await useAgents.getState().loadLog();
+    return activity();
+  }
+  const kind0 = toolKind(call.tool, args);
+  if (!kind0) return finish(fail("unknown_tool"));
+  const repo = str(args, "repo");
+  if (!repo) return finish(fail("missing_argument"));
+  try {
+    root = await api.mcpRoot(repo);
+  } catch (e) {
+    return finish(fail(errorCode(e)));
+  }
+  if (!(await authorize(call.client, root, st))) return finish(fail(st.cancelled ? "cancelled" : "repo_refused"));
+  // Amend d'un commit déjà poussé : destructif.
+  let kind = kind0;
+  if (call.tool === "commit" && args.amend === true) {
+    const pushed = await api.mcpRead(root, "head_pushed", {}).catch(() => ({ pushed: false }));
+    if (pushed.pushed) kind = "destructive";
+  }
+  const verdict = decide(levelOf(root), kind);
+  if (verdict === "deny") return finish(fail("not_allowed"));
+  const current = (await api.repoRefs(root).catch(() => null))?.headBranch ?? null;
+  if (verdict === "confirm" && !(await confirm(call.client, await describe(root, call.tool, args, current), st)))
+    return finish(fail(st.cancelled ? "cancelled" : "refused_by_user"));
+  if (st.cancelled) return finish(fail("cancelled"));
+  if (kind === "read") {
+    try {
+      return finish(await read(call.tool, root, args));
+    } catch (e) {
+      return finish(fail(errorCode(e)));
+    }
+  }
+  // Écriture : bandeau du dépôt, pendant l'action et un moment après.
+  const r = root;
+  useAgents.setState((s) => ({ active: { ...s.active, [r]: { agent: call.client, at: Date.now() } } }));
+  clearTimeout(idleTimers.get(r));
+  idleTimers.set(r, setTimeout(() => useAgents.getState().idle(r), ACTIVE_MS));
+  let result: ToolResult;
+  let message: string | null = null;
+  try {
+    [result, message] = await write(call.tool, { root, args, current, st, op: { agent: call.client, tool: call.tool } });
+  } catch (e) {
+    result = fail(errorCode(e));
+  }
+  if (message) announce(root, call.client, message);
+  return finish(result);
+}
+
 /** Écoute les appels des agents (au démarrage de l'app) ; renvoie de quoi arrêter. */
 export async function listenAgents(): Promise<() => void> {
   const stop = await api.onMcpCall((call) => {
@@ -599,8 +892,13 @@ export async function listenAgents(): Promise<() => void> {
       .then((result) => api.mcpReply(call.id, result))
       .catch(() => {});
   });
+  // Une fonction à cet appel : deux écoutes (React en double) ne se retirent pas l’une l’autre.
+  const stopCancel = await api.onMcpCancel((id) => cancelCall(id));
   await api.mcpReady().catch(() => {});
-  return stop;
+  return () => {
+    stop();
+    stopCancel();
+  };
 }
 
 /** Ouvre Réglages › Agents (Activité, palette). */

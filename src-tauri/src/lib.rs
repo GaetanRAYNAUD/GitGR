@@ -157,20 +157,35 @@ pub fn run() {
             // par `mcp_reply`. Agents désactivés dans les réglages : refusé ici.
             mcp::set_log_file(dir.join("agents.log"));
             let mcp_handle = app.handle().clone();
-            if let Err(e) = mcp::start(&mcp::endpoint(&dir), move |call| {
-                use tauri::Emitter;
-                let enabled = mcp_handle.try_state::<Mutex<store::Store>>().is_some_and(|st| {
-                    st.lock().is_ok_and(|s| s.state.settings.extra.get("agentsEnabled").and_then(|v| v.as_bool()).unwrap_or(false))
-                });
-                if !enabled {
-                    return mcp::tool_error("disabled", "Agents are disabled in GitGR: ask the user to enable them in Settings › Agents.");
-                }
-                mcp::ask_ui(call, |id, call| {
-                    mcp_handle
-                        .emit("mcp-call", serde_json::json!({ "id": id, "client": call.client, "tool": call.tool, "args": call.args }))
-                        .is_ok()
-                })
-            }) {
+            let cancel_handle = app.handle().clone();
+            if let Err(e) = mcp::start(
+                &mcp::endpoint(&dir),
+                move |call, progress| {
+                    use tauri::Emitter;
+                    let enabled = mcp_handle.try_state::<Mutex<store::Store>>().is_some_and(|st| {
+                        st.lock().is_ok_and(|s| s.state.settings.extra.get("agentsEnabled").and_then(|v| v.as_bool()).unwrap_or(false))
+                    });
+                    if !enabled {
+                        return mcp::tool_error("disabled", "Agents are disabled in GitGR: ask the user to enable them in Settings › Agents.");
+                    }
+                    mcp::ask_ui(
+                        call,
+                        |id, call| {
+                            mcp_handle
+                                .emit("mcp-call", serde_json::json!({ "id": id, "client": call.client, "tool": call.tool, "args": call.args }))
+                                .is_ok()
+                        },
+                        progress,
+                    )
+                },
+                // Annulé par l'agent : l'interface arrête l'appel s'il en est encore temps.
+                move |key| {
+                    use tauri::Emitter;
+                    if let Some(id) = mcp::cancel_key(key) {
+                        let _ = cancel_handle.emit("mcp-cancel", id);
+                    }
+                },
+            ) {
                 eprintln!("serveur MCP indisponible : {e}");
             }
             // Icônes laissées par un état modifié à la main ou une version précédente.
@@ -369,6 +384,7 @@ pub fn run() {
             commands::github_device_cancel,
             commands::mcp_ready,
             commands::mcp_reply,
+            commands::mcp_progress,
             commands::mcp_root,
             commands::mcp_read,
             commands::mcp_command,

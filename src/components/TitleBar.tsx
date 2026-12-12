@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { api, inTauri } from "../lib/api";
 import { repoColor, repoName, useApp } from "../store/app";
 import { groupKey, groupState, nextGroupName, tabUnits, type TabUnit, unitKeyOf } from "../lib/groups";
-import { addToGroupSub, autoStashSub, groupActions, groupColor } from "./groupMenus";
+import { addToGroupSub, agentsSub, autoStashSub, groupActions, groupColor } from "./groupMenus";
 import { TabColorPopover } from "./TabColorPopover";
 import { TabIconPopover } from "./TabIconPopover";
 import { TabMark } from "./TabMark";
@@ -314,6 +314,7 @@ export function TitleBar() {
     const at = units.findIndex((u) => u.key === path);
     const others = flat(units.filter((u) => u.key !== path));
     const right = flat(units.slice(at + 1));
+    const agent = agentsSub(t, path);
     return [
       { label: t("tabs.rename"), onClick: () => setEditing(path) },
       {
@@ -325,6 +326,7 @@ export function TitleBar() {
       { label: t("tabs.color"), onClick: () => setColoring(path) },
       { label: t("tabIcon.menu"), onClick: () => setIconing(path) },
       autoStashSub(t, path),
+      ...(agent ? [agent] : []),
       addToGroupSub(t, path, (id) => setEditing(groupKey(id))),
       "sep",
       { label: t("tabs.closeTab"), onClick: () => closeTab(path) },

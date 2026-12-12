@@ -3115,7 +3115,15 @@
       "discard_other": "modifications de {{count}} fichiers abandonnées",
       "delete_branch": "branche {{branch}} supprimée",
       "drop_stash": "stash supprimé",
-      "rebase": "{{branch}} rebasée sur {{onto}}"
-    }
+      "rebase": "{{branch}} rebasée sur {{onto}}",
+      "stage_lines_one": "{{count}} ligne de {{path}} indexée",
+      "stage_lines_other": "{{count}} lignes de {{path}} indexées",
+      "unstage_lines_one": "{{count}} ligne de {{path}} retirée de l’index",
+      "unstage_lines_other": "{{count}} lignes de {{path}} retirées de l’index",
+      "create_pull": "{{ref}} ouverte : {{branch}} → {{target}}"
+    },
+    "levelDefault": "Niveau général ({{level}})",
+    "repoLevel": "Niveau d’accès des agents dans {{repo}}",
+    "notAllowedYet": "Aucun agent n’est autorisé dans ce dépôt."
   }
 }

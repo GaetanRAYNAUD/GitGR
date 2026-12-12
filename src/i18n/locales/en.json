@@ -3115,7 +3115,15 @@
       "discard_other": "changes to {{count}} files discarded",
       "delete_branch": "branch {{branch}} deleted",
       "drop_stash": "stash deleted",
-      "rebase": "{{branch}} rebased onto {{onto}}"
-    }
+      "rebase": "{{branch}} rebased onto {{onto}}",
+      "stage_lines_one": "{{count}} line of {{path}} staged",
+      "stage_lines_other": "{{count}} lines of {{path}} staged",
+      "unstage_lines_one": "{{count}} line of {{path}} unstaged",
+      "unstage_lines_other": "{{count}} lines of {{path}} unstaged",
+      "create_pull": "{{ref}} opened: {{branch}} → {{target}}"
+    },
+    "levelDefault": "General level ({{level}})",
+    "repoLevel": "Agents' access level in {{repo}}",
+    "notAllowedYet": "No agent is allowed in this repository."
   }
 }

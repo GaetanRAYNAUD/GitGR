@@ -5,7 +5,8 @@
 import type { TFunction } from "i18next";
 import { api, errorCode } from "../lib/api";
 import { groupKey, nextGroupName } from "../lib/groups";
-import type { RepoGroup } from "../lib/types";
+import type { AgentLevel, RepoGroup } from "../lib/types";
+import { authorized, useAgents } from "../store/agents";
 import { repoColor, repoName, useApp } from "../store/app";
 import { useDialogs } from "../store/dialogs";
 import { fetchGroup, pullGroup } from "../store/groupOps";
@@ -23,6 +24,38 @@ export function groupColor(g: RepoGroup): string {
   if (!used.has(own)) return own;
   for (let i = 0; i < 4; i++) if (!used.has(`var(--l${i})`)) return `var(--l${i})`;
   return own;
+}
+
+/** Niveau d'accès des agents dans un dépôt : le général, ou un des trois niveaux. */
+export function agentLevelItems(t: TFunction, path: string): MenuItem[] {
+  const app = useApp.getState();
+  const own = app.settings.agentRepoLevels?.[path] ?? null;
+  const global = app.settings.agentsLevel ?? "common";
+  const choose = (level: AgentLevel | null) => {
+    const levels = { ...useApp.getState().settings.agentRepoLevels };
+    if (level) levels[path] = level;
+    else delete levels[path];
+    app.updateSettings({ agentRepoLevels: levels });
+  };
+  return [
+    { label: t("agents.levelDefault", { level: t(`agents.levels.${global}`) }), checked: own === null, onClick: () => choose(null) },
+    ...(["read", "common", "all"] as const).map((l) => ({ label: t(`agents.levels.${l}`), checked: own === l, onClick: () => choose(l) })),
+  ];
+}
+
+/** « Agents » du menu d'un dépôt (agents activés) : niveau d'accès propre au dépôt, et couper
+ *  leur accès. */
+export function agentsSub(t: TFunction, path: string): MenuItem | null {
+  if (!useApp.getState().settings.agentsEnabled) return null;
+  const allowed = authorized(path) || !!useAgents.getState().active[path];
+  return {
+    label: t("agents.title"),
+    items: [
+      ...agentLevelItems(t, path),
+      "sep",
+      { label: t("agents.cutAccess"), disabled: !allowed, title: allowed ? undefined : t("agents.notAllowedYet"), onClick: () => useAgents.getState().revoke(path) },
+    ],
+  };
 }
 
 /** Auto-stash propre au dépôt : comme les réglages, toujours, jamais. */
