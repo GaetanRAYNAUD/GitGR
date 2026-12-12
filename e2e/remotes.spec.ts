@@ -48,7 +48,7 @@ test.beforeEach(async ({ page }) => {
 test("un seul remote : pas de menu « Pousser vers… » ni « Tirer depuis… »", async ({ page }) => {
   await tab(page, "GitGR").click();
   await expect(tool(page, "Push")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Pousser vers…" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Push vers…" })).toHaveCount(0);
   await page.getByRole("button", { name: "Mode du pull" }).click();
   await expect(menu(page).getByRole("menuitemradio")).toHaveCount(3);
   await expect(menu(page).getByRole("menuitem")).toHaveCount(0);
@@ -60,27 +60,27 @@ test("pousser vers un remote choisi, puis vers tous", async ({ page }) => {
   await expect(tool(page, "Push")).toContainText("1");
 
   // Vers client : origin n'a rien reçu, le commit reste à pousser.
-  await page.getByRole("button", { name: "Pousser vers…" }).click();
-  await menu(page).getByRole("menuitem", { name: "Pousser vers client" }).click();
-  await expect(status(page, "main poussée vers client.")).toBeVisible();
+  await page.getByRole("button", { name: "Push vers…" }).click();
+  await menu(page).getByRole("menuitem", { name: "Push vers client" }).click();
+  await expect(status(page, "main pushée vers client.")).toBeVisible();
   await expect(tool(page, "Push")).toContainText("1");
 
-  await page.getByRole("button", { name: "Pousser vers…" }).click();
-  await menu(page).getByRole("menuitem", { name: "Pousser vers tous les remotes" }).click();
-  await expect(status(page, "main poussée vers origin, client.")).toBeVisible();
+  await page.getByRole("button", { name: "Push vers…" }).click();
+  await menu(page).getByRole("menuitem", { name: "Push vers tous les remotes" }).click();
+  await expect(status(page, "main pushée vers origin, client.")).toBeVisible();
   await expect(tool(page, "Push").locator(".badge")).toHaveCount(0);
 });
 
 test("tirer depuis un autre remote, depuis le menu du pull et le clic droit sur le remote", async ({ page }) => {
   await page.getByRole("button", { name: "Mode du pull" }).click();
-  await expect(menu(page).getByRole("menuitem", { name: "Tirer depuis origin" })).toBeVisible();
-  await menu(page).getByRole("menuitem", { name: "Tirer depuis client" }).click();
-  await expect(status(page, "client/main tirée.")).toBeVisible();
+  await expect(menu(page).getByRole("menuitem", { name: "Pull depuis origin" })).toBeVisible();
+  await menu(page).getByRole("menuitem", { name: "Pull depuis client" }).click();
+  await expect(status(page, "client/main pullée.")).toBeVisible();
 
   await remote(page, "client").click({ button: "right" });
-  await expect(menu(page).getByRole("menuitem", { name: "Tirer main depuis client" })).toBeVisible();
-  await menu(page).getByRole("menuitem", { name: "Pousser main vers client" }).click();
-  await expect(status(page, "main poussée vers client.")).toBeVisible();
+  await expect(menu(page).getByRole("menuitem", { name: "Pull de main depuis client" })).toBeVisible();
+  await menu(page).getByRole("menuitem", { name: "Push de main vers client" }).click();
+  await expect(status(page, "main pushée vers client.")).toBeVisible();
 });
 
 test("ajouter, renommer, changer l'URL puis supprimer un remote", async ({ page }) => {
@@ -93,13 +93,13 @@ test("ajouter, renommer, changer l'URL puis supprimer un remote", async ({ page 
   await dialog.getByLabel("Nom du remote").fill("client");
   await expect(dialog.getByRole("button", { name: "Ajouter" })).toBeDisabled();
   await dialog.getByLabel("URL").fill("git@gitlab.client.fr:projet/gitgr.git");
-  await expect(dialog.getByLabel("Récupérer ses branches tout de suite (fetch)")).toBeChecked();
+  await expect(dialog.getByLabel("Fetch de ses branches tout de suite")).toBeChecked();
   await dialog.getByRole("button", { name: "Ajouter" }).click();
 
   // Sa section apparaît (vide : rien n'a encore été récupéré), avec les menus à plusieurs remotes.
   await expect(remote(page, "client")).toContainText("0");
   await expect(remote(page, "client")).toHaveAttribute("title", /git@gitlab\.client\.fr:projet\/gitgr\.git/);
-  await expect(page.getByRole("button", { name: "Pousser vers…" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Push vers…" })).toBeVisible();
 
   await remote(page, "client").click({ button: "right" });
   await menu(page).getByRole("menuitem", { name: "Renommer…" }).click();
@@ -121,7 +121,7 @@ test("ajouter, renommer, changer l'URL puis supprimer un remote", async ({ page 
   await menu(page).getByRole("menuitem", { name: "Supprimer le remote…" }).click();
   await page.getByRole("alertdialog", { name: "Supprimer le remote partenaire ?" }).getByRole("button", { name: "Supprimer" }).click();
   await expect(remote(page, "partenaire")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Pousser vers…" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Push vers…" })).toHaveCount(0);
 });
 
 test("profil de chaque remote : d'après les règles, puis choisi à la main", async ({ page }) => {

@@ -56,7 +56,7 @@ test("release d'un tag : notes tirées des commits, créée sur GitLab avec le c
   expect(top).toBe(true);
   await confirm.getByRole("button", { name: "Retour" }).click();
   await expect(d).toBeVisible();
-  await d.getByLabel("Pousser d’abord le tag v0.8.0 sur origin").uncheck();
+  await d.getByLabel("Push du tag v0.8.0 sur origin d’abord").uncheck();
   await d.getByLabel("Nom").fill("Version 0.8");
   await d.getByRole("button", { name: "Publier la release" }).click();
   await expect(d).toHaveCount(0);

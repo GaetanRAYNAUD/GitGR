@@ -131,15 +131,15 @@ test("section Merge requests : filtres, étiquettes des branches, vue de suivi",
 test("relire puis fusionner après confirmation ; la MR quitte la liste", async ({ page }) => {
   await seed(page);
   await item(page, "!13").click();
-  await expect(view(page).getByText("Prête à être fusionnée.")).toBeVisible();
+  await expect(view(page).getByText("Prête à être mergée.")).toBeVisible();
   await view(page).getByRole("textbox", { name: "Commenter" }).fill("Bon pour moi");
   await view(page).getByRole("button", { name: "Approuver" }).click();
   await expect(view(page).locator(".pull-reviews")).toContainText("Camille Dupont");
   await expect(view(page).getByRole("button", { name: "Retirer mon approbation" })).toBeVisible();
 
-  await view(page).getByLabel("Mode de fusion").selectOption("squash");
+  await view(page).getByLabel("Mode de merge").selectOption("squash");
   await view(page).getByRole("button", { name: "Squash et merger" }).click();
-  const confirm = page.getByRole("alertdialog", { name: "Fusionner la merge request !13 ?" });
+  const confirm = page.getByRole("alertdialog", { name: "Merger la merge request !13 ?" });
   await expect(confirm).toBeVisible();
   // Retour : rien n'est envoyé.
   await confirm.getByRole("button", { name: "Retour" }).click();
@@ -147,7 +147,7 @@ test("relire puis fusionner après confirmation ; la MR quitte la liste", async 
 
   await view(page).getByRole("button", { name: "Squash et merger" }).click();
   await confirm.getByRole("button", { name: "Squash et merger" }).click();
-  await expect(view(page).locator(".pull-state")).toHaveText("Fusionnée");
+  await expect(view(page).locator(".pull-state")).toHaveText("Mergée");
   await expect(pulls(page).locator(".pull-item")).toHaveCount(2);
   const merge = (await actions(page)).find((a) => a.action.type === "merge");
   expect(merge).toEqual({ number: 13, action: { type: "merge", method: "squash", deleteBranch: true, auto: false } });
@@ -267,7 +267,7 @@ test("confirmation du merge : suppression de la branche annoncée, focus rendu a
   await item(page, "!13").click();
   const mergeBtn = view(page).getByRole("button", { name: /^Merger$/ }).last();
   await mergeBtn.click();
-  const confirm = page.getByRole("alertdialog", { name: "Fusionner la merge request !13 ?" });
+  const confirm = page.getByRole("alertdialog", { name: "Merger la merge request !13 ?" });
   await expect(confirm).toContainText("sera ensuite supprimée du serveur");
   await confirm.getByRole("button", { name: "Retour" }).click();
   await expect(mergeBtn).toBeFocused();

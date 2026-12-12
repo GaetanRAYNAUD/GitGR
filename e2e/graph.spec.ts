@@ -427,7 +427,7 @@ test("branche courante et modifications en attente mises en avant", async ({ pag
 test("badge ↑ du bouton Push : commits qui partent et leurs fichiers, avant de pousser", async ({ page }) => {
   await page.getByRole("button", { name: "Voir le commit qui part au push" }).click();
   const view = page.getByRole("region", { name: "Ce qui part au push" });
-  await expect(view.locator(".pull-view-title")).toHaveText("1 commit à pousser vers origin/main");
+  await expect(view.locator(".pull-view-title")).toHaveText("1 commit à pusher vers origin/main");
   // La vue prend toute la largeur : pas de panneau des détails.
   await expect(panel(page)).toHaveCount(0);
   const commits = view.getByRole("listbox", { name: "1 commit" }).getByRole("option");
@@ -613,7 +613,7 @@ test("squash des deux derniers commits de main : un seul commit, avec le message
   await dialog.getByRole("textbox").fill("deux en un");
   await dialog.getByRole("button", { name: "Réunir" }).click();
   // Le second est déjà sur origin/main : confirmation demandée.
-  await page.getByRole("alertdialog", { name: "Commits déjà poussés" }).getByRole("button", { name: "Réunir quand même" }).click();
+  await page.getByRole("alertdialog", { name: "Commits déjà pushés" }).getByRole("button", { name: "Réunir quand même" }).click();
   await expect(page.getByText("2 commits réunis en un seul.")).toBeVisible();
   await expect(rows.first()).toContainText("deux en un");
 });
@@ -641,7 +641,7 @@ test("ligne « en cours » : clic droit pour tout indexer, stasher ou tout annul
   const wip = graph(page).getByRole("option", { name: /^Modifications en cours/ });
   await wip.click({ button: "right" });
   const menu = page.getByRole("menu");
-  await expect(menu.getByRole("menuitem")).toHaveText(["Tout indexer", "Stasher les modifications", "Tout abandonner…"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Tout stager", "Stasher les modifications", "Tout abandonner…"]);
   await menu.getByRole("menuitem", { name: "Tout abandonner…" }).click();
   await expect(page.getByRole("alertdialog").or(page.getByRole("dialog"))).toContainText("Abandonner toutes les modifications ?");
 });

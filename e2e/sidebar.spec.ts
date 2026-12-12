@@ -19,7 +19,7 @@ test("Ctrl+Maj+E : le focus sur la branche courante ; flèches, ← vers le pare
   const main = tree(page).getByRole("treeitem", { name: "main", exact: true }).first();
   await expect(main).toBeFocused();
   await expect(main).toHaveAttribute("aria-current", "true");
-  await expect(main).toHaveAttribute("aria-description", "branche courante, 1 commit à pousser");
+  await expect(main).toHaveAttribute("aria-description", "branche courante, 1 commit à pusher");
 
   // ↑ : ssh-agent (dans fix/), ← : le dossier fix, ← encore : il se replie.
   await page.keyboard.press("ArrowUp");

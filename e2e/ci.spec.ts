@@ -208,7 +208,7 @@ test("lancer un pipeline à la main : variables, refus de GitLab, puis l'exécut
   // GitLab refuse : le message reste dans la fenêtre.
   await variables.fill("FAIL=1");
   await dialog.getByRole("button", { name: "Lancer" }).click();
-  await expect(dialog.getByRole("alert")).toContainText("GitLab ne connaît pas la branche main : poussez-la sur origin, puis relancez.");
+  await expect(dialog.getByRole("alert")).toContainText("GitLab ne connaît pas la branche main : pushez-la sur origin, puis relancez.");
   await expect(dialog.getByRole("alert")).toContainText("Reference not found");
   // Le focus revient au bouton qui a lancé (pas au corps de la page).
   await expect(dialog.getByRole("button", { name: "Lancer" })).toBeFocused();
@@ -226,7 +226,7 @@ test("lancer un pipeline à la main : variables, refus de GitLab, puis l'exécut
   await expect(view.getByRole("listbox").getByRole("option").first()).toHaveAttribute("aria-label", "Pipeline #400, En attente");
   await view.getByRole("button", { name: "Lancer…" }).click();
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("status").filter({ hasText: "non poussé" })).toContainText("main a 1 commit non poussé");
+  await expect(dialog.getByRole("status").filter({ hasText: "non pushé" })).toContainText("main a 1 commit non pushé");
   // Les variables de la fois précédente sont reprises ; une saisie demande confirmation avant Échap.
   await expect(variables).toHaveValue("DEPLOY=staging");
   await variables.fill("DEPLOY=prod");

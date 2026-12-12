@@ -113,11 +113,11 @@ test.describe("dépôt propre", () => {
   test("push : le compteur de commits à pousser disparaît", async ({ page }) => {
     await expect(tool(page, "Push")).toContainText("1");
     await tool(page, "Push").click();
-    await expect(page.getByRole("status").filter({ hasText: "main poussée." })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "main pushée." })).toBeVisible();
     await expect(tool(page, "Push").locator(".badge")).toHaveCount(0);
-    await expect(page.locator(".statusbar").getByRole("button", { name: "0 commit à pousser" })).toHaveText("↑0");
+    await expect(page.locator(".statusbar").getByRole("button", { name: "0 commit à pusher" })).toHaveText("↑0");
     // F6 va au message ; tant qu'il a le focus il reste, Échap le ferme.
-    const toast = page.locator(".toast", { hasText: "main poussée." });
+    const toast = page.locator(".toast", { hasText: "main pushée." });
     await page.keyboard.press("F6");
     await expect(toast.getByRole("button", { name: "Fermer" })).toBeFocused();
     await page.waitForTimeout(4500);
@@ -166,7 +166,7 @@ test.describe("dépôt propre", () => {
     // Merge de feature/profils dans main.
     await branch(page, "profils").click({ button: "right" });
     await menu(page).getByRole("menuitem", { name: "Merge dans main" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "feature/profils fusionnée dans main." })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "feature/profils mergée dans main." })).toBeVisible();
 
     // Reset : le mode se choisit dans la fenêtre (mixed proposé), chacun expliqué ; le bouton
     // dit ce qui va se passer, rouge pour hard.
@@ -334,10 +334,10 @@ test.describe("tags", () => {
     await expect(dialog.getByRole("button", { name: "Créer le tag" })).toBeDisabled();
     await dialog.getByLabel("Nom du tag").fill("v9.0.0");
     await dialog.getByLabel(/^Message/).fill("Version 9");
-    await dialog.getByLabel("Pousser le tag sur origin").check();
+    await dialog.getByLabel("Push du tag sur origin").check();
     await dialog.getByRole("button", { name: "Créer le tag" }).click();
     await expect(row).toContainText("v9.0.0");
-    await expect(page.getByText("Tag v9.0.0 poussé sur origin.")).toBeVisible();
+    await expect(page.getByText("Tag v9.0.0 pushé sur origin.")).toBeVisible();
 
     await sidebar(page).getByRole("treeitem", { name: /^Tags/ }).click();
     await sidebar(page).getByRole("treeitem", { name: "v9.0.0" }).click({ button: "right" });
@@ -430,15 +430,15 @@ test.describe("dépôt avec des modifications", () => {
 
   test("« pousser après le commit » est mémorisé et pousse", async ({ page }) => {
     const panel = page.getByRole("complementary", { name: "Modifications en cours" });
-    await panel.getByLabel("Pousser après le commit").check();
+    await panel.getByLabel("Push après le commit").check();
     await panel.getByLabel("Message de commit").fill("feat: avec push");
     await panel.getByRole("button", { name: /^Commiter/ }).click();
-    await expect(page.getByRole("status").filter({ hasText: "main poussée." })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "main pushée." })).toBeVisible();
     await expect(tool(page, "Push").locator(".badge")).toHaveCount(0);
 
     // Mémorisé pour ce dépôt.
     await page.reload();
     await expect(tab(page, "api-backend")).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByLabel("Pousser après le commit")).toBeChecked();
+    await expect(page.getByLabel("Push après le commit")).toBeChecked();
   });
 });
