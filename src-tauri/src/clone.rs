@@ -146,7 +146,11 @@ pub fn clone(url: &str, parent: &str, name: &str, profile: Option<&str>, mut on_
         env.extend(git::askpass_env(&ssh.keys));
     }
     // En HTTPS : token du compte du profil pour l'instance de l'URL (cf. `credential`).
-    let credential = crate::credential::config_args(&crate::remotes::https_account_for_url(url, profile).into_iter().collect::<Vec<_>>());
+    let https: Vec<_> = crate::remotes::https_account_for_url(url, profile).into_iter().collect();
+    let credential = crate::credential::config_args(&https);
+    // Canal local, pour la clé et le compte de ce clone seulement (cf. `channel::grant`).
+    let keys = ssh.as_ref().map(|s| s.keys.clone()).unwrap_or_default();
+    env.extend(crate::channel::grant(&keys, &https.iter().map(|a| a.account.clone()).collect::<Vec<_>>()));
     let dest_str = dest.to_string_lossy().to_string();
     let mut args: Vec<&str> = credential.iter().map(String::as_str).collect();
     args.extend(["clone", "--progress", "--", url, dest_str.as_str()]);

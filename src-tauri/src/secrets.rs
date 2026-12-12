@@ -207,10 +207,16 @@ pub fn switch(to: Storage, known: &[String]) -> Result<(), String> {
                 return Err("keyring_unavailable".into());
             }
             let entries: Vec<(String, String)> = memory().iter().map(|(n, v)| (n.clone(), v.clone())).collect();
+            // Ce que le trousseau avait sous ces noms (une clé qu'aucun profil ne cite y est
+            // restée) : remis tel quel si une écriture échoue.
+            let before: Vec<Option<String>> = entries.iter().map(|(n, _)| keyring_get(n)).collect();
             for (i, (name, value)) in entries.iter().enumerate() {
                 if let Err(e) = keyring_set(name, value) {
-                    for (done, _) in &entries[..i] {
-                        let _ = keyring_delete(done);
+                    for ((done, _), old) in entries[..i].iter().zip(&before) {
+                        let _ = match old {
+                            Some(v) => keyring_set(done, v),
+                            None => keyring_delete(done),
+                        };
                     }
                     return Err(e);
                 }
@@ -242,17 +248,44 @@ type Prompter = Box<dyn Fn(PromptEvent) -> bool + Send + Sync>;
 
 static PROMPTER: OnceLock<Prompter> = OnceLock::new();
 static WAITING: LazyLock<Mutex<HashMap<u64, std::sync::mpsc::Sender<Option<String>>>>> = LazyLock::new(Default::default);
-/// Une demande à la fois : la suivante relit d'abord la mémoire (le même secret a pu être
-/// donné entre-temps).
-static ASKING: Mutex<()> = Mutex::new(());
+/// Une demande à la fois (`true` : une fenêtre est ouverte) : la suivante attend son tour, puis
+/// relit d'abord la mémoire (le même secret a pu être donné entre-temps).
+static ASKING: Mutex<bool> = Mutex::new(false);
+static ASKING_DONE: std::sync::Condvar = std::sync::Condvar::new();
 /// Secrets que l'utilisateur n'a pas voulu donner : plus redemandés jusqu'à ce qu'il les
 /// enregistre lui-même (Profils et comptes) ou change de rangement.
 static DECLINED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
 static SEQ: AtomicU64 = AtomicU64::new(1);
 
-/// Délai de réponse : un serveur SSH coupe une connexion qui ne s'authentifie pas en deux
-/// minutes (`LoginGraceTime`).
+/// Délai de réponse, attente de son tour comprise : un serveur SSH coupe une connexion qui ne
+/// s'authentifie pas en deux minutes (`LoginGraceTime`), et la copie askpass n'attend pas plus
+/// (`channel::ANSWER_TIMEOUT`).
 const PROMPT_TIMEOUT: Duration = Duration::from_secs(110);
+/// En dessous, plus le temps de répondre : pas de fenêtre (redemandée au prochain usage).
+const MIN_PROMPT_TIME: Duration = Duration::from_secs(10);
+
+/// Attend son tour jusqu'à `deadline` ; `None` : trop tard. Le tour est rendu à la fin (`Drop`).
+struct Turn;
+
+impl Turn {
+    fn wait(deadline: std::time::Instant) -> Option<Turn> {
+        let busy = ASKING.lock().unwrap_or_else(|e| e.into_inner());
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        let (mut busy, _) = ASKING_DONE.wait_timeout_while(busy, left, |b| *b).unwrap_or_else(|e| e.into_inner());
+        if *busy {
+            return None;
+        }
+        *busy = true;
+        Some(Turn)
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        *ASKING.lock().unwrap_or_else(|e| e.into_inner()) = false;
+        ASKING_DONE.notify_one();
+    }
+}
 
 fn declined() -> std::sync::MutexGuard<'static, HashSet<String>> {
     DECLINED.lock().unwrap_or_else(|e| e.into_inner())
@@ -277,23 +310,29 @@ fn read_or_ask(name: &str, subject: &str) -> Option<String> {
     if let Some(v) = read(name) {
         return Some(v);
     }
-    if storage() != Some(Storage::Memory) {
+    if storage() != Some(Storage::Memory) || declined().contains(name) {
         return None;
     }
-    let _turn = ASKING.lock().unwrap_or_else(|e| e.into_inner());
+    let prompter = PROMPTER.get()?;
+    let deadline = std::time::Instant::now() + PROMPT_TIMEOUT;
+    // Sans tour à temps (une autre fenêtre reste ouverte) : redemandée au prochain usage.
+    let _turn = Turn::wait(deadline)?;
     if let Some(v) = read(name) {
         return Some(v);
     }
     if declined().contains(name) {
         return None;
     }
-    let prompter = PROMPTER.get()?;
+    let left = deadline.saturating_duration_since(std::time::Instant::now());
+    if left < MIN_PROMPT_TIME {
+        return None;
+    }
     let prompt = Prompt { id: SEQ.fetch_add(1, Ordering::Relaxed), subject: subject.to_string() };
     let (tx, rx) = std::sync::mpsc::channel();
     WAITING.lock().unwrap_or_else(|e| e.into_inner()).insert(prompt.id, tx);
     // `Some(réponse)` : l'utilisateur a répondu (`None` : refusé) ; `None` : pas de réponse
     // (délai dépassé, interface absente).
-    let answer = if prompter(PromptEvent::Open(&prompt)) { rx.recv_timeout(PROMPT_TIMEOUT).ok() } else { None };
+    let answer = if prompter(PromptEvent::Open(&prompt)) { rx.recv_timeout(left).ok() } else { None };
     if WAITING.lock().unwrap_or_else(|e| e.into_inner()).remove(&prompt.id).is_some() {
         // Délai dépassé : la fenêtre se ferme.
         prompter(PromptEvent::Close(prompt.id));
@@ -306,12 +345,13 @@ fn read_or_ask(name: &str, subject: &str) -> Option<String> {
             Some(v)
         }
         // Refusé : plus redemandé (cf. `DECLINED`).
-        Some(_) => {
+        Some(None) => {
             declined().insert(name.to_string());
             None
         }
-        // Sans réponse (utilisateur absent) : redemandé au prochain usage.
-        None => None,
+        // Validé vide (Entrée trop tôt) ou sans réponse (utilisateur absent) : redemandé au
+        // prochain usage.
+        _ => None,
     }
 }
 
@@ -398,8 +438,9 @@ pub(crate) mod tests {
     /// Demandes vues par l'interface simulée des tests.
     static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-    /// Interface simulée : répond `réponse:<sujet>`, sauf aux sujets qui contiennent « refus » ;
-    /// ceux qui contiennent « absent » ne lui parviennent pas (pas de réponse).
+    /// Interface simulée : répond `réponse:<sujet>`, sauf aux sujets qui contiennent « refus »
+    /// (refusé) ou « vide » (validé vide) ; ceux qui contiennent « absent » ne lui parviennent
+    /// pas (pas de réponse).
     fn test_prompter() {
         set_prompter(|event| {
             if let PromptEvent::Open(p) = event {
@@ -408,7 +449,8 @@ pub(crate) mod tests {
                     return false;
                 }
                 let (id, subject) = (p.id, p.subject.clone());
-                std::thread::spawn(move || answer_prompt(id, (!subject.contains("refus")).then(|| format!("réponse:{subject}"))));
+                let value = if subject.contains("vide") { Some(String::new()) } else { (!subject.contains("refus")).then(|| format!("réponse:{subject}")) };
+                std::thread::spawn(move || answer_prompt(id, value));
             }
             true
         });
@@ -490,6 +532,21 @@ pub(crate) mod tests {
         assert!(passphrase_or_ask(&silent).is_none());
         assert!(passphrase_or_ask(&silent).is_none());
         assert_eq!(ASKED.load(std::sync::atomic::Ordering::SeqCst), before + 4);
+
+        // Validée vide (Entrée trop tôt) : pas un refus non plus, redemandée ensuite.
+        let empty = format!("/gitgr-tests/vide-{pid}/id");
+        assert!(passphrase_or_ask(&empty).is_none());
+        assert!(passphrase_or_ask(&empty).is_none());
+        assert_eq!(ASKED.load(std::sync::atomic::Ordering::SeqCst), before + 6);
+
+        // Une autre fenêtre ouverte : son tour attendu jusqu'à l'échéance seulement ; ensuite, la demande.
+        let late = format!("/gitgr-tests/tard-{pid}/id");
+        {
+            let _open = Turn::wait(std::time::Instant::now()).unwrap();
+            assert!(Turn::wait(std::time::Instant::now() + Duration::from_millis(50)).is_none());
+        }
+        assert_eq!(passphrase_or_ask(&late), Some(format!("réponse:{late}")));
+        assert_eq!(ASKED.load(std::sync::atomic::Ordering::SeqCst), before + 7);
     }
 
     #[test]
