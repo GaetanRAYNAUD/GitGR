@@ -21,6 +21,8 @@ export interface UndoEntry {
   after: RefSnapshot;
   /** Un commit : la branche courante revient en arrière avec `reset --soft` (modifications indexées). */
   soft: boolean;
+  /** Faite par un agent (serveur MCP) : son nom. */
+  agent?: string;
 }
 
 export type UndoStep =

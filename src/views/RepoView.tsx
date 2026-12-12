@@ -16,7 +16,8 @@ import { relativeTime, remoteHost, remoteWebUrl } from "../lib/format";
 import { clamp, LAYOUT, LIMITS } from "../lib/layout";
 import { repoName, useApp } from "../store/app";
 import { useGraph, WIP } from "../store/graph";
-import { isNetworkOp, useOps, type OpName } from "../store/ops";
+import { isNetworkOp, undoLabel, useOps, type OpName } from "../store/ops";
+import { openAgentSettings, useAgents } from "../store/agents";
 import { RECENT_BRANCHES_EVENT } from "../components/CommandPalette";
 import { ariaKeys, keyLabel, keyParts, matches, shortcutKeys } from "../lib/shortcuts";
 import { useRefreshHint } from "../lib/viewRefresh";
@@ -288,6 +289,25 @@ function SubmoduleBanner({ path }: { path: string }) {
   );
 }
 
+/** Un agent agit dans ce dépôt (serveur MCP) : de quoi voir ce qu'il fait et lui couper l'accès. */
+function AgentBanner({ path }: { path: string }) {
+  const { t } = useTranslation();
+  const active = useAgents((s) => s.active[path]);
+  if (!active) return null;
+  return (
+    <div className="autostash-banner agent-banner" role="status">
+      <Icon name="agent" size={16} />
+      <span>{t("agents.working", { agent: active.agent })}</span>
+      <button className="mini" onClick={openAgentSettings}>
+        {t("agents.activity")}
+      </button>
+      <button className="mini" onClick={() => useAgents.getState().revoke(path)}>
+        {t("agents.cutAccess")}
+      </button>
+    </div>
+  );
+}
+
 /** HEAD détachée (cas normal d'un submodule) sur un commit où pointe une branche : on propose
  *  de passer sur elle (même commit, rien ne bouge dans les fichiers) plutôt que d'avertir.
  *  Pas pendant un merge, un rebase ou un bisect (HEAD y est détachée exprès). */
@@ -543,7 +563,7 @@ function Tools({ path, changes }: { path: string; changes: number }) {
         aria-disabled={!!why || undefined}
         aria-description={why ?? undefined}
         aria-keyshortcuts={shortcut.aria(dir)}
-        title={why ?? (entry ? t(`undo.${dir}Hint`, { label: t(`undo.label.${entry.label}`), keys }) : undefined)}
+        title={why ?? (entry ? t(`undo.${dir}Hint`, { label: undoLabel(entry), keys }) : undefined)}
         onClick={() => {
           if (!why) void ops.replay(path, dir);
         }}
@@ -722,6 +742,7 @@ function LastFetch({ seconds }: { seconds: number | null }) {
 function NetworkPill({ path }: { path: string }) {
   const { t } = useTranslation();
   const running = useOps((s) => s.running[path]);
+  const agent = useOps((s) => s.agentOps[path]);
   const net = running && isNetworkOp(running) ? running : null;
   const [since, setSince] = useState<{ op: string; start: number; now: number } | null>(null);
   const [stopping, setStopping] = useState(false);
@@ -734,13 +755,22 @@ function NetworkPill({ path }: { path: string }) {
     return () => clearInterval(id);
   }, [net]);
   const secs = since && since.op === net ? Math.floor((since.now - since.start) / 1000) : 0;
+  // Action d'un agent : montrée tout de suite, à son nom (« Claude Code : push »).
+  if (agent && (!net || secs < 2)) {
+    return (
+      <span className="net-pill agent-pill" role="status">
+        <Icon name="agent" size={14} />
+        <span className="pill-label">{t("agents.pill", { agent: agent.agent, tool: agent.tool })}</span>
+      </span>
+    );
+  }
   if (!net || secs < 2) return null;
   const op = t(`repo.${net}`);
   const elapsed = secs < 60 ? t("repo.netSecs", { secs }) : t("repo.netMins", { mins: Math.floor(secs / 60), secs: secs % 60 });
   return (
     <span className="net-pill">
       <span className="check-spinner" aria-hidden="true" />
-      <span className="pill-label">{t("repo.netRunning", { op, elapsed })}</span>
+      <span className="pill-label">{agent ? t("agents.pillNet", { agent: agent.agent, tool: agent.tool, elapsed }) : t("repo.netRunning", { op, elapsed })}</span>
       <button
         className="link net-pill-cancel"
         disabled={stopping}
@@ -1038,6 +1068,7 @@ export function RepoView({ path }: { path: string }) {
         <Tools path={path} changes={changes} />
       </div>
 
+      <AgentBanner path={path} />
       <AutostashBanner path={path} />
       <BisectBanner path={path} />
       <LfsBanner path={path} />

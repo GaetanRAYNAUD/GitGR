@@ -107,6 +107,9 @@ test("une sous-page par section : un clic ou les flèches de la barre latérale,
   await expect(settings.getByRole("heading", { name: "Sécurité" })).toBeVisible();
   await expect(nav.getByRole("button", { name: "Sécurité" })).toBeFocused();
   await page.keyboard.press("ArrowDown");
+  await expect(settings.getByRole("heading", { name: "Agents", level: 2 })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Agents" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
   await expect(settings.getByRole("heading", { name: "Raccourcis clavier" })).toBeVisible();
   await expect(nav.getByRole("button", { name: "Raccourcis clavier" })).toBeFocused();
   await page.keyboard.press("ArrowDown");

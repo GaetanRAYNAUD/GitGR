@@ -1630,3 +1630,52 @@ pub async fn notifications_seen() -> Result<Vec<String>, String> {
 pub async fn add_notifications_seen(keys: Vec<String>) -> Result<(), String> {
     crate::notifications::add_seen(&keys)
 }
+
+// ---------------------------------------------------------------------------
+// Serveur MCP (cf. mcp.rs)
+// ---------------------------------------------------------------------------
+
+/// L'interface écoute les appels des agents (`mcp-call`).
+#[tauri::command]
+pub fn mcp_ready() {
+    crate::mcp::READY.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Réponse de l'interface à un appel ; `false` s'il n'est plus attendu.
+#[tauri::command]
+pub fn mcp_reply(id: u64, result: serde_json::Value) -> bool {
+    crate::mcp::deliver(id, result)
+}
+
+/// Racine du dépôt qui contient `path` (`not_a_repo`, `path_not_found`).
+#[tauri::command]
+pub async fn mcp_root(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || git::toplevel(Path::new(&path)).map(|p| p.to_string_lossy().to_string()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Outil de lecture d'un agent, dans le dépôt `root` (autorisation vérifiée par l'interface).
+#[tauri::command]
+pub async fn mcp_read(root: String, tool: String, args: serde_json::Value) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::mcp::read_tool(Path::new(&root), &tool, &args))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Commande à donner à l'agent : cet exécutable, avec l'argument `mcp`.
+#[tauri::command]
+pub fn mcp_command() -> Option<String> {
+    std::env::current_exe().ok().map(|p| p.to_string_lossy().to_string())
+}
+
+/// Journal des agents, la plus ancienne entrée d'abord.
+#[tauri::command]
+pub async fn agents_log() -> Vec<serde_json::Value> {
+    tauri::async_runtime::spawn_blocking(crate::mcp::read_log).await.unwrap_or_default()
+}
+
+#[tauri::command]
+pub async fn append_agents_log(entry: serde_json::Value) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || crate::mcp::append_log(entry)).await.map_err(|e| e.to_string())?
+}

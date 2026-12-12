@@ -35,11 +35,15 @@ serde_norway = "0.9.42"
 sha1 = "0.10"
 # Jeton du canal local entre GitGR et ses copies askpass / gestionnaire d'identifiants.
 getrandom = "0.3"
+# Dossier de configuration de l'app, retrouvé par le relais MCP sans Tauri (cf. mcp.rs).
+dirs = "7"
 
 # Phrases de passe des clés SSH : trousseau de l'OS (Gestionnaire d'identification Windows,
 # Secret Service sous Linux, trousseau macOS).
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6", features = ["windows-native"] }
+# Canal nommé du serveur MCP (cf. mcp.rs).
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_IO"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3.6", features = ["sync-secret-service", "crypto-rust"] }

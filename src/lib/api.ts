@@ -128,6 +128,8 @@ import type { CiJob, CiLog,
   Session,
   SecretPrompt,
   SecretStorage,
+  McpCall,
+  AgentLogEntry,
   SecretStorageInfo,
   Settings,
   SshKeyInfo,
@@ -198,6 +200,22 @@ export interface Api {
   onSecretPrompt(cb: (prompt: SecretPrompt) => void): Promise<() => void>;
   /** Demande abandonnée (délai dépassé) : sa fenêtre se ferme. */
   onSecretPromptClosed(cb: (id: number) => void): Promise<() => void>;
+  // Serveur MCP des agents (cf. mcp.rs, lib/agents.ts)
+  /** Appel d'outil d'un agent, à exécuter puis à rendre par `mcpReply`. */
+  onMcpCall(cb: (call: McpCall) => void): Promise<() => void>;
+  /** L'interface écoute les appels : le serveur peut les lui passer. */
+  mcpReady(): Promise<void>;
+  /** Résultat d'un appel (`CallToolResult` de MCP) ; `false` s'il n'est plus attendu. */
+  mcpReply(id: number, result: unknown): Promise<boolean>;
+  /** Racine du dépôt qui contient `path` (`not_a_repo`, `path_not_found`). */
+  mcpRoot(path: string): Promise<string>;
+  /** Outil de lecture d'un agent dans le dépôt `root`. */
+  mcpRead(root: string, tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>>;
+  /** Exécutable de GitGR, à lancer par l'agent avec l'argument `mcp`. */
+  mcpCommand(): Promise<string | null>;
+  /** Journal des agents, la plus ancienne entrée d'abord. */
+  agentsLog(): Promise<AgentLogEntry[]>;
+  appendAgentsLog(entry: AgentLogEntry): Promise<void>;
   setRepoUi(path: string, ui: RepoUi): Promise<void>;
   repoSummary(path: string): Promise<RepoSummary>;
   /** Une page de l'historique (toutes refs, enfants avant parents). */
@@ -675,6 +693,17 @@ const tauriApi: Api = {
     const { listen } = await import("@tauri-apps/api/event");
     return listen<number>("secret-prompt-closed", (e) => cb(e.payload));
   },
+  async onMcpCall(cb) {
+    const { listen } = await import("@tauri-apps/api/event");
+    return listen<McpCall>("mcp-call", (e) => cb(e.payload));
+  },
+  mcpReady: () => invoke("mcp_ready"),
+  mcpReply: (id, result) => invoke("mcp_reply", { id, result }),
+  mcpRoot: (path) => invoke("mcp_root", { path }),
+  mcpRead: (root, tool, args) => invoke("mcp_read", { root, tool, args }),
+  mcpCommand: () => invoke("mcp_command"),
+  agentsLog: () => invoke("agents_log"),
+  appendAgentsLog: (entry) => invoke("append_agents_log", { entry }),
   setRepoUi: (path, ui) => invoke("set_repo_ui", { path, ui }),
   repoSummary: (path) => invoke("repo_summary", { path }),
   repoLog: (path, skip, limit) => invoke("repo_log", { path, skip, limit }),
@@ -1069,6 +1098,23 @@ if (typeof window !== "undefined") {
   });
 }
 
+// Appels d'agents (cf. mcp.rs) : `__mockMcpCall(client, tool, args)` en passe un à l'interface,
+// comme le serveur MCP ; la promesse rend le résultat de l'outil.
+const mockMcpListeners = new Set<(call: McpCall) => void>();
+const mockMcpWaiting = new Map<number, (result: unknown) => void>();
+const mockAgentsLog: AgentLogEntry[] = [];
+let mockMcpSeq = 0;
+if (typeof window !== "undefined") {
+  Object.assign(window, {
+    __mockMcpCall: (client: string, tool: string, args: Record<string, unknown>) =>
+      new Promise<unknown>((resolve) => {
+        const call: McpCall = { id: ++mockMcpSeq, client, tool, args };
+        mockMcpWaiting.set(call.id, resolve);
+        mockMcpListeners.forEach((cb) => cb(call));
+      }),
+  });
+}
+
 /** Exécutions annulées pendant la session simulée. */
 const mockCanceled = new Set<number>();
 
@@ -1261,6 +1307,52 @@ const mockApi: Api = {
   async onSecretPromptClosed(cb) {
     mockSecretCloseListeners.add(cb);
     return () => mockSecretCloseListeners.delete(cb);
+  },
+  async onMcpCall(cb) {
+    mockMcpListeners.add(cb);
+    return () => mockMcpListeners.delete(cb);
+  },
+  async mcpReady() {},
+  async mcpReply(id, result) {
+    const waiting = mockMcpWaiting.get(id);
+    mockMcpWaiting.delete(id);
+    waiting?.(result);
+    return !!waiting;
+  },
+  async mcpRoot(path) {
+    if (path.includes("pas-un-depot")) throw "not_a_repo";
+    return path.replace(/[\\/]+$/, "");
+  },
+  async mcpRead(root, tool, args) {
+    await mockDelay();
+    const { refs } = mockHistory(root);
+    if (tool === "status") {
+      const st = mockStatus(root);
+      return { branch: refs.headBranch, head: refs.head, staged: st.staged, unstaged: st.unstaged, conflicted: st.conflicted, operation: st.operation };
+    }
+    if (tool === "branch_unmerged") return { count: 3 };
+    if (tool === "head_pushed") return { pushed: false };
+    if (tool === "resolve") {
+      const rev = String(args.rev ?? "");
+      const sha =
+        rev === "HEAD"
+          ? refs.head
+          : (refs.refs.find((r) => r.short === rev)?.target ?? mockHistory(root).commits.find((c) => rev.length >= 4 && c.sha.startsWith(rev))?.sha);
+      if (!sha) throw "unknown_ref";
+      return { sha };
+    }
+    if (tool === "log") return { commits: mockHistory(root).commits.slice(0, Number(args.max_count ?? 100)).map((c) => ({ sha: c.sha, subject: c.subject })) };
+    return {};
+  },
+  async mcpCommand() {
+    return "C:\\Program Files\\GitGR\\GitGR.exe";
+  },
+  async agentsLog() {
+    return [...mockAgentsLog];
+  },
+  async appendAgentsLog(entry) {
+    mockAgentsLog.push(entry);
+    mockAgentsLog.splice(0, Math.max(0, mockAgentsLog.length - 500));
   },
   async setRepoUi(path, ui) {
     const s = mockLoad();

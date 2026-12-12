@@ -2932,7 +2932,8 @@
       "commit": "commit",
       "amend": "amend"
     },
-    "undoKeys": "Annuler ({{keys}})"
+    "undoKeys": "Annuler ({{keys}})",
+    "byAgent": "{{label}} de {{agent}}"
   },
   "wip": {
     "stash": "Stasher les modifications",
@@ -3023,5 +3024,98 @@
     "resolve": "Résoudre le conflit…",
     "commitNotFound": "Le commit {{sha}} n’est pas dans l’historique du submodule (pas encore récupéré, ou sur aucune branche).",
     "crumb": "Dépôts parents"
+  },
+  "agents": {
+    "title": "Agents",
+    "enable": "Autoriser les agents (serveur MCP)",
+    "enableHint": "Un agent (Claude Code…) fait commit, push, pull… avec les profils, clés et réglages de GitGR. Chaque action passe par GitGR, visible et annulable ici.",
+    "levelTitle": "Niveau d’accès",
+    "levels": {
+      "read": "Lecture seule",
+      "common": "Actions courantes",
+      "all": "Tout, sans confirmation"
+    },
+    "levelHint": {
+      "read": "L’agent lit l’état, l’historique et les diffs ; toute modification est refusée.",
+      "common": "Indexer, commiter, tirer, pousser, changer de branche… Les actions destructives (reset --hard, suppression de branche, push forcé, rebase…) vous sont demandées.",
+      "all": "Toutes les actions, destructives comprises, sans rien vous demander. Jamais de --force : --force-with-lease seulement."
+    },
+    "notify": "Message après chaque action d’un agent",
+    "notifyHint": "Les actions qui se suivent sont réunies en un message, avec « Annuler ».",
+    "claudeCommand": "Claude Code",
+    "claudeCommandHint": "À lancer une fois dans un terminal. GitGR doit être ouvert quand l’agent s’en sert.",
+    "otherClients": "Autres agents",
+    "otherClientsHint": "Configuration MCP (stdio) pour Cursor, Codex, Claude Desktop…",
+    "copy": "Copier",
+    "copied": "Copié",
+    "repos": "Dépôts autorisés",
+    "reposEmpty": "Chaque dépôt est autorisé au premier appel d’un agent.",
+    "thisSession": "jusqu’à la fermeture",
+    "revokeRepo": "Couper l’accès des agents à {{repo}}",
+    "cutAccess": "Couper l’accès",
+    "revokeHere": "Couper l’accès des agents à ce dépôt",
+    "activity": "Activité des agents",
+    "activityEmpty": "Aucune action d’agent pour l’instant.",
+    "result": {
+      "done": "fait",
+      "refused": "refusé",
+      "error": "erreur"
+    },
+    "reveal": "Révéler",
+    "allowRepo": "Autoriser {{agent}} sur {{repo}} ?",
+    "allowRepoBody": "L’agent pourra agir dans {{path}} selon le niveau d’accès choisi dans Réglages › Agents.",
+    "allowOnce": "Autoriser jusqu’à la fermeture",
+    "allowAlways": "Toujours autoriser",
+    "refuse": "Refuser",
+    "allow": "Autoriser",
+    "confirm": "{{agent}} veut {{action}}.",
+    "confirmBody": "Refuser répond à l’agent que vous avez dit non. Sans réponse dans 2 minutes, c’est refusé.",
+    "working": "{{agent}} travaille dans ce dépôt",
+    "pill": "{{agent}} : {{tool}}",
+    "pillNet": "{{agent}} : {{tool}} depuis {{elapsed}}",
+    "notice": "{{agent}} ({{repo}}) : {{actions}}",
+    "undo": "Annuler",
+    "do": {
+      "discard_one": "abandonner les modifications de {{files}}",
+      "discard_other": "abandonner les modifications de {{count}} fichiers ({{files}})",
+      "deleteBranch": "supprimer la branche {{branch}}",
+      "deleteUnmerged_one": "supprimer la branche {{branch}} (non fusionnée, {{count}} commit)",
+      "deleteUnmerged_other": "supprimer la branche {{branch}} (non fusionnée, {{count}} commits)",
+      "deleteRemote": "supprimer la branche {{branch}} sur le serveur",
+      "dropStash": "supprimer le stash {{stash}}",
+      "rebase": "rebaser {{branch}} sur {{onto}}",
+      "resetHard": "ramener {{branch}} sur {{target}} en abandonnant les modifications (reset --hard)",
+      "forcePush": "pousser {{branch}} en force (--force-with-lease)",
+      "amendPushed": "modifier le dernier commit, déjà poussé"
+    },
+    "did": {
+      "stage_one": "{{count}} fichier indexé",
+      "stage_other": "{{count}} fichiers indexés",
+      "unstage_one": "{{count}} fichier retiré de l’index",
+      "unstage_other": "{{count}} fichiers retirés de l’index",
+      "mark_resolved_one": "{{count}} conflit résolu",
+      "mark_resolved_other": "{{count}} conflits résolus",
+      "commit": "commit « {{subject}} »",
+      "fetch": "récupération",
+      "pull": "pull de {{branch}}",
+      "push": "{{branch}} poussée vers {{remote}}",
+      "checkout": "passage sur {{target}}",
+      "create_branch": "branche {{name}} créée",
+      "create_tag": "tag {{name}} créé",
+      "stash": "modifications mises de côté",
+      "stash_pop": "stash réappliqué",
+      "merge": "fusion de {{branch}}",
+      "cherry_pick_one": "{{count}} commit repris",
+      "cherry_pick_other": "{{count}} commits repris",
+      "continue_operation": "opération continuée",
+      "abort_operation": "opération annulée",
+      "undo": "dernière action annulée",
+      "reset": "{{branch}} ramenée sur {{target}} ({{mode}})",
+      "discard_one": "modifications de {{count}} fichier abandonnées",
+      "discard_other": "modifications de {{count}} fichiers abandonnées",
+      "delete_branch": "branche {{branch}} supprimée",
+      "drop_stash": "stash supprimé",
+      "rebase": "{{branch}} rebasée sur {{onto}}"
+    }
   }
 }

@@ -264,5 +264,32 @@
   },
   "submodules": {
     "recordHint": "Stage le nouveau commit du submodule dans le dépôt parent, prêt à être commité"
+  },
+  "agents": {
+    "levelHint": {
+      "common": "Stage, commit, pull, push, checkout… Les actions destructives (reset --hard, suppression de branche, push forcé, rebase…) vous sont demandées."
+    },
+    "do": {
+      "deleteUnmerged_one": "supprimer la branche {{branch}} (non mergée, {{count}} commit)",
+      "deleteUnmerged_other": "supprimer la branche {{branch}} (non mergée, {{count}} commits)",
+      "rebase": "faire un rebase de {{branch}} sur {{onto}}",
+      "forcePush": "faire un push forcé de {{branch}} (--force-with-lease)",
+      "amendPushed": "modifier le dernier commit, déjà pushé"
+    },
+    "did": {
+      "stage_one": "{{count}} fichier stagé",
+      "stage_other": "{{count}} fichiers stagés",
+      "unstage_one": "{{count}} fichier unstagé",
+      "unstage_other": "{{count}} fichiers unstagés",
+      "fetch": "fetch",
+      "push": "push de {{branch}} vers {{remote}}",
+      "checkout": "checkout de {{target}}",
+      "stash": "modifications stashées",
+      "merge": "merge de {{branch}}",
+      "cherry_pick_one": "{{count}} commit cherry-pické",
+      "cherry_pick_other": "{{count}} commits cherry-pickés",
+      "reset": "reset de {{branch}} sur {{target}} ({{mode}})",
+      "rebase": "rebase de {{branch}} sur {{onto}}"
+    }
   }
 }

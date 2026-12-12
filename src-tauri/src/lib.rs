@@ -14,12 +14,14 @@
 //! - `signing`  : clés GPG (signature des commits, injectée par `git`).
 //! - `askpass`  : l'exécutable répond à ssh (phrase de passe) quand ssh le lance.
 //! - `credential`: l'exécutable répond à git (token du compte) pour un remote HTTPS.
+//! - `mcp`      : serveur MCP des agents (relais `GitGR mcp`, canal nommé, outils de lecture).
 //! - `store`    : état persistant de l'app (dépôts connus, onglets, réglages).
 //! - `commands` : fonctions exposées au frontend via `invoke()`.
 
 pub mod askpass;
 pub mod channel;
 pub mod credential;
+pub mod mcp;
 mod avatars;
 mod bisect;
 mod ci;
@@ -120,6 +122,13 @@ pub fn run() {
                 .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED | StateFlags::FULLSCREEN)
                 .build(),
         )
+        // Page rechargée : plus personne n'écoute les appels des agents tant que l'interface
+        // ne l'a pas redit (`mcp_ready`) ; sinon un appel attendrait une réponse qui ne vient pas.
+        .on_page_load(|_, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Started {
+                mcp::READY.store(false, std::sync::atomic::Ordering::SeqCst);
+            }
+        })
         .setup(|app| {
             // Fichier d'état : %APPDATA%\fr.gitgr.app\state.json sous Windows,
             // ~/.config/fr.gitgr.app/state.json sous Linux (ou `GITGR_CONFIG_DIR`, cf. plus haut).
@@ -129,7 +138,7 @@ pub fn run() {
             pulls::set_cache_dir(dir.join("pull-options"));
             notifications::set_seen_file(dir.join("notifications-seen.json"));
             icons::set_dir(dir.join("icons"));
-            let store = store::Store::load(dir);
+            let store = store::Store::load(dir.clone());
             // Secrets : rangement choisi, canal des copies askpass / gestionnaire
             // d'identifiants, demandes à l'interface d'un secret qui manque en mémoire.
             secrets::set_storage(store.state.settings.secret_storage.as_deref().and_then(secrets::Storage::parse));
@@ -144,6 +153,26 @@ pub fn run() {
                     secrets::PromptEvent::Close(id) => handle.emit("secret-prompt-closed", id).is_ok(),
                 }
             });
+            // Serveur MCP des agents : chaque appel passe à l'interface (`mcp-call`), qui répond
+            // par `mcp_reply`. Agents désactivés dans les réglages : refusé ici.
+            mcp::set_log_file(dir.join("agents.log"));
+            let mcp_handle = app.handle().clone();
+            if let Err(e) = mcp::start(&mcp::endpoint(&dir), move |call| {
+                use tauri::Emitter;
+                let enabled = mcp_handle.try_state::<Mutex<store::Store>>().is_some_and(|st| {
+                    st.lock().is_ok_and(|s| s.state.settings.extra.get("agentsEnabled").and_then(|v| v.as_bool()).unwrap_or(false))
+                });
+                if !enabled {
+                    return mcp::tool_error("disabled", "Agents are disabled in GitGR: ask the user to enable them in Settings › Agents.");
+                }
+                mcp::ask_ui(call, |id, call| {
+                    mcp_handle
+                        .emit("mcp-call", serde_json::json!({ "id": id, "client": call.client, "tool": call.tool, "args": call.args }))
+                        .is_ok()
+                })
+            }) {
+                eprintln!("serveur MCP indisponible : {e}");
+            }
             // Icônes laissées par un état modifié à la main ou une version précédente.
             icons::prune(&store.state);
             commands::sync_identities(&store.state);
@@ -338,6 +367,13 @@ pub fn run() {
             commands::github_device_start,
             commands::github_device_poll,
             commands::github_device_cancel,
+            commands::mcp_ready,
+            commands::mcp_reply,
+            commands::mcp_root,
+            commands::mcp_read,
+            commands::mcp_command,
+            commands::agents_log,
+            commands::append_agents_log,
         ])
         .run(context)
         .expect("error while running tauri application");

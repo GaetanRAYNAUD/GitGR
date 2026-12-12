@@ -33,6 +33,8 @@ export interface ChoiceRequest {
   radio?: { label: string; options: RadioOption[]; initial: string };
   /** Sortie d'une commande, en bloc à chasse fixe sous le texte (fin d'un bisect automatique…). */
   output?: string;
+  /** Libellé du bouton qui ferme sans rien faire (« Refuser » d'une demande d'agent) ; défaut : « Retour ». */
+  cancelLabel?: string;
 }
 
 export interface InputRequest {
