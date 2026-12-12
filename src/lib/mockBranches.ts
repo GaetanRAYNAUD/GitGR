@@ -702,11 +702,13 @@ export function mockRebasePlan(path: string, base: string | null): RebasePlan {
   const row = (c: MockCommit, segment: number, side = false) => ({ sha: c.sha, subject: c.subject, message: c.subject, author: c.author, time: c.time, pushed: false, segment, merge: c.parents.length > 1, side });
   const out = [];
   let segment = 0;
+  // Commits déjà rangés : une branche fusionnée une seconde fois s'arrête là (comme rebase.rs).
+  const taken = new Set<string>();
   for (const c of main) {
     if (c.parents.length > 2) throw "rebase_merges_complex";
     if (c.parents.length === 2) {
       const side: MockCommit[] = [];
-      for (let s: string | undefined = c.parents[1]; s && !stop.has(s) && !inMain.has(s); ) {
+      for (let s: string | undefined = c.parents[1]; s && !stop.has(s) && !inMain.has(s) && !taken.has(s); ) {
         const x = byId.get(s);
         if (!x) break;
         if (x.parents.length > 1) throw "rebase_merges_complex";
@@ -715,7 +717,10 @@ export function mockRebasePlan(path: string, base: string | null): RebasePlan {
       }
       if (side.length) {
         segment++;
-        for (const x of side.reverse()) out.push(row(x, segment, true));
+        for (const x of side.reverse()) {
+          taken.add(x.sha);
+          out.push(row(x, segment, true));
+        }
       }
       out.push(row(c, ++segment));
       segment++;
