@@ -70,10 +70,21 @@ export function mockSubmoduleParent(path: string): string | null {
 /** Submodule en conflit simulé (gitlink) : le chemin est un submodule du dépôt. */
 export const mockIsSubmodule = (path: string, file: string) => mockSubmodules(path).some((s) => s.path === file);
 
+/** Submodule en conflit, comme le lit le backend : état « conflict », pas de commit enregistré
+ *  (trois versions dans l'index). */
+export function mockConflictSubmodule(path: string, file: string) {
+  lists.set(
+    path,
+    mockSubmodules(path).map((s) => (s.path === file ? { ...s, recorded: null, state: "conflict" as const, ahead: null, behind: null } : s)),
+  );
+}
+
 /** Le commit choisi pour un submodule en conflit devient le commit enregistré. */
 export function mockRecordSubmodule(path: string, file: string, sha: string | null) {
   lists.set(
     path,
-    mockSubmodules(path).map((s) => (s.path === file ? { ...s, recorded: sha, state: s.head && s.head !== sha ? ("moved" as const) : s.state } : s)),
+    mockSubmodules(path).map((s) =>
+      s.path === file ? { ...s, recorded: sha, state: !s.head ? ("uninit" as const) : s.head !== sha ? ("moved" as const) : ("ok" as const) } : s,
+    ),
   );
 }

@@ -4,7 +4,7 @@
 
 import type { ConflictSides, ConflictVersions, DiffLine, FileDiff, LineRef, StatusFile, WorkFileStatus, WorkStatus } from "./types";
 import { parseConflicts } from "./conflicts";
-import { mockIsSubmodule, mockRecordSubmodule, SUB_FROM, SUB_TO } from "./mockSubmodules";
+import { mockConflictSubmodule, mockIsSubmodule, mockRecordSubmodule, SUB_FROM, SUB_TO } from "./mockSubmodules";
 
 const SUB_BASE = "5a5e000000000000000000000000000000000004";
 
@@ -70,6 +70,7 @@ const conflicts = new Map<string, Map<string, { text: string; versions?: Omit<Co
 export function mockAddConflict(path: string, file: string, text: string, versions?: Omit<ConflictVersions, "working">) {
   if (!conflicts.has(path)) conflicts.set(path, new Map());
   conflicts.get(path)!.set(file, { text, versions });
+  if (mockIsSubmodule(path, file)) mockConflictSubmodule(path, file);
 }
 
 /** Les versions données, sinon tirées des marqueurs : parties communes, plus le côté voulu
