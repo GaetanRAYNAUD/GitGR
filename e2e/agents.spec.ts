@@ -36,6 +36,7 @@ test("agents : activés dans les réglages, dépôt autorisé au premier appel, 
   await expect(page.getByText("Chaque dépôt est autorisé au premier appel d’un agent.")).toHaveCount(0);
   await page.getByRole("checkbox", { name: "Autoriser les agents (serveur MCP)" }).check();
   await expect(page.getByRole("radio", { name: "Actions courantes" })).toBeChecked();
+  await expect(page.getByLabel("Consigne pour l’agent", { exact: true })).toContainText("utilise les outils du serveur MCP gitgr");
   await expect(page.getByLabel("Claude Code", { exact: true })).toHaveText('claude mcp add gitgr -- "C:\\Program Files\\GitGR\\GitGR.exe" mcp');
   await expect(page.getByText("Chaque dépôt est autorisé au premier appel d’un agent.")).toBeVisible();
   await page.getByRole("button", { name: "Réglages" }).click();

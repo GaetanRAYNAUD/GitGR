@@ -1,5 +1,5 @@
-// Réglages › Agents (serveur MCP, cf. store/agents.ts) : activation, niveau d'accès, commande à
-// donner à l'agent, dépôts autorisés et journal de leurs actions.
+// Réglages › Agents (serveur MCP, cf. store/agents.ts) : activation, niveau d'accès, consigne et
+// commande à donner à l'agent, dépôts autorisés et journal de leurs actions.
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -150,6 +150,9 @@ export function AgentsSection() {
             checked={!settings.agentsNotifyOff}
             onChange={(v) => update({ agentsNotifyOff: !v })}
           />
+          <Row id="st-agents-rule" title={t("agents.ruleTitle")} help={t("agents.ruleHint")}>
+            <CopyBlock id="st-agents-rule-text" text={t("agents.rule")} label={t("agents.ruleTitle")} />
+          </Row>
           {exe && (
             <>
               <Row id="st-agents-claude" title={t("agents.claudeCommand")} help={t("agents.claudeCommandHint")}>

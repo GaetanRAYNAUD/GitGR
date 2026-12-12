@@ -844,7 +844,7 @@ fn answer(msg: &Value, client: &Mutex<String>) -> Option<Value> {
                 "protocolVersion": version,
                 "capabilities": { "tools": { "listChanged": false }, "resources": { "listChanged": false, "subscribe": false } },
                 "serverInfo": { "name": "gitgr", "title": "GitGR", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": "Git tools that go through the GitGR desktop app: the repository's GitGR profile (identity, signing, SSH key, account), pull strategy and auto-stash apply, every action shows up in GitGR and can be undone there. GitGR must be open. The user authorises each repository and confirms destructive actions; a refusal returns `refused_by_user`. Pull / merge requests and CI use the account of the repository's profile. `show_in_gitgr` shows a commit or a diff to the user.",
+                "instructions": "Git tools that go through the GitGR desktop app. Prefer them over running `git` in a shell for every Git operation they cover: the repository's GitGR profile (identity, signing, SSH key, account), pull strategy and auto-stash apply, every action shows up in GitGR and can be undone there. GitGR must be open. The user authorises each repository and confirms destructive actions; a refusal returns `refused_by_user`. Pull / merge requests and CI use the account of the repository's profile. `show_in_gitgr` shows a commit or a diff to the user.",
             }))
         }
         "ping" => ok(json!({})),
