@@ -2,16 +2,17 @@
 //!
 //! - la phrase de passe des clés SSH, rangée par fichier de clé (une clé partagée par deux
 //!   profils n'a qu'une phrase de passe) ;
-//! - le token des comptes providers (GitHub, GitLab), rangé par compte.
+//! - le token des comptes providers (GitHub, GitLab), rangé par compte, toujours dans le
+//!   trousseau de l'OS.
 //!
-//! Deux rangements, au choix de l'utilisateur (réglage `secretStorage`, demandé au premier
-//! secret saisi) : le **trousseau de l'OS** (Gestionnaire d'identification sous Windows, Secret
+//! Pour les phrases de passe (ce dont Git a besoin), deux rangements au choix de l'utilisateur
+//! (réglage `secretStorage`, demandé à la première phrase de passe saisie) : le **trousseau de l'OS** (Gestionnaire d'identification sous Windows, Secret
 //! Service sous Linux, trousseau sous macOS), retrouvé au redémarrage ; ou la **mémoire de
 //! l'application** seulement, jamais écrite sur le disque et oubliée à la fermeture : un secret
-//! qui manque est alors redemandé à l'interface au premier usage (`passphrase_or_ask`,
-//! `token_or_ask`). Tant que rien n'est choisi, le trousseau (secrets d'une version précédente).
-//! Les copies de GitGR lancées par ssh et git (askpass, gestionnaire d'identifiants) demandent
-//! les secrets au processus principal par un canal local (cf. `channel`).
+//! qui manque est alors redemandé à l'interface au premier usage (`passphrase_or_ask`). Tant
+//! que rien n'est choisi, le trousseau (secrets d'une version précédente). Les copies de GitGR
+//! lancées par ssh et git (askpass, gestionnaire d'identifiants) demandent les secrets au
+//! processus principal par un canal local (cf. `channel`).
 
 use crate::git::{expand_home, repo_key};
 use std::collections::{HashMap, HashSet};
@@ -150,24 +151,25 @@ pub fn delete_passphrase(key: &str) -> Result<(), String> {
     remove(&account(key))
 }
 
-/// Token enregistré pour ce compte (`None` : aucun, ou trousseau indisponible).
+/// Token enregistré pour ce compte (`None` : aucun, ou trousseau indisponible). Toujours dans
+/// le trousseau, quel que soit le rangement des phrases de passe.
 pub fn token(account: &str) -> Option<String> {
-    read(&token_name(account))
+    keyring_get(&token_name(account))
 }
 
 pub fn set_token(account: &str, value: &str) -> Result<(), String> {
-    write(&token_name(account), value)
+    keyring_set(&token_name(account), value)
 }
 
 /// Oublie le token (rien à faire s'il n'était pas enregistré).
 pub fn delete_token(account: &str) -> Result<(), String> {
-    remove(&token_name(account))
+    keyring_delete(&token_name(account))
 }
 
 // --- Changement de rangement --------------------------------------------------------
 
-/// Noms des entrées que l'état connaît : phrase de passe de la clé SSH et de la clé de signature
-/// SSH de chaque profil, token de chaque compte.
+/// Noms des entrées que l'état connaît et qui suivent le rangement : phrase de passe de la clé
+/// SSH et de la clé de signature SSH de chaque profil (les tokens restent dans le trousseau).
 pub fn known_names(profiles: &[crate::store::Profile]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for p in profiles {
@@ -178,7 +180,6 @@ pub fn known_names(profiles: &[crate::store::Profile]) -> Vec<String> {
         for k in keys.filter(|k| !k.trim().is_empty()) {
             out.push(account(&k));
         }
-        out.extend(p.accounts.iter().map(|a| token_name(&a.id)));
     }
     out.sort();
     out.dedup();
@@ -224,12 +225,10 @@ pub fn switch(to: Storage, known: &[String]) -> Result<(), String> {
 
 // --- Demande à l'interface ----------------------------------------------------------
 
-/// Secret à demander à l'utilisateur : `kind` « passphrase » (sujet : le fichier de la clé) ou
-/// « token » (sujet : l'identifiant du compte, `<kind>|<url>|<login>`).
+/// Phrase de passe à demander à l'utilisateur (sujet : le fichier de la clé).
 #[derive(serde::Serialize, Clone, Debug)]
 pub struct Prompt {
     pub id: u64,
-    pub kind: &'static str,
     pub subject: String,
 }
 
@@ -274,7 +273,7 @@ pub fn answer_prompt(id: u64, value: Option<String>) -> bool {
 
 /// Le secret `name`, demandé à l'interface s'il manque — en mémoire seulement : dans le
 /// trousseau, un secret absent l'est volontairement.
-fn read_or_ask(name: &str, kind: &'static str, subject: &str) -> Option<String> {
+fn read_or_ask(name: &str, subject: &str) -> Option<String> {
     if let Some(v) = read(name) {
         return Some(v);
     }
@@ -289,7 +288,7 @@ fn read_or_ask(name: &str, kind: &'static str, subject: &str) -> Option<String> 
         return None;
     }
     let prompter = PROMPTER.get()?;
-    let prompt = Prompt { id: SEQ.fetch_add(1, Ordering::Relaxed), kind, subject: subject.to_string() };
+    let prompt = Prompt { id: SEQ.fetch_add(1, Ordering::Relaxed), subject: subject.to_string() };
     let (tx, rx) = std::sync::mpsc::channel();
     WAITING.lock().unwrap_or_else(|e| e.into_inner()).insert(prompt.id, tx);
     // `Some(réponse)` : l'utilisateur a répondu (`None` : refusé) ; `None` : pas de réponse
@@ -318,12 +317,7 @@ fn read_or_ask(name: &str, kind: &'static str, subject: &str) -> Option<String> 
 
 /// Phrase de passe de la clé ; en mémoire, demandée à l'utilisateur si elle manque.
 pub fn passphrase_or_ask(key: &str) -> Option<String> {
-    read_or_ask(&account(key), "passphrase", key.trim())
-}
-
-/// Token du compte ; en mémoire, demandé à l'utilisateur s'il manque.
-pub fn token_or_ask(account: &str) -> Option<String> {
-    read_or_ask(&token_name(account), "token", account)
+    read_or_ask(&account(key), key.trim())
 }
 
 #[cfg(test)]
@@ -430,13 +424,39 @@ pub(crate) mod tests {
         set_passphrase(&key, "en mémoire").unwrap();
         assert_eq!(passphrase(&key).as_deref(), Some("en mémoire"));
         assert!(keyring_get(&account(&key)).is_none());
-        set_token("github|https://x|moi", "ghp").unwrap();
-        assert_eq!(token("github|https://x|moi").as_deref(), Some("ghp"));
         delete_passphrase(&key).unwrap();
         assert!(passphrase(&key).is_none());
         // Oubliée à la fermeture : rien ne reste une fois la mémoire vidée.
+        set_passphrase(&key, "en mémoire").unwrap();
         memory().clear();
-        assert!(token("github|https://x|moi").is_none());
+        assert!(passphrase(&key).is_none());
+    }
+
+    #[test]
+    fn tokens_stay_in_the_keyring_whatever_the_storage() {
+        let _keyring = keyring_lock();
+        let _reset = ResetStorage;
+        set_storage(Some(Storage::Memory));
+        let account = format!("github|https://x|mem-{}", std::process::id());
+        let _cleanup = ForgetToken(account.clone());
+        if set_token(&account, "ghp").is_err() {
+            eprintln!("trousseau indisponible : test sauté");
+            return;
+        }
+        assert!(memory().is_empty(), "jamais en mémoire");
+        assert_eq!(keyring_get(&token_name(&account)).as_deref(), Some("ghp"));
+        // Changer de rangement ne les déplace pas : les noms à déplacer ne citent que les clés.
+        let profile = crate::store::Profile {
+            ssh_key: Some("/gitgr-tests/k".into()),
+            accounts: vec![crate::providers::Account { id: account.clone(), ..Default::default() }],
+            ..Default::default()
+        };
+        let known = known_names(&[profile]);
+        assert_eq!(known, [self::account("/gitgr-tests/k")]);
+        switch(Storage::Keyring, &known).unwrap();
+        switch(Storage::Memory, &known).unwrap();
+        assert!(memory().is_empty());
+        assert_eq!(token(&account).as_deref(), Some("ghp"));
     }
 
     #[test]
@@ -456,15 +476,12 @@ pub(crate) mod tests {
         // Gardée : pas redemandée.
         assert_eq!(passphrase_or_ask(&key), Some(format!("réponse:{key}")));
         assert_eq!(ASKED.load(std::sync::atomic::Ordering::SeqCst), before + 1);
-        let account = format!("github|https://x|moi-{pid}");
-        assert_eq!(token_or_ask(&account), Some(format!("réponse:{account}")));
-        assert_eq!(ASKED.load(std::sync::atomic::Ordering::SeqCst), before + 2);
 
         // Refusée : plus redemandée, jusqu'à ce que l'utilisateur l'enregistre lui-même.
         let refused = format!("/gitgr-tests/refus-{pid}/id");
         assert!(passphrase_or_ask(&refused).is_none());
         assert!(passphrase_or_ask(&refused).is_none());
-        assert_eq!(ASKED.load(std::sync::atomic::Ordering::SeqCst), before + 3);
+        assert_eq!(ASKED.load(std::sync::atomic::Ordering::SeqCst), before + 2);
         set_passphrase(&refused, "donnée").unwrap();
         assert_eq!(passphrase_or_ask(&refused).as_deref(), Some("donnée"));
 
@@ -472,7 +489,7 @@ pub(crate) mod tests {
         let silent = format!("/gitgr-tests/absent-{pid}/id");
         assert!(passphrase_or_ask(&silent).is_none());
         assert!(passphrase_or_ask(&silent).is_none());
-        assert_eq!(ASKED.load(std::sync::atomic::Ordering::SeqCst), before + 5);
+        assert_eq!(ASKED.load(std::sync::atomic::Ordering::SeqCst), before + 4);
     }
 
     #[test]
@@ -491,13 +508,10 @@ pub(crate) mod tests {
         assert_eq!(storage(), Some(Storage::Memory));
         assert_eq!(passphrase(&key).as_deref(), Some("phrase"));
         assert!(keyring_get(&account(&key)).is_none(), "retirée du trousseau");
-        // Saisie en mémoire, puis retour au trousseau : tout y est écrit, la mémoire est vidée.
-        set_token("gitlab|https://y|moi", "glpat").unwrap();
+        // Retour au trousseau : tout y est écrit, la mémoire est vidée.
         switch(Storage::Keyring, &known).unwrap();
         assert!(memory().is_empty());
         assert_eq!(passphrase(&key).as_deref(), Some("phrase"));
-        assert_eq!(token("gitlab|https://y|moi").as_deref(), Some("glpat"));
-        delete_token("gitlab|https://y|moi").unwrap();
     }
 
     #[test]

@@ -7,8 +7,8 @@
 //! sont ignorés : leurs identifiants, absents ou périmés, feraient échouer la connexion) puis
 //! `-c credential.<origine>.helper=!'<GitGR>' --git-credential '<compte>'`. Git lance alors
 //! GitGR avec `get` et la demande sur l'entrée standard ; GitGR n'ouvre aucune fenêtre : il
-//! répond le login du compte et son token (demandé à l'app par le canal local, cf. `channel` ;
-//! sans elle, lu dans le trousseau), et s'arrête. `store` et
+//! répond le login du compte et son token (toujours dans le trousseau, lu par l'app via le canal local,
+//! cf. `channel`, ou à défaut directement), et s'arrête. `store` et
 //! `erase` sont ignorés : le token reste celui du compte.
 
 use std::io::{Read, Write};

@@ -184,9 +184,9 @@ export interface Api {
   setGroups(groups: RepoGroup[]): Promise<void>;
   setSession(session: Session): Promise<void>;
   setSettings(settings: Settings): Promise<void>;
-  /** Rangement des secrets choisi, et si le trousseau du système répond. */
+  /** Rangement des phrases de passe choisi, et si le trousseau du système répond. */
   secretStorageInfo(): Promise<SecretStorageInfo>;
-  /** Choisit le rangement des secrets et y déplace ceux des profils et des comptes. */
+  /** Choisit le rangement des phrases de passe et y déplace celles des profils (pas les tokens). */
   setSecretStorage(storage: SecretStorage): Promise<void>;
   /** Réponse à une demande de secret (`null` : refusée) ; `false` si elle n'est plus attendue. */
   answerSecretPrompt(id: number, value: string | null): Promise<boolean>;
@@ -1020,17 +1020,17 @@ function mockAccountRepos(account: Account): ProviderRepo[] {
 /** Petite latence simulée, pour voir les états de chargement. */
 const mockDelay = () => new Promise((r) => setTimeout(r, 30));
 
-// Demandes de secrets (cf. secrets.rs) : `__mockSecretPrompt(kind, subject)` en pose une, comme
-// le backend quand un secret manque en mémoire ; `__mockSecretClose(id)` l'abandonne.
+// Demandes de secrets (cf. secrets.rs) : `__mockSecretPrompt(subject)` en pose une, comme
+// le backend quand une phrase de passe manque en mémoire ; `__mockSecretClose(id)` l'abandonne.
 const mockSecretListeners = new Set<(p: SecretPrompt) => void>();
 const mockSecretCloseListeners = new Set<(id: number) => void>();
 const mockSecretWaiting = new Map<number, (value: string | null) => void>();
 let mockSecretSeq = 0;
 if (typeof window !== "undefined") {
   Object.assign(window, {
-    __mockSecretPrompt: (kind: SecretPrompt["kind"], subject: string) =>
+    __mockSecretPrompt: (subject: string) =>
       new Promise<string | null>((resolve) => {
-        const prompt = { id: ++mockSecretSeq, kind, subject };
+        const prompt: SecretPrompt = { id: ++mockSecretSeq, subject };
         mockSecretWaiting.set(prompt.id, resolve);
         mockSecretListeners.forEach((cb) => cb(prompt));
       }),

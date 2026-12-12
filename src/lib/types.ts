@@ -93,8 +93,8 @@ export interface Settings {
   autoUpdateOff?: boolean;
   /** `standard` : 2 min, 10 en arrière-plan ; `fast` : 1 et 5. */
   notificationSpeed?: "standard" | "fast";
-  /** Rangement des phrases de passe et tokens (absent : pas encore choisi, demandé au premier
-   *  secret saisi). Changé seulement par `api.setSecretStorage`. */
+  /** Rangement des phrases de passe des clés (absent : pas encore choisi, demandé à la première
+   *  saisie). Les tokens restent dans le trousseau. Changé seulement par `api.setSecretStorage`. */
   secretStorage?: SecretStorage;
 }
 
@@ -106,11 +106,9 @@ export interface SecretStorageInfo {
   keyringAvailable: boolean;
 }
 
-/** Secret qui manque en mémoire, demandé à l'utilisateur : phrase de passe d'une clé (`subject` :
- *  son fichier) ou token d'un compte (`subject` : `<kind>|<url>|<login>`). */
+/** Phrase de passe qui manque en mémoire, demandée à l'utilisateur (`subject` : le fichier de la clé). */
 export interface SecretPrompt {
   id: number;
-  kind: "passphrase" | "token";
   subject: string;
 }
 
