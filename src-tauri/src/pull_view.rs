@@ -1299,7 +1299,7 @@ pub fn files(path: &Path, target: &str, head: &str) -> Result<Vec<crate::history
 pub fn file_diff(path: &Path, target: &str, head: &str, file: &str, old_file: Option<&str>, ignore_ws: bool, full: bool) -> Result<crate::history::FileDiff, String> {
     crate::history::check_dir(path)?;
     let base = merge_base(path, target, head)?;
-    let mut args = vec!["--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "-M", "--unified=3"];
+    let mut args = vec!["--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--submodule=short", "-M", "--unified=3"];
     crate::history::push_ws(&mut args, ignore_ws);
     crate::history::push_full(&mut args, full);
     args.extend([base.as_str(), head, "--"]);

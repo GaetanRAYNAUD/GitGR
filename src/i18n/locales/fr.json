@@ -105,7 +105,9 @@
     "autoFetchHint": "Fetch du dépôt affiché en arrière-plan ; les autres onglets aussi, deux fois moins souvent, pour que leur retard reste à jour.",
     "autoStashHint": "Vos modifications sont mises de côté puis réappliquées ; en cas de conflit, rien n’est perdu.",
     "sectionAbout": "À propos",
-    "sections": "Sections des réglages"
+    "sections": "Sections des réglages",
+    "autoUpdateSubmodules": "Mettre à jour les submodules après un pull ou un checkout",
+    "autoUpdateSubmodulesHint": "Sinon, un bandeau propose la mise à jour quand un submodule reste en retard."
   },
   "updates": {
     "check": "Rechercher les mises à jour",
@@ -215,7 +217,9 @@
     "whyName": "Donnez un nom au dossier.",
     "repoCount_one": "{{count}} dépôt",
     "repoCount_other": "{{count}} dépôts",
-    "treeKeys": "↑ ↓ dépôt · ← → replier, déplier un propriétaire · Début, Fin"
+    "treeKeys": "↑ ↓ dépôt · ← → replier, déplier un propriétaire · Début, Fin",
+    "submodules": "Avec les submodules",
+    "submodulesHint": "Clone aussi les submodules du dépôt (--recurse-submodules)"
   },
   "publish": {
     "title": "Publier sur GitHub / GitLab",
@@ -316,7 +320,8 @@
     "statusbar": "Barre d’état",
     "pushShow": "voir ce qui part au push",
     "pullShow": "voir ce qui arrive au pull",
-    "noUpstreamShort": "Pas de branche suivie"
+    "noUpstreamShort": "Pas de branche suivie",
+    "submodules": "git submodule update"
   },
   "graph": {
     "label": "Historique des commits",
@@ -574,6 +579,7 @@
       "details": "Aller aux détails du commit",
       "rowMenu": "Menu du commit",
       "back": "Revenir au commit d’avant (détails)",
+      "parentRepo": "Revenir au dépôt parent (submodule)",
       "sidebarFocus": "Aller à la barre latérale",
       "sidebarCheckout": "Checkout de la branche",
       "sidebarShow": "Montrer le commit de la ref",
@@ -644,7 +650,9 @@
       "repo": "Dépôt",
       "branches": "Branches",
       "tabs": "Onglets"
-    }
+    },
+    "submodulesUpdate": "Submodules : tout initialiser et mettre à jour",
+    "submoduleOpen": "Ouvrir le submodule {{name}}"
   },
   "groups": {
     "undo": "Annuler",
@@ -2323,7 +2331,8 @@
     "icon_bad_name": "Icône introuvable.",
     "icons_unavailable": "Le dossier des icônes de GitGR est indisponible.",
     "lfs_missing": "Git LFS n’est pas installé sur cette machine.",
-    "invalid_pattern": "Ce motif n’est pas valide."
+    "invalid_pattern": "Ce motif n’est pas valide.",
+    "submodule_dirty": "Le submodule a des modifications en cours : commitez-les ou mettez-les de côté dans le submodule d’abord."
   },
   "profiles": {
     "title": "Profils",
@@ -2954,5 +2963,56 @@
     "missing": "Ce dépôt range des fichiers avec Git LFS ({{patterns}}), mais Git LFS n’est pas installé : ces fichiers restent de simples pointeurs.",
     "recheck": "Vérifier à nouveau",
     "install": "Installer Git LFS"
+  },
+  "submodules": {
+    "section": "Submodules",
+    "notInitialized": "pas initialisé",
+    "conflict": "en conflit",
+    "missing": "adresse manquante",
+    "ahead_one": "{{count}} commit en avance sur le parent",
+    "ahead_other": "{{count}} commits en avance sur le parent",
+    "behind_one": "{{count}} commit en retard sur le parent",
+    "behind_other": "{{count}} commits en retard sur le parent",
+    "otherCommit": "sur un autre commit que celui du parent",
+    "upToDate": "à jour",
+    "dirty": "modifications en cours",
+    "openTab": "Ouvrir dans un onglet",
+    "init": "Initialiser et mettre à jour",
+    "reset": "Mettre à jour (revenir au commit enregistré)",
+    "resetHint": "Extrait dans le submodule le commit enregistré par le dépôt parent",
+    "record": "Enregistrer ce commit dans le parent",
+    "recordHint": "Indexe le nouveau commit du submodule dans le dépôt parent, prêt à être commité",
+    "recordNested": "Submodule imbriqué : enregistrez-le depuis l’onglet du submodule qui le contient",
+    "showCommits": "Voir les commits entre les deux",
+    "copySha": "Copier le SHA",
+    "copyUrl": "Copier l’adresse",
+    "updateAll": "Tout initialiser et mettre à jour",
+    "allUpToDate": "Tous les submodules sont à jour",
+    "lateCount_one": "{{count}} submodule n’est pas à jour",
+    "lateCount_other": "{{count}} submodules ne sont pas à jour",
+    "banner_one": "Un submodule n’est pas à jour ({{names}}).",
+    "banner_other": "{{count}} submodules ne sont pas à jour ({{names}}).",
+    "update": "Mettre à jour",
+    "updateTitle": "Revenir au commit enregistré ?",
+    "updateBody": "{{names}} : des modifications en cours ou des commits qui ne sont sur aucune branche peuvent être perdus, ou git refusera la mise à jour.",
+    "updateAnyway": "Mettre à jour quand même",
+    "updatedOne": "{{name}} est à jour.",
+    "updated": "Submodules à jour.",
+    "backToParent": "Revenir au dépôt parent ({{keys}})",
+    "tag": "Submodule",
+    "diffSame": "toujours sur {{sha}}",
+    "diffAhead_one": "+{{count}} commit",
+    "diffAhead_other": "+{{count}} commits",
+    "diffBack_one": "retour en arrière de {{count}} commit",
+    "diffBack_other": "retour en arrière de {{count}} commits",
+    "diffAdded": "ajouté à {{sha}}",
+    "diffRemoved": "retiré (était à {{sha}})",
+    "diffDirty": "Modifications en cours dans le submodule.",
+    "commitFirst": "Commitez d’abord dans le submodule pour pouvoir l’enregistrer ici.",
+    "notFetched": "Les commits ne sont pas encore récupérés dans le submodule : ouvrez-le et faites un fetch.",
+    "initToSee": "Initialisez le submodule pour voir les commits.",
+    "commitsLabel": "Commits de {{name}}",
+    "removedCommit": "retiré",
+    "truncated": "Liste limitée aux 200 premiers commits."
   }
 }

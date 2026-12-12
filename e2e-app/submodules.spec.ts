@@ -1,0 +1,57 @@
+// Submodules dans la vraie app : bandeau d'un submodule pas initialisé après un clone, mise à
+// jour, commit dans le submodule enregistré dans le parent, onglet du submodule et retour.
+
+import { join } from "node:path";
+import { expect, git, launchApp, test } from "./app";
+
+// Remotes locaux : git refuse le protocole « file » pour les submodules sans ce réglage.
+const FILE_OK = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "protocol.file.allow", GIT_CONFIG_VALUE_0: "always" };
+const ID = ["-c", "user.name=Lib", "-c", "user.email=lib@exemple.fr", "-c", "commit.gpgsign=false"];
+
+test("submodule : initialisé depuis le bandeau, commit enregistré dans le parent, onglet et Alt+↑", async ({ sandbox }) => {
+  const libRemote = join(sandbox.root, "lib.git");
+  git(sandbox.root, "init", "-q", "--bare", "-b", "main", libRemote);
+  const libWork = join(sandbox.root, "lib-work");
+  git(sandbox.root, "clone", "-q", libRemote, libWork);
+  sandbox.write(libWork, "lib.txt", "1\n");
+  git(libWork, "add", "lib.txt");
+  git(libWork, ...ID, "commit", "-q", "-m", "lib");
+  git(libWork, "push", "-q", "origin", "HEAD:main");
+
+  const mine = sandbox.clone("mine");
+  git(mine, "-c", "protocol.file.allow=always", "submodule", "add", "-q", libRemote, "libs/lib");
+  git(mine, "commit", "-q", "-m", "ajout du submodule");
+  git(mine, "push", "-q");
+  const theirs = sandbox.clone("theirs");
+
+  const app = await launchApp(sandbox, [theirs], {}, FILE_OK);
+  try {
+    const { page } = app;
+    const banner = page.getByRole("status").filter({ hasText: "pas à jour" });
+    await expect(banner).toHaveText(/Un submodule n’est pas à jour \(libs\/lib\)\./);
+    await banner.getByRole("button", { name: "Mettre à jour" }).click();
+    await expect(banner).toHaveCount(0);
+    expect(git(theirs, "submodule", "status")).toMatch(/^ [0-9a-f]{40} libs\/lib/);
+
+    const section = page.getByRole("navigation", { name: "Branches et tags" }).getByRole("group", { name: "Submodules" });
+    const item = section.getByRole("treeitem", { name: "libs/lib" });
+    await expect(item).toHaveAccessibleDescription("à jour");
+
+    // Un commit dans le submodule : décalé, puis enregistré dans le parent.
+    git(join(theirs, "libs/lib"), ...ID, "commit", "-q", "--allow-empty", "-m", "dans le submodule");
+    await page.getByRole("button", { name: "Actualiser" }).click();
+    await expect(item).toHaveAccessibleDescription("1 commit en avance sur le parent");
+    await item.click({ button: "right" });
+    await page.getByRole("menu").getByRole("menuitem", { name: "Enregistrer ce commit dans le parent" }).click();
+    await expect.poll(() => git(theirs, "diff", "--cached", "--name-only")).toBe("libs/lib");
+
+    // Onglet du submodule, puis retour au parent.
+    await item.click();
+    await expect(page.getByRole("tab", { name: "lib", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("region", { name: "Barre d’état" }).getByRole("button", { name: "theirs", exact: true })).toBeVisible();
+    await page.keyboard.press("Alt+ArrowUp");
+    await expect(page.getByRole("tab", { name: "theirs", exact: true })).toHaveAttribute("aria-selected", "true");
+  } finally {
+    await app.close();
+  }
+});

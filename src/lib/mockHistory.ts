@@ -1,6 +1,7 @@
 // Historique factice pour le backend simulé (navigateur, tests E2E).
 // Déterministe : un même chemin de dépôt donne toujours le même historique.
 
+import { SUB_FROM, SUB_TO } from "./mockSubmodules";
 import type { Author, BlobPreview, BlobSide, Commit, CommitDetails, FileChange, FileDiff, GitRef, LfsInfo, RefsInfo, RemoteInfo } from "./types";
 import { hunkItems } from "./wordDiff";
 
@@ -146,7 +147,7 @@ export function mockDetails(path: string, sha: string): CommitDetails {
   if (rand() < 0.3) files.push({ status: "A", path: "docs/nouveau.md", oldPath: null });
   if (rand() < 0.2) files.push({ status: "R", path: "src/lib/lanes.ts", oldPath: "src/lib/old-lanes.ts" });
   // Une image modifiée dans le commit le plus récent (aperçu des binaires dans le diff).
-  if (mockHistory(path).commits[0]?.sha === sha) files.push({ status: "M", path: "docs/logo.png", oldPath: null }, { status: "M", path: LFS_FILE, oldPath: null });
+  if (mockHistory(path).commits[0]?.sha === sha) files.push({ status: "M", path: "docs/logo.png", oldPath: null }, { status: "M", path: LFS_FILE, oldPath: null }, { status: "M", path: "libs/moteur", oldPath: null });
   // Un très long diff dans le deuxième commit (diff virtualisé).
   if (mockHistory(path).commits[1]?.sha === sha) files.push({ status: "M", path: "package-lock.json", oldPath: null });
   return {
@@ -232,6 +233,7 @@ export function mockLfsTrack(path: string, pattern: string) {
 
 export function mockDiff(sha: string, file: string): FileDiff {
   if (file === LFS_FILE) return { binary: true, lfs: true, truncated: false, hunks: [], fingerprint: "lfs" };
+  if (file === "libs/moteur") return { binary: false, submodule: { from: SUB_FROM, to: SUB_TO, dirty: false }, truncated: false, hunks: [], fingerprint: "sub" };
   if (file.endsWith(".png")) return { binary: true, truncated: false, hunks: [], fingerprint: "bin" };
   if (file === "package-lock.json") return mockBigDiff(sha);
   const rand = rng(hash(sha + file));

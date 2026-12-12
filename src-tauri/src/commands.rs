@@ -362,6 +362,30 @@ pub async fn lfs_track(path: String, pattern: String) -> Result<(), String> {
     blocking(move || crate::lfs::track(Path::new(&path), &pattern)).await
 }
 
+/// Submodules du dépôt, imbriqués compris, avec leur état.
+#[tauri::command]
+pub async fn list_submodules(path: String) -> Result<Vec<crate::submodule::Submodule>, String> {
+    blocking(move || crate::submodule::list(Path::new(&path))).await
+}
+
+/// `git submodule update --recursive` (avec `--init` si `init`) ; `paths` vide : tous.
+#[tauri::command]
+pub async fn update_submodules(path: String, paths: Vec<String>, init: bool) -> Result<(), String> {
+    blocking(move || crate::submodule::update(Path::new(&path), &paths, init)).await
+}
+
+/// Racine du dépôt dont celui-ci est un submodule (`None` : pas un submodule).
+#[tauri::command]
+pub async fn submodule_parent(path: String) -> Result<Option<String>, String> {
+    blocking(move || crate::submodule::parent_repo(Path::new(&path))).await
+}
+
+/// Commits entre deux versions enregistrées d'un submodule.
+#[tauri::command]
+pub async fn submodule_log(path: String, sub: String, from: Option<String>, to: Option<String>) -> Result<crate::submodule::SubmoduleLog, String> {
+    blocking(move || crate::submodule::log(Path::new(&path), &sub, from.as_deref(), to.as_deref())).await
+}
+
 /// Déplace la branche courante sur un commit (`mode` : soft, mixed ou hard).
 #[tauri::command]
 pub async fn reset_to(path: String, sha: String, mode: String) -> Result<(), String> {
@@ -1143,10 +1167,10 @@ pub async fn create_account_repo(account: String, repo: providers::NewRepo, stor
 /// l'événement `clone-progress` pendant le clone. Renvoie la racine du nouveau dépôt (à ouvrir
 /// avec `open_repo`). Le dossier parent est retenu par l'interface (`settings.cloneDir`).
 #[tauri::command]
-pub async fn clone_repo(url: String, parent: String, name: String, profile: Option<String>, app: AppHandle) -> Result<String, String> {
+pub async fn clone_repo(url: String, parent: String, name: String, profile: Option<String>, submodules: Option<bool>, app: AppHandle) -> Result<String, String> {
     // Un clone peut durer des minutes : sur un fil à part, pas sur ceux du runtime async.
     tauri::async_runtime::spawn_blocking(move || {
-        crate::clone::clone(&url, &parent, &name, profile.as_deref(), |progress| {
+        crate::clone::clone_with(&url, &parent, &name, profile.as_deref(), submodules.unwrap_or(false), |progress| {
             let _ = app.emit("clone-progress", progress);
         })
     })

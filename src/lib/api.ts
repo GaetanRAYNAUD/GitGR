@@ -70,6 +70,7 @@ import { mockAddConflict, mockConflictSides, mockConflictVersions, mockResolveCo
   mockStatus,
   mockWorkDiff,
 } from "./mockWorktree";
+import { mockSubmoduleLog, mockSubmoduleParent, mockSubmodules, mockUpdateSubmodules } from "./mockSubmodules";
 import { joinPath, validFolderName } from "./clone";
 import { instance, withAccount } from "./providers";
 import { validRepoName } from "./publish";
@@ -153,6 +154,8 @@ import type { CiJob, CiLog,
   Author,
   BlobPreview,
   LfsInfo,
+  Submodule,
+  SubmoduleLog,
   BlobSide,
   DispatchWorkflow,
 } from "./types";
@@ -229,6 +232,14 @@ export interface Api {
   lfsPull(path: string, files: string[], revs: string[]): Promise<void>;
   /** Suit `pattern` avec Git LFS (`.gitattributes` modifié et indexé). */
   lfsTrack(path: string, pattern: string): Promise<void>;
+  /** Submodules du dépôt (imbriqués compris) et leur état. */
+  listSubmodules(path: string): Promise<Submodule[]>;
+  /** `git submodule update --recursive` (`--init` si `init`) ; `paths` vide : tous. */
+  updateSubmodules(path: string, paths: string[], init: boolean): Promise<void>;
+  /** Commits entre deux versions enregistrées du submodule `sub`. */
+  submoduleLog(path: string, sub: string, from: string | null, to: string | null): Promise<SubmoduleLog>;
+  /** Racine du dépôt dont celui-ci est un submodule ; null sinon. */
+  submoduleParent(path: string): Promise<string | null>;
   /** Déplace la branche courante sur `sha` (soft / mixed / hard). */
   resetTo(path: string, sha: string, mode: ResetMode): Promise<void>;
   /** Fichiers modifiés entre deux commits (`base` : un commit ou l'arbre vide). */
@@ -505,7 +516,8 @@ export interface Api {
   // Clone
   /** Clone `url` dans `parent/name` avec la clé SSH du profil `profile` (`null` : configuration
    *  ssh habituelle) ; renvoie la racine du nouveau dépôt. Un seul clone à la fois. */
-  cloneRepo(url: string, parent: string, name: string, profile: string | null): Promise<string>;
+  /** `submodules` : avec les submodules (`--recurse-submodules`). */
+  cloneRepo(url: string, parent: string, name: string, profile: string | null, submodules?: boolean): Promise<string>;
   /** Arrête le clone en cours : il échoue avec `clone_cancelled`. */
   cancelClone(): Promise<void>;
   /** Arrête les commandes réseau en cours du dépôt (fetch, pull, push) : elles échouent avec
@@ -679,6 +691,10 @@ const tauriApi: Api = {
   lfsInfo: (path) => invoke("lfs_info", { path }),
   lfsPull: (path, files, revs) => invoke("lfs_pull", { path, files, revs }),
   lfsTrack: (path, pattern) => invoke("lfs_track", { path, pattern }),
+  listSubmodules: (path) => invoke("list_submodules", { path }),
+  updateSubmodules: (path, paths, init) => invoke("update_submodules", { path, paths, init }),
+  submoduleLog: (path, sub, from, to) => invoke("submodule_log", { path, sub, from, to }),
+  submoduleParent: (path) => invoke("submodule_parent", { path }),
   searchChanges: (path, text, regex, file) => invoke("search_changes", { path, text, regex, file }),
   searchFiles: (path, sha, text, regex, file) => invoke("search_files", { path, sha, text, regex, file }),
   fileHistory: (path, file) => invoke("file_history", { path, file }),
@@ -836,7 +852,7 @@ const tauriApi: Api = {
   },
   accountKeys: (profile, account) => invoke("account_keys", { profile, account }),
   addAccountKey: (profile, account, kind) => invoke("add_account_key", { profile, account, kind }),
-  cloneRepo: (url, parent, name, profile) => invoke("clone_repo", { url, parent, name, profile }),
+  cloneRepo: (url, parent, name, profile, submodules) => invoke("clone_repo", { url, parent, name, profile, submodules: submodules ?? false }),
   cancelClone: () => invoke("cancel_clone"),
   cancelNetwork: (path) => invoke("cancel_network", { path }),
   async onCloneProgress(cb) {
@@ -1397,6 +1413,13 @@ const mockApi: Api = {
     mockLfsPull(path, files);
   },
   lfsTrack: async (path, pattern) => mockLfsTrack(path, pattern),
+  listSubmodules: async (path) => mockSubmodules(path),
+  async updateSubmodules(path, paths, init) {
+    await mockDelay();
+    mockUpdateSubmodules(path, paths, init);
+  },
+  submoduleLog: async (path, sub, from, to) => mockSubmoduleLog(path, sub, from, to),
+  submoduleParent: async (path) => mockSubmoduleParent(path),
   resetTo: async (path, sha, mode) => mockResetTo(path, sha, mode),
   async rangeDiff(_path, _base, tip, file, _oldFile, opts) {
     await mockDelay();

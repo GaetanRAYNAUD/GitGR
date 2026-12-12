@@ -171,6 +171,7 @@ pub fn expand_home(path: &str) -> PathBuf {
 /// Sous-commandes qui parlent à un remote : elles reçoivent la clé SSH de chaque remote.
 fn is_network(args: &[&str]) -> bool {
     matches!(args.first(), Some(&("fetch" | "pull" | "push" | "ls-remote" | "clone" | "lfs")))
+        || (args.first() == Some(&"submodule") && args.contains(&"update"))
 }
 
 /// Ce qui est ajouté à une commande git lancée dans `cwd` : arguments placés avant la

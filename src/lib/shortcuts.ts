@@ -55,6 +55,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "details", zone: "graph", keys: ["Enter"] },
   { id: "rowMenu", zone: "graph", keys: ["Shift+F10"] },
   { id: "back", zone: "graph", keys: ["Alt+ArrowLeft"] },
+  { id: "parentRepo", zone: "graph", keys: ["Alt+ArrowUp"] },
 
   { id: "sidebarFocus", zone: "sidebar", keys: ["Ctrl+Shift+E"] },
   { id: "sidebarCheckout", zone: "sidebar", keys: ["Shift+Enter"] },
@@ -88,6 +89,7 @@ export const SHORTCUTS: Shortcut[] = [
  *  combinaison choisie (`matches`). Les autres restent fixes : touches d'une liste (flèches,
  *  Entrée, Espace, Suppr, Échap), presse-papiers, paires de directions (Alt+← / →). */
 export const EDITABLE = new Set([
+  "parentRepo",
   "palette",
   "openRepo",
   "quickOpen",

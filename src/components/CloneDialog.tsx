@@ -64,6 +64,8 @@ export function CloneDialog({ onClose }: { onClose(): void }) {
   const linked = accounts.find((l) => l.account.id === accountId) ?? null;
   const [ssh, setSsh] = useState(!!linked?.profile.sshKey);
 
+  /** `--recurse-submodules` : les submodules clonés et extraits avec le dépôt. */
+  const [withSubmodules, setWithSubmodules] = useState(true);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<CloneProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -124,7 +126,7 @@ export function CloneDialog({ onClose }: { onClose(): void }) {
     const unsubscribe = await api.onCloneProgress(setProgress).catch(() => () => {});
     const target = parent.trim();
     try {
-      const path = await api.cloneRepo(cloneUrl, target, folder, profileId);
+      const path = await api.cloneRepo(cloneUrl, target, folder, profileId, withSubmodules);
       useApp.getState().updateSettings({ cloneDir: target });
       // Profil du dépôt : celui choisi ici (y compris « aucun »), avant l'ouverture qui
       // lancerait sinon la sélection automatique.
@@ -316,6 +318,10 @@ export function CloneDialog({ onClose }: { onClose(): void }) {
           </Picker>
         </div>
       )}
+      <label className="menu-check" title={t("clone.submodulesHint")}>
+        <input type="checkbox" checked={withSubmodules} disabled={busy} onChange={(e) => setWithSubmodules(e.target.checked)} />
+        {t("clone.submodules")}
+      </label>
     </>
   );
 

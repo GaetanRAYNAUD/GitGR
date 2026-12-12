@@ -1,0 +1,392 @@
+//! Submodules du dépôt : liste et état (lus sans un processus par submodule quand c'est
+//! possible), mise à jour (`git submodule update`, opération réseau), commits entre deux
+//! versions enregistrées (« abc → def » du diff).
+
+use crate::git::{run, run_env};
+use crate::history::{check_dir, check_sha};
+use serde::Serialize;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+/// Au-delà, la liste des commits entre deux versions est coupée (`truncated`).
+const LOG_MAX: usize = 200;
+
+#[derive(Serialize, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Submodule {
+    /// Chemin depuis la racine du dépôt ouvert (séparateurs `/`), submodules imbriqués compris.
+    pub path: String,
+    /// Nom dans `.gitmodules` (souvent le chemin).
+    pub name: String,
+    pub url: Option<String>,
+    /// Commit enregistré par le dépôt qui le contient (index) ; `None` en conflit.
+    pub recorded: Option<String>,
+    /// Commit extrait dans le submodule ; `None` s'il n'est pas initialisé.
+    pub head: Option<String>,
+    /// "ok", "uninit" (pas initialisé), "moved" (sur un autre commit), "conflict", "missing"
+    /// (adresse absente de `.gitmodules`).
+    pub state: String,
+    /// Modifications en cours dans le submodule.
+    pub dirty: bool,
+    /// Décalé : commits du submodule absents du commit enregistré, et l'inverse.
+    pub ahead: Option<u32>,
+    pub behind: Option<u32>,
+    /// Profondeur (0 : submodule du dépôt ouvert).
+    pub depth: u32,
+    /// Submodule qui le contient (chemin), pour les imbriqués.
+    pub parent: Option<String>,
+}
+
+/// `.gitmodules` d'un dossier → (nom, chemin, adresse), dans l'ordre du fichier.
+fn read_gitmodules(dir: &Path) -> Vec<(String, String, Option<String>)> {
+    if !dir.join(".gitmodules").is_file() {
+        return Vec::new();
+    }
+    let out = run(Some(dir), &["config", "-f", ".gitmodules", "--get-regexp", r"^submodule\..*\.(path|url)$"]).unwrap_or_default();
+    let mut list: Vec<(String, String, Option<String>)> = Vec::new();
+    let mut urls: HashMap<String, String> = HashMap::new();
+    for line in out.lines() {
+        let Some((key, value)) = line.split_once(' ') else { continue };
+        let Some(rest) = key.strip_prefix("submodule.") else { continue };
+        if let Some(name) = rest.strip_suffix(".path") {
+            list.push((name.to_string(), value.trim().trim_end_matches('/').to_string(), None));
+        } else if let Some(name) = rest.strip_suffix(".url") {
+            urls.insert(name.to_string(), value.trim().to_string());
+        }
+    }
+    for item in &mut list {
+        item.2 = urls.get(&item.0).cloned().filter(|u| !u.is_empty());
+    }
+    list
+}
+
+/// Dossier `.git` d'un submodule extrait : `.git` est un dossier, ou un fichier `gitdir: …`.
+fn git_dir(dir: &Path) -> Option<PathBuf> {
+    let dot = dir.join(".git");
+    if dot.is_dir() {
+        return Some(dot);
+    }
+    let text = std::fs::read_to_string(&dot).ok()?;
+    let target = text.trim().strip_prefix("gitdir:")?.trim();
+    let p = Path::new(target);
+    Some(if p.is_absolute() { p.to_path_buf() } else { dir.join(p) })
+}
+
+/// Commit extrait d'un submodule, lu dans son `HEAD` (détachée d'ordinaire) ; une branche
+/// passe par `rev-parse`.
+fn head_of(dir: &Path) -> Option<String> {
+    let gd = git_dir(dir)?;
+    let head = std::fs::read_to_string(gd.join("HEAD")).ok()?;
+    let head = head.trim();
+    if head.len() == 40 && head.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Some(head.to_string());
+    }
+    run(Some(dir), &["rev-parse", "-q", "--verify", "HEAD"]).ok().filter(|s| !s.is_empty())
+}
+
+/// `git ls-files -s` des chemins : gitlinks (mode 160000) → commit enregistré ; plusieurs
+/// étapes pour un même chemin : conflit.
+fn recorded(dir: &Path, paths: &[&str]) -> HashMap<String, Option<String>> {
+    let mut args = vec!["--literal-pathspecs", "ls-files", "-s", "-z", "--"];
+    args.extend(paths);
+    let out = crate::git::run_raw(Some(dir), &args).unwrap_or_default();
+    let mut map: HashMap<String, Option<String>> = HashMap::new();
+    for entry in out.split('\0').filter(|e| !e.is_empty()) {
+        let Some((meta, path)) = entry.split_once('\t') else { continue };
+        let mut f = meta.split(' ');
+        let (mode, sha, stage) = (f.next().unwrap_or(""), f.next().unwrap_or(""), f.next().unwrap_or("0"));
+        if mode != "160000" {
+            continue;
+        }
+        let value = if stage == "0" { Some(sha.to_string()) } else { None };
+        map.entry(path.to_string()).and_modify(|v| *v = None).or_insert(value);
+    }
+    map
+}
+
+/// Submodules aux modifications en cours, d'après `git status --porcelain=v2` du dépôt qui
+/// les contient (champ `S<c><m><u>`).
+fn dirty(dir: &Path, paths: &[&str]) -> Vec<String> {
+    let mut args = vec!["--literal-pathspecs", "status", "--porcelain=v2", "-z", "--ignore-submodules=none", "--"];
+    args.extend(paths);
+    let out = crate::git::run_raw(Some(dir), &args).unwrap_or_default();
+    let mut list = Vec::new();
+    for entry in out.split('\0') {
+        let f: Vec<&str> = entry.splitn(9, ' ').collect();
+        // `1 XY sub mH mI mW hH hI path`
+        if f.len() == 9 && f[0] == "1" && f[2].starts_with('S') {
+            let s = f[2].as_bytes();
+            if s.get(2) == Some(&b'M') || s.get(3) == Some(&b'U') {
+                list.push(f[8].to_string());
+            }
+        }
+    }
+    list
+}
+
+fn scan(dir: &Path, prefix: &str, depth: u32, parent: Option<&str>, out: &mut Vec<Submodule>) {
+    let modules = read_gitmodules(dir);
+    if modules.is_empty() || depth > 8 {
+        return;
+    }
+    let paths: Vec<&str> = modules.iter().map(|m| m.1.as_str()).collect();
+    let rec = recorded(dir, &paths);
+    let dirty = dirty(dir, &paths);
+    for (name, rel, url) in &modules {
+        // Entrée de `.gitmodules` sans gitlink (submodule retiré sans nettoyer) : ignorée.
+        let Some(recorded) = rec.get(rel).cloned() else { continue };
+        let sub_dir = dir.join(rel);
+        let head = head_of(&sub_dir);
+        let state = if recorded.is_none() {
+            "conflict"
+        } else if url.is_none() {
+            "missing"
+        } else if head.is_none() {
+            "uninit"
+        } else if head != recorded {
+            "moved"
+        } else {
+            "ok"
+        };
+        let (mut ahead, mut behind) = (None, None);
+        if state == "moved" {
+            let range = format!("{}...{}", recorded.as_deref().unwrap_or(""), head.as_deref().unwrap_or(""));
+            if let Ok(c) = run(Some(&sub_dir), &["rev-list", "--left-right", "--count", &range]) {
+                let mut n = c.split_whitespace().map(|x| x.parse::<u32>().ok());
+                behind = n.next().flatten();
+                ahead = n.next().flatten();
+            }
+        }
+        let full = format!("{prefix}{rel}");
+        out.push(Submodule {
+            path: full.clone(),
+            name: name.clone(),
+            url: url.clone(),
+            recorded,
+            head: head.clone(),
+            state: state.into(),
+            dirty: dirty.iter().any(|d| d == rel),
+            ahead,
+            behind,
+            depth,
+            parent: parent.map(str::to_string),
+        });
+        if head.is_some() {
+            scan(&sub_dir, &format!("{full}/"), depth + 1, Some(&full), out);
+        }
+    }
+}
+
+/// Submodules du dépôt de `path` (imbriqués compris, juste après celui qui les contient).
+pub fn list(path: &Path) -> Result<Vec<Submodule>, String> {
+    check_dir(path)?;
+    let top = crate::git::toplevel(path)?;
+    let mut out = Vec::new();
+    scan(&top, "", 0, None, &mut out);
+    Ok(out)
+}
+
+/// Dépôt qui contient celui de `path` comme submodule (sa racine), `None` sinon.
+pub fn parent_repo(path: &Path) -> Result<Option<String>, String> {
+    check_dir(path)?;
+    let out = run(Some(path), &["rev-parse", "--show-superproject-working-tree"]).unwrap_or_default();
+    Ok(Some(out.replace('\\', "/")).filter(|s| !s.is_empty()))
+}
+
+fn check_paths(paths: &[String]) -> Result<(), String> {
+    if paths.iter().any(|p| p.is_empty() || p.starts_with('-') || p.starts_with(':') || p.split(['/', '\\']).any(|c| c == "..")) {
+        return Err("invalid_path".into());
+    }
+    Ok(())
+}
+
+/// `git submodule update [--init] --recursive -- <chemins>` (tous si `paths` est vide) :
+/// remet chaque submodule sur le commit enregistré, en le clonant s'il le faut.
+pub fn update(path: &Path, paths: &[String], init: bool) -> Result<(), String> {
+    update_env(path, paths, init, &[])
+}
+
+fn update_env(path: &Path, paths: &[String], init: bool, env: &[(&str, &str)]) -> Result<(), String> {
+    check_dir(path)?;
+    check_paths(paths)?;
+    let top = crate::git::toplevel(path)?;
+    let mut args = vec!["submodule", "update", "--recursive"];
+    if init {
+        args.push("--init");
+    }
+    args.push("--");
+    args.extend(paths.iter().map(String::as_str));
+    run_env(Some(&top), &args, env).map(|_| ()).map_err(|e| {
+        if e.contains("local changes") || e.contains("would be overwritten") {
+            "submodule_dirty".to_string()
+        } else {
+            crate::branches::classify(&e)
+        }
+    })
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SubCommit {
+    pub sha: String,
+    pub author: String,
+    pub time: i64,
+    pub summary: String,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SubmoduleLog {
+    /// Commits de `to` absents de `from` (récent d'abord).
+    pub added: Vec<SubCommit>,
+    /// Commits de `from` absents de `to` (retour en arrière, ou histoires séparées).
+    pub removed: Vec<SubCommit>,
+    /// Submodule pas initialisé, ou un des deux commits absent (pas encore récupéré).
+    pub unavailable: bool,
+    pub truncated: bool,
+}
+
+fn commits(dir: &Path, range: &str) -> Result<(Vec<SubCommit>, bool), String> {
+    let max = format!("--max-count={}", LOG_MAX + 1);
+    let out = run(Some(dir), &["log", &max, "--format=%H%x1f%an%x1f%at%x1f%s", range, "--"])?;
+    let mut list: Vec<SubCommit> = out
+        .lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.splitn(4, '\x1f').collect();
+            (f.len() == 4).then(|| SubCommit { sha: f[0].into(), author: f[1].into(), time: f[2].parse().unwrap_or(0), summary: f[3].into() })
+        })
+        .collect();
+    let truncated = list.len() > LOG_MAX;
+    list.truncate(LOG_MAX);
+    Ok((list, truncated))
+}
+
+/// Commits entre deux versions d'un submodule (`sub` : son chemin dans le dépôt), lus dans
+/// le submodule. Un côté absent (ajouté / retiré) : seulement l'autre.
+pub fn log(path: &Path, sub: &str, from: Option<&str>, to: Option<&str>) -> Result<SubmoduleLog, String> {
+    check_dir(path)?;
+    check_paths(&[sub.to_string()])?;
+    for s in [from, to].into_iter().flatten() {
+        check_sha(s)?;
+    }
+    let top = crate::git::toplevel(path)?;
+    let dir = top.join(sub);
+    let mut res = SubmoduleLog::default();
+    if head_of(&dir).is_none() {
+        res.unavailable = true;
+        return Ok(res);
+    }
+    let has = |s: &str| run(Some(&dir), &["cat-file", "-e", &format!("{s}^{{commit}}")]).is_ok();
+    if [from, to].into_iter().flatten().any(|s| !has(s)) {
+        res.unavailable = true;
+        return Ok(res);
+    }
+    match (from, to) {
+        (Some(a), Some(b)) => {
+            let (added, t1) = commits(&dir, &format!("{a}..{b}"))?;
+            let (removed, t2) = commits(&dir, &format!("{b}..{a}"))?;
+            res.added = added;
+            res.removed = removed;
+            res.truncated = t1 || t2;
+        }
+        // Ajouté : son commit seul (l'histoire entière n'apprend rien) ; idem pour un retrait.
+        (None, Some(b)) => res.added = commits(&dir, b)?.0.into_iter().take(1).collect(),
+        (Some(a), None) => res.removed = commits(&dir, a)?.0.into_iter().take(1).collect(),
+        (None, None) => {}
+    }
+    Ok(res)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::tests::commit_file;
+
+    const FILE_OK: [(&str, &str); 3] = [("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "protocol.file.allow"), ("GIT_CONFIG_VALUE_0", "always")];
+
+    fn sha(dir: &Path) -> String {
+        run(Some(dir), &["rev-parse", "HEAD"]).unwrap()
+    }
+
+    /// Dépôt `top` avec le submodule `libs/sub` (dépôt `sub`, deux commits), puis un clone
+    /// de `top` dont le submodule n'est pas initialisé.
+    fn setup() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
+        let root = tempfile::tempdir().unwrap();
+        let sub = root.path().join("sub");
+        let top = root.path().join("top");
+        for d in [&sub, &top] {
+            std::fs::create_dir(d).unwrap();
+            run(Some(d), &["init", "-q", "-b", "main"]).unwrap();
+            run(Some(d), &["config", "user.name", "T"]).unwrap();
+            run(Some(d), &["config", "user.email", "t@x"]).unwrap();
+            run(Some(d), &["config", "commit.gpgsign", "false"]).unwrap();
+        }
+        commit_file(&sub, "a.txt", "1");
+        run_env(Some(&top), &["submodule", "add", "-q", "../sub", "libs/sub"], &FILE_OK).unwrap();
+        run(Some(&top), &["commit", "-qm", "submodule"]).unwrap();
+        let clone = root.path().join("clone");
+        run(Some(root.path()), &["clone", "-q", "top", "clone"]).unwrap();
+        (root, sub, top, clone)
+    }
+
+    #[test]
+    fn lists_states_and_updates() {
+        let (_root, sub, top, clone) = setup();
+        let l = list(&top).unwrap();
+        assert_eq!(l.len(), 1);
+        assert_eq!((l[0].path.as_str(), l[0].state.as_str(), l[0].dirty), ("libs/sub", "ok", false));
+        assert!(l[0].url.as_deref().unwrap().ends_with("sub"));
+
+        assert_eq!(parent_repo(&top).unwrap(), None);
+        let up = parent_repo(&top.join("libs/sub")).unwrap().unwrap();
+        assert_eq!(std::fs::canonicalize(up).unwrap(), std::fs::canonicalize(&top).unwrap());
+        // Clone : pas initialisé (pas de liste de commits), puis mis à jour.
+        let c = list(&clone).unwrap();
+        assert_eq!((c[0].state.as_str(), c[0].head.as_ref()), ("uninit", None));
+        let r = c[0].recorded.clone().unwrap();
+        assert!(log(&clone, "libs/sub", Some(&r), Some(&r)).unwrap().unavailable);
+        update_env(&clone, &[], true, &FILE_OK).unwrap();
+        assert_eq!(list(&clone).unwrap()[0].state, "ok");
+
+        // Un commit de plus dans le submodule : décalé d'un commit en avance.
+        let inner = top.join("libs/sub");
+        run(Some(&inner), &["config", "user.name", "T"]).unwrap();
+        run(Some(&inner), &["config", "user.email", "t@x"]).unwrap();
+        run(Some(&inner), &["config", "commit.gpgsign", "false"]).unwrap();
+        let before = sha(&inner);
+        commit_file(&inner, "b.txt", "2");
+        let l = list(&top).unwrap();
+        assert_eq!((l[0].state.as_str(), l[0].ahead, l[0].behind), ("moved", Some(1), Some(0)));
+        // Modification en cours dans le submodule.
+        std::fs::write(inner.join("a.txt"), "modifié").unwrap();
+        assert!(list(&top).unwrap()[0].dirty);
+
+        // Commits entre les deux versions.
+        let lg = log(&top, "libs/sub", Some(&before), Some(&sha(&inner))).unwrap();
+        assert_eq!((lg.added.len(), lg.removed.len(), lg.unavailable), (1, 0, false));
+        let back = log(&top, "libs/sub", Some(&sha(&inner)), Some(&before)).unwrap();
+        assert_eq!((back.added.len(), back.removed.len()), (0, 1));
+        // Commit absent du submodule (pas encore récupéré) : pas de liste.
+        assert!(log(&top, "libs/sub", Some(&before), Some(&"1".repeat(40))).unwrap().unavailable);
+        let _ = sub;
+        assert_eq!(log(&top, "../x", None, None).unwrap_err(), "invalid_path");
+        assert_eq!(update(&top, &["-x".into()], false).unwrap_err(), "invalid_path");
+    }
+
+    #[test]
+    fn a_submodule_diff_shows_the_two_commits() {
+        let (_root, _sub, top, _clone) = setup();
+        let inner = top.join("libs/sub");
+        let before = sha(&inner);
+        run(Some(&inner), &["-c", "user.name=T", "-c", "user.email=t@x", "commit", "-q", "--allow-empty", "-m", "deux"]).unwrap();
+        let after = sha(&inner);
+        let d = crate::worktree::file_diff(&top, "libs/sub", None, "unstaged", false, false).unwrap();
+        let s = d.submodule.expect("diff de submodule");
+        assert_eq!((s.from.as_deref(), s.to.as_deref(), s.dirty), (Some(before.as_str()), Some(after.as_str()), false));
+        assert!(d.hunks.is_empty());
+        std::fs::write(inner.join("x.txt"), "x").unwrap();
+        run(Some(&inner), &["add", "x.txt"]).unwrap();
+        let d = crate::worktree::file_diff(&top, "libs/sub", None, "unstaged", false, false).unwrap();
+        assert!(d.submodule.unwrap().dirty);
+    }
+}

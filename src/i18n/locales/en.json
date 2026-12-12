@@ -105,7 +105,9 @@
     "autoFetchHint": "Fetch the shown repository in the background; the other tabs too, half as often, so their behind count stays current.",
     "autoStashHint": "Your changes are set aside, then reapplied; nothing is lost on conflict.",
     "sectionAbout": "About",
-    "sections": "Settings sections"
+    "sections": "Settings sections",
+    "autoUpdateSubmodules": "Update submodules after a pull or a checkout",
+    "autoUpdateSubmodulesHint": "Otherwise, a banner offers the update when a submodule is left behind."
   },
   "updates": {
     "check": "Check for updates",
@@ -215,7 +217,9 @@
     "whyName": "Give the folder a name.",
     "repoCount_one": "{{count}} repository",
     "repoCount_other": "{{count}} repositories",
-    "treeKeys": "↑ ↓ repository · ← → collapse, expand an owner · Home, End"
+    "treeKeys": "↑ ↓ repository · ← → collapse, expand an owner · Home, End",
+    "submodules": "With submodules",
+    "submodulesHint": "Also clones the repository's submodules (--recurse-submodules)"
   },
   "publish": {
     "title": "Publish to GitHub / GitLab",
@@ -316,7 +320,8 @@
     "statusbar": "Status bar",
     "pushShow": "show what a push sends",
     "pullShow": "show what a pull brings",
-    "noUpstreamShort": "No upstream branch"
+    "noUpstreamShort": "No upstream branch",
+    "submodules": "git submodule update"
   },
   "graph": {
     "label": "Commit history",
@@ -574,6 +579,7 @@
       "details": "Go to the commit details",
       "rowMenu": "Commit menu",
       "back": "Back to the previous commit (details)",
+      "parentRepo": "Back to the parent repository (submodule)",
       "sidebarFocus": "Go to the sidebar",
       "sidebarCheckout": "Check out the branch",
       "sidebarShow": "Show the ref's commit",
@@ -644,7 +650,9 @@
       "repo": "Repository",
       "branches": "Branches",
       "tabs": "Tabs"
-    }
+    },
+    "submodulesUpdate": "Submodules: initialize and update all",
+    "submoduleOpen": "Open submodule {{name}}"
   },
   "groups": {
     "undo": "Undo",
@@ -2323,7 +2331,8 @@
     "icon_bad_name": "Icon not found.",
     "icons_unavailable": "GitGR’s icon folder is unavailable.",
     "lfs_missing": "Git LFS is not installed on this machine.",
-    "invalid_pattern": "This pattern is not valid."
+    "invalid_pattern": "This pattern is not valid.",
+    "submodule_dirty": "The submodule has uncommitted changes: commit or stash them inside the submodule first."
   },
   "profiles": {
     "title": "Profiles",
@@ -2954,5 +2963,56 @@
     "missing": "This repository stores files with Git LFS ({{patterns}}), but Git LFS is not installed: those files stay plain pointers.",
     "recheck": "Check again",
     "install": "Install Git LFS"
+  },
+  "submodules": {
+    "section": "Submodules",
+    "notInitialized": "not initialized",
+    "conflict": "in conflict",
+    "missing": "missing URL",
+    "ahead_one": "{{count}} commit ahead of the parent",
+    "ahead_other": "{{count}} commits ahead of the parent",
+    "behind_one": "{{count}} commit behind the parent",
+    "behind_other": "{{count}} commits behind the parent",
+    "otherCommit": "on another commit than the parent's",
+    "upToDate": "up to date",
+    "dirty": "uncommitted changes",
+    "openTab": "Open in a tab",
+    "init": "Initialize and update",
+    "reset": "Update (back to the recorded commit)",
+    "resetHint": "Checks out in the submodule the commit recorded by the parent repository",
+    "record": "Record this commit in the parent",
+    "recordHint": "Stages the submodule's new commit in the parent repository, ready to commit",
+    "recordNested": "Nested submodule: record it from the tab of the submodule that contains it",
+    "showCommits": "Show the commits in between",
+    "copySha": "Copy SHA",
+    "copyUrl": "Copy URL",
+    "updateAll": "Initialize and update all",
+    "allUpToDate": "All submodules are up to date",
+    "lateCount_one": "{{count}} submodule is out of date",
+    "lateCount_other": "{{count}} submodules are out of date",
+    "banner_one": "A submodule is out of date ({{names}}).",
+    "banner_other": "{{count}} submodules are out of date ({{names}}).",
+    "update": "Update",
+    "updateTitle": "Go back to the recorded commit?",
+    "updateBody": "{{names}}: uncommitted changes or commits that are on no branch may be lost, or git will refuse the update.",
+    "updateAnyway": "Update anyway",
+    "updatedOne": "{{name}} is up to date.",
+    "updated": "Submodules up to date.",
+    "backToParent": "Back to the parent repository ({{keys}})",
+    "tag": "Submodule",
+    "diffSame": "still on {{sha}}",
+    "diffAhead_one": "+{{count}} commit",
+    "diffAhead_other": "+{{count}} commits",
+    "diffBack_one": "back by {{count}} commit",
+    "diffBack_other": "back by {{count}} commits",
+    "diffAdded": "added at {{sha}}",
+    "diffRemoved": "removed (was at {{sha}})",
+    "diffDirty": "Uncommitted changes in the submodule.",
+    "commitFirst": "Commit inside the submodule first to record it here.",
+    "notFetched": "The commits are not fetched in the submodule yet: open it and fetch.",
+    "initToSee": "Initialize the submodule to see the commits.",
+    "commitsLabel": "Commits of {{name}}",
+    "removedCommit": "removed",
+    "truncated": "List limited to the first 200 commits."
   }
 }

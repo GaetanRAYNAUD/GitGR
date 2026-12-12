@@ -1,8 +1,8 @@
 # Cadrage — submodules
 
-Étape 10 de la feuille de route (`NOTES.md`). Cadrage écrit le 12/12/2026, **à valider avant
-d'écrire le code**. Il décrit ce que l'utilisateur voit et fait ; les choix techniques sont
-en fin de document.
+Étape 10 de la feuille de route (`NOTES.md`). Cadrage écrit et validé le 12/12/2026, puis
+réalisé (cf. `FAIT.md` ; ce qui en reste est dans `NOTES.md`). Il décrit ce que l'utilisateur
+voit et fait ; les choix techniques sont en fin de document.
 
 ## Le besoin
 
@@ -209,9 +209,8 @@ tiennent dans la largeur des menus actuels ; le bandeau passe à la ligne comme 
   E2E sur le mock (section, bandeau, diff), `e2e-app` (clone avec submodules, mise à jour,
   commit dans le submodule puis enregistrement dans le parent).
 
-## Questions ouvertes
+## Décisions (12/12/2026)
 
-1. Réglage « Mettre à jour les submodules après un pull ou un checkout » : désactivé par défaut
-   (proposé) ou activé ?
-2. L'onglet d'un submodule : onglet ordinaire (proposé) ou vue intégrée dans l'onglet du parent ?
-3. Alt+↑ pour revenir au parent : d'accord, ou pas de raccourci par défaut ?
+1. Réglage « Mettre à jour les submodules après un pull ou un checkout » : désactivé par défaut.
+2. Le submodule s'ouvre dans un onglet ordinaire.
+3. Alt+↑ revient au dépôt parent (modifiable).
