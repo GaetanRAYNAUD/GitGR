@@ -48,8 +48,9 @@ import { FileHistoryView } from "../components/graph/FileHistoryView";
 import { BlameView } from "../components/graph/BlameView";
 import { ConflictView } from "../components/graph/ConflictView";
 import { PULLS_SECTION } from "../components/graph/PullsSection";
-import { useShortcuts } from "../lib/useShortcut";
+import { pressed, useShortcuts } from "../lib/useShortcut";
 import { useLfs } from "../store/lfs";
+import { outdated, useSubmodules } from "../store/submodules";
 
 const STRATEGIES: PullStrategy[] = ["ff-only", "merge", "rebase"];
 
@@ -246,6 +247,42 @@ function AutostashBanner({ path }: { path: string }) {
       </button>
       <button className="mini primary" disabled={running} title={running ? t("repo.busy") : undefined} onClick={() => useOps.getState().pop(path)}>
         {t("autostash.apply")}
+      </button>
+    </div>
+  );
+}
+
+/** Submodules pas initialisés, ou laissés en retard par une opération du dépôt (pull,
+ *  checkout…) : « Mettre à jour ». Charge aussi la liste des submodules et le dépôt parent. */
+function SubmoduleBanner({ path }: { path: string }) {
+  const { t } = useTranslation();
+  const refs = useGraph((s) => s.graphs[path]?.refs ?? null);
+  const status = useWork((s) => s.repos[path]?.status ?? null);
+  const list = useSubmodules((s) => s.lists[path]);
+  const stale = useSubmodules((s) => s.stale[path]);
+  const dismissed = useSubmodules((s) => !!s.dismissed[path]);
+  const running = useOps((s) => !!s.running[path]);
+  useEffect(() => {
+    void useSubmodules.getState().load(path);
+  }, [path, refs, status]);
+  useEffect(() => useSubmodules.getState().loadParent(path), [path]);
+  const late = outdated(list ?? [], stale ?? []);
+  if (!late.length || dismissed) return null;
+  const names = late.slice(0, 3).map((s) => s.path).join(", ") + (late.length > 3 ? "…" : "");
+  return (
+    <div className="autostash-banner" role="status">
+      <Icon name="submodule" size={16} />
+      <span>{t("submodules.banner", { count: late.length, names })}</span>
+      <button className="mini" onClick={() => useSubmodules.getState().dismiss(path)}>
+        {t("autostash.later")}
+      </button>
+      <button
+        className="mini primary"
+        disabled={running}
+        title={running ? t("repo.busy") : undefined}
+        onClick={() => void useSubmodules.getState().update(path, late.map((s) => s.path), { confirm: true })}
+      >
+        {t("submodules.update")}
       </button>
     </div>
   );
@@ -711,6 +748,23 @@ export function RepoView({ path }: { path: string }) {
   // Page web de origin (barre du bas) ; aucune pour un remote local.
   const webUrl = data?.remoteUrl ? remoteWebUrl(data.remoteUrl) : null;
   const work = useWork((s) => s.repos[path]);
+  const parentRepo = useSubmodules((s) => s.parents[path] ?? null);
+  // Alt+↑ (modifiable) : retour au dépôt parent depuis l'onglet d'un submodule, avant les
+  // listes qui prendraient la flèche (capture) ; laissé à la résolution de conflits (déplacer
+  // une ligne) et aux champs de saisie.
+  useEffect(() => {
+    if (!parentRepo) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!pressed(e, "parentRepo") || useApp.getState().active !== path) return;
+      const el = e.target as HTMLElement | null;
+      if (el?.closest("input, textarea, [contenteditable], .conflict-view") || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      useSubmodules.getState().openParent(path);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [path, parentRepo]);
   const loadWork = useWork((s) => s.refresh);
   const closeWorkDiff = useWork((s) => s.closeDiff);
   const selected = useGraph((s) => s.graphs[path]?.selected ?? null);
@@ -950,6 +1004,7 @@ export function RepoView({ path }: { path: string }) {
       <AutostashBanner path={path} />
       <BisectBanner path={path} />
       <LfsBanner path={path} />
+      <SubmoduleBanner path={path} />
       <div className="repo-body">
         <RefsSidebar path={path} />
         <Splitter
@@ -1012,6 +1067,20 @@ export function RepoView({ path }: { path: string }) {
       </div>
 
       <footer className="statusbar" role="region" aria-label={t("repo.statusbar")}>
+        {parentRepo && (
+          <span className="status-crumb">
+            <button
+              type="button"
+              className="status-link"
+              title={t("submodules.backToParent", { keys: shortcut.label("parentRepo") })}
+              aria-keyshortcuts={shortcut.aria("parentRepo")}
+              onClick={() => useSubmodules.getState().openParent(path)}
+            >
+              {parentRepo.split(/[\\/]/).filter(Boolean).pop()}
+            </button>
+            <span aria-hidden="true">›</span>
+          </span>
+        )}
         <button
           type="button"
           className="status-link status-path mono"

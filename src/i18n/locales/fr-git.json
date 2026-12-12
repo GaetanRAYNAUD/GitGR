@@ -261,5 +261,8 @@
   },
   "lfs": {
     "trackHint": "Ajoute le motif à .gitattributes ; les fichiers déjà stagés passent en LFS."
+  },
+  "submodules": {
+    "recordHint": "Stage le nouveau commit du submodule dans le dépôt parent, prêt à être commité"
   }
 }

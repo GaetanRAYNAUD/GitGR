@@ -71,6 +71,8 @@ export interface Settings {
   hiddenColumns?: GraphColumn[];
   /** Met les modifications de côté pendant un changement de branche ou un pull (défaut : oui). */
   autoStash?: boolean;
+  /** Remet les submodules sur leur commit après un pull, un checkout… (défaut : non). */
+  autoUpdateSubmodules?: boolean;
   pullStrategy?: PullStrategy;
   /** Fetch automatique du dépôt actif, en minutes (0 : désactivé ; défaut : 10). */
   autoFetchMinutes?: number;
@@ -429,10 +431,55 @@ export interface FileDiff {
   binary: boolean;
   /** Pointeur Git LFS : montré comme le fichier qu'il désigne (`binary` aussi). */
   lfs?: boolean;
+  /** Submodule : commit enregistré avant et après (au lieu de `Subproject commit …`). */
+  submodule?: SubmoduleChange | null;
   truncated: boolean;
   hunks: Hunk[];
   /** Empreinte du diff brut, renvoyée avec une sélection de lignes (contrôle de fraîcheur). */
   fingerprint: string;
+}
+
+/** Changement d'un submodule dans un diff : `from` null = ajouté, `to` null = retiré. */
+export interface SubmoduleChange {
+  from: string | null;
+  to: string | null;
+  /** Copie de travail : modifications en cours dans le submodule. */
+  dirty: boolean;
+}
+
+export type SubmoduleState = "ok" | "uninit" | "moved" | "conflict" | "missing";
+
+/** Un submodule du dépôt (src-tauri/src/submodule.rs). */
+export interface Submodule {
+  /** Chemin depuis la racine du dépôt ouvert, imbriqués compris. */
+  path: string;
+  name: string;
+  url: string | null;
+  /** Commit enregistré par le dépôt qui le contient ; null en conflit. */
+  recorded: string | null;
+  /** Commit extrait ; null s'il n'est pas initialisé. */
+  head: string | null;
+  state: SubmoduleState;
+  dirty: boolean;
+  ahead: number | null;
+  behind: number | null;
+  depth: number;
+  parent: string | null;
+}
+
+export interface SubCommit {
+  sha: string;
+  author: string;
+  time: number;
+  summary: string;
+}
+
+/** Commits entre deux versions d'un submodule. */
+export interface SubmoduleLog {
+  added: SubCommit[];
+  removed: SubCommit[];
+  unavailable: boolean;
+  truncated: boolean;
 }
 
 /** Une issue (src-tauri/src/issues.rs). */

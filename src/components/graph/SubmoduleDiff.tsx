@@ -1,0 +1,136 @@
+// Diff d'un submodule : « a1b2c3d → 9f8e7d6 » et les commits entre les deux, lus dans le
+// submodule (au lieu de deux lignes `Subproject commit …`). Liste à une tabulation : ↑ / ↓,
+// Entrée ouvre le submodule dans un onglet, Maj+F10 copie le SHA.
+
+import { useEffect, useId, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { api, errorCode } from "../../lib/api";
+import type { SubCommit, SubmoduleChange, SubmoduleLog } from "../../lib/types";
+import { useSubmodules } from "../../store/submodules";
+import { openContextMenu, openMenuBelow } from "../ContextMenu";
+import { Icon } from "../Icon";
+import { listKeys, RetryNotice, scrollRow, useCommitWhen } from "./viewKit";
+
+const short = (sha: string | null) => (sha ?? "").slice(0, 7);
+
+export function SubmoduleDiff({ path, sub, change }: { path: string; sub: string; change: SubmoduleChange }) {
+  const { t } = useTranslation();
+  const { when, full } = useCommitWhen();
+  const uid = useId();
+  const [log, setLog] = useState<SubmoduleLog | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [active, setActive] = useState(0);
+  const [tries, setTries] = useState(0);
+  const info = useSubmodules((s) => s.lists[path]?.find((x) => x.path === sub));
+  const same = change.from === change.to;
+
+  useEffect(() => {
+    if (same) return;
+    let live = true;
+    setLog(null);
+    setError(null);
+    api.submoduleLog(path, sub, change.from, change.to).then(
+      (l) => live && setLog(l),
+      (e) => live && setError(errorCode(e)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [path, sub, change.from, change.to, same, tries]);
+
+  const rows: { c: SubCommit; removed: boolean }[] = log ? [...log.added.map((c) => ({ c, removed: false })), ...log.removed.map((c) => ({ c, removed: true }))] : [];
+  const open = () => useSubmodules.getState().open(path, sub);
+  const initialized = info ? info.head !== null : !log?.unavailable;
+  const copy = (sha: string) => void navigator.clipboard?.writeText(sha).catch(() => {});
+  const go = (i: number) => {
+    setActive(i);
+    scrollRow(`${uid}-${i}`);
+  };
+
+  const summary =
+    change.from && change.to
+      ? same
+        ? t("submodules.diffSame", { sha: short(change.to) })
+        : log && !log.unavailable
+          ? log.removed.length && !log.added.length
+            ? t("submodules.diffBack", { count: log.removed.length })
+            : t("submodules.diffAhead", { count: log.added.length })
+          : null
+      : change.to
+        ? t("submodules.diffAdded", { sha: short(change.to) })
+        : t("submodules.diffRemoved", { sha: short(change.from) });
+
+  return (
+    <div className="submodule-diff">
+      <p className="submodule-diff-head">
+        <Icon name="submodule" size={15} />
+        <span className="submodule-diff-tag">{t("submodules.tag")}</span>
+        {change.from && change.to && !same && (
+          <span className="mono">
+            {short(change.from)} → {short(change.to)}
+          </span>
+        )}
+        {summary && <span className="muted">{summary}</span>}
+      </p>
+      {change.dirty && (
+        <p className="muted submodule-diff-note">
+          {t("submodules.diffDirty")}
+          {same && <> {t("submodules.commitFirst")}</>}
+        </p>
+      )}
+      {error && <RetryNotice error={error} onRetry={() => setTries((n) => n + 1)} />}
+      {!same && !log && !error && <p className="muted">{t("diff.loading")}</p>}
+      {log?.unavailable && <p className="muted">{t(initialized ? "submodules.notFetched" : "submodules.initToSee")}</p>}
+      {rows.length > 0 && (
+        <ul
+          className="submodule-commits"
+          role="listbox"
+          tabIndex={0}
+          aria-label={t("submodules.commitsLabel", { name: sub })}
+          aria-activedescendant={`${uid}-${active}`}
+          onKeyDown={listKeys(rows.length, active, {
+            go,
+            enter: () => initialized && open(),
+            menu: () => {
+              const el = document.getElementById(`${uid}-${active}`);
+              if (el) openMenuBelow(el, [{ label: t("submodules.copySha"), onClick: () => copy(rows[active].c.sha) }]);
+            },
+          })}
+        >
+          {rows.map(({ c, removed }, i) => (
+            <li
+              key={`${removed ? "-" : "+"}${c.sha}`}
+              id={`${uid}-${i}`}
+              role="option"
+              aria-selected={i === active}
+              aria-description={removed ? t("submodules.removedCommit") : undefined}
+              className={["submodule-commit", i === active ? "active" : "", removed ? "removed" : ""].filter(Boolean).join(" ")}
+              onClick={() => setActive(i)}
+              onDoubleClick={() => initialized && open()}
+              onContextMenu={(e) => openContextMenu(e, [{ label: t("submodules.copySha"), onClick: () => copy(c.sha) }])}
+            >
+              <span className="mono muted">{short(c.sha)}</span>
+              <span className="submodule-commit-summary">{c.summary}</span>
+              <span className="muted">{c.author}</span>
+              <time className="muted" dateTime={new Date(c.time * 1000).toISOString()} title={full(c.time)}>
+                {when(c.time)}
+              </time>
+            </li>
+          ))}
+        </ul>
+      )}
+      {log?.truncated && <p className="muted">{t("submodules.truncated")}</p>}
+      <p className="submodule-diff-actions">
+        {initialized ? (
+          <button type="button" className="btn sm" onClick={open}>
+            {t("submodules.openTab")}
+          </button>
+        ) : (
+          <button type="button" className="btn sm" onClick={() => void useSubmodules.getState().update(path, [sub])}>
+            {t("submodules.init")}
+          </button>
+        )}
+      </p>
+    </div>
+  );
+}

@@ -109,7 +109,7 @@ fn parse_status(out: &str) -> WorkStatus {
 fn diff_args<'a>(area: &str, file: &'a str, old_file: Option<&'a str>) -> Result<Vec<&'a str>, String> {
     // `--no-textconv` : les lignes affichées doivent être celles du fichier, puisqu'elles
     // servent à construire un patch ou à réécrire le fichier.
-    let mut args = vec!["--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--unified=3"];
+    let mut args = vec!["--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--submodule=short", "--no-textconv", "--unified=3"];
     match area {
         "unstaged" => {}
         "staged" => args.extend(["--cached", "-M"]),

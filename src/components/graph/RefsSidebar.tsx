@@ -25,6 +25,8 @@ import { checkoutRef, refMenu, remoteMenu, startBranchDrag } from "./menus";
 import { PULLS_SECTION, PullsSection, termOf } from "./PullsSection";
 import { STASHES_SECTION, StashesSection } from "./StashesSection";
 import { WORKTREES_SECTION, WorktreesSection } from "./WorktreesSection";
+import { SUBMODULES_SECTION, SubmodulesSection } from "./SubmodulesSection";
+import { useSubmodules } from "../../store/submodules";
 import { ISSUES_SECTION, IssuesSection } from "./IssuesSection";
 import { RELEASES_SECTION, ReleasesSection } from "./ReleasesSection";
 import { CI_SECTION, CiSection } from "./CiSection";
@@ -91,6 +93,7 @@ export function RefsSidebar({ path }: { path: string }) {
   const shown = sections.filter((s) => !ui.hidden.includes(s.key));
   const hasStashes = (refs?.stashes ?? 0) > 0;
   const hasWorktrees = useWorktrees((s) => (s.lists[path]?.list.length ?? 0) > 1);
+  const hasSubmodules = useSubmodules((s) => (s.lists[path]?.length ?? 0) > 0);
   const hiddenCount =
     sections.length -
     shown.length +
@@ -99,7 +102,8 @@ export function RefsSidebar({ path }: { path: string }) {
     (issueCtx && ui.hidden.includes(RELEASES_SECTION) ? 1 : 0) +
     (issueCtx && ui.hidden.includes(CI_SECTION) ? 1 : 0) +
     (hasStashes && ui.hidden.includes(STASHES_SECTION) ? 1 : 0) +
-    (hasWorktrees && ui.hidden.includes(WORKTREES_SECTION) ? 1 : 0);
+    (hasWorktrees && ui.hidden.includes(WORKTREES_SECTION) ? 1 : 0) +
+    (hasSubmodules && ui.hidden.includes(SUBMODULES_SECTION) ? 1 : 0);
   const q = filter.trim().toLowerCase();
   queryRef.current = q;
 
@@ -424,6 +428,12 @@ export function RefsSidebar({ path }: { path: string }) {
                 {t("worktrees.section")}
               </label>
             )}
+            {hasSubmodules && (
+              <label className="menu-check">
+                <input type="checkbox" checked={!ui.hidden.includes(SUBMODULES_SECTION)} onChange={() => setUi(path, { ...ui, hidden: toggle(ui.hidden, SUBMODULES_SECTION) })} />
+                {t("submodules.section")}
+              </label>
+            )}
             <div className="menu-hint">{t("sidebar.sectionsHint")}</div>
           </div>
         )}
@@ -444,6 +454,7 @@ export function RefsSidebar({ path }: { path: string }) {
         {showIssues && <IssuesSection path={path} contexts={contexts} query={q} ui={ui} />}
         {!ui.hidden.includes(STASHES_SECTION) && <StashesSection path={path} query={q} ui={ui} />}
         {!ui.hidden.includes(WORKTREES_SECTION) && <WorktreesSection path={path} query={q} ui={ui} />}
+        {!ui.hidden.includes(SUBMODULES_SECTION) && <SubmodulesSection path={path} query={q} ui={ui} />}
         {showCi && <CiSection path={path} contexts={contexts} query={q} ui={ui} />}
         {showReleases && <ReleasesSection path={path} contexts={contexts} query={q} ui={ui} />}
         {shown.filter((s) => s.kind === "tags").map(renderSection)}

@@ -31,6 +31,7 @@ mod git;
 mod issues;
 mod history;
 mod lfs;
+mod submodule;
 mod icons;
 mod profiles;
 mod notifications;
@@ -226,6 +227,10 @@ pub fn run() {
             commands::lfs_info,
             commands::lfs_pull,
             commands::lfs_track,
+            commands::list_submodules,
+            commands::update_submodules,
+            commands::submodule_log,
+            commands::submodule_parent,
             commands::search_changes,
             commands::search_files,
             commands::file_history,

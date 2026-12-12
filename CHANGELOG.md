@@ -14,6 +14,7 @@ site, qu'ouvre l'app.
 - **Groupes** : « Ajouter au groupe » › « Nouveau groupe » ouvre directement le nom du groupe en édition.
 - **Raccourcis clavier** : ceux du graphe, de la barre latérale, du commit, du diff et de la résolution de conflits se changent aussi (Réglages › Raccourcis clavier) ; les infobulles et les aides montrent la combinaison choisie.
 - **Notes de version** : les liens « Notes de version » et « Nouveautés » ouvrent la page des notes sur le site de GitGR, à la version concernée.
+- **Submodules** : section « Submodules » dans la barre latérale avec l'état de chacun, bandeau pour mettre à jour ceux qui ne le sont pas, diff « abc → def » avec la liste des commits entre les deux, submodule ouvert dans un onglet (Alt+↑ pour revenir au dépôt parent), clone avec les submodules.
 - **Git LFS** : les fichiers rangés avec Git LFS s'affichent comme le fichier lui-même (taille, image) au lieu de leur pointeur, avec « Télécharger » quand ils ne sont pas encore là ; clic droit sur un fichier : « Suivre les fichiers *.ext avec Git LFS » ; un bandeau prévient quand le dépôt utilise Git LFS et qu'il n'est pas installé.
 - **Rebase interactif** : une plage qui contient des merges peut être rejouée ; les merges sont gardés avec la forme des branches, et les commits d'une branche fusionnée se réordonnent, se renomment, se réunissent ou se retirent dans leur branche.
 

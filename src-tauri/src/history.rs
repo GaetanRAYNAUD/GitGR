@@ -709,11 +709,24 @@ pub struct FileDiff {
     /// Pointeur Git LFS : le diff porte sur le vrai fichier, montré comme un binaire
     /// (`binary` aussi), pas sur les trois lignes du pointeur.
     pub lfs: bool,
+    /// Submodule (gitlink) : le commit enregistré avant et après, au lieu de deux lignes
+    /// `Subproject commit …`.
+    pub submodule: Option<SubmoduleChange>,
     pub truncated: bool,
     pub hunks: Vec<Hunk>,
     /// Empreinte de la sortie brute de git : renvoyée avec une sélection de lignes, elle
     /// garantit que le diff n'a pas changé entre l'affichage et l'action.
     pub fingerprint: String,
+}
+
+/// Changement d'un submodule : commit d'avant (`None` : ajouté) et d'après (`None` : retiré).
+#[derive(Serialize, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SubmoduleChange {
+    pub from: Option<String>,
+    pub to: Option<String>,
+    /// Copie de travail : le submodule a des modifications en cours (`-dirty`).
+    pub dirty: bool,
 }
 
 /// Diff d'un fichier entre `sha` et son premier parent (ou l'arbre vide).
@@ -727,7 +740,7 @@ pub fn diff(path: &Path, sha: &str, file: &str, old_file: Option<&str>, ignore_w
     let base = parent.as_deref().unwrap_or(EMPTY_TREE);
     // `--literal-pathspecs` : un nom de fichier contenant `*`, `?`, `[` ou commençant par `:`
     // désigne ce fichier, pas un motif.
-    let mut args = vec!["--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "-M", "--unified=3"];
+    let mut args = vec!["--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--submodule=short", "-M", "--unified=3"];
     push_ws(&mut args, ignore_ws);
     push_full(&mut args, full);
     args.extend([base, sha, "--"]);
@@ -842,7 +855,7 @@ pub fn range_diff(path: &Path, base: &str, tip: &str, file: &str, old_file: Opti
     check_dir(path)?;
     check_sha(base)?;
     check_sha(tip)?;
-    let mut args = vec!["--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "-M", "--unified=3"];
+    let mut args = vec!["--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--submodule=short", "-M", "--unified=3"];
     push_ws(&mut args, ignore_ws);
     push_full(&mut args, full);
     args.extend([base, tip, "--"]);
@@ -939,6 +952,25 @@ pub(crate) fn parse_diff(out: &str) -> FileDiff {
     if lines().any(|l| l.text.starts_with("version https://git-lfs.github.com/spec/")) && lines().all(|l| crate::lfs::is_pointer_line(&l.text)) {
         d.lfs = true;
         d.binary = true;
+        d.hunks.clear();
+    }
+    // Submodule : `-Subproject commit <avant>` / `+Subproject commit <après>[-dirty]`.
+    if !d.hunks.is_empty() && d.hunks.iter().flat_map(|h| &h.lines).all(|l| l.kind != " " && l.text.starts_with("Subproject commit ")) {
+        let mut change = SubmoduleChange::default();
+        for l in d.hunks.iter().flat_map(|h| &h.lines) {
+            let sha = l.text["Subproject commit ".len()..].trim();
+            let (sha, dirty) = match sha.strip_suffix("-dirty") {
+                Some(s) => (s, true),
+                None => (sha, false),
+            };
+            if l.kind == "-" {
+                change.from = Some(sha.to_string());
+            } else {
+                change.to = Some(sha.to_string());
+                change.dirty = dirty;
+            }
+        }
+        d.submodule = Some(change);
         d.hunks.clear();
     }
     d

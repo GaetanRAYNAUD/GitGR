@@ -42,7 +42,7 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 
 ### Étape 10 — conflits et v2
 
-- [ ] **Submodules** : cadrage à valider dans [`cadrage-submodules.md`](cadrage-submodules.md) (section de la barre latérale, bandeau après un clone ou un pull, diff « abc → def » avec les commits entre les deux, onglet du submodule, questions ouvertes en fin de document). Git LFS : fait, cf. FAIT.md.
+- [ ] **Submodules, reste du cadrage** ([`cadrage-submodules.md`](cadrage-submodules.md) ; le reste est fait, cf. FAIT.md) : conflit sur un gitlink avec ses trois choix (garder notre commit, prendre le leur, ouvrir le submodule) ; onglet du submodule placé juste après le parent, avec sa couleur et son profil hérités à la première ouverture ; fil d'Ariane complet pour les imbriqués (« GitGR › libs/moteur › vendor/x ») ; Entrée sur un commit de la liste « abc → def » qui ouvre ce commit dans l'onglet du submodule (aujourd'hui : le submodule) ; « Passer sur main (même commit) » en HEAD détachée.
 
 ### Étape 11 — agents
 
@@ -64,6 +64,7 @@ Passer chaque écran par `/impeccable critique` puis `/impeccable polish` (cf. C
 Tous les écrans sont passés (cf. [FAIT.md](FAIT.md)). Reste :
 
 - [ ] Petits ajouts dans des écrans déjà passés : menu des branches récentes (`RepoView`, Ctrl+Maj+O), menu « Modèle » et équipes dans `PullDialog`, fils de relecture dans le diff (`DiffBody notes`), choix de la version suivante dans « Nouveau tag » (`input-suggest` de `DialogHost`), ligne « Éditeur des fichiers » des réglages (Git), bouton « Copier » et légende des couleurs de la résolution de conflits (`ConflictView`), pastille « Fetch depuis N s · Annuler » de la barre du dépôt (`NetworkPill`), précisions « par défaut » / « récente » de la liste des branches cibles (`ComboField`, `PullDialog`), mode « Rideau » de l'aperçu d'images (`BinaryPreview`), pastilles de CI dans les détails d'un commit (`CiLine`), filtres « Mentionné », « Étiquette » et « Jalon » des issues (`IssuesSection`), détail d'une exécution de CI (`CiRunDetail` : jobs, étapes, journal), fenêtre « Nouvelle issue » (`IssueDialog`), modification / suppression et travail lié dans `IssueView`, bascule « Fermées » des issues, préfixe des branches d'issue (Réglages › Git), saisie d'un fil sur une ligne et Répondre / Résoudre dans le diff d'une PR / MR (`LineComposer`, `ThreadActions`), bandeau « Rebase arrêté sur … pour le modifier » (`CommitBox`) et action « Modifier » du rebase interactif, sortie en direct et « Interrompre » du bisect automatique (`BisectRunBanner`), section « Releases » (`ReleasesSection`), bouton « PR » / « MR » de la barre d'outils (`Tools`), « Modifier » / « Rétablir » des raccourcis (`ShortcutsList`), « Bisect avec vos termes » (sous-menu d'un commit, fenêtre des deux termes, libellés du bandeau), section « CI » de la barre latérale (`CiSection`) et pastille de CI des lignes du graphe, commits marqués dans le bandeau du bisect (`BisectMarks`), ligne du résultat glissée par son numéro (`ConflictView`).
+- [ ] **Submodules** et **Git LFS** (écrans nouveaux, pas encore passés) : section « Submodules » de la barre latérale (`SubmodulesSection`), bandeau « pas à jour » (`SubmoduleBanner`), diff « abc → def » et sa liste de commits (`SubmoduleDiff`), nom du parent dans la barre d'état de l'onglet d'un submodule, case « Avec les submodules » de `CloneDialog` ; marque « LFS » et « Télécharger » de `BinaryPreview`, bandeau « Git LFS n'est pas installé » (`LfsBanner`).
 
 ---
 
@@ -114,7 +115,7 @@ Cibles : **Windows + Linux** (macOS non exclu plus tard **[?]**).
 - Résolution de conflits intégrée (vue 3 panneaux), avec un résultat réordonnable et éditable (cf. « Reste à faire »).
 - Rebase interactif visuel (réordonner / squash / fixup par drag & drop).
 - Blame, historique d'un fichier.
-- Submodules (worktrees : cf. « Reste à faire », étape 9 ; Git LFS : fait).
+- Submodules : fait en partie, cf. « Reste à faire », étape 10 (worktrees : étape 9 ; Git LFS : fait).
 - Signature des commits (GPG ou SSH) — s'intègre bien au système de profils.
 
 ## 3. Profils (multi-identités)

@@ -42,6 +42,8 @@ const PATHS = {
   file: "M14 3H6v18h12V7l-4-4ZM14 3v4h4",
   more: "M5 12h.01M12 12h.01M19 12h.01",
   worktree: "M3 9a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM7 4h4l2 2",
+  /** Submodule : un dépôt rangé dans un autre (une boîte dans une boîte). */
+  submodule: "M3 4h18v16H3zM8 9h8v6H8zM3 4l5 5M21 4l-5 5",
   bisect: "M12 3v18M5 8l-3 4 3 4M19 8l3 4-3 4",
   ci: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM10 8.5v7l5.5-3.5z",
   alert: "M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z",

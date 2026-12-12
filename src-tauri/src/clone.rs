@@ -118,7 +118,13 @@ fn classify(e: String) -> String {
 /// Clone `url` dans `parent/name`, avec la clé SSH du profil `profile` (`None` : la
 /// configuration ssh habituelle). Renvoie la racine du nouveau dépôt, telle qu'`open_repo` la
 /// lit. `on_progress` reçoit l'avancement.
-pub fn clone(url: &str, parent: &str, name: &str, profile: Option<&str>, mut on_progress: impl FnMut(Progress) + Send) -> Result<String, String> {
+#[cfg(test)]
+pub fn clone(url: &str, parent: &str, name: &str, profile: Option<&str>, on_progress: impl FnMut(Progress) + Send) -> Result<String, String> {
+    clone_with(url, parent, name, profile, false, on_progress)
+}
+
+/// Comme [`clone`] ; `submodules` : avec les submodules (`--recurse-submodules`).
+pub fn clone_with(url: &str, parent: &str, name: &str, profile: Option<&str>, submodules: bool, mut on_progress: impl FnMut(Progress) + Send) -> Result<String, String> {
     let url = url.trim();
     crate::remotes::check_url(url)?;
     let parent = PathBuf::from(parent.trim());
@@ -153,7 +159,11 @@ pub fn clone(url: &str, parent: &str, name: &str, profile: Option<&str>, mut on_
     env.extend(crate::channel::grant(&keys, &https.iter().map(|a| a.account.clone()).collect::<Vec<_>>()));
     let dest_str = dest.to_string_lossy().to_string();
     let mut args: Vec<&str> = credential.iter().map(String::as_str).collect();
-    args.extend(["clone", "--progress", "--", url, dest_str.as_str()]);
+    args.extend(["clone", "--progress"]);
+    if submodules {
+        args.push("--recurse-submodules");
+    }
+    args.extend(["--", url, dest_str.as_str()]);
     let result = git::run_streaming(&args, &env, &cancel, is_noise, |line| {
         if let Some(p) = parse_progress(line) {
             on_progress(p);

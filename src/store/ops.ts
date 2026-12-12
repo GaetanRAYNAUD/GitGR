@@ -29,10 +29,10 @@ import { useWork } from "./worktree";
 import { matches, plan, snapshot, unchanged } from "../lib/undo";
 import { nextEntry, useUndo } from "./undo";
 
-export type OpName = "checkout" | "branch" | "fetch" | "pull" | "push" | "stash" | "pop" | "operation" | "remote";
+export type OpName = "checkout" | "branch" | "fetch" | "pull" | "push" | "stash" | "pop" | "operation" | "remote" | "submodules";
 
 /** Commandes qui parlent au remote : arrêtables (bouton Annuler, `api.cancelNetwork`). */
-export const isNetworkOp = (op: OpName): op is "fetch" | "pull" | "push" => op === "fetch" || op === "pull" || op === "push";
+export const isNetworkOp = (op: OpName): op is "fetch" | "pull" | "push" | "submodules" => op === "fetch" || op === "pull" || op === "push" || op === "submodules";
 
 export { AUTOSTASH_PREFIX };
 

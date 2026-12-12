@@ -391,6 +391,13 @@ export function SettingsPage() {
               checked={settings.autoStash ?? true}
               onChange={(autoStash) => update({ autoStash })}
             />
+            <Check
+              id="st-submodules"
+              title={t("settings.autoUpdateSubmodules")}
+              help={t("settings.autoUpdateSubmodulesHint")}
+              checked={settings.autoUpdateSubmodules ?? false}
+              onChange={(autoUpdateSubmodules) => update({ autoUpdateSubmodules })}
+            />
             <EditorRow value={settings.editor ?? ""} onChange={(editor) => update({ editor: editor.trim() || undefined })} />
             <IssuePrefixRow value={settings.issueBranchPrefix ?? ""} onChange={(p) => update({ issueBranchPrefix: p || undefined })} />
           </section>

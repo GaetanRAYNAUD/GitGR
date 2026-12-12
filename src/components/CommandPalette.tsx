@@ -30,6 +30,7 @@ import { closeCenterViews, useBlameView, useCiView, useConflictView, useFileHist
 import { usePullList } from "../store/pullList";
 import { api } from "../lib/api";
 import { useWork } from "../store/worktree";
+import { useSubmodules } from "../store/submodules";
 import { useWorktrees } from "../store/worktrees";
 import { groupOf } from "../lib/groups";
 import { goneBranches } from "../lib/refs";
@@ -234,6 +235,15 @@ export function buildCommands(t: TFunction): Command[] {
       const from = refs.headBranch ?? refs.head.slice(0, 7);
       list.push(cmd("newWorktree", t("palette.newWorktree", { from }), r, () => void useWorktrees.getState().create(path, { start: refs.headBranch ?? refs.head!, startLabel: from })));
     }
+    // Submodules : tout mettre à jour, ouvrir l'un d'eux, revenir au dépôt parent.
+    const subs = useSubmodules.getState();
+    const subList = subs.lists[path] ?? [];
+    if (subList.length) {
+      const late = subList.some((s) => s.state === "uninit" || s.state === "moved");
+      list.push(cmd("submodulesUpdate", t("palette.submodulesUpdate"), r, () => void subs.update(path, [], { confirm: true }), late ? busy : t("submodules.allUpToDate")));
+      for (const s of subList.filter((x) => x.head)) list.push(cmd(`submoduleOpen:${s.path}`, t("palette.submoduleOpen", { name: s.path }), r, () => subs.open(path, s.path)));
+    }
+    if (subs.parents[path]) list.push(cmd("parentRepo", t("shortcuts.items.parentRepo"), r, () => subs.openParent(path)));
     if (running && isNetworkOp(running)) list.push(cmd("cancelNetwork", t("repo.netCancelOp", { op: t(`repo.${running}`) }), r, () => void api.cancelNetwork(path)));
     // Fichier ouvert au milieu : les actions de son clic droit, comme sur son titre.
     const open = openFileMenu(t, path);

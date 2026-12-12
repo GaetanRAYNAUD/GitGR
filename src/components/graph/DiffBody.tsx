@@ -28,6 +28,7 @@ import { Icon } from "../Icon";
 import { Splitter } from "../Splitter";
 import { type BlameSource, MARGIN_W, useBlameMargin } from "./BlameMargin";
 import { codeText, copyPatch, linesPatch, type PatchFile } from "../../lib/patch";
+import { SubmoduleDiff } from "./SubmoduleDiff";
 import { BinaryPreview, type BinarySides } from "./BinaryPreview";
 import { pressed, useShortcuts } from "../../lib/useShortcut";
 
@@ -677,6 +678,15 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
         <p className="muted">{t("diff.loading")}</p>
       </Delayed>
     );
+  if (data.submodule) {
+    const sub = binarySides?.new?.file ?? binarySides?.old?.file;
+    if (binarySides && sub) return <SubmoduleDiff path={binarySides.path} sub={sub} change={data.submodule} />;
+    return (
+      <p className="muted mono">
+        {(data.submodule.from ?? "").slice(0, 7)} → {(data.submodule.to ?? "").slice(0, 7)}
+      </p>
+    );
+  }
   if (data.binary) return binarySides ? <BinaryPreview sides={binarySides} /> : <p className="muted">{t(data.lfs ? "lfs.binary" : "diff.binary")}</p>;
   if (data.hunks.length === 0) {
     if (data.truncated) return <p className="muted">{t("diff.tooBig")}</p>;
