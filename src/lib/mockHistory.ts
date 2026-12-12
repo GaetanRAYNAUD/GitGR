@@ -1,7 +1,7 @@
 // Historique factice pour le backend simulé (navigateur, tests E2E).
 // Déterministe : un même chemin de dépôt donne toujours le même historique.
 
-import type { Author, BlobPreview, BlobSide, Commit, CommitDetails, FileChange, FileDiff, GitRef, RefsInfo, RemoteInfo } from "./types";
+import type { Author, BlobPreview, BlobSide, Commit, CommitDetails, FileChange, FileDiff, GitRef, LfsInfo, RefsInfo, RemoteInfo } from "./types";
 import { hunkItems } from "./wordDiff";
 
 /** Petit générateur pseudo-aléatoire déterministe (mulberry32). */
@@ -146,7 +146,7 @@ export function mockDetails(path: string, sha: string): CommitDetails {
   if (rand() < 0.3) files.push({ status: "A", path: "docs/nouveau.md", oldPath: null });
   if (rand() < 0.2) files.push({ status: "R", path: "src/lib/lanes.ts", oldPath: "src/lib/old-lanes.ts" });
   // Une image modifiée dans le commit le plus récent (aperçu des binaires dans le diff).
-  if (mockHistory(path).commits[0]?.sha === sha) files.push({ status: "M", path: "docs/logo.png", oldPath: null });
+  if (mockHistory(path).commits[0]?.sha === sha) files.push({ status: "M", path: "docs/logo.png", oldPath: null }, { status: "M", path: LFS_FILE, oldPath: null });
   // Un très long diff dans le deuxième commit (diff virtualisé).
   if (mockHistory(path).commits[1]?.sha === sha) files.push({ status: "M", path: "package-lock.json", oldPath: null });
   return {
@@ -166,7 +166,11 @@ export function mockDetails(path: string, sha: string): CommitDetails {
 
 /** Version simulée d'un fichier binaire : une image SVG dont la couleur et la taille dépendent
  *  de la version (`rev` : commit, `""` index, `null` copie de travail). */
-export function mockBlobPreview(side: BlobSide): BlobPreview | null {
+export function mockBlobPreview(side: BlobSide, path = ""): BlobPreview | null {
+  if (side.file === LFS_FILE) {
+    const parent = side.rev?.endsWith("^") ?? false;
+    return { size: parent ? 48_000_000 : 52_500_000, mime: null, data: null, lfs: { oid: parent ? "a".repeat(64) : "b".repeat(64), downloaded: lfsPulled.has(path) } };
+  }
   if (!side.file.endsWith(".png")) return side.file.endsWith(".bin") ? { size: 2048, mime: null, data: null } : null;
   const parent = (side.rev?.endsWith("^") ?? false) || side.rev === ":2";
   const w = parent ? 64 : 96;
@@ -201,7 +205,33 @@ function mockBigDiff(sha: string): FileDiff {
   return { binary: false, truncated: false, fingerprint: `${sha}:big`, hunks };
 }
 
+// --- Git LFS simulé ------------------------------------------------------------
+// « GitGR » suit les *.psd avec LFS (une maquette modifiée dans le dernier commit, pas encore
+// téléchargée) ; dans « dotfiles », git-lfs manque alors que le dépôt s'en sert.
+
+/** Fichier LFS du dernier commit simulé. */
+export const LFS_FILE = "design/maquette.psd";
+const lfsPulled = new Set<string>();
+const lfsPatterns = new Map<string, string[]>();
+
+export function mockLfsInfo(path: string): LfsInfo {
+  const patterns = lfsPatterns.get(path) ?? (path.endsWith("GitGR") ? ["*.psd"] : path.endsWith("dotfiles") ? ["*.zip"] : []);
+  return { installed: !path.endsWith("dotfiles"), used: patterns.length > 0, patterns };
+}
+
+export function mockLfsPull(path: string, _files: string[]) {
+  if (!mockLfsInfo(path).installed) throw "lfs_missing";
+  lfsPulled.add(path);
+}
+
+export function mockLfsTrack(path: string, pattern: string) {
+  const info = mockLfsInfo(path);
+  if (!info.installed) throw "lfs_missing";
+  if (!info.patterns.includes(pattern)) lfsPatterns.set(path, [...info.patterns, pattern]);
+}
+
 export function mockDiff(sha: string, file: string): FileDiff {
+  if (file === LFS_FILE) return { binary: true, lfs: true, truncated: false, hunks: [], fingerprint: "lfs" };
   if (file.endsWith(".png")) return { binary: true, truncated: false, hunks: [], fingerprint: "bin" };
   if (file === "package-lock.json") return mockBigDiff(sha);
   const rand = rng(hash(sha + file));

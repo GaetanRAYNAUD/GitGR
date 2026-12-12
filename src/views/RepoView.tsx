@@ -49,6 +49,7 @@ import { BlameView } from "../components/graph/BlameView";
 import { ConflictView } from "../components/graph/ConflictView";
 import { PULLS_SECTION } from "../components/graph/PullsSection";
 import { useShortcuts } from "../lib/useShortcut";
+import { useLfs } from "../store/lfs";
 
 const STRATEGIES: PullStrategy[] = ["ff-only", "merge", "rebase"];
 
@@ -245,6 +246,33 @@ function AutostashBanner({ path }: { path: string }) {
       </button>
       <button className="mini primary" disabled={running} title={running ? t("repo.busy") : undefined} onClick={() => useOps.getState().pop(path)}>
         {t("autostash.apply")}
+      </button>
+    </div>
+  );
+}
+
+/** Le dépôt range des fichiers avec Git LFS mais `git-lfs` n'est pas installé : ces fichiers
+ *  restent des pointeurs de trois lignes. Lien vers l'installation, « Vérifier à nouveau ». */
+function LfsBanner({ path }: { path: string }) {
+  const { t } = useTranslation();
+  const info = useLfs((s) => s.info[path]);
+  const dismissed = useLfs((s) => !!s.dismissed[path]);
+  useEffect(() => {
+    void useLfs.getState().load(path);
+  }, [path]);
+  if (!info?.used || info.installed || dismissed) return null;
+  return (
+    <div className="autostash-banner" role="status">
+      <Icon name="alert" size={16} />
+      <span>{t("lfs.missing", { patterns: info.patterns.slice(0, 3).join(", ") })}</span>
+      <button className="mini" onClick={() => useLfs.getState().dismiss(path)}>
+        {t("autostash.later")}
+      </button>
+      <button className="mini" onClick={() => void useLfs.getState().load(path)}>
+        {t("lfs.recheck")}
+      </button>
+      <button className="mini primary" onClick={() => void api.openUrl("https://git-lfs.com").catch(() => {})}>
+        {t("lfs.install")}
       </button>
     </div>
   );
@@ -921,6 +949,7 @@ export function RepoView({ path }: { path: string }) {
 
       <AutostashBanner path={path} />
       <BisectBanner path={path} />
+      <LfsBanner path={path} />
       <div className="repo-body">
         <RefsSidebar path={path} />
         <Splitter

@@ -2321,7 +2321,9 @@
     "icon_not_image": "Ce fichier n’est pas une image lisible (PNG, JPEG, GIF, WebP, SVG, BMP, ICO).",
     "icon_too_big": "Image trop lourde (20 Mo au plus).",
     "icon_bad_name": "Icône introuvable.",
-    "icons_unavailable": "Le dossier des icônes de GitGR est indisponible."
+    "icons_unavailable": "Le dossier des icônes de GitGR est indisponible.",
+    "lfs_missing": "Git LFS n’est pas installé sur cette machine.",
+    "invalid_pattern": "Ce motif n’est pas valide."
   },
   "profiles": {
     "title": "Profils",
@@ -2937,5 +2939,20 @@
   },
   "markdown": {
     "details": "Détails"
+  },
+  "lfs": {
+    "stored": "Fichier rangé avec Git LFS",
+    "notDownloaded": "Fichier rangé avec Git LFS, pas encore téléchargé",
+    "notDownloadedShort": "Pas encore téléchargé",
+    "download": "Télécharger",
+    "downloading": "Téléchargement…",
+    "binary": "Fichier rangé avec Git LFS : seul son pointeur est versionné.",
+    "tracked": "Les fichiers {{pattern}} sont maintenant suivis avec Git LFS.",
+    "track": "Suivre les fichiers {{pattern}} avec Git LFS",
+    "trackHint": "Ajoute le motif à .gitattributes ; les fichiers déjà indexés passent en LFS.",
+    "trackMissing": "Git LFS n’est pas installé sur cette machine.",
+    "missing": "Ce dépôt range des fichiers avec Git LFS ({{patterns}}), mais Git LFS n’est pas installé : ces fichiers restent de simples pointeurs.",
+    "recheck": "Vérifier à nouveau",
+    "install": "Installer Git LFS"
   }
 }

@@ -258,5 +258,8 @@
   },
   "upstream": {
     "unknown": "Aucune branche distante de ce nom : faites un fetch, ou pushez la branche."
+  },
+  "lfs": {
+    "trackHint": "Ajoute le motif à .gitattributes ; les fichiers déjà stagés passent en LFS."
   }
 }

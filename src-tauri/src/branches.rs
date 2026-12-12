@@ -552,7 +552,7 @@ pub fn delete_remote_tag(path: &Path, name: &str, to: Option<&str>) -> Result<St
 // Réseau
 // ---------------------------------------------------------------------------
 
-fn remotes(path: &Path) -> Vec<String> {
+pub(crate) fn remotes(path: &Path) -> Vec<String> {
     run(Some(path), &["remote"]).map(|o| o.lines().map(str::to_string).collect()).unwrap_or_default()
 }
 

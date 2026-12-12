@@ -343,6 +343,25 @@ pub async fn blob_preview(path: String, rev: Option<String>, file: String) -> Re
     history::blob_preview(Path::new(&path), rev.as_deref(), &file).map_err(classify)
 }
 
+/// Git LFS dans le dépôt : installé, utilisé, motifs suivis.
+#[tauri::command]
+pub async fn lfs_info(path: String) -> Result<crate::lfs::LfsInfo, String> {
+    blocking(move || crate::lfs::info(Path::new(&path))).await
+}
+
+/// Télécharge les objets LFS manquants : ceux des commits `revs`, puis ceux de la branche
+/// courante (`files` vide : tous les fichiers).
+#[tauri::command]
+pub async fn lfs_pull(path: String, files: Vec<String>, revs: Vec<String>) -> Result<(), String> {
+    blocking(move || crate::lfs::pull(Path::new(&path), &files, &revs)).await
+}
+
+/// Suit un motif avec Git LFS (`git lfs track`), `.gitattributes` indexé.
+#[tauri::command]
+pub async fn lfs_track(path: String, pattern: String) -> Result<(), String> {
+    blocking(move || crate::lfs::track(Path::new(&path), &pattern)).await
+}
+
 /// Déplace la branche courante sur un commit (`mode` : soft, mixed ou hard).
 #[tauri::command]
 pub async fn reset_to(path: String, sha: String, mode: String) -> Result<(), String> {

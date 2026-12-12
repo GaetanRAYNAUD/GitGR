@@ -42,7 +42,7 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 
 ### Étape 10 — conflits et v2
 
-- [ ] Submodules, Git LFS.
+- [ ] **Submodules** : cadrage à valider dans [`cadrage-submodules.md`](cadrage-submodules.md) (section de la barre latérale, bandeau après un clone ou un pull, diff « abc → def » avec les commits entre les deux, onglet du submodule, questions ouvertes en fin de document). Git LFS : fait, cf. FAIT.md.
 
 ### Étape 11 — agents
 
@@ -114,7 +114,7 @@ Cibles : **Windows + Linux** (macOS non exclu plus tard **[?]**).
 - Résolution de conflits intégrée (vue 3 panneaux), avec un résultat réordonnable et éditable (cf. « Reste à faire »).
 - Rebase interactif visuel (réordonner / squash / fixup par drag & drop).
 - Blame, historique d'un fichier.
-- Submodules, Git LFS (worktrees : cf. « Reste à faire », étape 9).
+- Submodules (worktrees : cf. « Reste à faire », étape 9 ; Git LFS : fait).
 - Signature des commits (GPG ou SSH) — s'intègre bien au système de profils.
 
 ## 3. Profils (multi-identités)

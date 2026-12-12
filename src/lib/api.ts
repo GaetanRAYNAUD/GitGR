@@ -56,7 +56,7 @@ import {
   mockStashPop,
   mockStashPush,
 } from "./mockBranches";
-import { mockAuthors, mockBlobPreview, mockCommit, mockDetails, mockDiff, mockHeadMessage, mockHistory, mockIgnoreWs } from "./mockHistory";
+import { mockAuthors, mockBlobPreview, mockLfsInfo, mockLfsPull, mockLfsTrack, mockCommit, mockDetails, mockDiff, mockHeadMessage, mockHistory, mockIgnoreWs } from "./mockHistory";
 import { mockMarkNotificationRead, mockPollNotifications, mockSeenNotifications, mockSystemNotifications } from "./mockNotifications";
 import { mockListPulls, mockPullAct, mockPullActions, mockPullDetail, mockPullFileDiff, mockPullFiles, mockPullsPath } from "./mockPulls";
 import { mockAddConflict, mockConflictSides, mockConflictVersions, mockResolveConflict, mockResolveConflictWith,
@@ -152,6 +152,7 @@ import type { CiJob, CiLog,
   Worktree,
   Author,
   BlobPreview,
+  LfsInfo,
   BlobSide,
   DispatchWorkflow,
 } from "./types";
@@ -221,6 +222,13 @@ export interface Api {
   authorCommits(path: string, ids: string[]): Promise<string[]>;
   /** Une version d'un fichier binaire pour l'aperçu du diff ; `null` si absente de cette version. */
   blobPreview(path: string, side: BlobSide): Promise<BlobPreview | null>;
+  /** Git LFS dans le dépôt : installé, utilisé, motifs suivis. */
+  lfsInfo(path: string): Promise<LfsInfo>;
+  /** Télécharge les fichiers LFS manquants : ceux des commits `revs`, puis ceux de la branche
+   *  courante (`files` vide : tous les fichiers). */
+  lfsPull(path: string, files: string[], revs: string[]): Promise<void>;
+  /** Suit `pattern` avec Git LFS (`.gitattributes` modifié et indexé). */
+  lfsTrack(path: string, pattern: string): Promise<void>;
   /** Déplace la branche courante sur `sha` (soft / mixed / hard). */
   resetTo(path: string, sha: string, mode: ResetMode): Promise<void>;
   /** Fichiers modifiés entre deux commits (`base` : un commit ou l'arbre vide). */
@@ -668,6 +676,9 @@ const tauriApi: Api = {
   repoAuthors: (path) => invoke("repo_authors", { path }),
   authorCommits: (path, ids) => invoke("author_commits", { path, ids }),
   blobPreview: (path, side) => invoke("blob_preview", { path, rev: side.rev, file: side.file }),
+  lfsInfo: (path) => invoke("lfs_info", { path }),
+  lfsPull: (path, files, revs) => invoke("lfs_pull", { path, files, revs }),
+  lfsTrack: (path, pattern) => invoke("lfs_track", { path, pattern }),
   searchChanges: (path, text, regex, file) => invoke("search_changes", { path, text, regex, file }),
   searchFiles: (path, sha, text, regex, file) => invoke("search_files", { path, sha, text, regex, file }),
   fileHistory: (path, file) => invoke("file_history", { path, file }),
@@ -1376,10 +1387,16 @@ const mockApi: Api = {
     const want = new Set(ids.map((e) => e.toLowerCase()));
     return mockHistory(path).commits.filter((c) => want.has((c.email || `<>${c.author}`).toLowerCase())).map((c) => c.sha);
   },
-  async blobPreview(_path, side) {
+  async blobPreview(path, side) {
     await mockDelay();
-    return mockBlobPreview(side);
+    return mockBlobPreview(side, path);
   },
+  lfsInfo: async (path) => mockLfsInfo(path),
+  async lfsPull(path, files) {
+    await mockDelay();
+    mockLfsPull(path, files);
+  },
+  lfsTrack: async (path, pattern) => mockLfsTrack(path, pattern),
   resetTo: async (path, sha, mode) => mockResetTo(path, sha, mode),
   async rangeDiff(_path, _base, tip, file, _oldFile, opts) {
     await mockDelay();
