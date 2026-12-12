@@ -1,7 +1,7 @@
 # Cadrage — serveur MCP pour les agents
 
-Étape 11 de la feuille de route (`NOTES.md`). Cadrage écrit le 12/12/2026, **à valider** (cf.
-« Questions à trancher » en fin de document). Il décrit ce que l'utilisateur voit et fait ;
+Étape 11 de la feuille de route (`NOTES.md`). Cadrage écrit et validé le 12/12/2026 (cf.
+« Décisions » en fin de document). Il décrit ce que l'utilisateur voit et fait ;
 les choix techniques sont à la fin.
 
 ## Le besoin
@@ -36,8 +36,9 @@ après ; cf. « Plus tard ».
 
    et le bloc JSON équivalent pour les autres clients (`"command": "…GitGR.exe", "args": ["mcp"]`).
 2. L'agent lance `GitGR.exe mcp` (aucune fenêtre) : cette copie relaie les appels à **GitGR
-   ouvert**, par le canal local. GitGR fermé : l'outil répond « GitGR n'est pas ouvert » (cf.
-   question 1).
+   ouvert**, par le canal local. GitGR fermé : l'outil répond `app_not_running` avec « Ouvrez
+   GitGR pour que l'agent puisse s'en servir » ; l'agent le dit à l'utilisateur, rien n'est
+   lancé de lui-même.
 3. Premier appel sur un dépôt : GitGR demande **« Autoriser Claude Code sur GitGR ? »**
    (Autoriser / Refuser ; « Toujours pour ce dépôt » coché par défaut). Un dépôt jamais ouvert
    dans GitGR est accepté de la même façon : il entre dans les dépôts récents, sans onglet.
@@ -212,14 +213,10 @@ anglais (`sign_failed`, `auth_failed`, `conflicts`, `detached_head`…) et une p
 - Stage par lignes (`stage_lines`), patchs.
 - Ressources MCP : le journal, le dépôt (`gitgr://repo/status`).
 
-## Questions à trancher
+## Décisions (12/12/2026)
 
-1. **GitGR fermé** quand l'agent appelle : (a) refuser avec « Ouvrez GitGR » (proposé : l'agent
-   n'ouvre pas de fenêtre de lui-même), (b) lancer GitGR réduit dans la barre des tâches, ou
-   (c) faire la lecture sans l'app et refuser seulement l'écriture.
-2. **Niveau par défaut** : « Actions courantes » avec confirmation des destructives (proposé),
-   ou « Lecture seule » tant que l'utilisateur n'a pas choisi.
-3. **Autorisation par dépôt** au premier appel (proposé), ou tous les dépôts dès que les agents
-   sont activés.
-4. **Notifications** après chaque écriture de l'agent : activées par défaut (proposé) ou
-   seulement le journal.
+1. GitGR fermé : l'outil demande de l'ouvrir (`app_not_running`, « Ouvrez GitGR… ») ; l'agent
+   ne lance pas l'app, et rien ne se fait sans elle, lecture comprise.
+2. Niveau par défaut : « Actions courantes », les destructives confirmées dans GitGR.
+3. Autorisation demandée par dépôt, au premier appel d'un agent.
+4. Notification après chaque écriture d'un agent, activée par défaut (réglable).
