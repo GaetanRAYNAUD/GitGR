@@ -131,7 +131,7 @@
     "title": "Repositories",
     "subtitle": "Open, clone or create a repository. It will open in a new tab.",
     "open": "Open a repository",
-    "openHint": "Existing local folder · Ctrl O",
+    "openHint": "Existing local folder · {{keys}}",
     "clone": "Clone",
     "cloneHint": "From a URL, GitHub or GitLab",
     "init": "Initialize",
@@ -161,7 +161,7 @@
     "current": "current tab",
     "hint": "↑ ↓ to choose · Enter to open · Esc to close",
     "noOther": "No other recent repository.",
-    "openOther": "Open a repository… (Ctrl+O)"
+    "openOther": "Open a repository… ({{keys}})"
   },
   "clone": {
     "restricted": {
@@ -492,7 +492,7 @@
     "noHead": "no commit"
   },
   "shortcuts": {
-    "editableHint": "Shortcuts under “Everywhere”, the toolbar and “Close tab” can be changed; the others are fixed.",
+    "editableHint": "Shortcuts with a “Change” button can be changed. Fixed: list keys (arrows, Enter, Space, Delete, Esc), tabs, the clipboard and direction pairs (Alt+← / →).",
     "change": "Change",
     "changeLabel": "Change the shortcut for “{{action}}”",
     "reset": "Reset",
@@ -586,11 +586,14 @@
       "diffPick": "Pick the line",
       "diffApply": "Stage / unstage the selection or hunk",
       "diffDiscard": "Discard the selection or hunk",
-      "diffHunk": "Next / previous hunk",
+      "diffHunkNext": "Next hunk",
+      "diffHunkPrev": "Previous hunk",
       "diffCopy": "Copy lines or hunk (patch)",
       "diffBlame": "Annotate (blame margin)",
       "diffClose": "Clear the selection, then close the diff",
-      "conflictNext": "Next conflict",
+      "conflictNext": "Next conflict to resolve",
+      "conflictPrev": "Previous conflict to resolve",
+      "conflictAny": "Next change (resolved or not)",
       "conflictSide": "Take the left / right side",
       "conflictMove": "Move the result line",
       "conflictSave": "Save the result"
@@ -1414,8 +1417,8 @@
     "skipped_one": "{{count}} identical line",
     "skipped_other": "{{count}} identical lines",
     "expand": "Show these lines",
-    "prev": "Previous conflict to resolve (Shift+F7)",
-    "next": "Next conflict to resolve (F7; Alt+F7: any change)",
+    "prev": "Previous conflict to resolve ({{keys}})",
+    "next": "Next conflict to resolve ({{keys}}; {{any}}: any change)",
     "prevFile": "Previous conflicted file",
     "nextFile": "Next conflicted file",
     "fileOf": "File {{index}} / {{count}}",
@@ -1478,7 +1481,7 @@
     "lineLabel": "{{side}}, line {{line}}: {{text}}",
     "resolvedOne": "resolved",
     "magicShort": "Resolve ({{count}})",
-    "keys": "Click: take a line · Alt+← / →: a side · F7: next · Ctrl+S: save"
+    "keys": "Click: take a line · Alt+← / →: a side · {{next}}: next · {{save}}: save"
   },
   "reflog": {
     "label": "Reflog",
@@ -1683,8 +1686,8 @@
     "removed_one": "{{count}} line removed",
     "removed_other": "{{count}} lines removed",
     "lines": "Diff lines",
-    "keys": "Arrows: line by line; F7 / Shift+F7: next / previous hunk.",
-    "keysSelect": "Arrows: line by line; Space: pick the line; Shift+arrows: range; Ctrl+A: all; Enter: stage or unstage; Delete: discard; F7 / Shift+F7: next / previous hunk.",
+    "keys": "Arrows: line by line; {{next}} / {{prev}}: next / previous hunk.",
+    "keysSelect": "Arrows: line by line; Space: pick the line; Shift+arrows: range; Ctrl+A: all; Enter: stage or unstage; Delete: discard; {{next}} / {{prev}}: next / previous hunk.",
     "srAdd": "Added, line {{n}}:",
     "srDel": "Removed, line {{n}}:",
     "srContext": "Line {{n}}:",
@@ -1830,7 +1833,7 @@
     "discardLines_other": "Discard {{count}} lines",
     "linesSelected_one": "{{count}} line selected",
     "linesSelected_other": "{{count}} lines selected",
-    "linesHint": "Click or Space: pick lines (Shift: range) · Enter: stage · Delete: discard · F7: next hunk",
+    "linesHint": "Click or Space: pick lines (Shift: range) · Enter: stage · Delete: discard · {{next}}: next hunk",
     "clearSelection": "Clear selection",
     "resolved": "Mark resolved",
     "resolvedFiles_one": "Mark file resolved",
@@ -1876,7 +1879,7 @@
     "unstageOne": "Unstage {{file}}",
     "stageSelHint": "Stage the {{count}} selected files",
     "unstageSelHint": "Unstage the {{count}} selected files",
-    "linesHintStaged": "Click or Space: pick lines (Shift: range) · Enter: unstage · F7: next hunk",
+    "linesHintStaged": "Click or Space: pick lines (Shift: range) · Enter: unstage · {{next}}: next hunk",
     "untrackedHint": "Untracked file: stage it whole, then unstage the lines to keep out of the commit."
   },
   "commit": {
@@ -1897,7 +1900,7 @@
     "skipHooks": "Skip hooks",
     "skipHooksHint": "Commit and merge without running the pre-commit, pre-merge-commit and commit-msg hooks (--no-verify). Remembered for this repository",
     "needSummary": "Write a summary to commit.",
-    "shortcutHint": "Ctrl+Enter to commit.",
+    "shortcutHint": "{{keys}} to commit.",
     "as": "Committing as",
     "noIdentity": "No identity: git will refuse the commit. Pick a profile.",
     "countHint": "Suggested summary: {{limit}} characters at most"
@@ -2912,7 +2915,7 @@
       "commit": "commit",
       "amend": "amend"
     },
-    "undoKeys": "Undo (Ctrl+Z)"
+    "undoKeys": "Undo ({{keys}})"
   },
   "wip": {
     "stash": "Stash changes",

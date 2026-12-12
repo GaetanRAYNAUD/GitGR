@@ -12,6 +12,7 @@ site, qu'ouvre l'app.
 - **Phrases de passe** : celles des clés SSH sont gardées au choix dans le trousseau du système ou seulement dans la mémoire de GitGR (jamais écrites sur le disque, redemandées une fois par lancement, au premier usage). La question est posée à la première phrase de passe saisie ; modifiable dans Réglages › Sécurité. Les tokens des comptes GitHub / GitLab restent dans le trousseau.
 - **Vocabulaire Git** : en français, l'interface dit push, pull, fetch, stage / unstage et merge au lieu de pousser, tirer, récupérer, indexer / retirer et fusionner. Pour revenir au français : Réglages › Apparence › « Vocabulaire Git en anglais ».
 - **Groupes** : « Ajouter au groupe » › « Nouveau groupe » ouvre directement le nom du groupe en édition.
+- **Raccourcis clavier** : ceux du graphe, de la barre latérale, du commit, du diff et de la résolution de conflits se changent aussi (Réglages › Raccourcis clavier) ; les infobulles et les aides montrent la combinaison choisie.
 - **Notes de version** : les liens « Notes de version » et « Nouveautés » ouvrent la page des notes sur le site de GitGR, à la version concernée.
 - **Rebase interactif** : une plage qui contient des merges peut être rejouée ; les merges sont gardés avec la forme des branches, et les commits d'une branche fusionnée se réordonnent, se renomment, se réunissent ou se retirent dans leur branche.
 

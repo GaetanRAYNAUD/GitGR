@@ -70,19 +70,23 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "diffPick", zone: "diff", keys: ["Space"] },
   { id: "diffApply", zone: "diff", keys: ["Enter"] },
   { id: "diffDiscard", zone: "diff", keys: ["Delete"] },
-  { id: "diffHunk", zone: "diff", keys: ["F7", "Shift+F7"] },
+  { id: "diffHunkNext", zone: "diff", keys: ["F7"] },
+  { id: "diffHunkPrev", zone: "diff", keys: ["Shift+F7"] },
   { id: "diffCopy", zone: "diff", keys: ["Ctrl+C"] },
   { id: "diffBlame", zone: "diff", keys: ["Ctrl+Alt+B"] },
   { id: "diffClose", zone: "diff", keys: ["Escape"] },
 
   { id: "conflictNext", zone: "conflicts", keys: ["F7"] },
+  { id: "conflictPrev", zone: "conflicts", keys: ["Shift+F7"] },
+  { id: "conflictAny", zone: "conflicts", keys: ["Alt+F7"] },
   { id: "conflictSide", zone: "conflicts", keys: ["Alt+ArrowLeft", "Alt+ArrowRight"] },
   { id: "conflictMove", zone: "conflicts", keys: ["Alt+ArrowUp", "Alt+ArrowDown"] },
   { id: "conflictSave", zone: "conflicts", keys: ["Ctrl+S"] },
 ];
 
 /** Raccourcis qu'on peut changer (Réglages › Raccourcis clavier) : leurs écouteurs lisent la
- *  combinaison choisie (`matches`). Les autres restent fixes (touches d'une liste, d'un diff…). */
+ *  combinaison choisie (`matches`). Les autres restent fixes : touches d'une liste (flèches,
+ *  Entrée, Espace, Suppr, Échap), presse-papiers, paires de directions (Alt+← / →). */
 export const EDITABLE = new Set([
   "palette",
   "openRepo",
@@ -103,6 +107,17 @@ export const EDITABLE = new Set([
   "stash",
   "pop",
   "recentBranches",
+  "find",
+  "back",
+  "sidebarFocus",
+  "commit",
+  "diffHunkNext",
+  "diffHunkPrev",
+  "diffBlame",
+  "conflictNext",
+  "conflictPrev",
+  "conflictAny",
+  "conflictSave",
 ]);
 
 /** Combinaisons choisies, par raccourci (réglage `shortcuts`) ; absent : celles d'origine. */
@@ -151,13 +166,16 @@ const WIDE: ShortcutZone[] = ["global", "tabs", "toolbar"];
 
 /** Pourquoi `combo` ne peut pas devenir un raccourci de `id` : `"plain"` (sans Ctrl ni Alt, elle
  *  gênerait la saisie : seules les touches F le peuvent), `"reserved"` (prise par l'app), ou
- *  le raccourci qui l'a déjà ; `null` si elle est libre. */
+ *  le raccourci qui l'a déjà : dans la même zone, ou n'importe où quand l'un des deux marche
+ *  depuis tout le dépôt ; `null` si elle est libre. */
 export function shortcutConflict(id: string, combo: string, overrides?: ShortcutOverrides | null): { why: "plain" | "reserved" } | { taken: string } | null {
   const parts = keyParts(combo);
   const key = parts[parts.length - 1];
   if (!parts.includes("Ctrl") && !parts.includes("Alt") && !/^F\d+$/.test(key)) return { why: "plain" };
   if (RESERVED.includes(combo)) return { why: "reserved" };
-  const other = SHORTCUTS.find((s) => s.id !== id && WIDE.includes(s.zone) && shortcutKeys(s.id, overrides).includes(combo));
+  const zone = SHORTCUTS.find((s) => s.id === id)?.zone;
+  const clash = (z: ShortcutZone) => z === zone || WIDE.includes(z) || (!!zone && WIDE.includes(zone));
+  const other = SHORTCUTS.find((s) => s.id !== id && clash(s.zone) && shortcutKeys(s.id, overrides).includes(combo));
   return other ? { taken: other.id } : null;
 }
 
@@ -176,6 +194,13 @@ export function keyParts(combo: string): string[] {
 /** Libellé d'une touche dans la langue de l'interface (`names` : `shortcuts.keyNames`). */
 export function keyLabel(key: string, names: Record<string, string>): string {
   return names[key] ?? key;
+}
+
+/** Combinaison lisible dans la langue de l'interface (`Ctrl+Shift+K` → `Ctrl+Maj+K`). */
+export function comboLabel(combo: string, names: Record<string, string>): string {
+  return keyParts(combo)
+    .map((k) => keyLabel(k, names))
+    .join("+");
 }
 
 const fold = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();

@@ -22,6 +22,7 @@ import { useProfiles } from "../store/profiles";
 import { usePullList } from "../store/pullList";
 import { useIssues } from "../store/issues";
 import { Icon, type IconName } from "./Icon";
+import { useShortcuts } from "../lib/useShortcut";
 
 const REASON_ICON: Record<Notification["reason"], IconName> = {
   review_requested: "eye",
@@ -72,6 +73,7 @@ export async function openNotification(n: Notification) {
 
 export function NotificationsBell() {
   const { t } = useTranslation();
+  const shortcut = useShortcuts();
   const accounts = useNotifications((s) => s.accounts);
   const seen = useNotifications((s) => s.seen);
   const open = useNotifications((s) => s.panelOpen);
@@ -170,8 +172,8 @@ export function NotificationsBell() {
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-controls={open ? "notif-panel" : undefined}
-        aria-keyshortcuts="Control+Shift+N"
-        title={`${label} (${t("keys.ctrlShift", { key: "N" })})`}
+        aria-keyshortcuts={shortcut.aria("notifications")}
+        title={`${label} (${shortcut.label("notifications")})`}
         onClick={() => setPanel(!open)}
       >
         <Icon name="bell" size={16} />

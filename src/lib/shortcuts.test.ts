@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import en from "../i18n/locales/en.json";
 import fr from "../i18n/locales/fr.json";
-import { comboOf, filterShortcuts, keyLabel, keyParts, matches, SHORTCUTS, shortcutConflict, shortcutKeys, ZONES } from "./shortcuts";
+import { comboLabel, comboOf, EDITABLE, filterShortcuts, keyLabel, keyParts, matches, SHORTCUTS, shortcutConflict, shortcutKeys, ZONES } from "./shortcuts";
 
 describe("table des raccourcis", () => {
   it("identifiants uniques, zones connues, libellés en français et en anglais", () => {
@@ -56,5 +56,36 @@ describe("raccourcis modifiables", () => {
     expect(shortcutConflict("palette", "F9")).toBeNull();
     // Libérée par un autre changement : elle redevient libre.
     expect(shortcutConflict("palette", "Ctrl+Shift+K", { push: ["Ctrl+Alt+K"] })).toBeNull();
+  });
+
+  it("dans une zone : refuse ce qui est pris dans la zone ou partout, pas ailleurs", () => {
+    // Même zone (diff) : Ctrl+C copie déjà.
+    expect(shortcutConflict("diffBlame", "Ctrl+C")).toEqual({ taken: "diffCopy" });
+    // Prise depuis tout le dépôt (Push).
+    expect(shortcutConflict("conflictSave", "Ctrl+Shift+K")).toEqual({ taken: "push" });
+    // F7 sert aux conflits et au diff, chacun dans sa zone.
+    expect(shortcutConflict("diffHunkNext", "F8")).toBeNull();
+    expect(shortcutConflict("conflictNext", "Shift+F7")).toEqual({ taken: "conflictPrev" });
+    // Un raccourci de partout ne peut pas prendre celui d'une zone.
+    expect(shortcutConflict("palette", "Ctrl+S")).toEqual({ taken: "conflictSave" });
+    expect(shortcutConflict("find", "Alt+ArrowLeft")).toEqual({ taken: "back" });
+  });
+
+  it("aucune combinaison d'origine n'en gêne une autre", () => {
+    for (const id of EDITABLE) for (const k of shortcutKeys(id)) expect(shortcutConflict(id, k), `${id} ${k}`).toBeNull();
+  });
+
+  it("raccourcis des zones modifiables : graphe, barre latérale, modifications, diff, conflits", () => {
+    for (const id of ["find", "back", "sidebarFocus", "commit", "diffHunkNext", "diffHunkPrev", "diffBlame", "conflictNext", "conflictPrev", "conflictAny", "conflictSave"]) {
+      expect(EDITABLE.has(id), id).toBe(true);
+      expect(SHORTCUTS.some((s) => s.id === id)).toBe(true);
+    }
+    expect(shortcutKeys("conflictSave", { conflictSave: ["Ctrl+Alt+S"] })).toEqual(["Ctrl+Alt+S"]);
+    expect(matches({ key: "F7", ctrlKey: false, metaKey: false, altKey: false, shiftKey: true }, "diffHunkPrev")).toBe(true);
+    expect(matches({ key: "F7", ctrlKey: false, metaKey: false, altKey: false, shiftKey: true }, "diffHunkNext")).toBe(false);
+  });
+
+  it("combinaison lisible", () => {
+    expect(comboLabel("Ctrl+Shift+ArrowLeft", fr.shortcuts.keyNames as Record<string, string>)).toMatch(/^Ctrl\+Maj\+/);
   });
 });

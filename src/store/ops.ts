@@ -18,6 +18,7 @@ import { useConflictView } from "./range";
 import { AUTOSTASH_PREFIX, validBranchName, validRemoteName } from "../lib/branchName";
 import { errorMessage } from "../lib/errors";
 import { remoteProfile } from "../lib/profiles";
+import { shortcutText } from "../lib/useShortcut";
 import { goneBranches, splitRemoteBranch } from "../lib/refs";
 import type { GitRef, OpResult, RebaseStep, ProviderKind, PullStrategy, ResetMode } from "../lib/types";
 import { type NoticeAction, useApp } from "./app";
@@ -174,7 +175,7 @@ function notify(text: string, sticky = false) {
 
 /** Message d'une opération faite sans confirmation parce qu'elle s'annule : avec « Annuler ». */
 function undoable(path: string, text: string) {
-  useApp.getState().notify(text, false, [{ label: t("undo.undoKeys"), onClick: () => void useOps.getState().replay(path, "undo") }]);
+  useApp.getState().notify(text, false, [{ label: t("undo.undoKeys", { keys: shortcutText("undo") }), onClick: () => void useOps.getState().replay(path, "undo") }]);
 }
 
 /** Conséquences d'une commande passée par l'auto-stash : stash gardé, conflits. */

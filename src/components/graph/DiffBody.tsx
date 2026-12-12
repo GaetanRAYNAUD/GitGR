@@ -29,6 +29,7 @@ import { Splitter } from "../Splitter";
 import { type BlameSource, MARGIN_W, useBlameMargin } from "./BlameMargin";
 import { codeText, copyPatch, linesPatch, type PatchFile } from "../../lib/patch";
 import { BinaryPreview, type BinarySides } from "./BinaryPreview";
+import { pressed, useShortcuts } from "../../lib/useShortcut";
 
 /** Clé d'une ligne sélectionnée : `hunk:ligne`. */
 export const lineKey = (hunk: number, line: number) => `${hunk}:${line}`;
@@ -78,16 +79,17 @@ export function useReturnFocus(ref: RefObject<HTMLElement | null>) {
 
 let annotateToggles = 0;
 function onAnnotateKey(e: KeyboardEvent) {
-  if (!(e.ctrlKey || e.metaKey) || !e.altKey || e.shiftKey || e.key.toLowerCase() !== "b") return;
+  if (!pressed(e, "diffBlame")) return;
   e.preventDefault();
   const s = useApp.getState();
   s.updateSettings({ diffBlame: !s.settings.diffBlame });
 }
 
-/** Bascule « Annoter » (marge de blame, Ctrl+Alt+B), mémorisée dans les réglages ; à placer
+/** Bascule « Annoter » (marge de blame, Ctrl+Alt+B par défaut), mémorisée dans les réglages ; à placer
  *  dans un groupe `.view-toggle`. */
 export function AnnotateToggle() {
   const { t } = useTranslation();
+  const shortcut = useShortcuts();
   const annotate = useApp((s) => !!s.settings.diffBlame);
   const update = useApp((s) => s.updateSettings);
   useEffect(() => {
@@ -102,7 +104,8 @@ export function AnnotateToggle() {
       className={annotate ? "on" : undefined}
       aria-pressed={annotate}
       aria-label={t("diff.blame")}
-      title={`${t("diff.blame")} (Ctrl+Alt+B)`}
+      title={`${t("diff.blame")} (${shortcut.label("diffBlame")})`}
+      aria-keyshortcuts={shortcut.aria("diffBlame")}
       onClick={() => update({ diffBlame: !annotate })}
     >
       <Icon name="user" size={14} />
@@ -462,6 +465,7 @@ export function rowAt(tops: ArrayLike<number>, y: number): number {
 
 export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onRetry, resetKey, blame, mark, copyAs, binarySides, notes, lineMenu, onComment, onOpenEditor }: Props) {
   const { t } = useTranslation();
+  const shortcut = useShortcuts();
   const uid = useId();
   const mode = useApp((s) => s.settings.diffView ?? "inline");
   const ignoreWs = useApp((s) => !!s.settings.diffIgnoreWs);
@@ -746,9 +750,10 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
       e.preventDefault();
       return go(moves[e.key], e.shiftKey && vertical);
     }
-    if (e.key === "F7" && plain) {
+    const hunk = pressed(e.nativeEvent, "diffHunkNext") ? 1 : pressed(e.nativeEvent, "diffHunkPrev") ? -1 : 0;
+    if (hunk) {
       e.preventDefault();
-      const k = hunkJump(data, order, cur, e.shiftKey);
+      const k = hunkJump(data, order, cur, hunk < 0);
       // L'en-tête du bloc reste en vue avec sa première ligne.
       if (k >= 0) go(k, false, true);
       return;
@@ -1070,7 +1075,7 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
     role: "grid",
     tabIndex: 0,
     "aria-label": t("diff.lines"),
-    "aria-description": [t(selection ? "diff.keysSelect" : "diff.keys"), margin ? t("diff.keysBlame") : null, onComment ? t("diff.keysComment") : null].filter(Boolean).join(" "),
+    "aria-description": [t(selection ? "diff.keysSelect" : "diff.keys", { next: shortcut.label("diffHunkNext"), prev: shortcut.label("diffHunkPrev") }), margin ? t("diff.keysBlame") : null, onComment ? t("diff.keysComment") : null].filter(Boolean).join(" "),
     "aria-multiselectable": selection ? true : undefined,
     "aria-activedescendant": activeRef && activeShown ? cellId(activeRef.hunk, activeRef.line) : undefined,
     style: { "--ln-ch": lnDigits } as React.CSSProperties,

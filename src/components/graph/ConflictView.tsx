@@ -51,6 +51,7 @@ import { useWork } from "../../store/worktree";
 import { Icon } from "../Icon";
 import { AnnotateToggle, useEscape } from "./DiffBody";
 import { BackButton } from "./DiffView";
+import { pressed, useShortcuts } from "../../lib/useShortcut";
 
 type Change = Extract<Chunk, { kind: "change" }>;
 
@@ -401,21 +402,25 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
     if (!still) back();
   };
 
-  // Raccourcis de la vue : F7, Alt+← / Alt+→, Ctrl+S (pas sous une fenêtre de confirmation, ni
+  // Raccourcis de la vue : F7, Alt+← / Alt+→, Ctrl+S, ou ceux choisis dans les réglages (pas sous une fenêtre de confirmation, ni
   // quand le focus est ailleurs, dans le message de commit par exemple).
   const viewRef = useRef<HTMLElement>(null);
+  const shortcut = useShortcuts();
+  const nextKeys = { keys: shortcut.label("conflictNext"), any: shortcut.label("conflictAny") };
+  const footKeys = { next: shortcut.label("conflictNext"), save: shortcut.label("conflictSave") };
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
     if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
     const target = e.target as Node | null;
     if (target && target !== document.body && !viewRef.current?.contains(target)) return;
-    if (e.key === "F7") {
+    const move = pressed(e, "conflictNext") ? 1 : pressed(e, "conflictPrev") ? -1 : 0;
+    if (move || pressed(e, "conflictAny")) {
       e.preventDefault();
-      step(e.shiftKey ? -1 : 1, e.altKey);
+      step(move || 1, !move);
     } else if (e.altKey && !e.ctrlKey && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
       e.preventDefault();
       applyCurrent(e.key === "ArrowLeft" ? "ours" : "theirs");
-    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") {
+    } else if (pressed(e, "conflictSave")) {
       e.preventDefault();
       void save();
     }
@@ -729,10 +734,10 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
         )}
         {data && changes.length > 0 && (
           <span className="conflict-tools">
-            <button className="mini icon" onClick={() => step(-1)} aria-label={t("conflict.prev")} title={t("conflict.prev")}>
+            <button className="mini icon" onClick={() => step(-1)} aria-label={t("conflict.prev", { keys: shortcut.label("conflictPrev") })} title={t("conflict.prev", { keys: shortcut.label("conflictPrev") })} aria-keyshortcuts={shortcut.aria("conflictPrev")}>
               <Icon name="chevron" size={13} className="flip" />
             </button>
-            <button className="mini icon" onClick={() => step(1)} aria-label={t("conflict.next")} title={t("conflict.next")}>
+            <button className="mini icon" onClick={() => step(1)} aria-label={t("conflict.next", nextKeys)} title={t("conflict.next", nextKeys)} aria-keyshortcuts={shortcut.aria("conflictNext")}>
               <Icon name="chevron" size={13} />
             </button>
             <button className="mini" disabled={magicCount === 0} onClick={applyMagicAll} title={t("conflict.magicAllHint", { count: magicCount })}>
@@ -818,8 +823,8 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
         <button className="btn sm" disabled={!data} onClick={() => void acceptSide("theirs")} title={t("conflict.acceptHint", { side: theirsLabel })}>
           {t(`conflict.sides.${sk}.acceptTheirs`)}
         </button>
-        <span className="conflict-keys muted" title={t("conflict.keys")}>
-          {t("conflict.keys")}
+        <span className="conflict-keys muted" title={t("conflict.keys", footKeys)}>
+          {t("conflict.keys", footKeys)}
         </span>
         <button className="btn sm" onClick={() => void leave(back)}>
           {t("conflict.cancel")}

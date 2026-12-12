@@ -13,6 +13,7 @@ import { useRestoreFocus } from "../lib/useRestoreFocus";
 import { repoColor, repoName, useApp } from "../store/app";
 import { TabMark } from "./TabMark";
 import { Icon } from "./Icon";
+import { useShortcuts } from "../lib/useShortcut";
 
 export const useQuickOpen = create<{ open: boolean; show(): void; hide(): void }>((set) => ({
   open: false,
@@ -29,6 +30,7 @@ const PAGE = 8;
 
 function QuickOpen() {
   const { t } = useTranslation();
+  const shortcut = useShortcuts();
   const hide = useQuickOpen((s) => s.hide);
   const repos = useApp((s) => s.repos);
   const tabs = useApp((s) => s.tabs);
@@ -102,7 +104,7 @@ function QuickOpen() {
           <div className="quick-empty">
             <p className="muted">{empty}</p>
             <button type="button" className="link" onClick={open}>
-              {t("quickOpen.openOther")}
+              {t("quickOpen.openOther", { keys: shortcut.label("openRepo") })}
             </button>
           </div>
         ) : (
