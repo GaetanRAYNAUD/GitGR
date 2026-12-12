@@ -492,6 +492,21 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 static PENDING: Mutex<Option<HashMap<u64, mpsc::Sender<Value>>>> = Mutex::new(None);
 /// L'interface écoute les appels (`mcp_ready`) : avant, la fenêtre se charge encore.
 pub static READY: AtomicBool = AtomicBool::new(false);
+/// Appel reçu pendant que la fenêtre se charge (GitGR vient d'être ouvert, ou rechargé) : il
+/// attend l'interface jusque-là, plutôt que d'échouer.
+const READY_WAIT: Duration = Duration::from_secs(20);
+
+/// Attend que l'interface écoute les appels ; `false` au bout de `limit`.
+fn wait_ready(limit: Duration) -> bool {
+    let end = std::time::Instant::now() + limit;
+    while !READY.load(Ordering::SeqCst) {
+        if std::time::Instant::now() >= end {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    true
+}
 
 fn pending() -> std::sync::MutexGuard<'static, Option<HashMap<u64, mpsc::Sender<Value>>>> {
     PENDING.lock().unwrap_or_else(|e| e.into_inner())
@@ -499,7 +514,7 @@ fn pending() -> std::sync::MutexGuard<'static, Option<HashMap<u64, mpsc::Sender<
 
 /// Passe l'appel à l'interface par `emit(id, call)` et attend sa réponse (`deliver`).
 pub fn ask_ui(call: Call, emit: impl FnOnce(u64, &Call) -> bool) -> Value {
-    if !READY.load(Ordering::SeqCst) {
+    if !wait_ready(READY_WAIT) {
         return tool_error("app_not_ready", "GitGR is starting; try again in a few seconds.");
     }
     let id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
