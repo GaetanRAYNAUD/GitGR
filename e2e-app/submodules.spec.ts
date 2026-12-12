@@ -74,13 +74,7 @@ function withSubmodule(sandbox: Sandbox): { mine: string; inner: string } {
   return { mine, inner: join(mine, "libs/lib") };
 }
 
-/** Étapes d'un test, dans le journal de la CI (plusieurs apps tournent à la fois). */
-const step = (name: string) => (what: string) => {
-  if (process.env.CI) console.log(`[${name}] ${what}`);
-};
-
 test("submodule en conflit après un merge : le commit de l'autre côté est gardé", async ({ sandbox }) => {
-  const mark = step("conflit submodule");
   const { mine, inner } = withSubmodule(sandbox);
   const base = git(inner, "rev-parse", "HEAD");
   // Chaque branche du parent enregistre son propre commit du submodule.
@@ -97,32 +91,28 @@ test("submodule en conflit après un merge : le commit de l'autre côté est gar
   } catch {
     // Conflit attendu sur le gitlink.
   }
-  mark("dépôts prêts");
 
   const app = await launchApp(sandbox, [mine], {}, FILE_OK);
   try {
     const { page } = app;
     const conflicts = page.getByRole("complementary", { name: "Modifications en cours" }).getByRole("listbox", { name: "Conflits" });
-    await conflicts.getByRole("option").filter({ hasText: "libs/lib" }).click();
+    // La ligne montre le nom (« lib ») puis le dossier (« libs »), pas le chemin entier.
+    await expect(conflicts.getByRole("option")).toHaveCount(1);
+    await conflicts.getByRole("option").click();
     const view = page.getByRole("region", { name: "Résolution du conflit de libs/lib" });
     await expect(view).toContainText("Submodule en conflit");
-    mark("vue du conflit");
     await view.getByRole("button", { name: `Garder : Branche fusionnée ${theirsSha.slice(0, 7)}` }).click();
     await expect.poll(() => git(mine, "ls-files", "-u")).toBe("");
     expect(git(mine, "rev-parse", ":libs/lib")).toBe(theirsSha);
-    mark("conflit réglé");
   } finally {
     await app.close();
-    mark("app fermée");
   }
 });
 
 test("onglet d'un submodule en HEAD détachée sur le commit de main : « Passer sur main »", async ({ sandbox }) => {
-  const mark = step("HEAD détachée");
   const { mine, inner } = withSubmodule(sandbox);
   // Comme après un `git submodule update` : HEAD détachée sur le commit de main.
   git(inner, "switch", "-q", "--detach", "main");
-  mark("dépôts prêts");
 
   const app = await launchApp(sandbox, [mine], {}, FILE_OK);
   try {
@@ -130,14 +120,11 @@ test("onglet d'un submodule en HEAD détachée sur le commit de main : « Passer
     const section = page.getByRole("navigation", { name: "Branches et tags" }).getByRole("group", { name: "Submodules" });
     await section.getByRole("treeitem", { name: "libs/lib" }).click();
     await expect(page.getByRole("tab", { name: "lib", exact: true })).toHaveAttribute("aria-selected", "true");
-    mark("onglet du submodule");
     const banner = page.getByRole("status").filter({ hasText: "HEAD détachée" });
     await banner.getByRole("button", { name: "Passer sur main (même commit)" }).click();
     await expect.poll(() => git(inner, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
     await expect(banner).toHaveCount(0);
-    mark("passé sur main");
   } finally {
     await app.close();
-    mark("app fermée");
   }
 });
