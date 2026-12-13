@@ -40,13 +40,8 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 
 - [ ] **Refonte de l'accueil** (`Welcome`, sortie de l'étape 13 : la page sera de toute façon retravaillée pour les groupes) : la passer par `/impeccable shape` puis critique / polish en même temps que les groupes — actions, dépôts récents avec leur état, recherche, état vide, clavier (liste à une tabulation), clair / sombre.
 
-### Étape 10 — conflits et v2
-
-Rien en cours : tout est fait (cf. FAIT.md).
-
 ### Étape 12 — prise en main
 
-- [ ] **Tour guidé** : au premier lancement (et relançable depuis les réglages ou l'aide), une visite courte des zones de l'app : onglets et accueil, graphe, barre latérale, panneau des modifications et commit, barre d'outils (pull / push / fetch), profils et comptes. Bulles ancrées sur chaque zone, « Suivant » / « Passer », sans bloquer l'app ; FR / EN.
 - [ ] **Signaler un bug / proposer une amélioration** : un bouton (aide, palette de commandes, Réglages › À propos) ouvre une issue sur le dépôt de GitGR, avec un modèle par type (bug : version de l'app, OS, étapes ; idée : besoin, proposition). Avec un compte GitHub connecté : la fenêtre « Nouvelle issue » de l'app (`IssueDialog`), qui montre le compte GitHub utilisé pour la créer et permet d'en choisir un autre s'il y en a plusieurs. Sans compte GitHub : le navigateur s'ouvre sur la page de création de l'issue, déjà remplie (`issues/new?template=…&title=…&body=…`). À prévoir : rien de personnel ajouté d'office (chemins, noms de dépôts) ; l'utilisateur voit tout le texte avant l'envoi.
 
 ### Idées (basse priorité)
@@ -214,7 +209,7 @@ Rendu du graphe : liste virtualisée + **Canvas** pour les lignes (le DOM/SVG ne
 9. **Organisation multi-dépôt** : groupes de dépôts (un onglet par groupe, barre de second niveau ; repris à l'accueil, repliables, avec un résumé), état des dépôts à l'accueil (branche, retard, travail en attente) et indicateur discret de travail en attente sur les onglets, worktrees, sélecteur rapide de tous les dépôts connus, fetch en arrière-plan des dépôts ouverts avec badges, image / icône d'onglet.
 10. **Conflits et v2** : résolution de conflits intégrée (3 panneaux, résultat éditable), rebase interactif visuel, blame et historique d'un fichier, submodules, LFS.
 11. **Agents** : serveur MCP qui expose les actions de GitGR avec les préférences de l'app.
-12. **Prise en main** : tour guidé au premier lancement.
+12. **Prise en main** : signaler un bug ou proposer une amélioration depuis l'app (le tour guidé au premier lancement a été abandonné).
 
 Le détail de ce qui reste dans chaque étape est dans « Reste à faire ».
 
