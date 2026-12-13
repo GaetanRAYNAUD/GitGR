@@ -59,9 +59,14 @@ pub struct SystemInfo {
     pub arch: &'static str,
 }
 
-#[tauri::command]
-pub fn system_info() -> SystemInfo {
+fn read_system_info() -> SystemInfo {
     SystemInfo { os: os_info::get().to_string(), arch: std::env::consts::ARCH }
+}
+
+/// Hors du fil principal : `os_info` lance des processus (`lsb_release`, `uname`, `sw_vers`…).
+#[tauri::command]
+pub async fn system_info() -> Result<SystemInfo, String> {
+    tauri::async_runtime::spawn_blocking(read_system_info).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1706,7 +1711,7 @@ mod tests {
 
     #[test]
     fn system_info_names_the_system() {
-        let info = system_info();
+        let info = read_system_info();
         assert!(!info.os.trim().is_empty());
         assert_eq!(info.arch, std::env::consts::ARCH);
     }

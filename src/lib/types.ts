@@ -7,15 +7,15 @@ export interface GitInfo {
   version: string | null;
 }
 
-/** Paquet par lequel GitGR est installé (cf. `install_kind` côté Rust) : `nsis`, `msi`,
- *  `appimage` et `app` (macOS) se mettent à jour seuls, `deb` / `rpm` par le gestionnaire de
- *  paquets ; `none` : build hors paquet (développement), pas de mise à jour. */
 /** Système et architecture (cf. `system_info` côté Rust), pour un rapport de bug. */
 export interface SystemInfo {
   os: string;
   arch: string;
 }
 
+/** Paquet par lequel GitGR est installé (cf. `install_kind` côté Rust) : `nsis`, `msi`,
+ *  `appimage` et `app` (macOS) se mettent à jour seuls, `deb` / `rpm` par le gestionnaire de
+ *  paquets ; `none` : build hors paquet (développement), pas de mise à jour. */
 export type InstallKind = "nsis" | "msi" | "appimage" | "deb" | "rpm" | "app" | "none";
 
 /** Version plus récente annoncée par le manifeste de la dernière release. */

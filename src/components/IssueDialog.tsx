@@ -93,7 +93,8 @@ function IssueDialog({ open }: { open: IssueDialogOpen }) {
       const list = FEEDBACK_KINDS.map((k) => feedbackTemplate(t, k, env));
       setTemplates(list);
       const first = list[FEEDBACK_KINDS.indexOf(feedback)];
-      setBody(first.body);
+      // Texte déjà saisi pendant la lecture de l'environnement : gardé.
+      if (!bodyEdited.current) setBody(first.body);
       setTemplateName(first.name);
       setLabels(first.labels);
     });
@@ -194,9 +195,14 @@ function IssueDialog({ open }: { open: IssueDialogOpen }) {
   const contextLabel = (c: PullContext) => (feedback ? (accountLogin(c.account) ?? "") : [c.remote, PROVIDER_NAMES[c.kind], c.repo].join(" · "));
   const picking = contexts.length > 1;
   /** Bug / idée : le texte part dans le navigateur, sur la page de GitHub déjà remplie. */
-  const inBrowser = () => {
-    close();
-    void api.openUrl(feedbackIssueUrl({ title: title.trim(), body, labels })).catch(() => {});
+  const inBrowser = async () => {
+    // Fermée seulement une fois le navigateur ouvert : sinon le texte saisi reste là.
+    try {
+      await api.openUrl(feedbackIssueUrl({ title: title.trim(), body, labels }));
+      close();
+    } catch (e) {
+      setError(errorCode(e));
+    }
   };
 
   const forgeField = picking && ctx && (
@@ -248,7 +254,7 @@ function IssueDialog({ open }: { open: IssueDialogOpen }) {
       {feedback && (
         <p className="feedback-note">
           {t("feedback.public")}{" "}
-          <button type="button" className="link" disabled={busy} onClick={inBrowser}>
+          <button type="button" className="link" disabled={busy} onClick={() => void inBrowser()}>
             {t("feedback.inBrowser")}
           </button>
         </p>
