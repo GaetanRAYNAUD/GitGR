@@ -16,7 +16,8 @@ import { DiffStats } from "./DiffStats";
 import { BackButton, DiffPath } from "./DiffView";
 import { StatusBadge } from "./FileList";
 import { fileMenu } from "./menus";
-import { openContextMenu } from "../ContextMenu";
+import { type MenuItem, openContextMenu } from "../ContextMenu";
+import type { LineAt } from "../../lib/diffPos";
 
 /** Lignes modifiées (`+`/`-`) d'un diff, dans l'ordre d'affichage. */
 function changedLines(data: FileDiff | undefined, hunk?: number): LineRef[] {
@@ -134,6 +135,41 @@ export function WorkDiffView({ path, diff }: { path: string; diff: WorkDiff }) {
     if (!lines.length) return;
     if (action === "apply") void w.applyLines(path, lines, area === "staged" ? "unstage" : "stage");
     else if (area === "unstaged") void discardLines(lines, count ? "lines" : "hunk");
+  };
+
+  /** Clic droit sur une ligne : indexer / retirer / abandonner les lignes du texte sélectionné
+   *  (sinon les lignes cochées, sinon la ligne), puis son bloc ; ouvrir dans l'éditeur. */
+  const lineMenu = (at: LineAt | undefined, ref: LineRef, inText: LineRef[]): MenuItem[] => {
+    const items: MenuItem[] = [];
+    if (lineMode && data) {
+      const changed = (r: LineRef) => {
+        const kind = data.hunks[r.hunk]?.lines[r.line]?.kind;
+        return kind === "+" || kind === "-";
+      };
+      const fromText = inText.filter(changed);
+      const line = changed(ref) ? [ref] : [];
+      // Coché : vaut si la ligne cliquée en fait partie (ou n'est pas une modification).
+      const checked = count && (!line.length || selected.has(lineKey(ref.hunk, ref.line))) ? picked() : [];
+      const lines = fromText.length ? fromText : checked.length ? checked : line;
+      const hunk = changedLines(data, ref.hunk);
+      const one = (rs: LineRef[], what: "lines" | "hunk"): MenuItem[] => {
+        const n = rs.length;
+        if (area === "staged") return [{ label: t(what === "hunk" ? "staging.unstageHunk" : "staging.unstageLines", { count: n }), disabled: busy, onClick: () => void w.applyLines(path, rs, "unstage") }];
+        return [
+          { label: t(what === "hunk" ? "staging.stageHunk" : "staging.stageLines", { count: n }), disabled: busy, onClick: () => void w.applyLines(path, rs, "stage") },
+          { label: t(what === "hunk" ? "staging.discardHunk" : "staging.discardLines", { count: n }), disabled: busy, danger: true, onClick: () => void discardLines(rs, what) },
+        ];
+      };
+      if (lines.length) items.push(...one(lines, "lines"));
+      // Le bloc, sauf s'il se réduit aux lignes déjà proposées.
+      if (hunk.length && !(lines.length === hunk.length && lines.every((r) => r.hunk === ref.hunk))) items.push(...(items.length ? ["sep" as const] : []), ...one(hunk, "hunk"));
+    }
+    const n = at?.new;
+    if (editor && n != null && (area === "unstaged" || area === "untracked")) {
+      if (items.length) items.push("sep");
+      items.push({ label: t("menu.openInEditorLine", { line: n }), title: editor, onClick: () => void api.openInEditor(path, file.path, editor, n).catch((e) => useApp.setState({ error: errorCode(e) })) });
+    }
+    return items;
   };
 
   const enter = t("keys.enter");
@@ -270,7 +306,7 @@ export function WorkDiffView({ path, diff }: { path: string; diff: WorkDiff }) {
           binarySides={workSides(path, file, area)}
           // La nouvelle version est la copie de travail : son numéro de ligne vaut dans l'éditeur.
           onOpenEditor={editor && file.status !== "D" ? () => void api.openInEditor(path, file.path, editor).catch((e) => useApp.setState({ error: errorCode(e) })) : undefined}
-          lineMenu={editor && (area === "unstaged" || area === "untracked") ? ({ new: line }) => (line == null ? [] : [{ label: t("menu.openInEditorLine", { line }), title: editor, onClick: () => void api.openInEditor(path, file.path, editor, line).catch((e) => useApp.setState({ error: errorCode(e) })) }]) : undefined}
+          lineMenu={lineMenu}
           // Marge de blame sur la copie de travail ; la version indexée n'en a pas.
           blame={
             file.status === "D"

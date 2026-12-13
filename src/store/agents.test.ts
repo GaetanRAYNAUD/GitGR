@@ -24,7 +24,7 @@ async function answer(value: string | null) {
 
 beforeEach(() => {
   useApp.setState((s) => ({ settings: { ...s.settings, agentsEnabled: true, agentsLevel: undefined, agentRepos: [REPO_A], agentRepoLevels: undefined } }));
-  useAgents.setState({ session: [], active: {}, log: [] });
+  useAgents.setState({ session: [], active: {}, hidden: {}, log: [] });
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -101,6 +101,8 @@ describe("agents (serveur MCP)", () => {
     const r = await run("create_branch", { name: "agent/essai", checkout: false });
     expect(error(r)).toBeUndefined();
     expect(useAgents.getState().active[REPO_A]?.agent).toBe("Claude Code");
+    useAgents.getState().hide(REPO_A);
+    expect(useAgents.getState().hidden[REPO_A]).toBe(true);
     expect(mockHistory(REPO_A).refs.refs.some((x) => x.short === "agent/essai")).toBe(true);
     useAgents.getState().revoke(REPO_A);
     expect(useAgents.getState().active[REPO_A]).toBeUndefined();

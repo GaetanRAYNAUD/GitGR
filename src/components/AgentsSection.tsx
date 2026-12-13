@@ -130,15 +130,16 @@ function ActivityList() {
                     {[date.format(new Date(e.at)), e.client, e.repo ? repoLabel(e.repo) : null].filter(Boolean).join(" · ")}
                   </span>
                 </span>
-                <span className={`ag-log-result ${e.result}`} title={result}>
-                  {result}
-                </span>
                 {e.sha && e.repo && (
                   // Atteint au clavier par Entrée sur la ligne (la liste n'a qu'un arrêt de tabulation).
                   <button className="link ag-log-reveal" tabIndex={-1} onClick={() => void reveal(e)}>
                     {t("agents.reveal")}
                   </button>
                 )}
+                {/* Après « Afficher » : les états restent alignés à droite. */}
+                <span className={`ag-log-result ${e.result}`} title={result}>
+                  {result}
+                </span>
               </li>
             );
           })}

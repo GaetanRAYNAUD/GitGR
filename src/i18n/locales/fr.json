@@ -3086,7 +3086,8 @@
       "refused": "refusé",
       "error": "erreur"
     },
-    "reveal": "Révéler",
+    "reveal": "Afficher",
+    "hideBanner": "Masquer ce bandeau jusqu’à la fermeture de GitGR",
     "allowRepo": "Autoriser {{agent}} sur {{repo}} ?",
     "allowRepoBody": "Première demande : {{action}}. Niveau d’accès : {{level}} — {{hint}}",
     "allowOnce": "Jusqu’à la fermeture de GitGR",

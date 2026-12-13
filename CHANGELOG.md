@@ -9,6 +9,9 @@ site, qu'ouvre l'app.
 
 ### Nouveautés et améliorations
 
+- **Indexer, retirer ou abandonner au clic droit dans le diff** : sur une ligne, sa ligne ou son bloc ; dans un texte sélectionné à la souris, les lignes qu'il couvre.
+- **Arborescence des fichiers** : chaque dossier montre ses compteurs par type de modification (+ ajoutés, ~ modifiés, → renommés, − supprimés) au lieu d'un seul total.
+- **Activité des agents** : « Révéler » devient « Afficher », placé avant l'état pour que « fait » reste aligné ; le bandeau « … travaille dans ce dépôt » se ferme (jusqu'à la fermeture de GitGR).
 - **Signaler un bug, proposer une amélioration** : le type se choisit en premier, d'un clic ; changer de type après avoir écrit garde le texte si on le souhaite ; l'envoi attend un titre et une description remplie. Échap sur une question posée par-dessus une fenêtre ne ferme plus aussi la fenêtre.
 - **Agents** : la demande d'autorisation dit ce que l'agent veut faire et ce que son niveau d'accès permet, et propose « Jusqu'à la fermeture de GitGR » avant « Toujours » ; une action destructive est demandée au nom du dépôt, avec son verbe sur le bouton ; le journal et la pastille nomment les actions en mots ; « Couper l'accès » et le passage à « Tout, sans confirmation » s'annulent ; l'installation dans un agent se replie une fois servie.
 - **Submodules et Git LFS** : un submodule en conflit peut garder le commit extrait dans le submodule ; « Voir les commits entre les deux » marche depuis n'importe quel commit ; un submodule pas initialisé s'initialise d'un clic et le bandeau dit ce qu'il fera ; états et diff écrits en toutes lettres ; « Télécharger » d'un fichier LFS montre sa taille.

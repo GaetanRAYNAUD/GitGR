@@ -3086,7 +3086,8 @@
       "refused": "refused",
       "error": "error"
     },
-    "reveal": "Reveal",
+    "reveal": "Show",
+    "hideBanner": "Hide this banner until GitGR closes",
     "allowRepo": "Allow {{agent}} on {{repo}}?",
     "allowRepoBody": "First request: {{action}}. Access level: {{level}} — {{hint}}",
     "allowOnce": "Until GitGR closes",

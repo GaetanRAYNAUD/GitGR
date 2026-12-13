@@ -327,7 +327,7 @@ export function FileList<T extends ListFile>({
             <Icon name="chevron" size={12} className={open ? "chev" : "chev closed"} />
             <Icon name="folder" size={14} />
             <span className="file-dir-name">{n.name}</span>
-            <span className="side-meta">{n.count}</span>
+            <ChangeCounts files={inside} />
           </button>
           {open && <ul role="group">{renderNodes(n.children, depth + 1, key)}</ul>}
         </li>
