@@ -125,6 +125,9 @@ export function InitDialog({ onClose }: { onClose(): void }) {
             type="text"
             className="mono"
             value={branch}
+            // Dès qu'on y entre : la branche lue de la config (qui peut arriver pendant la
+            // saisie) n'écrase plus rien.
+            onFocus={() => (branchTouched.current = true)}
             onChange={(e) => {
               setBranch(e.target.value);
               branchTouched.current = true;

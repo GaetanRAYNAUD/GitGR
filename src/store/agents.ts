@@ -919,6 +919,18 @@ async function handleCall(call: McpCall, st: CallState): Promise<ToolResult> {
   return finish(result);
 }
 
+/** L'état de l'app est lu (`useApp.ready`). */
+function appReady(): Promise<void> {
+  if (useApp.getState().ready) return Promise.resolve();
+  return new Promise((resolve) => {
+    const stop = useApp.subscribe((s) => {
+      if (!s.ready) return;
+      stop();
+      resolve();
+    });
+  });
+}
+
 /** Écoute les appels des agents (au démarrage de l'app) ; renvoie de quoi arrêter. */
 export async function listenAgents(): Promise<() => void> {
   const stop = await api.onMcpCall((call) => {
@@ -931,6 +943,9 @@ export async function listenAgents(): Promise<() => void> {
   });
   // Une fonction à cet appel : deux écoutes (React en double) ne se retirent pas l’une l’autre.
   const stopCancel = await api.onMcpCancel((id) => cancelCall(id));
+  // Prête seulement une fois l'état lu (réglages, dépôts) : un appel arrivé au démarrage
+  // (GitGR ouvert par l'agent) attend côté serveur, au lieu d'être refusé (« disabled »).
+  await appReady();
   await api.mcpReady().catch(() => {});
   return () => {
     stop();
