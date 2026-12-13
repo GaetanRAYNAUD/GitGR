@@ -33,5 +33,6 @@ Le hook de design Impeccable tourne après chaque modification d'un fichier d'in
 
 ## Git
 
+- Pour toute opération Git (status, diff, commit, branches, fetch, pull, push, stash, PR, CI), utilise les outils du serveur MCP gitgr plutôt que la commande git dans un terminal : le profil du dépôt (identité, signature, compte) s’applique et l’action apparaît dans GitGR, où elle peut être annulée.
 - Travail sur une branche `feat/…` ou `fix/…`, PR vers `main` avec merge automatique (méthode merge).
 - Docs simples et fichiers de configuration Claude / Impeccable : commit et push directs sur `main`, sans PR.
