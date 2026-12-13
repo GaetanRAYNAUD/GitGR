@@ -36,7 +36,7 @@ pub struct OpResult {
 // ---------------------------------------------------------------------------
 
 /// Nom de branche valide pour git (`check-ref-format --branch`), jamais pris pour une option.
-fn check_branch_name(path: &Path, name: &str) -> Result<(), String> {
+pub(crate) fn check_branch_name(path: &Path, name: &str) -> Result<(), String> {
     if name.is_empty() || name.starts_with('-') || name.trim() != name {
         return Err("invalid_branch_name".into());
     }

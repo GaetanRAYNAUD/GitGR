@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 
-// Le backend simulé renvoie ces dossiers, dans cet ordre, à chaque « Ouvrir un dépôt »
+// Le backend simulé renvoie ces dossiers, dans cet ordre, à chaque « Ouvrir » de l'accueil
 // (compteur remis à zéro à chaque chargement de page). Le 4e n'est pas un dépôt.
 export const PICKS = ["GitGR", "api-backend", "dotfiles", "pas-un-depot"] as const;
 
@@ -10,7 +10,7 @@ export const homeButton = (page: Page) => page.getByRole("button", { name: "Accu
 /** Depuis n'importe quel écran : revient à l'accueil et ouvre le dépôt suivant. */
 export async function openNextRepo(page: Page, expectedName: string) {
   await homeButton(page).click();
-  await page.getByRole("button", { name: /Ouvrir un dépôt/ }).click();
+  await page.getByRole("button", { name: "Ouvrir", exact: true }).click();
   await expect(tab(page, expectedName)).toHaveAttribute("aria-selected", "true");
 }
 

@@ -78,7 +78,10 @@ pub fn get_state(store: StoreState<'_>) -> AppState {
 /// des dépôts récents et renvoie son entrée.
 #[tauri::command]
 pub async fn open_repo(path: String, store: StoreState<'_>) -> Result<RepoEntry, String> {
-    let top = git::toplevel(Path::new(&path))?;
+    // Un fichier (glissé sur la fenêtre) : le dépôt de son dossier.
+    let given = Path::new(&path);
+    let dir = if given.is_file() { given.parent().unwrap_or(given) } else { given };
+    let top = git::toplevel(dir)?;
     let top_str = top.to_string_lossy().to_string();
     let name = top
         .file_name()
@@ -106,6 +109,21 @@ pub async fn find_repos(path: String) -> Result<Vec<String>, String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Branche initiale proposée pour un nouveau dépôt (`init.defaultBranch`, sinon `main`).
+#[tauri::command]
+pub async fn default_branch() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(git::default_branch).await.map_err(|e| e.to_string())
+}
+
+/// Crée un dépôt vide dans `path` (dossier créé au besoin) sur la branche `branch` ; renvoie
+/// sa racine, à ouvrir ensuite comme un dépôt existant.
+#[tauri::command]
+pub async fn init_repo(path: String, branch: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || git::init_repo(Path::new(&path), &branch).map(|p| p.to_string_lossy().to_string()))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Retire un dépôt de la liste (ne touche pas aux fichiers sur disque).

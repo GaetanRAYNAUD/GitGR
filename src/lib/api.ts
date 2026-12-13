@@ -172,6 +172,13 @@ export interface Api {
   openRepo(path: string): Promise<RepoEntry>;
   /** Dépôts dans les sous-dossiers d'un dossier qui n'en est pas un (3 niveaux). */
   findRepos(path: string): Promise<string[]>;
+  /** Branche initiale proposée pour un nouveau dépôt (`init.defaultBranch`, sinon `main`). */
+  defaultBranch(): Promise<string>;
+  /** Crée un dépôt vide (dossier créé au besoin) ; renvoie sa racine (`already_a_repo`,
+   *  `invalid_branch_name`, `invalid_path`). */
+  initRepo(path: string, branch: string): Promise<string>;
+  /** Fichiers ou dossiers glissés sur la fenêtre : survol, dépôt (chemins), sortie. */
+  onFileDrop(cb: (e: FileDrop) => void): Promise<() => void>;
   forgetRepo(path: string): Promise<void>;
   /** Nom affiché (vide / `null` = nom du dossier). */
   renameRepo(path: string, alias: string | null): Promise<void>;
@@ -637,6 +644,9 @@ const mockIssues: IssueDetail[] = [
   { number: 9, title: "Thème sombre : contraste des étiquettes", state: "open", author: { id: 7, login: "camille", name: "Camille", avatar: null }, assignees: [], labels: [], comments: 0, url: "https://gitlab.exemple.fr/demo/gitgr/-/issues/9", updated: 1764100000, body: "Vu avec @camille : les étiquettes claires sont illisibles.", created: 1764000000, milestone: null, commentsList: [] },
 ];
 
+/** Glisser-déposer de fichiers sur la fenêtre. */
+export type FileDrop = { type: "over" } | { type: "leave" } | { type: "drop"; paths: string[] };
+
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -670,6 +680,17 @@ const tauriApi: Api = {
   getState: () => invoke("get_state"),
   openRepo: (path) => invoke("open_repo", { path }),
   findRepos: (path) => invoke("find_repos", { path }),
+  defaultBranch: () => invoke("default_branch"),
+  initRepo: (path, branch) => invoke("init_repo", { path, branch }),
+  async onFileDrop(cb) {
+    const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+    return getCurrentWebview().onDragDropEvent((e) => {
+      const p = e.payload;
+      if (p.type === "drop") cb({ type: "drop", paths: p.paths });
+      else if (p.type === "leave") cb({ type: "leave" });
+      else cb({ type: "over" });
+    });
+  },
   forgetRepo: (path) => invoke("forget_repo", { path }),
   renameRepo: (path, alias) => invoke("rename_repo", { path, alias }),
   setRepoColor: (path, color) => invoke("set_repo_color", { path, color }),
@@ -1092,6 +1113,18 @@ const mockDelay = () => new Promise((r) => setTimeout(r, 30));
 // Demandes de secrets (cf. secrets.rs) : `__mockSecretPrompt(subject)` en pose une, comme
 // le backend quand une phrase de passe manque en mémoire ; `__mockSecretClose(id)` l'abandonne.
 const mockSecretListeners = new Set<(p: SecretPrompt) => void>();
+// Glisser-déposer simulé : `__mockFileDrop(paths)` dépose des chemins sur la fenêtre (tests),
+// `__mockFileDrop(null)` simule le survol. Dépôts créés par « Initialiser » : `__mockInitialized`.
+const mockDropListeners = new Set<(e: FileDrop) => void>();
+const mockInitialized: { path: string; branch: string }[] = [];
+if (typeof window !== "undefined") {
+  Object.assign(window, {
+    __mockFileDrop: (paths: string[] | null) => mockDropListeners.forEach((cb) => cb(paths ? { type: "drop", paths } : { type: "over" })),
+    __mockFileLeave: () => mockDropListeners.forEach((cb) => cb({ type: "leave" })),
+    __mockInitialized: mockInitialized,
+  });
+}
+
 const mockSecretCloseListeners = new Set<(id: number) => void>();
 const mockSecretWaiting = new Map<number, (value: string | null) => void>();
 let mockSecretSeq = 0;
@@ -1250,6 +1283,18 @@ const mockApi: Api = {
     if (!path.includes("projets")) return [];
     const sep = path.includes("\\") ? "\\" : "/";
     return [`${path}${sep}api`, `${path}${sep}site-web`];
+  },
+  defaultBranch: async () => "main",
+  async initRepo(path, branch) {
+    if (!/^([A-Za-z]:)?[\\/]/.test(path)) throw "invalid_path";
+    if (!branch || branch.startsWith("-") || /\s|\.\.|[~^:?*[\\]/.test(branch)) throw "invalid_branch_name";
+    if (mockLoad().repos.some((r) => r.path === path) || path.includes("deja-un-depot")) throw "already_a_repo";
+    mockInitialized.push({ path, branch });
+    return path;
+  },
+  async onFileDrop(cb) {
+    mockDropListeners.add(cb);
+    return () => mockDropListeners.delete(cb);
   },
   async forgetRepo(path) {
     const s = mockLoad();

@@ -131,17 +131,15 @@
   },
   "welcome": {
     "title": "Dépôts",
-    "subtitle": "Ouvrez, clonez ou créez un dépôt. Il s’ouvrira dans un nouvel onglet.",
-    "open": "Ouvrir un dépôt",
-    "openHint": "Dossier local existant · {{keys}}",
+    "open": "Ouvrir",
+    "openHint": "Ouvrir un dépôt local existant · {{keys}}",
     "clone": "Cloner",
-    "cloneHint": "Depuis une URL, GitHub ou GitLab",
+    "cloneHint": "Cloner depuis une URL, GitHub ou GitLab",
     "init": "Initialiser",
-    "initHint": "Nouveau dépôt vide",
-    "soon": "Bientôt",
+    "initHint": "Créer un dépôt vide",
     "recent": "Récents",
     "search": "Rechercher un dépôt",
-    "empty": "Aucun dépôt pour l’instant. Ouvrez un dossier pour commencer.",
+    "empty": "Aucun dépôt pour l’instant.",
     "noMatch": "Aucun dépôt ne correspond à « {{q}} ».",
     "forget": "Retirer {{name}} de la liste",
     "unreadable": "État illisible (dossier déplacé ou supprimé ?)",
@@ -149,11 +147,18 @@
     "syncHint": "Commits à pousser (↑) et à tirer (↓), d’après le dernier fetch",
     "pending_one": "{{count}} fichier pas encore commité",
     "pending_other": "{{count}} fichiers pas encore commités",
-    "openedAt": "Ouvert {{when}}",
     "pickTitle": "Choisir le dossier d’un dépôt Git",
     "gitDetected": "Git {{version}} détecté",
     "version": "GitGR {{version}}",
-    "aboutHint": "À propos de GitGR : version, mises à jour"
+    "aboutHint": "À propos de GitGR : version, mises à jour",
+    "emptyHint": "Ouvrez un dossier, clonez un dépôt ou initialisez-en un. Vous pouvez aussi glisser un dossier sur la fenêtre ; s’il contient plusieurs dépôts, GitGR les propose tous.",
+    "forgetShort": "Retirer de la liste",
+    "forgotten": "{{name}} retiré de la liste",
+    "unreadableShort": "Illisible",
+    "pendingShort_one": "{{count}} en attente",
+    "pendingShort_other": "{{count}} en attente",
+    "treeKeys": "Entrée pour ouvrir, flèches droite et gauche pour déplier un groupe, Suppr pour retirer de la liste.",
+    "missingShort": "Introuvable"
   },
   "quickOpen": {
     "title": "Aller à un dépôt",
@@ -2338,7 +2343,8 @@
     "lfs_missing": "Git LFS n’est pas installé sur cette machine.",
     "invalid_pattern": "Ce motif n’est pas valide.",
     "submodule_dirty": "Le submodule a des modifications en cours : commitez-les ou mettez-les de côté dans le submodule d’abord.",
-    "conflict_submodule": "Submodule en conflit : gardez le commit d’un des deux côtés."
+    "conflict_submodule": "Submodule en conflit : gardez le commit d’un des deux côtés.",
+    "already_a_repo": "Ce dossier est déjà un dépôt Git : ouvrez-le plutôt."
   },
   "profiles": {
     "title": "Profils",
@@ -3158,5 +3164,18 @@
     "reportBug": "Signaler un bug…",
     "suggest": "Proposer une amélioration…",
     "line": "{{name}} : {{value}}"
+  },
+  "init": {
+    "title": "Initialiser un dépôt",
+    "folder": "Dossier",
+    "folderHint": "Créé s’il n’existe pas. Les fichiers déjà présents restent non suivis.",
+    "branch": "Branche initiale",
+    "submit": "Créer le dépôt",
+    "creating": "Création…",
+    "pickTitle": "Choisir le dossier du nouveau dépôt"
+  },
+  "drop": {
+    "over": "Déposez un dossier pour l’ouvrir",
+    "hint": "Un dépôt s’ouvre dans un onglet ; un dossier de dépôts les propose tous."
   }
 }

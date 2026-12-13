@@ -9,6 +9,9 @@ site, qu'ouvre l'app.
 
 ### Nouveautés et améliorations
 
+- **Accueil** : refait en lanceur. La recherche a le focus en arrivant : on tape, ↓ ou Entrée, et le dépôt s'ouvre. Chaque dépôt tient sur une ligne avec son état aligné en colonnes (branche, ↑↓, fichiers en attente) ; la liste se parcourt aux flèches, Suppr retire un dépôt (avec « Annuler »).
+- **Initialiser un dépôt** : depuis l'accueil, choisir un dossier (créé s'il n'existe pas) et la branche initiale ; le nouveau dépôt s'ouvre dans un onglet.
+- **Glisser un dossier sur la fenêtre** : il s'ouvre comme par « Ouvrir » ; un dossier qui contient plusieurs dépôts les propose tous.
 - **Signaler un bug, proposer une amélioration** : par le bouton en forme d'insecte de la barre de titre, à côté des notifications, par la palette de commandes (Ctrl+P) ou par Réglages › À propos. L'issue s'écrit dans GitGR ; avec un compte GitHub connecté elle part de l'app (compte au choix s'il y en a plusieurs), sinon « Continuer dans le navigateur » ouvre la page de GitHub, déjà remplie. Le modèle d'un bug donne la version de GitGR, le système et la version de Git, rien de personnel, et tout le texte se relit avant l'envoi.
 - **Agents (serveur MCP)** : Claude Code, Cursor ou un autre agent peut faire commit, push, pull, checkout… par GitGR, avec le profil du dépôt (identité, signature, clé SSH, compte) et vos réglages. À activer dans Réglages › Agents, qui donne la commande à copier. Chaque dépôt est autorisé au premier appel, les actions destructives vous sont demandées, chaque action s'affiche, s'annule (Ctrl+Z) et reste dans le journal « Activité des agents ».
 - **Agents : consigne à copier** : Réglages › Agents donne une phrase à mettre dans le CLAUDE.md (ou AGENTS.md) pour que l'agent passe toujours par GitGR plutôt que par git dans un terminal ; le serveur MCP le lui demande aussi.

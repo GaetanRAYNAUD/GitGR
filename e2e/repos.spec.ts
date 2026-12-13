@@ -24,7 +24,7 @@ test("ouvrir un dépôt l'affiche dans un onglet avec son graphe", async ({ page
 test("un dossier qui n'est pas un dépôt affiche une erreur", async ({ page }) => {
   await openRepos(page, 3);
   await homeButton(page).click();
-  await page.getByRole("button", { name: /Ouvrir un dépôt/ }).click();
+  await page.getByRole("button", { name: "Ouvrir", exact: true }).click();
 
   const alert = page.getByRole("alert");
   await expect(alert).toContainText("Ce dossier n’est pas un dépôt Git.");
@@ -38,37 +38,41 @@ test("les dépôts ouverts apparaissent dans les récents, filtrables", async ({
   await openRepos(page, 3);
   await homeButton(page).click();
 
-  const list = page.locator(".repo-list");
-  await expect(list.locator(".repo-name")).toHaveText(["dotfiles", "api-backend", "GitGR"]);
+  const list = page.getByRole("tree", { name: "Récents" });
+  await expect(list.getByRole("treeitem")).toHaveText([/^dotfiles/, /^api-backend/, /^GitGR/]);
 
   await page.getByRole("textbox", { name: "Rechercher un dépôt" }).fill("api");
-  await expect(list.locator(".repo-name")).toHaveText(["api-backend"]);
+  await expect(list.getByRole("treeitem")).toHaveText([/^api-backend/]);
 });
 
 test("état des dépôts récents à l'accueil : branche, commits à pousser, fichiers pas encore commités", async ({ page }) => {
   await openRepos(page, 2);
   await homeButton(page).click();
-  const row = (name: string) => page.locator(".repo-row", { hasText: name });
-  await expect(row("GitGR").locator(".repo-branch")).toHaveText("main");
-  await expect(row("GitGR").locator(".repo-sync")).toHaveText("↑1");
-  await expect(row("api-backend").locator(".repo-pending")).toContainText(/fichiers? pas encore commités?/);
+  const row = (name: string) => page.getByRole("treeitem", { name });
+  await expect(row("GitGR").locator(".wl-branch")).toHaveText("main");
+  await expect(row("GitGR").locator(".wl-sync")).toHaveText("↑1");
+  await expect(row("api-backend").locator(".wl-pending")).toHaveText(/\d+ en attente/);
+  await expect(row("api-backend").locator(".wl-pending")).toHaveAttribute("title", /fichiers? pas encore commités?/);
 });
 
 test("retirer un dépôt des récents ferme aussi son onglet", async ({ page }) => {
   await openRepos(page, 2);
   await homeButton(page).click();
 
-  await page.locator(".repo-row", { hasText: "GitGR" }).hover();
+  await page.getByRole("treeitem", { name: "GitGR" }).hover();
   await page.getByRole("button", { name: "Retirer GitGR de la liste" }).click();
 
-  await expect(page.locator(".repo-name")).toHaveText(["api-backend"]);
+  // Masqué tout de suite, retiré (et son onglet fermé) quand le message « Annuler » s'en va.
+  await expect(page.getByRole("treeitem")).toHaveText([/^api-backend/]);
+  await expect(tab(page, "GitGR")).toHaveCount(1);
+  await page.getByRole("button", { name: "Fermer" }).last().click();
   await expect(tab(page, "GitGR")).toHaveCount(0);
 });
 
 test("cliquer sur un récent rouvre son onglet", async ({ page }) => {
   await openRepos(page, 2);
   await homeButton(page).click();
-  await page.locator(".repo-open", { hasText: "GitGR" }).click();
+  await page.getByRole("treeitem", { name: "GitGR" }).click();
   await expect(tab(page, "GitGR")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("tab")).toHaveCount(2);
 });

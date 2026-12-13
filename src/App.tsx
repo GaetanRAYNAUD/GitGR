@@ -32,6 +32,7 @@ import { SettingsPage } from "./views/SettingsPage";
 import { RepoView } from "./views/RepoView";
 import { refreshOpenView } from "./lib/viewRefresh";
 import { Welcome } from "./views/Welcome";
+import { FileDrop } from "./components/FileDrop";
 
 /** Applique le thème choisi (ou celui de l'OS) via `data-theme` sur <html>. */
 function useTheme() {
@@ -440,6 +441,7 @@ export default function App() {
           <Notice />
         </div>
       </div>
+      <FileDrop />
 
       <PullDialogHost />
       <IssueDialogHost />
