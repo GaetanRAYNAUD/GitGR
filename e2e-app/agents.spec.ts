@@ -94,7 +94,8 @@ test("agent MCP : refusé GitGR fermé, puis commit avec le profil, refus d'une 
       const staged = client.call("stage", { repo: mine, paths: ["n.txt"] });
       const ask = page.getByRole("alertdialog", { name: "Autoriser Claude Code sur mine ?" });
       await expect(ask).toBeVisible();
-      await ask.getByRole("button", { name: "Toujours autoriser" }).click();
+      await ask.getByRole("radio", { name: "Toujours" }).check();
+      await ask.getByRole("button", { name: "Autoriser", exact: true }).click();
       expect((await staged).error).toBeUndefined();
 
       // Commit : identité du profil du dépôt, pas la config git.
@@ -102,12 +103,13 @@ test("agent MCP : refusé GitGR fermé, puis commit avec le profil, refus d'une 
       expect(commit.error).toBeUndefined();
       expect(git(mine, "log", "-1", "--format=%s|%ae")).toBe("ajout de n par l'agent|camille@boulot.fr");
       expect(commit.sha).toBe(git(mine, "rev-parse", "HEAD"));
-      await expect(page.locator(".agent-banner")).toContainText("Claude Code travaille dans ce dépôt");
+      await expect(page.locator(".agent-banner")).toContainText("Dernière action de Claude Code dans ce dépôt");
 
       // Suppression d'une branche non fusionnée : confirmée dans GitGR, refusée ici.
       const del = client.call("delete_branch", { repo: mine, branch: "sujet" });
-      const confirm = page.getByRole("alertdialog", { name: /Claude Code veut supprimer la branche sujet \(non fusionnée, 1 commit\)/ });
+      const confirm = page.getByRole("alertdialog", { name: "Claude Code demande une action destructive dans mine" });
       await expect(confirm).toBeVisible();
+      await expect(confirm).toContainText(/supprimer la branche sujet \(non (fusionnée|mergée), 1 commit\)/);
       await confirm.getByRole("button", { name: "Refuser" }).click();
       expect((await del).error).toBe("refused_by_user");
       expect(git(mine, "branch", "--list", "sujet")).toContain("sujet");
@@ -154,7 +156,7 @@ test("agent MCP : progression, appels en parallèle, annulation, stage par ligne
     // Suppression confirmée dans GitGR : pendant qu'elle attend, un status répond (en parallèle),
     // et la progression dit à l'agent ce qu'on attend.
     const del = client.send("tools/call", { name: "delete_branch", arguments: { repo: mine, branch: "sujet" }, _meta: { progressToken: "del" } });
-    const confirm = page.getByRole("alertdialog", { name: /Claude Code veut supprimer la branche sujet/ });
+    const confirm = page.getByRole("alertdialog", { name: "Claude Code demande une action destructive dans mine" });
     await expect(confirm).toBeVisible();
     expect((await client.call("status", { repo: mine })).branch).toBe("main");
     await expect.poll(() => client.notifications.filter((n) => n.params.progressToken === "del").map((n) => n.params.message)).toContain("Waiting for the user to confirm this action in GitGR.");

@@ -18,6 +18,7 @@ import { repoName, useApp } from "../store/app";
 import { useGraph, WIP } from "../store/graph";
 import { isNetworkOp, undoLabel, useOps, type OpName } from "../store/ops";
 import { openAgentSettings, useAgents } from "../store/agents";
+import { toolLabel } from "../lib/agents";
 import { RECENT_BRANCHES_EVENT } from "../components/CommandPalette";
 import { ariaKeys, keyLabel, keyParts, matches, shortcutKeys } from "../lib/shortcuts";
 import { useRefreshHint } from "../lib/viewRefresh";
@@ -293,15 +294,28 @@ function SubmoduleBanner({ path }: { path: string }) {
 function AgentBanner({ path }: { path: string }) {
   const { t } = useTranslation();
   const active = useAgents((s) => s.active[path]);
+  const settings = useApp((s) => s.settings);
+  // Le bandeau reste quelques minutes après la dernière action : il dit quand elle a eu lieu.
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    const id = setInterval(() => tick((n) => n + 1), 30_000);
+    return () => clearInterval(id);
+  }, [active]);
   if (!active) return null;
+  const rel = relativeTime(active.at);
+  const level = settings.agentRepoLevels?.[path] ?? settings.agentsLevel ?? "common";
   return (
-    <div className="autostash-banner agent-banner" role="status">
+    <div className="autostash-banner agent-banner">
       <Icon name="agent" size={16} />
-      <span>{t("agents.working", { agent: active.agent })}</span>
+      <span role="status">
+        {t("agents.working", { agent: active.agent, when: t(`time.${rel.key}`, { count: rel.count }) })}
+        <span className="agent-banner-level"> · {t(`agents.levels.${level}`)}</span>
+      </span>
       <button className="mini" onClick={openAgentSettings}>
         {t("agents.activity")}
       </button>
-      <button className="mini" onClick={() => useAgents.getState().revoke(path)}>
+      <button className="mini" aria-label={t("agents.revokeHere")} onClick={() => useAgents.getState().revoke(path)}>
         {t("agents.cutAccess")}
       </button>
     </div>
@@ -760,7 +774,7 @@ function NetworkPill({ path }: { path: string }) {
     return (
       <span className="net-pill agent-pill" role="status">
         <Icon name="agent" size={14} />
-        <span className="pill-label">{t("agents.pill", { agent: agent.agent, tool: agent.tool })}</span>
+        <span className="pill-label">{t("agents.pill", { agent: agent.agent, tool: toolLabel(agent.tool) })}</span>
       </span>
     );
   }
@@ -770,7 +784,7 @@ function NetworkPill({ path }: { path: string }) {
   return (
     <span className="net-pill">
       <span className="check-spinner" aria-hidden="true" />
-      <span className="pill-label">{agent ? t("agents.pillNet", { agent: agent.agent, tool: agent.tool, elapsed }) : t("repo.netRunning", { op, elapsed })}</span>
+      <span className="pill-label">{agent ? t("agents.pillNet", { agent: agent.agent, tool: toolLabel(agent.tool), elapsed }) : t("repo.netRunning", { op, elapsed })}</span>
       <button
         className="link net-pill-cancel"
         disabled={stopping}

@@ -12,7 +12,7 @@
 import { create } from "zustand";
 import i18n from "../i18n";
 import { api, errorCode, inTauri } from "../lib/api";
-import { decide, fail, ok, pageText, safeRelative, str, strings, summarize, toolKind, type ToolResult } from "../lib/agents";
+import { actionText, decide, fail, ok, pageText, safeRelative, str, strings, summarize, toolKind, type ToolResult } from "../lib/agents";
 import { validBranchName } from "../lib/branchName";
 import { pullSource } from "../lib/pulls";
 import type { AgentLevel, AgentLogEntry, DiffArea, LineRef, McpCall, OpResult, Person, PullStrategy, RefsInfo, StatusFile } from "../lib/types";
@@ -28,7 +28,7 @@ import { areaOf, useWork } from "./worktree";
 
 const t = (key: string, opts: Record<string, unknown> = {}) => i18n.t(key, opts);
 
-/** Le bandeau « … travaille dans ce dépôt » reste tant qu'un agent a agi depuis moins que ça. */
+/** Le bandeau « Dernière action de … dans ce dépôt » reste tant qu'un agent a agi depuis moins que ça. */
 export const ACTIVE_MS = 5 * 60_000;
 /** Sans réponse de l'utilisateur à une demande d'agent : refusée. */
 export const ASK_TIMEOUT_MS = 2 * 60_000;
@@ -185,7 +185,7 @@ const asking = new Map<string, { st: CallState; answer: Promise<boolean> }>();
 /** Dépôt où les agents sont autorisés (pour de bon, ou le temps de la session). */
 export const authorized = (root: string) => (settings().agentRepos ?? []).includes(root) || useAgents.getState().session.includes(root);
 
-async function authorize(agent: string, root: string, st: CallState): Promise<boolean> {
+async function authorize(agent: string, root: string, st: CallState, call: { tool: string; args: Args }): Promise<boolean> {
   if (authorized(root)) return true;
   progress(st, "Waiting for the user to allow this repository in GitGR.");
   const pending = asking.get(root);
@@ -193,19 +193,34 @@ async function authorize(agent: string, root: string, st: CallState): Promise<bo
     const yes = await pending.answer;
     // Fenêtre fermée parce que l'appel qui l'a posée est annulé (ou expiré), pas par
     // l'utilisateur : reposée pour celui-ci.
-    if (!yes && gone(pending.st) && !gone(st)) return authorize(agent, root, st);
+    if (!yes && gone(pending.st) && !gone(st)) return authorize(agent, root, st, call);
     return yes;
   }
   const question = (async () => {
+    // Ce que l'agent demande et ce que le niveau lui permettra : rien à aller relire ailleurs.
+    // Pour la session par défaut ; « Toujours » est un choix, pas le bouton mis en avant.
+    const level = levelOf(root);
+    const { label, rest } = actionText(call.tool, summarize(call.tool, call.args));
     const pick = await ask(
       {
         title: t("agents.allowRepo", { agent, repo: repoLabel(root) }),
-        body: t("agents.allowRepoBody", { path: root }),
+        body: t("agents.allowRepoBody", {
+          action: rest ? `${label} ${rest}` : label,
+          level: t(`agents.levels.${level}`),
+          hint: t(`agents.levelHint.${level}`),
+        }),
+        code: root,
+        icon: "agent",
         cancelLabel: t("agents.refuse"),
-        choices: [
-          { id: "once", label: t("agents.allowOnce") },
-          { id: "always", label: t("agents.allowAlways") },
-        ],
+        choices: [],
+        radio: {
+          label: t("agents.allowFor"),
+          initial: "once",
+          options: [
+            { id: "once", label: t("agents.allowOnce"), hint: t("agents.allowOnceHint"), submit: t("agents.allow") },
+            { id: "always", label: t("agents.allowAlways"), hint: t("agents.allowAlwaysHint"), submit: t("agents.allow") },
+          ],
+        },
       },
       st,
     );
@@ -227,15 +242,18 @@ async function authorize(agent: string, root: string, st: CallState): Promise<bo
   }
 }
 
-/** Confirmation d'une action destructive. */
-async function confirm(agent: string, action: string, st: CallState): Promise<boolean> {
+/** Confirmation d'une action destructive : le dépôt dans le titre (la fenêtre s'ouvre devant
+ *  n'importe quel onglet), l'action dans le texte, son verbe sur le bouton. */
+async function confirm(agent: string, root: string, tool: string, action: string, st: CallState): Promise<boolean> {
   progress(st, "Waiting for the user to confirm this action in GitGR.");
   const pick = await ask(
     {
-      title: t("agents.confirm", { agent, action }),
-      body: t("agents.confirmBody"),
+      title: t("agents.confirmTitle", { agent, repo: repoLabel(root) }),
+      body: `${t("agents.confirmAction", { action })} ${t("agents.confirmBody")}`,
+      code: root,
+      icon: "agent",
       cancelLabel: t("agents.refuse"),
-      choices: [{ id: "allow", label: t("agents.allow"), danger: true }],
+      choices: [{ id: "allow", label: t(`agents.verb.${tool}`, { defaultValue: t("agents.allow") }), danger: true }],
     },
     st,
   );
@@ -524,7 +542,10 @@ async function write(tool: string, c: Ctx): Promise<[ToolResult, string | null]>
       const remote = str(args, "remote");
       if (!force && !(await confirmIdentity(root, c.st))) return failed("refused_by_user");
       const out = await run(c, "push", () => api.push(root, force, remote));
-      return out.ok ? done({ pushed: c.current, remote: remote ?? "upstream", forceWithLease: force }, { branch: c.current, remote: remote ?? "origin" }) : failed(out.error);
+      // Sans remote demandé : celui de la branche suivie, qu'on ne nomme pas plutôt que de le deviner.
+      if (!out.ok) return failed(out.error);
+      const data = { pushed: c.current, remote: remote ?? "upstream", forceWithLease: force };
+      return remote ? done(data, { branch: c.current, remote }) : [ok(data), t("agents.did.pushUpstream", { branch: c.current })];
     }
     case "checkout": {
       const target = str(args, "target");
@@ -797,6 +818,8 @@ export const useAgents = create<AgentsStore>((set, get) => ({
 
   revoke(root) {
     const s = settings();
+    // De quoi revenir en arrière : autorisation (durable ou de session) et niveau du dépôt.
+    const before = { always: !!s.agentRepos?.includes(root), level: s.agentRepoLevels?.[root], session: get().session.includes(root) };
     if (s.agentRepos?.includes(root) || s.agentRepoLevels?.[root]) {
       const levels = { ...s.agentRepoLevels };
       delete levels[root];
@@ -805,6 +828,20 @@ export const useAgents = create<AgentsStore>((set, get) => ({
     set((st) => ({ session: st.session.filter((p) => p !== root) }));
     if (useOps.getState().agentOps[root]) void api.cancelNetwork(root).catch(() => {});
     get().idle(root);
+    if (!before.always && !before.session && !before.level) return;
+    useApp.getState().notify(t("agents.cutDone", { repo: repoLabel(root) }), false, [
+      {
+        label: t("agents.undo"),
+        onClick: () => {
+          const now = settings();
+          useApp.getState().updateSettings({
+            agentRepos: before.always ? [...new Set([...(now.agentRepos ?? []), root])] : now.agentRepos,
+            agentRepoLevels: before.level ? { ...now.agentRepoLevels, [root]: before.level } : now.agentRepoLevels,
+          });
+          if (before.session) set((st) => ({ session: [...new Set([...st.session, root])] }));
+        },
+      },
+    ]);
   },
 
   idle(root) {
@@ -846,7 +883,7 @@ async function handleCall(call: McpCall, st: CallState): Promise<ToolResult> {
   } catch (e) {
     return finish(fail(errorCode(e)));
   }
-  if (!(await authorize(call.client, root, st))) return finish(fail(st.cancelled ? "cancelled" : "repo_refused"));
+  if (!(await authorize(call.client, root, st, { tool: call.tool, args }))) return finish(fail(st.cancelled ? "cancelled" : "repo_refused"));
   // Amend d'un commit déjà poussé : destructif.
   let kind = kind0;
   if (call.tool === "commit" && args.amend === true) {
@@ -856,7 +893,7 @@ async function handleCall(call: McpCall, st: CallState): Promise<ToolResult> {
   const verdict = decide(levelOf(root), kind);
   if (verdict === "deny") return finish(fail("not_allowed"));
   const current = (await api.repoRefs(root).catch(() => null))?.headBranch ?? null;
-  if (verdict === "confirm" && !(await confirm(call.client, await describe(root, call.tool, args, current), st)))
+  if (verdict === "confirm" && !(await confirm(call.client, root, call.tool, await describe(root, call.tool, args, current), st)))
     return finish(fail(st.cancelled ? "cancelled" : "refused_by_user"));
   if (st.cancelled) return finish(fail("cancelled"));
   if (kind === "read") {
@@ -901,8 +938,27 @@ export async function listenAgents(): Promise<() => void> {
   };
 }
 
-/** Ouvre Réglages › Agents (Activité, palette). */
+/** Réglages › Agents ouverts pour l'activité : le journal prend le focus (lu une fois). */
+let activityFocus = false;
+export function consumeActivityFocus(): boolean {
+  const was = activityFocus;
+  activityFocus = false;
+  return was;
+}
+
+/** Niveau d'accès général. Passer à « Tout, sans confirmation » retire tous les garde-fous : un
+ *  message le dit, avec « Annuler ». */
+export function setAgentsLevel(level: AgentLevel) {
+  const app = useApp.getState();
+  const before = app.settings.agentsLevel ?? "common";
+  app.updateSettings({ agentsLevel: level });
+  if (level === "all" && before !== "all")
+    app.notify(t("agents.levelAllSet"), false, [{ label: t("agents.undo"), onClick: () => useApp.getState().updateSettings({ agentsLevel: before }) }]);
+}
+
+/** Ouvre Réglages › Agents sur l'activité des agents (bandeau, palette). */
 export function openAgentSettings() {
+  activityFocus = true;
   // Fermés puis rouverts : la page relit la section au montage.
   useApp.setState({ settingsSection: "agents", settingsOpen: false });
   requestAnimationFrame(() => useApp.getState().openSettings());

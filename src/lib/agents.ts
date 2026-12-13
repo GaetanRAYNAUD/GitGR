@@ -146,6 +146,17 @@ export function safeRelative(path: string): boolean {
   return !p.startsWith("/") && !/^[a-zA-Z]:/.test(p) && !p.split("/").some((part) => part === ".." || part === "");
 }
 
+/** Nom d'un outil pour les gens (« créer une branche », « push ») : jamais l'identifiant MCP brut. */
+export function toolLabel(tool: string): string {
+  return i18n.t(`agents.tools.${tool}`, { defaultValue: tool });
+}
+
+/** Une entrée du journal (`summarize`) : l'outil traduit, puis ses arguments (refs, chemins). */
+export function actionText(tool: string, summary: string): { label: string; rest: string } {
+  const own = summary === tool || summary.startsWith(`${tool} `);
+  return { label: toolLabel(tool), rest: own ? summary.slice(tool.length).trim() : summary };
+}
+
 /** Résumé d'un appel pour le journal et les messages : outil et arguments principaux, jamais un
  *  contenu de fichier (le message de commit, si : c'est ce qu'on veut retrouver). */
 export function summarize(tool: string, args: Record<string, unknown>): string {
