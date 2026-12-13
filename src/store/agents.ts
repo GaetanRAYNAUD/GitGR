@@ -46,6 +46,8 @@ export interface AgentActivity {
 interface AgentsStore {
   /** Dernière action d'un agent par dépôt (racine) : bandeau. */
   active: Record<string, AgentActivity | undefined>;
+  /** Dépôts où le bandeau a été masqué (le temps de la session) ; la pastille reste. */
+  hidden: Record<string, true>;
   /** Journal (la plus récente entrée en dernier) ; `null` : pas encore lu. */
   log: AgentLogEntry[] | null;
   /** Dépôts autorisés « cette fois » (le temps de la session). */
@@ -58,6 +60,8 @@ interface AgentsStore {
   revoke(root: string): void;
   /** Masque le bandeau d'un dépôt (l'agent n'agit plus). */
   idle(root: string): void;
+  /** Masque le bandeau d'un dépôt jusqu'à la fermeture de GitGR, même si l'agent continue. */
+  hide(root: string): void;
 }
 
 const settings = () => useApp.getState().settings;
@@ -798,6 +802,7 @@ const idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 export const useAgents = create<AgentsStore>((set, get) => ({
   active: {},
+  hidden: {},
   log: null,
   session: [],
 
@@ -848,6 +853,10 @@ export const useAgents = create<AgentsStore>((set, get) => ({
     clearTimeout(idleTimers.get(root));
     idleTimers.delete(root);
     set((s) => ({ active: { ...s.active, [root]: undefined } }));
+  },
+
+  hide(root) {
+    set((s) => ({ hidden: { ...s.hidden, [root]: true } }));
   },
 }));
 

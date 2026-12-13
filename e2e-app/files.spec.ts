@@ -147,7 +147,7 @@ test("diff : espaces ignorés par git -w, puis un bloc indexé au clavier (Entr�
     await diff.getByRole("button", { name: "Ignorer les espaces" }).click();
     await expect(grid.getByRole("row", { name: /^@@/ })).toHaveCount(1);
     await expect(grid).not.toContainText("deux");
-    await diff.getByRole("button", { name: "Afficher les espaces" }).click();
+    await diff.getByRole("button", { name: "Ignorer les espaces" }).click();
     await expect(grid.getByRole("row", { name: /^@@/ })).toHaveCount(2);
 
     // F7 : bloc suivant (celui de « fin ») ; Entrée l'indexe seul.
@@ -157,6 +157,38 @@ test("diff : espaces ignorés par git -w, puis un bloc indexé au clavier (Entr�
     await expect.poll(() => git(mine, "diff", "--cached", "--name-only")).toBe("f.txt");
     expect(git(mine, "diff", "--cached")).toContain("+FIN");
     expect(git(mine, "diff", "--cached")).not.toContain("deux");
+  } finally {
+    await app.close();
+  }
+});
+
+test("diff, espaces ignorés : une ligne et un bloc s'indexent, les changements d'espaces du bloc avec", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  sandbox.commit(mine, "g.txt", "un\ndeux\ntrois\n" + "x\n".repeat(10) + "fin\nend\n", "ajout de g.txt");
+  // Bloc du haut : « deux » réindenté (espaces seuls) et « trois » changé ; en bas, « fin » et « end ».
+  sandbox.write(mine, "g.txt", "un\n  deux\nTROIS\n" + "x\n".repeat(10) + "FIN\nEND\n");
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    const changes = page.getByRole("complementary", { name: "Modifications en cours" });
+    await changes.getByRole("listbox", { name: "Non indexés", exact: true }).getByText("g.txt").click();
+    const diff = page.getByRole("region", { name: "Diff de g.txt" });
+    const grid = diff.getByRole("grid", { name: "Lignes du diff" });
+    await diff.getByRole("button", { name: "Ignorer les espaces" }).click();
+    // « deux » n'est plus qu'une ligne de contexte.
+    await expect(grid.locator("tr.del", { hasText: "deux" })).toHaveCount(0);
+
+    // Une seule ligne du bas : « +FIN », au clic droit.
+    await grid.locator("tr.add", { hasText: "FIN" }).locator("td.code").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Indexer la ligne" }).click();
+    await expect.poll(() => git(mine, "diff", "--cached")).toContain("+FIN");
+    expect(git(mine, "diff", "--cached")).not.toContain("END");
+
+    // Le bloc du haut : « TROIS », et la réindentation de « deux » qu'il couvre.
+    await diff.getByRole("button", { name: "Indexer le bloc" }).first().click();
+    await expect.poll(() => git(mine, "diff", "--cached")).toContain("+TROIS");
+    expect(git(mine, "diff", "--cached")).toContain("+  deux");
   } finally {
     await app.close();
   }

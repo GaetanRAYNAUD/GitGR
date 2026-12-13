@@ -224,9 +224,11 @@ interface Props {
   notes?: Map<string, ReactNode>;
   /** Versions à montrer pour un fichier binaire (aperçu des images, tailles). */
   binarySides?: BinarySides;
-  /** Éléments en tête du menu des numéros de ligne (clic droit, Maj+F10 sur la ligne active),
-   *  pour la ligne `at` (ses numéros et positions dans les deux versions). */
-  lineMenu?: (at: LineAt) => MenuItem[];
+  /** Éléments en tête du menu d'une ligne (clic droit sur son numéro ou son code, Maj+F10 sur la
+   *  ligne active), pour la ligne `at` (ses numéros et positions dans les deux versions), `ref`
+   *  (bloc et rang), et `inText` : les lignes que couvre le texte sélectionné à la souris, si le
+   *  clic droit est dans cette sélection. */
+  lineMenu?: (at: LineAt | undefined, ref: LineRef, inText: LineRef[]) => MenuItem[];
   /** Commenter une ligne (relecture d'une PR / MR) : « + » au survol de son numéro, touche C sur
    *  la ligne active. */
   onComment?: (at: LineAt) => void;
@@ -799,7 +801,7 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
     if ((e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) && plain) {
       e.preventDefault();
       const box = document.getElementById(cellId(activeRef.hunk, activeRef.line))?.getBoundingClientRect();
-      if (box) useContextMenu.getState().open(box.left, box.bottom, lnItems(positions[activeRef.hunk]?.[activeRef.line]));
+      if (box) useContextMenu.getState().open(box.left, box.bottom, lnItems(activeRef));
       return;
     }
     if (e.key === " " && plain && selection) {
@@ -848,7 +850,8 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
             setActive(k);
             if (!e.shiftKey) anchor.current = k;
           }
-          if (!selection || x.l.kind === " ") return;
+          // Clic droit : le menu de la ligne, sans cocher ni défaire la sélection de texte.
+          if (e.button !== 0 || !selection || x.l.kind === " ") return;
           const pick = () => {
             pointerFocus.current = true;
             tableRef.current?.focus({ preventScroll: true });
@@ -937,8 +940,8 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
   };
   /** Menu des numéros de la ligne `at` : ce que la vue ajoute, puis afficher ou masquer la
    *  marge. */
-  const lnItems = (at: LineAt | undefined): MenuItem[] => {
-    const own = lineMenu && at ? lineMenu(at) : [];
+  const lnItems = (ref: LineRef, inText: LineRef[] = []): MenuItem[] => {
+    const own = lineMenu ? lineMenu(positions[ref.hunk]?.[ref.line], ref, inText) : [];
     return [...own, ...(own.length ? ["sep" as const] : []), { label: t(annotate ? "diff.blameHide" : "diff.blameShow"), onClick: () => update({ diffBlame: !annotate }) }];
   };
   /** « + » au survol d'un numéro de ligne : commenter cette ligne (souris ; au clavier : C). */
@@ -959,10 +962,41 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
         <Icon name="plus" size={11} />
       </button>
     ) : null;
-  /** Clic droit sur un numéro : la ligne (bloc et rang) est dans `data-pos`. */
+  /** Lignes que couvre le texte sélectionné dans la grille, si `target` est dedans (sinon,
+   *  le clic droit porte sur sa seule ligne). */
+  const textLines = (target: Node): LineRef[] => {
+    const sel = window.getSelection();
+    const table = tableRef.current;
+    if (!sel || sel.isCollapsed || !sel.rangeCount || !table) return [];
+    const range = sel.getRangeAt(0);
+    // Recouvrement réel du contenu : une sélection qui s'arrête au début de la rangée suivante
+    // (triple-clic) ne la prend pas.
+    const overlaps = (n: Node) => {
+      const r = document.createRange();
+      r.selectNodeContents(n);
+      // END_TO_START : début de `range` contre fin de `r` ; START_TO_END : fin de `range` contre début de `r`.
+      return range.compareBoundaryPoints(Range.END_TO_START, r) < 0 && range.compareBoundaryPoints(Range.START_TO_END, r) > 0;
+    };
+    if (!overlaps(target)) return [];
+    // Côte à côte : seulement la colonne où commence la sélection (comme `selectedCode`).
+    const start = range.startContainer;
+    const startTd = (start instanceof Element ? start : start.parentElement)?.closest("td");
+    const col = splitMode && startTd ? (startTd.classList.contains("code") ? startTd.cellIndex : startTd.cellIndex + 1) : null;
+    const seen = new Set<string>();
+    const out: LineRef[] = [];
+    for (const td of table.querySelectorAll<HTMLTableCellElement>("td.code[data-pos]")) {
+      const pos = td.dataset.pos!;
+      if (seen.has(pos) || (col !== null && td.cellIndex !== col) || !overlaps(td)) continue;
+      seen.add(pos);
+      const [hunk, line] = pos.split(":").map(Number);
+      out.push({ hunk, line });
+    }
+    return out.sort(compareLines);
+  };
+  /** Clic droit sur un numéro ou le code d'une ligne : la ligne (bloc et rang) est dans `data-pos`. */
   const lnMenu = (e: React.MouseEvent<HTMLElement>) => {
-    const [hi, li] = (e.currentTarget.dataset.pos ?? "").split(":").map(Number);
-    openContextMenu(e, lnItems(positions[hi]?.[li]));
+    const [hunk, line] = (e.currentTarget.dataset.pos ?? "").split(":").map(Number);
+    openContextMenu(e, lnItems({ hunk, line }, textLines(e.currentTarget)));
   };
   const extra = margin ? 1 : 0;
 
@@ -996,7 +1030,7 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
           {addButton(positions[hi]?.[li])}
           {l.new ?? ""}
         </td>
-        <td className="code" role="gridcell" id={cellId(hi, li)} aria-selected={selection && changed ? isSel(hi, li) : undefined}>
+        <td className="code" role="gridcell" id={cellId(hi, li)} data-pos={`${hi}:${li}`} onContextMenu={lnMenu} aria-selected={selection && changed ? isSel(hi, li) : undefined}>
           {code(hi, { l, i: li })}
         </td>
       </tr>,
@@ -1026,6 +1060,8 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
         id={owner ? cellId(hi, x.i) : undefined}
         aria-hidden={owner ? undefined : true}
         onMouseDown={picker(hi, x)}
+        data-pos={`${hi}:${x.i}`}
+        onContextMenu={lnMenu}
         aria-selected={selection && changed ? isSel(hi, x.i) : undefined}
       >
         {code(hi, x)}

@@ -6,6 +6,7 @@ import { useApp } from "../../store/app";
 import { useGraph } from "../../store/graph";
 import { useWork } from "../../store/worktree";
 import { REPO_B } from "../../test/utils";
+import { useContextMenu, type MenuItem } from "../ContextMenu";
 import { DialogHost } from "../DialogHost";
 import { CommitBox } from "./CommitBox";
 import { StagingPanel } from "./StagingPanel";
@@ -160,6 +161,56 @@ describe("<WorkDiffView />", () => {
     fireEvent.mouseDown(first);
     fireEvent.mouseDown(last, { shiftKey: true });
     expect(screen.getByText("3 lignes sélectionnées")).toBeInTheDocument();
+  });
+
+  const menuItems = () => (useContextMenu.getState().menu?.items ?? []).flatMap((i: MenuItem) => (i === "sep" || "header" in i || "items" in i ? [] : [i]));
+  const menuLabels = () => menuItems().map((i) => i.label);
+
+  it("clic droit sur une ligne : la ligne ou son bloc, sans la cocher", async () => {
+    const view = await openRender();
+    const stage = vi.spyOn(api, "stageLines");
+    const code = screen.getByText(/const width/).closest("td")!;
+    fireEvent.mouseDown(code, { button: 2 });
+    fireEvent.contextMenu(code);
+    expect(menuLabels().slice(0, 4)).toEqual(["Indexer la ligne", "Abandonner la ligne", "Indexer le bloc", "Abandonner le bloc"]);
+    expect(screen.queryByText("1 ligne sélectionnée")).toBeNull();
+    menuItems()[0].onClick();
+    expect(stage.mock.calls[0][3]).toEqual([{ hunk: 0, line: 3 }]);
+    useContextMenu.getState().close();
+    view.unmount();
+  });
+
+  it("clic droit dans un texte sélectionné : les lignes qu'il couvre", async () => {
+    const view = await openRender();
+    const rows = screen.getAllByRole("row").filter((r) => r.classList.contains("add") || r.classList.contains("del"));
+    const from = rows[0].querySelector("td.code")!;
+    const to = rows[1].querySelector("td.code")!;
+    const range = document.createRange();
+    range.setStart(from, 0);
+    range.setEnd(to, to.childNodes.length);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    fireEvent.contextMenu(to);
+    expect(menuLabels()[0]).toBe("Indexer 2 lignes");
+    // Fin au tout début de la rangée suivante (triple-clic) : elle n'est pas prise.
+    range.setEnd(to, 0);
+    fireEvent.contextMenu(from);
+    expect(menuLabels()[0]).toBe("Indexer la ligne");
+    window.getSelection()!.removeAllRanges();
+    useContextMenu.getState().close();
+    view.unmount();
+  });
+
+  it("clic droit sur un fichier indexé : retirer la ligne ou le bloc", async () => {
+    await w().refresh(REPO_B);
+    const staged = repo().status!.staged[0];
+    await w().openDiff(REPO_B, staged, "staged");
+    const view = render(<WorkDiffView path={REPO_B} diff={repo().diff!} />);
+    const row = screen.getAllByRole("row").find((r) => r.classList.contains("add") || r.classList.contains("del"))!;
+    fireEvent.contextMenu(row.querySelector("td.code")!);
+    expect(menuLabels()).toContain("Retirer la ligne");
+    useContextMenu.getState().close();
+    view.unmount();
   });
 
   it("indexer un bloc entier ; annuler un bloc demande confirmation", async () => {

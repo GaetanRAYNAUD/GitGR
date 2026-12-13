@@ -42,26 +42,22 @@ test("diff indexable au clavier : grille, Espace, Entrée, Échap en deux temps"
   await expect(staged(page)).toContainText("render.ts");
 });
 
-test("ignorer les espaces : bascule mémorisée, découpage indisponible", async ({ page }) => {
+test("ignorer les espaces : bascule mémorisée, le bloc s'indexe toujours", async ({ page }) => {
   await unstaged(page).getByText("render.ts").click();
   const diff = page.getByRole("region", { name: "Diff de src/graph/render.ts" });
   await diff.getByRole("button", { name: "Ignorer les espaces" }).click();
   await expect(diff.getByRole("button", { name: "Ignorer les espaces" })).toHaveAttribute("aria-pressed", "true");
-  await expect(diff).toContainText("Espaces ignorés");
-  await expect(diff.getByRole("button", { name: "Stage du bloc" })).toHaveCount(0);
-  await diff.getByRole("button", { name: "Afficher les espaces" }).click();
-  await expect(diff.getByRole("button", { name: "Stage du bloc" })).toBeVisible();
+  await diff.getByRole("button", { name: "Stage du bloc" }).click();
+  await expect(staged(page)).toContainText("render.ts");
 });
 
-test("fichier entier : bascule mémorisée, découpage indisponible ; pas d'annotations sur l'indexé", async ({ page }) => {
+test("fichier entier : bascule mémorisée, blocs toujours indexables ; pas d'annotations sur l'indexé", async ({ page }) => {
   await unstaged(page).getByText("render.ts").click();
   const diff = page.getByRole("region", { name: "Diff de src/graph/render.ts" });
   await diff.getByRole("button", { name: "Fichier entier" }).click();
   await expect(diff.getByRole("button", { name: "Fichier entier" })).toHaveAttribute("aria-pressed", "true");
-  await expect(diff).toContainText("Fichier entier : le stage par bloc ou par ligne n’est pas possible");
-  await expect(diff.getByRole("button", { name: "Stage du bloc" })).toHaveCount(0);
-  await diff.getByRole("button", { name: "Afficher les blocs seuls" }).click();
   await expect(diff.getByRole("button", { name: "Stage du bloc" })).toBeVisible();
+  await diff.getByRole("button", { name: "Fichier entier" }).click();
 
   // Côté indexé : la marge de blame n'est pas possible, et le diff le dit.
   await page.keyboard.press("Control+Alt+b");

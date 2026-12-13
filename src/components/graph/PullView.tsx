@@ -1024,7 +1024,7 @@ function Files({ path, ctx, d, want, onFinish }: { path: string; ctx: PullContex
                 resetKey={file.path}
                 copyAs={file}
                 notes={notes}
-                lineMenu={canComment ? (at) => [{ label: t("prv.lineComment", { line: lineName(t, at) }), onClick: () => setComposing(at) }] : undefined}
+                lineMenu={canComment ? (at) => (!at ? [] : [{ label: t("prv.lineComment", { line: lineName(t, at) }), onClick: () => setComposing(at) }]) : undefined}
                 onComment={canComment ? setComposing : undefined}
                 blame={file.status === "D" || !head ? undefined : { path, file: file.path, rev: head, beforeReveal: () => usePullList.getState().close(path) }}
                 binarySides={head && base ? commitSides(path, file, head, base) : undefined}

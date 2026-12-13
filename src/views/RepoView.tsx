@@ -297,6 +297,7 @@ function SubmoduleBanner({ path }: { path: string }) {
 function AgentBanner({ path }: { path: string }) {
   const { t } = useTranslation();
   const active = useAgents((s) => s.active[path]);
+  const hidden = useAgents((s) => !!s.hidden[path]);
   const settings = useApp((s) => s.settings);
   // Le bandeau reste quelques minutes après la dernière action : il dit quand elle a eu lieu.
   const [, tick] = useState(0);
@@ -305,7 +306,7 @@ function AgentBanner({ path }: { path: string }) {
     const id = setInterval(() => tick((n) => n + 1), 30_000);
     return () => clearInterval(id);
   }, [active]);
-  if (!active) return null;
+  if (!active || hidden) return null;
   const rel = relativeTime(active.at);
   const level = settings.agentRepoLevels?.[path] ?? settings.agentsLevel ?? "common";
   return (
@@ -320,6 +321,9 @@ function AgentBanner({ path }: { path: string }) {
       </button>
       <button className="mini" aria-label={t("agents.revokeHere")} onClick={() => useAgents.getState().revoke(path)}>
         {t("agents.cutAccess")}
+      </button>
+      <button className="icon-btn sm" aria-label={t("agents.hideBanner")} title={t("agents.hideBanner")} onClick={() => useAgents.getState().hide(path)}>
+        <Icon name="close" size={13} />
       </button>
     </div>
   );

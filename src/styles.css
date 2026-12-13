@@ -2271,6 +2271,13 @@ h2 {
   color: var(--text);
 }
 
+/* Compteurs par catégorie du dossier, à droite : moins appuyés que ceux de l'en-tête. */
+.file-dir-row .change-counts {
+  flex: none;
+  margin-left: auto;
+  font-weight: 500;
+}
+
 .file-dir-name {
   min-width: 0;
   overflow: hidden;

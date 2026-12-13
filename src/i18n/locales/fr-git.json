@@ -120,8 +120,6 @@
   },
   "diff": {
     "keysSelect": "Flèches : ligne par ligne ; Espace : choisir la ligne ; Maj+flèches : plage ; Ctrl+A : toutes ; Entrée : stage ou unstage ; Suppr : abandonner ; {{next}} / {{prev}} : bloc suivant / précédent.",
-    "wsHidden": "Espaces ignorés : le stage par bloc ou par ligne n’est pas possible dans cet affichage.",
-    "fullHidden": "Fichier entier : le stage par bloc ou par ligne n’est pas possible dans cet affichage.",
     "blameStaged": "Pas d’annotations sur la version stagée : ouvrez la version de travail."
   },
   "sidebar": {

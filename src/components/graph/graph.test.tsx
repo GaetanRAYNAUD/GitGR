@@ -225,6 +225,8 @@ describe("<CommitPanel />", () => {
     const files = screen.getByRole("tree", { name: /fichiers? modifiés?/ });
     const dirs = within(files).getAllByRole("treeitem", { expanded: true });
     expect(dirs.length).toBeGreaterThan(0);
+    // Un dossier dit ses fichiers par type de modification, pas un total.
+    expect(within(dirs[0]).getByRole("img").getAttribute("aria-label")).toMatch(/ajout|modifi|renomm|supprim/);
     const before = within(files).getAllByRole("treeitem").length;
     await userEvent.click(dirs[0]);
     expect(dirs[0]).toHaveAttribute("aria-expanded", "false");

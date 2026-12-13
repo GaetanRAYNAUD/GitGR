@@ -1714,7 +1714,6 @@
     "noEol": "Pas de fin de ligne à la fin du fichier",
     "noEolShort": "sans fin de ligne",
     "ignoreWs": "Ignorer les espaces",
-    "wsHidden": "Espaces ignorés : l’indexation par bloc ou par ligne n’est pas possible dans cet affichage.",
     "showWs": "Afficher les espaces",
     "onlyWs": "Seuls des espaces changent dans ce fichier.",
     "blame": "Annoter (blame)",
@@ -1722,8 +1721,6 @@
     "blameHide": "Masquer les annotations",
     "keysBlame": "B : détails du commit de la ligne ; Maj+B : ses actions.",
     "full": "Fichier entier",
-    "fullHidden": "Fichier entier : l’indexation par bloc ou par ligne n’est pas possible dans cet affichage.",
-    "showHunks": "Afficher les blocs seuls",
     "blameStaged": "Pas d’annotations sur la version indexée : ouvrez la version de travail."
   },
   "stashes": {
@@ -3086,7 +3083,8 @@
       "refused": "refusé",
       "error": "erreur"
     },
-    "reveal": "Révéler",
+    "reveal": "Afficher",
+    "hideBanner": "Masquer ce bandeau jusqu’à la fermeture de GitGR",
     "allowRepo": "Autoriser {{agent}} sur {{repo}} ?",
     "allowRepoBody": "Première demande : {{action}}. Niveau d’accès : {{level}} — {{hint}}",
     "allowOnce": "Jusqu’à la fermeture de GitGR",
