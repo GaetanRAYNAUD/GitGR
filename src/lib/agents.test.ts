@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_TOOLS, decide, fail, ok, pageText, safeRelative, summarize, toolKind } from "./agents";
+import { actionText, AGENT_TOOLS, decide, fail, ok, pageText, safeRelative, summarize, toolKind, toolLabel } from "./agents";
 
 describe("outils des agents", () => {
   it("classe chaque outil, selon ses arguments pour reset et push", () => {
@@ -35,6 +35,13 @@ describe("outils des agents", () => {
     expect(summarize("stage", { repo: "/r", paths: ["a", "b", "c", "d", "e"] })).toBe("stage a, b, c (+2)");
     expect(summarize("push", { repo: "/r", force_with_lease: true })).toBe("push --force-with-lease");
     expect(summarize("fetch", { repo: "/r" })).toBe("fetch");
+  });
+
+  it("une entrée du journal en mots : l'outil traduit, ses arguments à part", () => {
+    expect(actionText("create_branch", "create_branch agent/x").rest).toBe("agent/x");
+    expect(actionText("fetch", "fetch").rest).toBe("");
+    expect(actionText("create_branch", "create_branch agent/x").label).not.toBe("create_branch");
+    expect(toolLabel("outil_inconnu")).toBe("outil_inconnu");
   });
 
   it("répond à l'agent en anglais, au format MCP", () => {

@@ -114,8 +114,10 @@ export function AnnotateToggle() {
   );
 }
 
-/** Bascules du diff, mémorisées dans les réglages : marge de blame (Ctrl+Alt+B), fichier
- *  entier, sans les espaces, et en ligne / côte à côte. */
+/** Un diff de texte (ou encore en chargement) : les bascules et « Copier le code » ont un sens ;
+ *  pas pour un fichier binaire (LFS compris) ni un submodule. */
+export const isTextDiff = (data?: FileDiff | null) => !data || (!data.binary && !data.submodule);
+
 /** Bouton d'en-tête : le code de la version montrée (le patch est au clic droit du fichier). */
 export function CopyCodeButton({ file, data }: { file: PatchFile; data?: FileDiff | null }) {
   const { t } = useTranslation();
@@ -125,7 +127,7 @@ export function CopyCodeButton({ file, data }: { file: PatchFile; data?: FileDif
       type="button"
       className="icon-btn"
       aria-label={t("patch.copyCode")}
-      title={usable ? t("patch.copyCodeHint") : t("patch.nothing")}
+      title={usable ? t("patch.copyCodeHint") : t("details.nothing")}
       aria-disabled={!usable}
       onClick={() => usable && void copyPatch(t, codeText(data!), t("patch.codeCopied", { file: file.path }))}
     >
@@ -134,6 +136,8 @@ export function CopyCodeButton({ file, data }: { file: PatchFile; data?: FileDif
   );
 }
 
+/** Bascules du diff, mémorisées dans les réglages : marge de blame (Ctrl+Alt+B), fichier
+ *  entier, sans les espaces, et en ligne / côte à côte. */
 export function DiffViewToggle() {
   const { t } = useTranslation();
   const view = useApp((s) => s.settings.diffView ?? "inline");

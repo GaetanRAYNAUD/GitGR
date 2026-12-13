@@ -10,6 +10,8 @@ site, qu'ouvre l'app.
 ### Nouveautés et améliorations
 
 - **Signaler un bug, proposer une amélioration** : le type se choisit en premier, d'un clic ; changer de type après avoir écrit garde le texte si on le souhaite ; l'envoi attend un titre et une description remplie. Échap sur une question posée par-dessus une fenêtre ne ferme plus aussi la fenêtre.
+- **Agents** : la demande d'autorisation dit ce que l'agent veut faire et ce que son niveau d'accès permet, et propose « Jusqu'à la fermeture de GitGR » avant « Toujours » ; une action destructive est demandée au nom du dépôt, avec son verbe sur le bouton ; le journal et la pastille nomment les actions en mots ; « Couper l'accès » et le passage à « Tout, sans confirmation » s'annulent ; l'installation dans un agent se replie une fois servie.
+- **Submodules et Git LFS** : un submodule en conflit peut garder le commit extrait dans le submodule ; « Voir les commits entre les deux » marche depuis n'importe quel commit ; un submodule pas initialisé s'initialise d'un clic et le bandeau dit ce qu'il fera ; états et diff écrits en toutes lettres ; « Télécharger » d'un fichier LFS montre sa taille.
 - **Accueil** : refait en lanceur. La recherche a le focus en arrivant : on tape, ↓ ou Entrée, et le dépôt s'ouvre. Chaque dépôt tient sur une ligne avec son état aligné en colonnes (branche, ↑↓, fichiers en attente) ; la liste se parcourt aux flèches, Suppr retire un dépôt (avec « Annuler »).
 - **Initialiser un dépôt** : depuis l'accueil, choisir un dossier (créé s'il n'existe pas) et la branche initiale ; le nouveau dépôt s'ouvre dans un onglet.
 - **Glisser un dossier sur la fenêtre** : il s'ouvre comme par « Ouvrir » ; un dossier qui contient plusieurs dépôts les propose tous.

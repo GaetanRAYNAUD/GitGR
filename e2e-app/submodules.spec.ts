@@ -28,9 +28,9 @@ test("submodule : initialisé depuis le bandeau, commit enregistré dans le pare
   const app = await launchApp(sandbox, [theirs], {}, FILE_OK);
   try {
     const { page } = app;
-    const banner = page.getByRole("status").filter({ hasText: "pas à jour" });
-    await expect(banner).toHaveText(/Un submodule n’est pas à jour \(libs\/lib\)\./);
-    await banner.getByRole("button", { name: "Mettre à jour" }).click();
+    const banner = page.locator(".autostash-banner").filter({ hasText: "pas initialisé" });
+    await expect(banner.getByRole("status")).toHaveText("Un submodule n’est pas initialisé (libs/lib).");
+    await banner.getByRole("button", { name: "Initialiser" }).click();
     await expect(banner).toHaveCount(0);
     expect(git(theirs, "submodule", "status")).toMatch(/^ [0-9a-f]{40} libs\/lib/);
 
@@ -41,8 +41,14 @@ test("submodule : initialisé depuis le bandeau, commit enregistré dans le pare
     // Un commit dans le submodule : décalé, puis enregistré dans le parent.
     git(join(theirs, "libs/lib"), ...ID, "commit", "-q", "--allow-empty", "-m", "dans le submodule");
     await page.getByRole("button", { name: "Actualiser" }).click();
-    await expect(item).toHaveAccessibleDescription("1 commit en avance sur le parent");
+    await expect(item).toHaveAccessibleDescription("1 commit de plus que le commit enregistré par le parent");
+    // « Voir les commits entre les deux » : le diff du submodule, depuis n'importe quel commit choisi.
     await item.click({ button: "right" });
+    await page.getByRole("menu").getByRole("menuitem", { name: "Voir les commits entre les deux" }).click();
+    await expect(page.getByRole("listbox", { name: "Commits de libs/lib" }).getByRole("option")).toHaveCount(1);
+    await item.click({ button: "right" });
+    // Des commits de plus seulement : l'enregistrement vient en premier.
+    await expect(page.getByRole("menu").getByRole("menuitem").nth(1)).toHaveText("Enregistrer ce commit dans le parent");
     await page.getByRole("menu").getByRole("menuitem", { name: "Enregistrer ce commit dans le parent" }).click();
     await expect.poll(() => git(theirs, "diff", "--cached", "--name-only")).toBe("libs/lib");
 
@@ -109,6 +115,38 @@ test("submodule en conflit après un merge : le commit de l'autre côté est gar
   }
 });
 
+test("submodule en conflit : un troisième commit extrait dans le submodule est gardé", async ({ sandbox }) => {
+  const { mine, inner } = withSubmodule(sandbox);
+  const base = git(inner, "rev-parse", "HEAD");
+  git(mine, "switch", "-q", "-c", "sujet");
+  git(inner, ...ID, "commit", "-q", "--allow-empty", "-m", "leur");
+  git(mine, "commit", "-qam", "submodule : leur commit");
+  git(mine, "switch", "-q", "main");
+  git(inner, "switch", "-q", "-c", "nous", base);
+  git(inner, ...ID, "commit", "-q", "--allow-empty", "-m", "nôtre");
+  git(mine, "commit", "-qam", "submodule : notre commit");
+  try {
+    git(mine, "merge", "-q", "sujet");
+  } catch {
+    // Conflit attendu sur le gitlink.
+  }
+  // Ni l'un ni l'autre : un commit fait dans le submodule pour réunir les deux.
+  git(inner, ...ID, "commit", "-q", "--allow-empty", "-m", "les deux");
+  const third = git(inner, "rev-parse", "HEAD");
+
+  const app = await launchApp(sandbox, [mine], {}, FILE_OK);
+  try {
+    const { page } = app;
+    await page.getByRole("complementary", { name: "Modifications en cours" }).getByRole("listbox", { name: "Conflits" }).getByRole("option").click();
+    const view = page.getByRole("region", { name: "Résolution du conflit de libs/lib" });
+    await view.getByRole("button", { name: `Garder le commit extrait ${third.slice(0, 7)}` }).click();
+    await expect.poll(() => git(mine, "ls-files", "-u")).toBe("");
+    expect(git(mine, "rev-parse", ":libs/lib")).toBe(third);
+  } finally {
+    await app.close();
+  }
+});
+
 test("onglet d'un submodule en HEAD détachée sur le commit de main : « Passer sur main »", async ({ sandbox }) => {
   const { mine, inner } = withSubmodule(sandbox);
   // Comme après un `git submodule update` : HEAD détachée sur le commit de main.
@@ -120,7 +158,7 @@ test("onglet d'un submodule en HEAD détachée sur le commit de main : « Passer
     const section = page.getByRole("navigation", { name: "Branches et tags" }).getByRole("group", { name: "Submodules" });
     await section.getByRole("treeitem", { name: "libs/lib" }).click();
     await expect(page.getByRole("tab", { name: "lib", exact: true })).toHaveAttribute("aria-selected", "true");
-    const banner = page.getByRole("status").filter({ hasText: "HEAD détachée" });
+    const banner = page.locator(".autostash-banner").filter({ hasText: "Pas sur une branche" });
     await banner.getByRole("button", { name: "Passer sur main (même commit)" }).click();
     await expect.poll(() => git(inner, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
     await expect(banner).toHaveCount(0);

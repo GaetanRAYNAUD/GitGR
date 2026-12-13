@@ -19,13 +19,15 @@ test("fichier LFS dans un commit : pas encore téléchargé, puis Télécharger"
   const diff = page.getByRole("region", { name: "Diff de design/maquette.psd" });
   const line = diff.locator(".bin-lfs");
   await expect(line).toContainText("LFS");
-  await expect(line).toContainText("Fichier rangé avec Git LFS, pas encore téléchargé");
+  await expect(line).toContainText("Pas encore téléchargé");
   // Taille du fichier lui-même, pas celle du pointeur.
   await expect(diff.locator(".bin-sizes")).toContainText("Mo");
-  await line.getByRole("button", { name: "Télécharger" }).click();
-  await expect(line).toContainText("Fichier rangé avec Git LFS");
-  await expect(line).not.toContainText("pas encore");
+  // Le bouton dit la taille à télécharger ; une fois fait, c'est annoncé et le focus reste sur la ligne.
+  await line.getByRole("button", { name: /^Télécharger \(.+ Mo\)$/ }).click();
+  await expect(line).toContainText("Fichier téléchargé.");
+  await expect(line).not.toContainText("Pas encore");
   await expect(line.getByRole("button")).toHaveCount(0);
+  await expect(line).toBeFocused();
 });
 
 test("git-lfs manquant : bandeau, puis « Plus tard »", async ({ page }) => {

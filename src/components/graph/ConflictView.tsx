@@ -345,11 +345,13 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
     }
   };
   /** Conflit binaire ou fichier supprimé d'un côté : réglé en entier (une version, ou supprimer). */
-  const resolveWhole = async (choice: "ours" | "theirs" | "delete") => {
+  const resolveWhole = async (choice: "ours" | "theirs" | "delete" | "current") => {
     setSaving(true);
     setSaveError(null);
     try {
-      await api.resolveConflictWith(path, file, choice);
+      // Submodule : le commit extrait dans le submodule, indexé comme `git add`.
+      if (choice === "current") await api.stageFiles(path, [file]);
+      else await api.resolveConflictWith(path, file, choice);
       await afterResolved();
     } catch (e) {
       setSaveError(errorCode(e));
@@ -725,7 +727,7 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
           </span>
         )}
         {/* Fichier pris en entier : pas de lignes à annoter. */}
-        {!whole && (
+        {!whole && data && (
           <span className="view-toggle">
             <AnnotateToggle />
           </span>
@@ -820,7 +822,7 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
           </div>
         </>
       )}
-      {!whole && <footer className="conflict-foot">
+      {!whole && data && <footer className="conflict-foot">
         <button className="btn sm" disabled={!data} onClick={() => void acceptSide("ours")} title={t("conflict.acceptHint", { side: oursLabel })}>
           {t(`conflict.sides.${sk}.acceptOurs`)}
         </button>
@@ -860,7 +862,7 @@ function WholeConflict({
   names: [string, string];
   busy: boolean;
   saveError: string | null;
-  onChoose: (choice: "ours" | "theirs" | "delete") => void;
+  onChoose: (choice: "ours" | "theirs" | "delete" | "current") => void;
 }) {
   const { t } = useTranslation();
   const [sides, setSides] = useState<ConflictSides | null>(null);
@@ -943,11 +945,14 @@ function GitlinkConflict({
   names: [string, string];
   busy: boolean;
   saveError: string | null;
-  onChoose: (choice: "ours" | "theirs" | "delete") => void;
+  onChoose: (choice: "ours" | "theirs" | "delete" | "current") => void;
 }) {
   const { t } = useTranslation();
   const [ours, theirs] = names;
-  const initialized = useSubmodules((s) => s.lists[path]?.find((x) => x.path === file)?.head != null);
+  const head = useSubmodules((s) => s.lists[path]?.find((x) => x.path === file)?.head ?? null);
+  const initialized = head != null;
+  // Un autre commit extrait dans le submodule que ceux des deux côtés : on peut le garder.
+  const current = head && head !== link.ours && head !== link.theirs ? head : null;
   const label = (side: "ours" | "theirs") => {
     const name = side === "ours" ? ours : theirs;
     const sha = side === "ours" ? link.ours : link.theirs;
@@ -966,7 +971,7 @@ function GitlinkConflict({
           <span>{errorMessage(t, saveError)}</span>
         </p>
       )}
-      {link.ours && link.theirs && <SubmoduleDiff path={path} sub={file} change={{ from: link.ours, to: link.theirs, dirty: false }} actions={false} />}
+      {link.ours && link.theirs && <SubmoduleDiff path={path} sub={file} change={{ from: link.ours, to: link.theirs, dirty: false }} actions={false} sides={[ours, theirs]} />}
       <div className="whole-conflict-actions">
         <button type="button" className="btn sm" disabled={busy} onClick={() => onChoose("ours")}>
           {label("ours")}
@@ -976,6 +981,12 @@ function GitlinkConflict({
           {label("theirs")}
           {sha("theirs")}
         </button>
+        {current && (
+          <button type="button" className="btn sm" disabled={busy} onClick={() => onChoose("current")}>
+            {t("conflict.whole.keepCurrent")}
+            <span className="mono muted"> {current.slice(0, 7)}</span>
+          </button>
+        )}
         <button
           type="button"
           className="btn sm"

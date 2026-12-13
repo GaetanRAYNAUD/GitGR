@@ -32,9 +32,9 @@ describe("submodules", () => {
     const t = i18n.getFixedT("fr");
     expect(submoduleState(t, sub({}))).toBe("à jour");
     expect(submoduleState(t, sub({ state: "uninit", head: null }))).toBe("pas initialisé");
-    expect(submoduleState(t, sub({ state: "moved", ahead: 2, behind: 0 }))).toBe("2 commits en avance sur le parent");
-    expect(submoduleState(t, sub({ state: "moved", ahead: 0, behind: 1 }))).toBe("1 commit en retard sur le parent");
-    expect(submoduleState(t, sub({ state: "moved", ahead: 1, behind: 1, dirty: true }))).toBe("sur un autre commit que celui du parent, modifications en cours");
+    expect(submoduleState(t, sub({ state: "moved", ahead: 2, behind: 0 }))).toBe("2 commits de plus que le commit enregistré par le parent");
+    expect(submoduleState(t, sub({ state: "moved", ahead: 0, behind: 1 }))).toBe("1 commit de moins que le commit enregistré par le parent");
+    expect(submoduleState(t, sub({ state: "moved", ahead: 1, behind: 1, dirty: true }))).toBe("sur un autre commit que celui enregistré par le parent, modifications en cours");
     expect(submoduleState(t, sub({ dirty: true }))).toBe("modifications en cours");
   });
 
