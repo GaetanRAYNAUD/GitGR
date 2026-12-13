@@ -9,8 +9,9 @@ import { sectionKey } from "../../lib/layout";
 import type { RepoUi, Submodule } from "../../lib/types";
 import { useApp } from "../../store/app";
 import { useOps } from "../../store/ops";
+import { useGraph, WIP } from "../../store/graph";
 import { useConflictView } from "../../store/range";
-import { subDir, useSubmodules } from "../../store/submodules";
+import { outdated, subDir, useSubmodules } from "../../store/submodules";
 import { useWork } from "../../store/worktree";
 import { openContextMenu, type MenuItem } from "../ContextMenu";
 import { Icon } from "../Icon";
@@ -38,15 +39,18 @@ export function submoduleState(t: TFunction, s: Submodule): string {
   return parts.join(", ");
 }
 
-/** Marque courte après le SHA : ↑2, ↓1, ≠, ou rien. */
+/** Marque courte après le nom : +2 / −1 (commits de plus / de moins que le commit enregistré
+ *  par le parent ; pas ↑ ↓, qui disent « à pousser / à tirer » pour une branche), ≠, ou rien. */
 function shortMark(s: Submodule): string {
   if (s.state !== "moved") return "";
   const ahead = s.ahead ?? 0;
   const behind = s.behind ?? 0;
-  if (ahead > 0 && behind === 0) return `↑${ahead}`;
-  if (behind > 0 && ahead === 0) return `↓${behind}`;
+  if (ahead > 0 && behind === 0) return `+${ahead}`;
+  if (behind > 0 && ahead === 0) return `−${behind}`;
   return "≠";
 }
+
+const stagedLink = (s: Submodule) => ({ path: s.path, oldPath: null, status: "M" as const });
 
 export function submoduleMenu(t: TFunction, path: string, s: Submodule): MenuItem[] {
   const store = useSubmodules.getState();
@@ -55,22 +59,35 @@ export function submoduleMenu(t: TFunction, path: string, s: Submodule): MenuIte
   const items: MenuItem[] = [{ header: s.path }];
   if (s.head) items.push({ label: t("submodules.openTab"), onClick: () => void store.open(path, s.path) });
   if (s.state === "uninit") items.push({ label: t("submodules.init"), disabled: busy, title: why, onClick: () => void store.update(path, [s.path]) });
-  if (s.state === "conflict" && s.depth === 0) items.push({ label: t("submodules.resolve"), onClick: () => useConflictView.getState().show(path, s.path) });
+  const record: MenuItem = {
+    label: t("submodules.record"),
+    title: s.depth > 0 ? t("submodules.recordNested") : (why ?? t("submodules.recordHint")),
+    disabled: busy || s.depth > 0,
+    onClick: () => void useWork.getState().stage(path, [stagedLink(s)]),
+  };
+  if (s.state === "conflict" && s.depth === 0) {
+    items.push({ label: t("submodules.resolve"), onClick: () => useConflictView.getState().show(path, s.path) });
+    // Le commit extrait dans le submodule tranche le conflit (comme `git add`).
+    if (s.head) items.push(record);
+  }
   if (s.state === "moved") {
-    items.push(
-      { label: t("submodules.reset"), title: why ?? t("submodules.resetHint"), disabled: busy, onClick: () => void store.update(path, [s.path], { confirm: true }) },
-      {
-        label: t("submodules.record"),
-        title: s.depth > 0 ? t("submodules.recordNested") : (why ?? t("submodules.recordHint")),
-        disabled: busy || s.depth > 0,
-        onClick: () => void useWork.getState().stage(path, [{ path: s.path, oldPath: null, status: "M" }]),
-      },
-    );
+    const reset: MenuItem = { label: t("submodules.reset"), title: why ?? t("submodules.resetHint"), disabled: busy, onClick: () => void store.update(path, [s.path], { confirm: true }) };
+    // Des commits de plus seulement : le plus probable est de les enregistrer, pas de revenir en arrière.
+    const forward = (s.ahead ?? 0) > 0 && (s.behind ?? 0) === 0;
+    items.push(...(forward ? [record, reset] : [reset, record]));
     if (s.depth === 0)
-      items.push({ label: t("submodules.showCommits"), onClick: () => void useWork.getState().openDiff(path, { path: s.path, oldPath: null, status: "M" }, "unstaged") });
+      items.push({
+        label: t("submodules.showCommits"),
+        onClick: () => {
+          // La vue des modifications en cours ne se montre que sur la ligne « Modifications en cours ».
+          useGraph.getState().select(path, WIP);
+          void useWork.getState().openDiff(path, stagedLink(s), "unstaged");
+        },
+      });
   }
   items.push("sep", { label: t("menu.copyPath"), onClick: () => copy(s.path) });
-  if (s.recorded) items.push({ label: t("submodules.copySha"), onClick: () => copy(s.recorded!) });
+  if (s.recorded) items.push({ label: t("submodules.copyRecorded"), onClick: () => copy(s.recorded!) });
+  if (s.head && s.head !== s.recorded) items.push({ label: t("submodules.copyHead"), onClick: () => copy(s.head!) });
   if (s.url) items.push({ label: t("submodules.copyUrl"), onClick: () => copy(s.url!) });
   if (s.head)
     items.push({
@@ -86,6 +103,7 @@ export function SubmodulesSection({ path, query, ui }: { path: string; query: st
   // Liste chargée par le bandeau du dépôt (`SubmoduleBanner`), monté même section masquée.
   const list = useSubmodules((s) => s.lists[path]) ?? NONE;
   const busy = useOps((s) => !!s.running[path]);
+  const stale = useSubmodules((s) => s.stale[path]);
 
   if (list.length === 0) return null;
   const q = query.toLowerCase();
@@ -95,9 +113,17 @@ export function SubmodulesSection({ path, query, ui }: { path: string; query: st
   const name = t("submodules.section");
   const toggleOpen = () =>
     setUi(path, { ...ui, collapsed: open ? [...ui.collapsed, SUBMODULES_SECTION] : ui.collapsed.filter((k) => k !== SUBMODULES_SECTION) });
-  const late = list.filter((s) => s.state === "uninit" || s.state === "moved").length;
+  // Comme le bandeau : pas initialisés, ou laissés en retard par une opération ; pas ceux que
+  // l'utilisateur a déplacés exprès (« Tout mettre à jour » les ramènerait en arrière).
+  const lateList = outdated(list, stale ?? []);
+  const late = lateList.length;
   const allOk = late === 0;
-  const updateAll = { label: t("submodules.updateAll"), disabled: allOk || busy, title: allOk ? t("submodules.allUpToDate") : busy ? t("repo.busy") : undefined, onClick: () => void useSubmodules.getState().update(path, [], { confirm: true }) };
+  const updateAll = {
+    label: t("submodules.updateAll"),
+    disabled: allOk || busy,
+    title: allOk ? t("submodules.allUpToDate") : busy ? t("repo.busy") : undefined,
+    onClick: () => void useSubmodules.getState().update(path, lateList.map((s) => s.path), { confirm: true }),
+  };
 
   return (
     <div className="side-group">
@@ -136,38 +162,42 @@ export function SubmodulesSection({ path, query, ui }: { path: string; query: st
             {items.map((s) => {
               const state = submoduleState(t, s);
               const mark = shortMark(s);
-              const cls = ["side-item", "submodule-item", s.state === "uninit" ? "uninit" : "", s.state === "missing" || s.state === "conflict" ? "problem" : ""].filter(Boolean).join(" ");
+              const cls = ["side-item", "submodule-item", s.state === "uninit" ? "uninit" : ""].filter(Boolean).join(" ");
+              const name = s.parent ? s.path.slice(s.parent.length + 1) : s.path;
               return (
                 <li key={s.path} role="none">
                   <button
                     className={cls}
                     role="treeitem"
-                    aria-level={2}
+                    aria-level={2 + s.depth}
                     data-ti={`submodule:${s.path}`}
                     data-ti-parent={`section:${SUBMODULES_SECTION}`}
                     style={{ "--depth": s.depth } as React.CSSProperties}
-                    aria-label={s.parent ? s.path.slice(s.parent.length + 1) : s.path}
-                    aria-description={state}
+                    aria-label={name}
+                    aria-description={s.parent ? `${state} · ${t("submodules.inParent", { parent: s.parent })}` : state}
                     title={[s.path, s.url, state].filter(Boolean).join("\n")}
                     onClick={() => {
+                      // Pas encore initialisé : rien à ouvrir, on l'initialise.
                       if (s.head) void useSubmodules.getState().open(path, s.path);
+                      else if (s.state === "uninit" && !busy) void useSubmodules.getState().update(path, [s.path]);
                     }}
                     onContextMenu={(e) => openContextMenu(e, submoduleMenu(t, path, s))}
                   >
                     {(s.state === "missing" || s.state === "conflict") && (
-                      <span className="worktree-mark gone" aria-hidden="true">
+                      <span className={s.state === "conflict" ? "worktree-mark gone conflict" : "worktree-mark gone"} aria-hidden="true">
                         <Icon name="alert" size={12} />
                       </span>
                     )}
-                    <span className="side-label submodule-path">{s.parent ? s.path.slice(s.parent.length + 1) : s.path}</span>
+                    <span className="side-label submodule-path">{name}</span>
+                    {/* L'état d'abord, près du nom ; le SHA cède la place en premier. */}
                     <span className="side-meta submodule-meta">
                       {s.state === "uninit" ? (
-                        "—"
+                        <span className="submodule-uninit">{t("submodules.notInitialized")}</span>
                       ) : (
                         <>
-                          <span className="mono">{(s.head ?? s.recorded ?? "").slice(0, 7)}</span>
                           {mark && <span className="submodule-shift">{mark}</span>}
                           {s.dirty && <span className="submodule-dirty">●</span>}
+                          <span className="mono submodule-sha">{(s.head ?? s.recorded ?? "").slice(0, 7)}</span>
                         </>
                       )}
                     </span>

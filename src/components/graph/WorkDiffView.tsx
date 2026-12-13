@@ -10,7 +10,7 @@ import type { FileDiff, LineRef } from "../../lib/types";
 import { useApp } from "../../store/app";
 import { useWork, type WorkDiff } from "../../store/worktree";
 import { useDialogs } from "../../store/dialogs";
-import { compareLines, CopyCodeButton, DiffBody, DiffViewToggle, lineKey, useEscape, useReturnFocus } from "./DiffBody";
+import { compareLines, CopyCodeButton, DiffBody, DiffViewToggle, isTextDiff, lineKey, useEscape, useReturnFocus } from "./DiffBody";
 import { workSides } from "./BinaryPreview";
 import { DiffStats } from "./DiffStats";
 import { BackButton, DiffPath } from "./DiffView";
@@ -246,8 +246,12 @@ export function WorkDiffView({ path, diff }: { path: string; diff: WorkDiff }) {
               </button>
             </>
           )}
-          <CopyCodeButton file={file} data={data} />
-          <DiffViewToggle />
+          {isTextDiff(data) && (
+            <>
+              <CopyCodeButton file={file} data={data} />
+              <DiffViewToggle />
+            </>
+          )}
         </span>
       </header>
 

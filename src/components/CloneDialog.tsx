@@ -318,10 +318,13 @@ export function CloneDialog({ onClose }: { onClose(): void }) {
           </Picker>
         </div>
       )}
-      <label className="menu-check" title={t("clone.submodulesHint")}>
-        <input type="checkbox" checked={withSubmodules} disabled={busy} onChange={(e) => setWithSubmodules(e.target.checked)} />
+      <label className="menu-check">
+        <input type="checkbox" checked={withSubmodules} disabled={busy} aria-describedby="clone-submodules-hint" onChange={(e) => setWithSubmodules(e.target.checked)} />
         {t("clone.submodules")}
       </label>
+      <p id="clone-submodules-hint" className="account-hint clone-check-hint">
+        {t("clone.submodulesHint")}
+      </p>
     </>
   );
 

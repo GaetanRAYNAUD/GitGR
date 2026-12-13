@@ -725,7 +725,7 @@ export function fileMenu(
             void load().then(
               (d) =>
                 d.binary || !d.hunks.length
-                  ? useApp.getState().notify(t("patch.nothing"))
+                  ? useApp.getState().notify(t("details.nothing"))
                   : copyPatch(t, filePatch(change, d), t("patch.fileCopied", { file: change.path })),
               (e) => useApp.setState({ error: errorCode(e) }),
             ),

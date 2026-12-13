@@ -9,6 +9,7 @@ site, qu'ouvre l'app.
 
 ### Nouveautés et améliorations
 
+- **Submodules et Git LFS** : un submodule en conflit peut garder le commit extrait dans le submodule ; « Voir les commits entre les deux » marche depuis n'importe quel commit ; un submodule pas initialisé s'initialise d'un clic et le bandeau dit ce qu'il fera ; états et diff écrits en toutes lettres ; « Télécharger » d'un fichier LFS montre sa taille.
 - **Accueil** : refait en lanceur. La recherche a le focus en arrivant : on tape, ↓ ou Entrée, et le dépôt s'ouvre. Chaque dépôt tient sur une ligne avec son état aligné en colonnes (branche, ↑↓, fichiers en attente) ; la liste se parcourt aux flèches, Suppr retire un dépôt (avec « Annuler »).
 - **Initialiser un dépôt** : depuis l'accueil, choisir un dossier (créé s'il n'existe pas) et la branche initiale ; le nouveau dépôt s'ouvre dans un onglet.
 - **Glisser un dossier sur la fenêtre** : il s'ouvre comme par « Ouvrir » ; un dossier qui contient plusieurs dépôts les propose tous.

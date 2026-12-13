@@ -5,7 +5,7 @@
 // Git LFS est montré comme le fichier qu'il désigne ; pas encore téléchargé, « Télécharger » le
 // récupère (`git lfs fetch` des commits montrés, puis `git lfs pull`).
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, errorCode } from "../../lib/api";
 import { errorMessage } from "../../lib/errors";
@@ -45,6 +45,9 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
   const [reload, setReload] = useState(0);
   /** Téléchargement LFS en cours, ou son erreur. */
   const [pulling, setPulling] = useState<{ busy: boolean; error?: string } | null>(null);
+  /** Téléchargement LFS fini : annoncé, et le focus reste sur la ligne LFS (le bouton disparaît). */
+  const [pulled, setPulled] = useState(false);
+  const lfsRef = useRef<HTMLDivElement>(null);
   const key = JSON.stringify(sides);
 
   useEffect(() => {
@@ -120,16 +123,23 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
     const out = await useOps.getState().quiet(sides.path, "operation", () => api.lfsPull(sides.path, files, [...new Set(revs)]));
     if (out.ok) {
       setPulling(null);
+      setPulled(true);
+      lfsRef.current?.focus();
       setReload((n) => n + 1);
     } else setPulling({ busy: false, error: out.error });
   };
+  // Taille de ce qui reste à télécharger (une ou deux versions), sur le bouton.
+  const toFetch = [before, after].filter((b) => b?.lfs && !b.lfs.downloaded).reduce((n, b) => n + (b?.size ?? 0), 0);
   const lfsLine = lfs && (
-    <div className="bin-lfs">
-      <span className="bin-lfs-tag">LFS</span>
-      <span className="muted">{missing ? t("lfs.notDownloaded") : t("lfs.stored")}</span>
+    <div className="bin-lfs" ref={lfsRef} tabIndex={-1}>
+      <span className="kind-tag">LFS</span>
+      {/* L'étiquette dit déjà « LFS » : le texte dit seulement l'état. */}
+      <span className="muted" role="status">
+        {missing ? t("lfs.notDownloadedShort") : pulled ? t("lfs.downloaded") : t("lfs.storedShort")}
+      </span>
       {missing && (
         <button type="button" className="btn sm" disabled={pulling?.busy} onClick={() => void download()}>
-          {pulling?.busy ? t("lfs.downloading") : t("lfs.download")}
+          {pulling?.busy ? t("lfs.downloading") : toFetch > 0 ? t("lfs.downloadSize", { size: size(toFetch) }) : t("lfs.download")}
         </button>
       )}
       {pulling?.error && (

@@ -270,10 +270,13 @@ function SubmoduleBanner({ path }: { path: string }) {
   const late = outdated(list ?? [], stale ?? []);
   if (!late.length || dismissed) return null;
   const names = late.slice(0, 3).map((s) => s.path).join(", ") + (late.length > 3 ? "…" : "");
+  // Le texte et le bouton disent ce qui arrive : initialiser (jamais fait) ou mettre à jour
+  // (resté sur l'ancien commit après une opération), comme la barre latérale.
+  const uninit = late.every((s) => s.state === "uninit");
   return (
-    <div className="autostash-banner" role="status">
+    <div className="autostash-banner">
       <Icon name="submodule" size={16} />
-      <span>{t("submodules.banner", { count: late.length, names })}</span>
+      <span role="status">{t(uninit ? "submodules.bannerUninit" : "submodules.banner", { count: late.length, names })}</span>
       <button className="mini" onClick={() => useSubmodules.getState().dismiss(path)}>
         {t("autostash.later")}
       </button>
@@ -283,7 +286,7 @@ function SubmoduleBanner({ path }: { path: string }) {
         title={running ? t("repo.busy") : undefined}
         onClick={() => void useSubmodules.getState().update(path, late.map((s) => s.path), { confirm: true })}
       >
-        {t("submodules.update")}
+        {t(uninit ? "submodules.initShort" : "submodules.update")}
       </button>
     </div>
   );
@@ -324,13 +327,22 @@ function DetachedBanner({ path }: { path: string }) {
   const head = refs.head;
   const go = () => void (pick.remote ? useOps.getState().checkoutRemote(path, pick.branch) : useOps.getState().checkout(path, pick.branch));
   return (
-    <div className="autostash-banner" role="status">
+    <div className="autostash-banner">
       <Icon name="branch" size={16} />
-      <span>{t("repo.detachedOn", { sha: head.slice(0, 7), branch: pick.branch })}</span>
+      <span role="status">
+        {t("repo.detachedOnBefore")}
+        <span className="mono">{head.slice(0, 7)}</span>
+        {t("repo.detachedOnAfter", { branch: pick.branch })}
+      </span>
       <button className="mini" onClick={() => setDismissed(head)}>
         {t("autostash.later")}
       </button>
-      <button className="mini primary" disabled={running} title={running ? t("repo.busy") : undefined} onClick={go}>
+      <button
+        className="mini primary banner-long"
+        disabled={running}
+        title={running ? t("repo.busy") : t("repo.detachedSwitch", { branch: pick.local })}
+        onClick={go}
+      >
         {t("repo.detachedSwitch", { branch: pick.local })}
       </button>
     </div>
@@ -1165,7 +1177,8 @@ export function RepoView({ path }: { path: string }) {
 ${t("repo.openFolder")}`}
           onClick={() => void api.openRepoFile(path, "", "open").catch((e) => useApp.setState({ error: errorCode(e) }))}
         >
-          {path}
+          {/* Submodule : son chemin dans le parent, après le fil d'Ariane (le chemin complet en infobulle). */}
+          {crumbs.length > 0 ? relativeTo(crumbs[crumbs.length - 1], path) : path}
         </button>
         {data?.remoteUrl &&
           (webUrl ? (
