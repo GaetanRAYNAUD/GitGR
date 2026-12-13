@@ -10,6 +10,7 @@ site, qu'ouvre l'app.
 ### Nouveautés et améliorations
 
 - **Indexer, retirer ou abandonner au clic droit dans le diff** : sur une ligne, sa ligne ou son bloc ; dans un texte sélectionné à la souris, les lignes qu'il couvre.
+- **Indexer par bloc ou par ligne avec « Ignorer les espaces » ou « Fichier entier »** : les boutons de bloc et la sélection de lignes restent là ; un bloc indexé emporte aussi ses changements d'espaces.
 - **Arborescence des fichiers** : chaque dossier montre ses compteurs par type de modification (+ ajoutés, ~ modifiés, → renommés, − supprimés) au lieu d'un seul total.
 - **Activité des agents** : « Révéler » devient « Afficher », placé avant l'état pour que « fait » reste aligné ; le bandeau « … travaille dans ce dépôt » se ferme (jusqu'à la fermeture de GitGR).
 - **Signaler un bug, proposer une amélioration** : le type se choisit en premier, d'un clic ; changer de type après avoir écrit garde le texte si on le souhaite ; l'envoi attend un titre et une description remplie. Échap sur une question posée par-dessus une fenêtre ne ferme plus aussi la fenêtre.

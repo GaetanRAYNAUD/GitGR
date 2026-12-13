@@ -5,6 +5,7 @@ import { snapshot, unchanged } from "../lib/undo";
 import { useUndo } from "./undo";
 import { create } from "zustand";
 import { api, errorCode } from "../lib/api";
+import { mapLines } from "../lib/diffMap";
 import type { DiffArea, FileDiff, LineRef, StatusFile, WorkStatus } from "../lib/types";
 import { diffOpts, useApp } from "./app";
 import { useGraph } from "./graph";
@@ -220,12 +221,24 @@ export const useWork = create<WorkStore>((set, get) => {
     async applyLines(path, lines, action) {
       const d = repo(path).diff;
       if (!d?.data || lines.length === 0) return;
-      const { file, data } = d;
-      await act(path, () =>
-        action === "discard"
-          ? api.discardLines(path, file.path, lines, data.fingerprint)
-          : api.stageLines(path, file.path, file.oldPath, lines, data.fingerprint, action === "unstage"),
-      );
+      const { file, area, data } = d;
+      await act(path, async () => {
+        let refs = lines;
+        let fingerprint = data.fingerprint;
+        // Espaces ignorés ou fichier entier : le diff affiché n'est pas celui que git applique ;
+        // les lignes sont retrouvées dans le vrai diff, relu maintenant.
+        const opts = diffOpts();
+        if (opts.ignoreWs || opts.full) {
+          const real = await api.workDiff(path, file.path, file.oldPath, area);
+          const mapped = mapLines(data, real, lines);
+          if (!mapped) throw "diff_changed";
+          refs = mapped;
+          fingerprint = real.fingerprint;
+        }
+        return action === "discard"
+          ? api.discardLines(path, file.path, refs, fingerprint)
+          : api.stageLines(path, file.path, file.oldPath, refs, fingerprint, action === "unstage");
+      });
     },
 
     setDraft(path, p) {

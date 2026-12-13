@@ -39,15 +39,13 @@ export function WorkDiffView({ path, diff }: { path: string; diff: WorkDiff }) {
   const ignoreWs = useApp((s) => !!s.settings.diffIgnoreWs);
   const full = useApp((s) => !!s.settings.diffFull);
   const editor = useApp((s) => s.settings.editor?.trim() || null);
-  const update = useApp((s) => s.updateSettings);
   const sectionRef = useRef<HTMLElement>(null);
   const returnFocus = useReturnFocus(sectionRef);
 
   const { file, area, data } = diff;
-  // Espaces ignorés : le diff affiché n'est pas celui que git appliquerait, pas de découpage.
-  const splittable = area === "unstaged" || area === "staged";
-  // Fichier entier : idem (le diff relu pour indexer n'a que 3 lignes de contexte).
-  const lineMode = splittable && !ignoreWs && !full;
+  // Espaces ignorés, fichier entier : le diff affiché n'est pas celui que git applique ; les
+  // lignes choisies y sont retrouvées au moment d'agir (`applyLines`, `mapLines`).
+  const lineMode = area === "unstaged" || area === "staged";
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const anchor = useRef<LineRef | null>(null);
   const count = selected.size;
@@ -196,28 +194,6 @@ export function WorkDiffView({ path, diff }: { path: string; diff: WorkDiff }) {
       : undefined;
 
   const lineBar = () => {
-    if (splittable && ignoreWs)
-      return (
-        <div className="line-bar">
-          <span className="muted">{t("diff.wsHidden")}</span>
-          <span className="line-bar-actions">
-            <button className="mini" onClick={() => update({ diffIgnoreWs: false })}>
-              {t("diff.showWs")}
-            </button>
-          </span>
-        </div>
-      );
-    if (splittable && full)
-      return (
-        <div className="line-bar">
-          <span className="muted">{t("diff.fullHidden")}</span>
-          <span className="line-bar-actions">
-            <button className="mini" onClick={() => update({ diffFull: false })}>
-              {t("diff.showHunks")}
-            </button>
-          </span>
-        </div>
-      );
     if (area === "untracked")
       return (
         <div className="line-bar">
