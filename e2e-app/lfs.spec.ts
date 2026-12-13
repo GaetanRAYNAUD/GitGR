@@ -34,7 +34,7 @@ test("suivre les *.png avec Git LFS, puis le commit montre l'image et non le poi
     await page.getByRole("listbox", { name: "Historique des commits" }).getByRole("option", { name: /ajout du logo/ }).click();
     await page.getByRole("complementary", { name: "Détails du commit" }).locator(".file-row", { hasText: "logo.png" }).click();
     const diff = page.getByRole("region", { name: "Diff de logo.png" });
-    await expect(diff.locator(".bin-lfs")).toHaveText(/LFS\s*Fichier rangé avec Git LFS$/);
+    await expect(diff.locator(".bin-lfs")).toHaveText(/LFS\s*Téléchargé$/);
     await expect(diff.getByRole("img").first()).toBeVisible();
   } finally {
     await app.close();
