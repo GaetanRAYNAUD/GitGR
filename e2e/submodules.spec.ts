@@ -16,33 +16,35 @@ test.beforeEach(async ({ page }) => {
 test("section Submodules : états, bandeau du submodule pas initialisé, mise à jour", async ({ page }) => {
   const section = sidebar(page).getByRole("group", { name: "Submodules" });
   await expect(section.getByRole("treeitem")).toHaveCount(4);
-  await expect(section.getByRole("treeitem", { name: "libs/moteur" })).toHaveAccessibleDescription("2 commits en avance sur le parent");
+  await expect(section.getByRole("treeitem", { name: "libs/moteur" })).toHaveAccessibleDescription("2 commits de plus que le commit enregistré par le parent");
   await expect(section.getByRole("treeitem", { name: "vendor/icones" })).toHaveAccessibleDescription("pas initialisé");
   await expect(section.getByRole("treeitem", { name: "themes/base" })).toHaveAccessibleDescription("modifications en cours");
-  await expect(section.getByRole("treeitem", { name: "fonts" })).toHaveAccessibleDescription("à jour");
+  await expect(section.getByRole("treeitem", { name: "fonts" })).toHaveAccessibleDescription("à jour · dans themes/base");
 
   // Seul le submodule pas initialisé est signalé : le décalé l'a été par l'utilisateur.
-  const banner = page.getByRole("status").filter({ hasText: "pas à jour" });
-  await expect(banner).toHaveText(/Un submodule n’est pas à jour \(vendor\/icones\)\./);
-  await banner.getByRole("button", { name: "Mettre à jour" }).click();
+  const banner = page.locator(".autostash-banner").filter({ hasText: "pas initialisé" });
+  await expect(banner.getByRole("status")).toHaveText("Un submodule n’est pas initialisé (vendor/icones).");
+  await banner.getByRole("button", { name: "Initialiser" }).click();
   await expect(banner).toHaveCount(0);
   await expect(page.getByText("vendor/icones est à jour.")).toBeVisible();
   await expect(section.getByRole("treeitem", { name: "vendor/icones" })).toHaveAccessibleDescription("à jour");
 
-  // Clic droit : actions d'un submodule décalé.
+  // Clic droit : actions d'un submodule avec des commits de plus, l'enregistrement d'abord.
   await section.getByRole("treeitem", { name: "libs/moteur" }).click({ button: "right" });
   const menu = page.getByRole("menu");
-  await expect(menu.getByRole("menuitem", { name: "Mettre à jour (revenir au commit enregistré)" })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "Enregistrer ce commit dans le parent" })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "Copier le SHA" })).toBeVisible();
+  await expect(menu.getByRole("menuitem").nth(1)).toHaveText("Enregistrer ce commit dans le parent");
+  await expect(menu.getByRole("menuitem", { name: "Revenir au commit enregistré" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Copier le SHA enregistré" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Copier le SHA extrait" })).toBeVisible();
 });
 
 test("diff d'un submodule : « abc → def » et les commits entre les deux, au clavier", async ({ page }) => {
   await graph(page).getByRole("option").first().click();
   await details(page).locator(".file-row", { hasText: "moteur" }).click();
   const diff = page.getByRole("region", { name: "Diff de libs/moteur" });
-  await expect(diff).toContainText("a1b2c3d → 9f8e7d6");
-  await expect(diff).toContainText("+3 commits");
+  await expect(diff).toContainText("Le commit enregistré passe de a1b2c3d à 9f8e7d6 : 3 commits ajoutés.");
+  // Pas de bascules de texte (blame, côte à côte…) pour un submodule.
+  await expect(diff.getByRole("button", { name: "Côte à côte" })).toHaveCount(0);
   const list = diff.getByRole("listbox", { name: "Commits de libs/moteur" });
   await expect(list.getByRole("option")).toHaveCount(3);
   await list.focus();
@@ -110,7 +112,7 @@ test("HEAD détachée sur le commit d'une branche : « Passer sur main (même co
   await head.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Checkout de ce commit (HEAD détachée)" }).click();
   await expect(page.locator(".branch-chip-label")).toHaveText(/^détachée à [0-9a-f]{7}$/);
-  const banner = page.getByRole("status").filter({ hasText: "HEAD détachée" });
+  const banner = page.locator(".autostash-banner").filter({ hasText: "Pas sur une branche" });
   await expect(banner).toContainText("le commit de main");
   await banner.getByRole("button", { name: "Passer sur main (même commit)" }).click();
   await expect(page.locator(".branch-chip-label")).toHaveText("main");
