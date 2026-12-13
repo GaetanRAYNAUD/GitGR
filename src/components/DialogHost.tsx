@@ -39,10 +39,15 @@ function ChoiceDialog({ request }: { request: ChoiceRequest }) {
         onKeyDown={(e) => trapTab(e, ref.current)}
       >
         <div className={danger ? "dialog-icon danger" : "dialog-icon"}>
-          <Icon name="alert" />
+          <Icon name={request.icon ?? "alert"} />
         </div>
         <h2 id={`${id}-title`}>{request.title}</h2>
         <p id={`${id}-body`}>{request.body}</p>
+        {request.code && (
+          <p className="dialog-code mono">
+            <bdi>{request.code}</bdi>
+          </p>
+        )}
         {/* Sortie d'une commande : atteinte au clavier (elle défile) et lue. */}
         {request.output && (
           <pre className="dialog-output" tabIndex={0} role="region" aria-label={t("dialog.output")}>

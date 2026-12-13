@@ -73,7 +73,12 @@ describe("agents (serveur MCP)", () => {
   it("actions courantes : une action destructive est confirmée, le refus revient à l'agent", async () => {
     const spy = vi.spyOn(api, "deleteBranch");
     const r = run("delete_branch", { branch: "feature/graph-rendering" });
-    expect(await answer(null)).toBe("Claude Code veut supprimer la branche feature/graph-rendering (non fusionnée, 3 commits).");
+    // Le dépôt dans le titre, l'action dans le texte, son verbe sur le bouton.
+    await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
+    const req = useDialogs.getState().current!.request;
+    expect(req.kind === "choice" && req.body).toMatch(/^Action : supprimer la branche feature\/graph-rendering \(non (fusionnée|mergée), 3 commits\)\./);
+    expect(req.kind === "choice" && req.choices[0].label).toBe("Supprimer la branche");
+    expect(await answer(null)).toBe("Claude Code demande une action destructive dans GitGR");
     expect(error(await r)).toBe("refused_by_user");
     expect(spy).not.toHaveBeenCalled();
   });

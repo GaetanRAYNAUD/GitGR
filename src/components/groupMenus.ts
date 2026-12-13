@@ -6,7 +6,7 @@ import type { TFunction } from "i18next";
 import { api, errorCode } from "../lib/api";
 import { groupKey, nextGroupName } from "../lib/groups";
 import type { AgentLevel, RepoGroup } from "../lib/types";
-import { authorized, useAgents } from "../store/agents";
+import { authorized, repoLabel, useAgents } from "../store/agents";
 import { repoColor, repoName, useApp } from "../store/app";
 import { useDialogs } from "../store/dialogs";
 import { fetchGroup, pullGroup } from "../store/groupOps";
@@ -33,11 +33,16 @@ export function agentLevelItems(t: TFunction, path: string): MenuItem[] {
   const global = app.settings.agentsLevel ?? "common";
   const choose = (level: AgentLevel | null) => {
     const levels = { ...useApp.getState().settings.agentRepoLevels };
+    const before = levels[path] ?? null;
     if (level) levels[path] = level;
     else delete levels[path];
     app.updateSettings({ agentRepoLevels: levels });
+    // « Tout, sans confirmation » retire les garde-fous : dit, avec « Annuler ».
+    if (level === "all" && before !== "all")
+      app.notify(t("agents.levelAllSetRepo", { repo: repoLabel(path) }), false, [{ label: t("agents.undo"), onClick: () => choose(before) }]);
   };
   return [
+    { header: t("agents.levelTitle"), plain: true },
     { label: t("agents.levelDefault", { level: t(`agents.levels.${global}`) }), checked: own === null, onClick: () => choose(null) },
     ...(["read", "common", "all"] as const).map((l) => ({ label: t(`agents.levels.${l}`), checked: own === l, onClick: () => choose(l) })),
   ];
@@ -53,7 +58,7 @@ export function agentsSub(t: TFunction, path: string): MenuItem | null {
     items: [
       ...agentLevelItems(t, path),
       "sep",
-      { label: t("agents.cutAccess"), disabled: !allowed, title: allowed ? undefined : t("agents.notAllowedYet"), onClick: () => useAgents.getState().revoke(path) },
+      { label: t("agents.cutAccess"), danger: true, disabled: !allowed, title: allowed ? undefined : t("agents.notAllowedYet"), onClick: () => useAgents.getState().revoke(path) },
     ],
   };
 }

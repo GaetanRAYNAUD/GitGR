@@ -293,7 +293,27 @@
       "stage_lines_one": "{{count}} ligne de {{path}} stagée",
       "stage_lines_other": "{{count}} lignes de {{path}} stagées",
       "unstage_lines_one": "{{count}} ligne de {{path}} unstagée",
-      "unstage_lines_other": "{{count}} lignes de {{path}} unstagées"
+      "unstage_lines_other": "{{count}} lignes de {{path}} unstagées",
+      "pushUpstream": "push de {{branch}}"
+    },
+    "verb": {
+      "rebase": "Rebase",
+      "push": "Push forcé"
+    },
+    "tools": {
+      "stage": "stage",
+      "unstage": "unstage",
+      "fetch": "fetch",
+      "pull": "pull",
+      "push": "push",
+      "checkout": "checkout",
+      "stash": "stash",
+      "stash_pop": "stash pop",
+      "merge": "merge",
+      "cherry_pick": "cherry-pick",
+      "stage_lines": "stage de lignes",
+      "rebase": "rebase",
+      "commit": "commit"
     }
   }
 }

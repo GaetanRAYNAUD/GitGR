@@ -1156,6 +1156,9 @@ h2 {
 }
 
 .net-pill .pill-label {
+  overflow: hidden;
+  max-width: 320px;
+  text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
 
@@ -4057,6 +4060,18 @@ body.resizing-y * {
 }
 
 /* Sortie d'une commande dans une fenêtre (bisect automatique) : bornée, défile. */
+/* Identifiant Git d'une demande (chemin du dépôt) : une ligne, coupée par le début. */
+.dialog-code {
+  overflow: hidden;
+  margin: -4px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
 .dialog-output {
   max-height: 240px;
   overflow: auto;
@@ -10698,11 +10713,64 @@ tr:hover > .ln > .ln-add,
   color: var(--muted);
 }
 
-.ag-heading {
-  margin: 18px 0 6px;
-  font-size: 12px;
-  font-weight: 600;
+/* Sur le fond `panel2` du bandeau, les boutons prennent le fond du panneau pour rester des boutons. */
+.agent-banner .mini {
+  background: var(--panel);
+  border-color: var(--border-strong);
+}
+
+.agent-banner-level {
   color: var(--muted);
+}
+
+/* Titres des parties de la page (dépôts, activité, installation) : comme les autres intertitres
+   des réglages, en petites capitales, avec un filet au-dessus. */
+.ag-heading {
+  margin: 20px 0 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+/* Installation : repliable (servie une fois). */
+.ag-setup > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.ag-setup > summary::-webkit-details-marker {
+  display: none;
+}
+
+.ag-setup > summary::before {
+  content: "";
+  width: 0;
+  height: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 5px solid currentColor;
+  transition: transform 0.12s ease;
+}
+
+.ag-setup[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.ag-setup > summary:hover {
+  color: var(--muted);
+}
+
+.ag-setup > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 /* Commande à copier : bloc à chasse fixe, « Copier » à côté. */
@@ -10723,17 +10791,25 @@ tr:hover > .ln > .ln-add,
   background: var(--panel2);
   font-size: 12px;
   line-height: 1.5;
+  /* Commande, configuration : jamais coupées au milieu d'un chemin, le bloc défile. */
+  white-space: pre;
+  overflow-x: auto;
+  user-select: text;
+}
+
+/* La consigne est du texte : police d'interface, retour à la ligne. */
+.ag-code.ag-prose {
+  font-family: inherit;
+  font-size: 12.5px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  user-select: text;
 }
 
 .ag-copy-btn {
   flex: none;
-  height: 32px;
 }
 
-/* Dépôts autorisés : une ligne de 32px par dépôt. */
+/* Dépôts autorisés : une ligne de 36px par dépôt. */
 .ag-repos {
   margin: 0;
   padding: 0;
@@ -10756,28 +10832,39 @@ tr:hover > .ln > .ln-add,
 
 .ag-repo-name {
   flex: none;
-  font-weight: 500;
+  max-width: 40%;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
+/* Coupé par le début (`direction: rtl`, le chemin dans un `bdi`) : la fin reste lisible. */
 .ag-repo-path {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11.5px;
+  direction: rtl;
+  text-align: left;
+  font-size: 12px;
   color: var(--faint);
 }
 
 .ag-repo-once {
   flex: none;
+  padding: 1px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
   font-size: 12px;
   color: var(--muted);
+  white-space: nowrap;
 }
 
 .ag-repo-revoke {
   flex: none;
-  height: 28px;
 }
 
 /* Niveau propre au dépôt : bouton-menu compact, à la largeur de son libellé. */
@@ -10817,7 +10904,8 @@ tr:hover > .ln > .ln-add,
   background: var(--hover);
 }
 
-.ag-log-row.on {
+/* Ligne active marquée seulement quand le journal a le focus : sinon, rien n'est « choisi ». */
+.ag-log:focus .ag-log-row.on {
   background: var(--sel);
 }
 
@@ -10848,18 +10936,37 @@ tr:hover > .ln > .ln-add,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 13px;
+}
+
+.ag-log-summary .mono {
   font-size: 12px;
 }
 
 .ag-log-meta {
-  font-size: 11.5px;
+  overflow: hidden;
+  font-size: 12px;
   color: var(--faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ag-log:focus .ag-log-row.on .ag-log-meta {
+  color: var(--muted);
 }
 
 .ag-log-result {
   flex: none;
+  max-width: 30%;
+  overflow: hidden;
   font-size: 12px;
   color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ag-log-result.error {
+  color: var(--del);
 }
 
 .ag-log-reveal {

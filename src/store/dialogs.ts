@@ -33,6 +33,10 @@ export interface ChoiceRequest {
   radio?: { label: string; options: RadioOption[]; initial: string };
   /** Sortie d'une commande, en bloc à chasse fixe sous le texte (fin d'un bisect automatique…). */
   output?: string;
+  /** Identifiant Git (chemin d'un dépôt…) sur une ligne à chasse fixe, sous le texte. */
+  code?: string;
+  /** Icône de la fenêtre (défaut : alerte) ; `agent` pour une demande d'un agent. */
+  icon?: "alert" | "agent";
   /** Libellé du bouton qui ferme sans rien faire (« Refuser » d'une demande d'agent) ; défaut : « Retour ». */
   cancelLabel?: string;
 }
