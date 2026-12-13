@@ -157,8 +157,8 @@ export function buildCommands(t: TFunction): Command[] {
     }),
     cmd("notifications", t("shortcuts.items.notifications"), g, () => useNotifications.getState().setPanel(true)),
     cmd("agentActivity", t("agents.activity"), g, openAgentSettings),
-    cmd("reportBug", t("feedback.reportBug"), g, () => void reportFeedback("bug")),
-    cmd("suggestIdea", t("feedback.suggest"), g, () => void reportFeedback("idea")),
+    cmd("reportBug", t("feedback.reportBug"), g, () => reportFeedback("bug")),
+    cmd("suggestIdea", t("feedback.suggest"), g, () => reportFeedback("idea")),
     // Thème : les deux autres que celui en cours.
     ...(["system", "light", "dark"] as const)
       .filter((theme) => theme !== app.settings.theme)

@@ -229,10 +229,10 @@ function AboutSection() {
       {mode === "auto" && <Check id="st-auto-install" title={t("updates.autoInstall")} checked={!autoOff} onChange={(v) => updateSettings({ autoUpdateOff: !v })} />}
       <Row id="st-feedback" title={t("feedback.row")} help={t("feedback.rowHint")}>
         <div className="st-inline">
-          <button type="button" className="btn sm" onClick={() => void reportFeedback("bug")}>
+          <button type="button" className="btn sm" onClick={() => reportFeedback("bug")}>
             {t("feedback.reportBug")}
           </button>
-          <button type="button" className="btn sm" onClick={() => void reportFeedback("idea")}>
+          <button type="button" className="btn sm" onClick={() => reportFeedback("idea")}>
             {t("feedback.suggest")}
           </button>
         </div>

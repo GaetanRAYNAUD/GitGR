@@ -82,8 +82,8 @@ Un profil réunit un nom, un e-mail, une clé SSH, une signature des commits et 
 
 ## Signaler un bug, proposer une idée
 
-- Palette de commandes (Ctrl+P) › **Signaler un bug…** ou **Proposer une amélioration…**, ou **Réglages › À propos**.
-- Avec un compte GitHub connecté : l'issue s'écrit dans GitGR, sur le dépôt de GitGR. Sinon, GitHub s'ouvre dans le navigateur, sur la page de création déjà remplie.
+- Bouton en forme d'insecte de la barre de titre (à côté des notifications), palette de commandes (Ctrl+P) › **Signaler un bug…** ou **Proposer une amélioration…**, ou **Réglages › À propos**.
+- L'issue s'écrit dans GitGR, sur le dépôt de GitGR. Avec un compte GitHub connecté, elle part de l'app ; sinon, **Continuer dans le navigateur** ouvre la page de GitHub déjà remplie.
 - Pour un bug, le texte proposé donne la version de GitGR, le système et la version de Git, rien de personnel ; vous relisez et modifiez tout avant l'envoi.
 
 ## À venir

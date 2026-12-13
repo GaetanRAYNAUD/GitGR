@@ -178,7 +178,10 @@ function IssueDialog({ open }: { open: IssueDialogOpen }) {
   const why = busy || blocker ? null : !title.trim() ? t("issues.whyTitle") : null;
   const ready = !blocker && !why && !busy;
 
+  /** Bug / idée sans compte github.com : l'action principale part dans le navigateur. */
+  const browserOnly = !!feedback && !ctx;
   const submit = async () => {
+    if (browserOnly) return void (busy || inBrowser());
     if (!ready || !ctx) return;
     setBusy(true);
     setError(null);
@@ -233,7 +236,7 @@ function IssueDialog({ open }: { open: IssueDialogOpen }) {
             disabled={busy}
             items={() => templates.map((tpl) => ({ label: tpl.name, checked: tpl.name === templateName, onClick: () => void useTemplate(tpl) }))}
           >
-            <Icon name={feedback ? (fbKind === "idea" ? "wand" : "alert") : "file"} size={14} />
+            <Icon name={feedback ? (fbKind === "idea" ? "wand" : "bug") : "file"} size={14} />
             <span className="picker-text">{templateName ?? t("pr.templateNone")}</span>
           </Picker>
         </div>
@@ -253,10 +256,15 @@ function IssueDialog({ open }: { open: IssueDialogOpen }) {
       </label>
       {feedback && (
         <p className="feedback-note">
-          {t("feedback.public")}{" "}
-          <button type="button" className="link" disabled={busy} onClick={() => void inBrowser()}>
-            {t("feedback.inBrowser")}
-          </button>
+          {t("feedback.public")}
+          {!browserOnly && (
+            <>
+              {" "}
+              <button type="button" className="link" disabled={busy} onClick={() => void inBrowser()}>
+                {t("feedback.inBrowser")}
+              </button>
+            </>
+          )}
         </p>
       )}
     </>
@@ -283,16 +291,16 @@ function IssueDialog({ open }: { open: IssueDialogOpen }) {
         }}
       >
         <h2 id="issue-dialog-title">{feedback ? t(`feedback.title.${fbKind ?? feedback}`) : t("issues.newTitle")}</h2>
-        {ctx && (
+        {(ctx || feedback) && (
           <p className="account-hint dialog-as">
-            <Icon name={ctx.kind} size={14} /> {t("issues.on", { forge: PROVIDER_NAMES[ctx.kind], repo: ctx.repo })}
+            <Icon name={ctx?.kind ?? "github"} size={14} /> {t("issues.on", { forge: PROVIDER_NAMES[ctx?.kind ?? "github"], repo: ctx?.repo ?? FEEDBACK_REPO })}
             {me && <span className="muted"> · {t("release.as", { login: me })}</span>}
           </p>
         )}
         {blocker && (
           <div className="pull-blocker" role="status">
             <p>{blocker}</p>
-            {ctx && !ctx.account && (
+            {((ctx && !ctx.account) || browserOnly) && (
               <button
                 type="button"
                 className="link"
@@ -382,9 +390,15 @@ function IssueDialog({ open }: { open: IssueDialogOpen }) {
             <button ref={backRef} type="button" className="btn" onClick={cancel} disabled={busy}>
               {t("confirm.cancel")}
             </button>
-            <button type="submit" className="btn primary" disabled={!ready} aria-describedby={why ? "issue-why" : undefined} aria-keyshortcuts="Control+Enter" title={t("pr.submitKeys")}>
-              {busy ? t("issues.creating") : t("issues.create")}
-            </button>
+            {browserOnly ? (
+              <button type="submit" className="btn primary" aria-keyshortcuts="Control+Enter">
+                {t("feedback.inBrowser")}
+              </button>
+            ) : (
+              <button type="submit" className="btn primary" disabled={!ready} aria-describedby={why ? "issue-why" : undefined} aria-keyshortcuts="Control+Enter" title={t("pr.submitKeys")}>
+                {busy ? t("issues.creating") : t("issues.create")}
+              </button>
+            )}
           </div>
         )}
       </form>

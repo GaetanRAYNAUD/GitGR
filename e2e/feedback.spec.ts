@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("signaler un bug sans compte GitHub : la page de GitHub s'ouvre, déjà remplie", async ({ page }) => {
+test("signaler un bug sans compte GitHub, depuis la barre de titre : fenêtre, puis la page de GitHub déjà remplie", async ({ page }) => {
   await page.goto("/");
   // L'ouverture du navigateur (window.open du backend simulé) est notée, sans quitter la page.
   await page.evaluate(() => {
@@ -9,13 +9,18 @@ test("signaler un bug sans compte GitHub : la page de GitHub s'ouvre, déjà rem
       return null;
     };
   });
-  await page.getByRole("button", { name: "Réglages" }).click();
-  await page.getByRole("navigation", { name: "Sections des réglages" }).getByRole("button", { name: "À propos" }).click();
-  await page.getByRole("button", { name: "Signaler un bug…" }).click();
+  await page.getByRole("button", { name: "Signaler un bug" }).click();
+  const dialog = page.getByRole("dialog", { name: "Signaler un bug" });
+  await expect(dialog).toContainText("Aucun compte github.com connecté");
+  await expect(dialog.getByRole("textbox", { name: "Description (Markdown)" })).toHaveValue(/Environnement/);
+  await dialog.getByRole("textbox", { name: "Titre" }).fill("Plantage");
+  await dialog.getByRole("button", { name: "Continuer dans le navigateur" }).click();
+  await expect(dialog).toHaveCount(0);
   await page.waitForFunction(() => (window as unknown as { __openedUrl?: string }).__openedUrl);
   const url = new URL(await page.evaluate(() => (window as unknown as { __openedUrl: string }).__openedUrl));
   expect(url.pathname).toBe("/GaetanRAYNAUD/GitGR/issues/new");
   expect(url.searchParams.get("body")).toContain("## Étapes pour reproduire");
+  expect(url.searchParams.get("title")).toBe("Plantage");
   expect(url.searchParams.get("labels")).toBe("bug");
 });
 

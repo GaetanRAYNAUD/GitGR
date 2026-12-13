@@ -19,13 +19,35 @@ function withAccounts(...logins: string[]) {
 afterEach(() => useIssueDialog.getState().close());
 
 describe("Signaler un bug / proposer une amélioration", () => {
-  it("sans compte github.com : la page de GitHub s'ouvre, déjà remplie", async () => {
+  it("sans compte github.com : la fenêtre propose de continuer dans le navigateur, texte compris", async () => {
     const open = vi.spyOn(api, "openUrl").mockResolvedValue();
-    await reportFeedback("bug");
-    expect(useIssueDialog.getState().open).toBeNull();
+    const create = vi.spyOn(api, "createIssue");
+    render(<IssueDialogHost />);
+    reportFeedback("bug");
+    await screen.findByRole("dialog", { name: "Signaler un bug" });
+    expect(screen.getByRole("status")).toHaveTextContent("Aucun compte github.com connecté");
+    expect(screen.getByRole("button", { name: "Gérer les comptes…" })).toBeInTheDocument();
+    const body = screen.getByRole("textbox", { name: "Description (Markdown)" }) as HTMLTextAreaElement;
+    await waitFor(() => expect(body.value).toContain("Windows 11 Pro"));
+    await userEvent.type(screen.getByRole("textbox", { name: "Titre" }), "Plantage{Control>}{Enter}{/Control}");
+    await waitFor(() => expect(open).toHaveBeenCalled());
     const url = new URL(open.mock.calls[0][0]);
     expect(url.pathname).toBe(`/${FEEDBACK_REPO}/issues/new`);
+    expect(url.searchParams.get("title")).toBe("Plantage");
     expect(url.searchParams.get("body")).toContain("Windows 11 Pro");
+    expect(create).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("le navigateur ne s'ouvre pas : la fenêtre reste, avec son texte", async () => {
+    vi.spyOn(api, "openUrl").mockRejectedValue("oops");
+    render(<IssueDialogHost />);
+    reportFeedback("idea");
+    await screen.findByRole("dialog", { name: "Proposer une amélioration" });
+    await userEvent.type(screen.getByRole("textbox", { name: "Titre" }), "Idée");
+    await userEvent.click(screen.getByRole("button", { name: "Continuer dans le navigateur" }));
+    await screen.findByRole("alert");
+    expect(screen.getByRole("textbox", { name: "Titre" })).toHaveValue("Idée");
   });
 
   it("avec un compte : la fenêtre « Nouvelle issue » sur le dépôt de GitGR, modèle du type choisi", async () => {
@@ -33,7 +55,7 @@ describe("Signaler un bug / proposer une amélioration", () => {
     const create = vi.spyOn(api, "createIssue");
     const options = vi.spyOn(api, "cachedPullOptions");
     render(<IssueDialogHost />);
-    await reportFeedback("bug");
+    reportFeedback("bug");
     await screen.findByRole("dialog", { name: "Signaler un bug" });
     expect(screen.getByText(/en tant que demo/)).toBeInTheDocument();
     const body = screen.getByRole("textbox", { name: "Description (Markdown)" }) as HTMLTextAreaElement;
@@ -58,7 +80,7 @@ describe("Signaler un bug / proposer une amélioration", () => {
         <ContextMenuHost />
       </>,
     );
-    await reportFeedback("bug");
+    reportFeedback("bug");
     await screen.findByRole("dialog", { name: "Signaler un bug" });
     await userEvent.click(await screen.findByRole("button", { name: /^Type/ }));
     await userEvent.click(await screen.findByRole("menuitemradio", { name: "Idée d’amélioration" }));
@@ -78,7 +100,7 @@ describe("Signaler un bug / proposer une amélioration", () => {
     withAccounts("demo");
     const open = vi.spyOn(api, "openUrl").mockResolvedValue();
     render(<IssueDialogHost />);
-    await reportFeedback("idea");
+    reportFeedback("idea");
     await screen.findByRole("dialog", { name: "Proposer une amélioration" });
     await userEvent.type(screen.getByRole("textbox", { name: "Titre" }), "Raccourci");
     await userEvent.click(screen.getByRole("button", { name: "Continuer dans le navigateur" }));

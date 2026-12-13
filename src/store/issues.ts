@@ -2,12 +2,9 @@
 // issue, vue ouverte à la place du graphe. Lues seulement quand la section est affichée.
 
 import { create } from "zustand";
-import i18n from "../i18n";
 import { api, errorCode } from "../lib/api";
-import { feedbackAccounts, feedbackEnv, feedbackIssueUrl, feedbackTemplate, type FeedbackKind } from "../lib/feedback";
+import type { FeedbackKind } from "../lib/feedback";
 import type { IssueDetail, IssueSummary } from "../lib/types";
-import { useApp } from "./app";
-import { useProfiles } from "./profiles";
 import { accountLogin, pullCtxKey, type PullContext, usePullList } from "./pullList";
 import { closeCenterViews } from "./range";
 
@@ -118,9 +115,5 @@ export const useIssueDialog = create<{
 }));
 
 /** « Signaler un bug » / « Proposer une amélioration » : la fenêtre « Nouvelle issue » sur le
- *  dépôt de GitGR avec un compte github.com, sinon la page de GitHub déjà remplie. */
-export async function reportFeedback(kind: FeedbackKind) {
-  if (feedbackAccounts(useProfiles.getState().profiles).length) return useIssueDialog.getState().showFeedback(kind);
-  const env = await feedbackEnv(useApp.getState().git?.version ?? null);
-  await api.openUrl(feedbackIssueUrl(feedbackTemplate(i18n.t, kind, env))).catch(() => {});
-}
+ *  dépôt de GitGR (sans compte github.com, elle propose de continuer dans le navigateur). */
+export const reportFeedback = (kind: FeedbackKind) => useIssueDialog.getState().showFeedback(kind);
