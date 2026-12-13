@@ -236,7 +236,7 @@ test("icône de l'onglet au clavier : image choisie, gardée au rechargement, à
   await page.reload();
   await expect(onglet.locator(".tab-icon img")).toBeVisible();
   await homeButton(page).click();
-  await expect(page.getByRole("button", { name: /^api-backend/ }).locator(".tab-icon img")).toBeVisible();
+  await expect(page.getByRole("treeitem", { name: "api-backend" }).locator(".tab-icon img")).toBeVisible();
 
   await tab(page, "api-backend").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Icône…" }).click();

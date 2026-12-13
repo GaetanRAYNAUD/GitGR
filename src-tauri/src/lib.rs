@@ -203,6 +203,8 @@ pub fn run() {
             commands::get_state,
             commands::open_repo,
             commands::find_repos,
+            commands::default_branch,
+            commands::init_repo,
             commands::forget_repo,
             commands::rename_repo,
             commands::set_repo_color,

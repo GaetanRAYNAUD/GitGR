@@ -620,93 +620,332 @@ h2 {
 
 .welcome {
   flex: 1;
-  overflow-y: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   background: var(--bg);
 }
 
-.welcome-inner {
-  max-width: 960px;
-  margin: 0 auto;
-  padding: 28px 24px 40px;
+/* Barre du haut, comme la barre d'outils d'un dépôt : la recherche à gauche, les actions à
+   droite. */
+.welcome-bar {
   display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-
-.welcome h1 {
-  font-size: 26px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-
-.welcome h1 + p {
-  margin: 6px 0 0;
-  font-size: 14px;
-}
-
-.actions {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  align-items: center;
   gap: 12px;
-}
-
-.action {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  min-height: 88px;
-  padding: 16px;
-  text-align: left;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
   background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  flex: none;
 }
 
-.action:hover:not(:disabled) {
+.welcome-bar .welcome-search {
+  margin-left: 0;
+  width: min(420px, 100%);
+  height: 30px;
+  background: var(--bg);
+}
+
+.welcome-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.welcome-actions .btn .ico {
+  color: var(--muted);
+}
+
+.welcome-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Liste des dépôts : une grille dont chaque ligne reprend les colonnes (subgrid), pour que
+   noms, branches et compteurs s'alignent d'une ligne à l'autre en prenant la largeur de leur
+   contenu. Colonnes : chevron, nom, chemin (ou résumé d'un groupe), branche, ↑↓, en attente,
+   espace, date, retirer. Le chemin est plafonné et l'espace vient avant la date : l'état reste
+   près du nom au lieu d'être rejeté au bord droit d'une fenêtre large. */
+.welcome-tree {
+  display: grid;
+  grid-template-columns: 22px fit-content(300px) fit-content(380px) fit-content(220px) max-content max-content minmax(0, 1fr) max-content 30px;
+  column-gap: 16px;
+  outline: 0;
+}
+
+.wl-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.wl-row:hover {
   background: var(--hover);
 }
 
-.action:disabled .action-icon,
-.action:disabled .action-title {
-  opacity: 0.6;
+.welcome-tree:focus .wl-row.active {
+  background: var(--sel);
 }
 
-.action-icon {
-  color: var(--accent);
-  margin-top: 1px;
+.welcome-tree:focus-visible .wl-row.active {
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 
-.action-title {
+.wl-ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-name {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   font-size: 14px;
   font-weight: 600;
+  color: var(--text);
 }
 
-.action-hint {
-  display: block;
-  margin-top: 4px;
+/* Pastille ou icône du dépôt / groupe : même largeur (20px), les noms s'alignent. */
+.wl-name > .dot,
+.wl-name > .tab-icon {
+  flex: none;
+}
+
+.wl-name > .dot.lg {
+  margin: 0 5px;
+}
+
+/* Dépôts d'un groupe déplié : en retrait sous le nom du groupe. */
+.wl-row.nested .wl-name {
+  padding-left: 18px;
+}
+
+.wl-path {
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.wl-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
   font-size: 12.5px;
   color: var(--muted);
 }
 
-.soon {
-  height: 18px;
-  padding: 0 6px;
-  border-radius: 9px;
-  border: 1px solid var(--border);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 16px;
+.wl-branch > .ico {
+  flex: none;
+}
+
+.wl-unreadable {
+  font-family: inherit;
   color: var(--faint);
 }
 
-.section-head {
+.wl-sync {
+  display: inline-flex;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--accent);
+}
+
+.wl-pending {
+  font-size: 12.5px;
+  color: var(--mod);
+  white-space: nowrap;
+}
+
+.wl-when {
+  font-size: 12px;
+  color: var(--faint);
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* « Retirer de la liste » : au survol ou sur la ligne active (Suppr au clavier). */
+.wl-forget {
+  width: 24px;
+  height: 24px;
+  opacity: 0;
+}
+
+.wl-row:hover .wl-forget,
+.welcome-tree:focus .wl-row.active .wl-forget {
+  opacity: 1;
+}
+
+/* Groupe : le chevron dans la première colonne, le résumé sur toute la largeur de l'état. */
+.wl-fold {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+}
+
+.wl-fold:hover:not(:disabled) {
+  background: var(--panel2);
+  color: var(--text);
+}
+
+.wl-summary {
+  grid-column: 3 / 8;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+/* Dépôt introuvable d'un groupe déplié : estompé, avec ses deux actions. */
+.wl-missing {
+  cursor: default;
+}
+
+.wl-missing .wl-name {
+  color: var(--faint);
+}
+
+.wl-alert {
+  flex: none;
+  color: var(--mod);
+}
+
+.wl-missing-path {
+  grid-column: 3 / 9;
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 8px;
+  gap: 10px;
+  min-width: 0;
+}
+
+.wl-missing-label {
+  flex: none;
+  color: var(--muted);
+}
+
+.wl-missing-path .btn.sm {
+  min-height: 24px;
+  flex: none;
+}
+
+.wl-missing-path .btn.sm:first-of-type {
+  margin-left: auto;
+}
+
+.welcome-nomatch {
+  margin: 0;
+  padding: 16px 18px;
+  color: var(--muted);
+}
+
+/* Aucun dépôt : une phrase, comment faire, et les trois actions. */
+.welcome-empty {
+  max-width: 520px;
+  margin: 12vh auto 0;
+  padding: 0 24px;
+  text-align: center;
+}
+
+.welcome-empty-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.welcome-empty .muted {
+  margin: 8px 0 0;
+  line-height: 1.5;
+}
+
+.welcome-empty-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.welcome-foot {
+  justify-content: space-between;
+}
+
+.git-ok .ico {
+  color: var(--add);
+}
+
+.welcome-version {
+  padding: 1px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font: inherit;
+  color: var(--faint);
+  cursor: pointer;
+}
+
+.welcome-version:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.welcome-version:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Glisser un dossier sur la fenêtre (FileDrop) : un voile qui dit ce qui va se passer. */
+.file-drop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--scrim);
+  pointer-events: none;
+}
+
+.file-drop-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 22px 28px;
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  text-align: center;
+}
+
+.file-drop-box > .ico {
+  color: var(--accent);
+}
+
+.file-drop-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.file-drop-hint {
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .search {
@@ -738,119 +977,11 @@ h2 {
   outline-offset: -1px;
 }
 
-.repo-list {
-  padding: 6px;
-}
-
 .empty {
   margin: 0;
   padding: 24px 16px;
   text-align: center;
   color: var(--muted);
-}
-
-.repo-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  border-radius: 8px;
-}
-
-.repo-row:hover {
-  background: var(--hover);
-}
-
-.repo-open {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 54px;
-  padding: 8px 12px;
-  border: 0;
-  background: transparent;
-  text-align: left;
-}
-
-.repo-text {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.repo-name {
-  overflow: hidden;
-  font-size: 13.5px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.repo-path {
-  color: var(--faint);
-  font-size: 11.5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.repo-when {
-  margin-left: auto;
-  white-space: nowrap;
-  font-size: 12px;
-  color: var(--faint);
-}
-
-.repo-row .icon-btn {
-  margin-right: 8px;
-  opacity: 0;
-}
-
-.repo-row:hover .icon-btn,
-.repo-row .icon-btn:focus-visible {
-  opacity: 1;
-}
-
-.welcome-foot {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.welcome-version {
-  margin-left: auto;
-  padding: 2px 4px;
-  border: 0;
-  border-radius: 4px;
-  background: none;
-  font: inherit;
-  font-size: 12px;
-  color: var(--faint);
-  cursor: pointer;
-}
-
-.welcome-version:hover {
-  color: var(--text);
-  text-decoration: underline;
-}
-
-.welcome-version:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
-.git-ok {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  font-size: 12px;
-  color: var(--faint);
-}
-
-.git-ok .ico {
-  color: var(--add);
 }
 
 /* ------------------------------------------------------------------ */
@@ -4898,9 +5029,19 @@ p.pf-account-keys.bad,
   width: 560px;
 }
 
-.clone-dialog .pf-row input {
+.clone-dialog .pf-row input,
+.init-dialog .pf-row input {
   flex: 1;
   min-width: 0;
+}
+
+/* Initialiser un dépôt : le chemin a la place d'un chemin complet. */
+.init-dialog {
+  width: 520px;
+}
+
+.init-dialog .input-field .account-hint {
+  margin: 6px 0 0;
 }
 
 .clone-dest,
@@ -5386,9 +5527,7 @@ p.pf-account-keys.bad,
   height: 20px;
 }
 
-/* Listes de dépôts (accueil, ouverture rapide) : la pastille prend la place d'une icône, les
-   noms restent alignés d'une ligne à l'autre. */
-.repo-open > .dot.lg,
+/* La pastille prend la place d'une icône, les noms restent alignés d'une ligne à l'autre. */
 .icon-popover-head .dot.lg {
   margin: 0 5px;
 }
@@ -7943,49 +8082,6 @@ body.commit-dragging * {
   color: var(--text);
 }
 
-/* Accueil : un groupe parmi les dépôts récents, repliable ; ses dépôts en retrait dessous. */
-/* Toujours visible (contrairement au « × » des dépôts, au survol) : il dit l'état du groupe.
-   À gauche, comme les arbres de la barre latérale. */
-.repo-row.group-row .group-fold {
-  flex: none;
-  align-self: center;
-  margin: 0 -8px 0 6px;
-  opacity: 1;
-  color: var(--muted);
-}
-
-/* Ligne du groupe : la date dans la colonne de celle des dépôts (qui ont un « × » à droite). */
-.repo-row.group-row {
-  padding-right: 44px;
-}
-
-/* Dépôt introuvable d'un groupe déplié : estompé, avec ses deux actions. */
-.repo-row.missing {
-  padding-right: 8px;
-  gap: 6px;
-}
-
-.repo-open.repo-missing {
-  cursor: default;
-  color: var(--faint);
-}
-
-.repo-open.repo-missing > .ico {
-  flex: none;
-  color: var(--mod);
-}
-
-.repo-name .group-icon {
-  margin-right: 6px;
-  vertical-align: -2px;
-  color: var(--muted);
-}
-
-/* Dépôts d'un groupe déplié : en retrait, la pastille sous le nom du groupe. */
-.repo-row.in-group {
-  padding-left: 44px;
-}
-
 /* Travail en attente sur la pastille d'un onglet (TitleBar) : fichiers pas encore commités
    (marque en bas à droite), commits à pousser / tirer (en haut à droite). */
 .tab-dot {
@@ -8016,35 +8112,6 @@ body.commit-dragging * {
 .tab.on .tab-dot.pending::after,
 .tab.on .tab-dot.sync::before {
   box-shadow: 0 0 0 1.5px var(--panel);
-}
-
-/* État d'un dépôt récent à l'accueil (Welcome). */
-.repo-state {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 2px;
-  font-size: 11.5px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-.repo-branch {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.repo-sync {
-  color: var(--accent);
-}
-
-.repo-pending {
-  color: var(--mod);
 }
 
 /* Sélecteur rapide de dépôts (Ctrl+E, QuickOpen). */

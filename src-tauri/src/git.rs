@@ -813,6 +813,44 @@ pub fn toplevel(path: &Path) -> Result<PathBuf, String> {
     }
 }
 
+/// Branche initiale proposée pour un nouveau dépôt : `init.defaultBranch` de la config de
+/// l'utilisateur, sinon `main`.
+pub fn default_branch() -> String {
+    // Hors de tout dépôt : seule la config de l'utilisateur (et du système) compte.
+    run(Some(&std::env::temp_dir()), &["config", "--get", "init.defaultBranch"]).ok().filter(|b| !b.is_empty()).unwrap_or_else(|| "main".into())
+}
+
+/// Crée un dépôt vide dans `path` (le dossier est créé s'il n'existe pas), sur la branche
+/// `branch`, et renvoie sa racine. Refusé si `path` est déjà la racine d'un dépôt
+/// (`already_a_repo`) ; un dossier dans un autre dépôt devient un dépôt imbriqué, comme avec git.
+pub fn init_repo(path: &Path, branch: &str) -> Result<PathBuf, String> {
+    if path.as_os_str().is_empty() || !path.is_absolute() {
+        return Err("invalid_path".into());
+    }
+    if path.join(".git").exists() {
+        return Err("already_a_repo".into());
+    }
+    if path.exists() && !path.is_dir() {
+        return Err("invalid_path".into());
+    }
+    let cwd = std::env::temp_dir();
+    crate::branches::check_branch_name(&cwd, branch)?;
+    let created = !path.exists();
+    std::fs::create_dir_all(path).map_err(|_| "invalid_path".to_string())?;
+    let init = run(Some(path), &["init", "-q"])
+        // `symbolic-ref` plutôt que `init -b` : marche aussi avant git 2.28.
+        .and_then(|_| run(Some(path), &["symbolic-ref", "HEAD", &format!("refs/heads/{branch}")]));
+    if let Err(e) = init {
+        // Rien ne reste d'un essai manqué : ni `.git` à moitié créé, ni dossier créé pour lui.
+        let _ = std::fs::remove_dir_all(path.join(".git"));
+        if created {
+            let _ = std::fs::remove_dir(path);
+        }
+        return Err(e);
+    }
+    toplevel(path)
+}
+
 /// Dossiers jamais parcourus en cherchant des dépôts : lourds et sans dépôt à eux.
 const SKIPPED_DIRS: &[&str] = &["node_modules", "target", "vendor", "dist", "build", "bin", "obj"];
 /// Au-delà, on s'arrête : un dossier qui en contient plus n'est pas un dossier de projets.
@@ -1287,6 +1325,35 @@ pub(crate) mod tests {
             std::fs::canonicalize(top).unwrap(),
             std::fs::canonicalize(repo.path()).unwrap()
         );
+    }
+
+    #[test]
+    fn init_creates_the_folder_and_its_branch() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("nouveau").join("projet");
+        let top = init_repo(&p, "trunk").unwrap();
+        assert_eq!(std::fs::canonicalize(top).unwrap(), std::fs::canonicalize(&p).unwrap());
+        assert_eq!(run(Some(&p), &["symbolic-ref", "--short", "HEAD"]).unwrap(), "trunk");
+        // Un dossier existant avec des fichiers est accepté, les fichiers restent non suivis.
+        let existing = dir.path().join("code");
+        std::fs::create_dir(&existing).unwrap();
+        std::fs::write(existing.join("a.txt"), "a").unwrap();
+        init_repo(&existing, "main").unwrap();
+        assert!(run(Some(&existing), &["status", "--porcelain"]).unwrap().contains("a.txt"));
+    }
+
+    #[test]
+    fn init_refusals() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = temp_repo();
+        assert_eq!(init_repo(repo.path(), "main").unwrap_err(), "already_a_repo");
+        assert_eq!(init_repo(&dir.path().join("x"), "pas bon").unwrap_err(), "invalid_branch_name");
+        assert_eq!(init_repo(&dir.path().join("y"), "-x").unwrap_err(), "invalid_branch_name");
+        assert!(!dir.path().join("x").exists(), "rien de créé quand la branche est refusée");
+        assert_eq!(init_repo(Path::new("relatif"), "main").unwrap_err(), "invalid_path");
+        let file = dir.path().join("f");
+        std::fs::write(&file, "").unwrap();
+        assert_eq!(init_repo(&file, "main").unwrap_err(), "invalid_path");
     }
 
     #[test]

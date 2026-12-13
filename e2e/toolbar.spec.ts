@@ -51,7 +51,7 @@ test("Ctrl+Maj+F fait un fetch ; la pastille de branche amène le graphe au comm
 
 test("merge en cours : pastille dans la barre, actions grisées avec la raison, raccourci refusé", async ({ page }) => {
   await page.keyboard.press("Control+t");
-  await page.getByRole("button", { name: /Ouvrir un dépôt/ }).click();
+  await page.getByRole("button", { name: "Ouvrir", exact: true }).click();
   const lines = (...l: string[]) => l.map((x) => `${x}\n`).join("");
   await page.evaluate(
     ([f, t]) =>

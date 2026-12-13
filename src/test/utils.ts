@@ -1,4 +1,5 @@
 import { useContextMenu } from "../components/ContextMenu";
+import { useForgetLater } from "../store/forgetLater";
 import { useApp } from "../store/app";
 import { useDialogs } from "../store/dialogs";
 import { useGraph } from "../store/graph";
@@ -24,6 +25,7 @@ export function resetStore() {
   useContextMenu.setState(initialMenu, true);
   useProfiles.setState(initialProfiles, true);
   resetProfileGuards();
+  useForgetLater.setState({ hidden: [] }, true);
 }
 
 /** Chemins acceptés par le backend simulé (voir lib/api.ts). */

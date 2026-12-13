@@ -18,7 +18,7 @@ test("accueil : un dépôt récent pas en onglet est récupéré en arrière-pla
   });
   try {
     const { page } = app;
-    const row = page.getByRole("button", { name: /^mine / });
+    const row = page.getByRole("treeitem", { name: "mine" });
     await expect(row).toContainText("main");
     await expect(row).not.toContainText("↓");
     // Premier passage quelques secondes après l'affichage de l'accueil.
@@ -75,7 +75,7 @@ test("dossier qui n'est pas un dépôt : ses sous-dossiers qui en sont s'ouvrent
   });
   try {
     const { page } = app;
-    await page.getByRole("button", { name: /^projets/ }).first().click();
+    await page.getByRole("treeitem", { name: "projets" }).click();
     const dialog = page.getByRole("dialog", { name: "« projets » n’est pas un dépôt Git" });
     await expect(dialog).toBeVisible();
     // Les deux dépôts, cochés d'office ; rien sous node_modules.
@@ -138,6 +138,33 @@ test("icône d'onglet : image copiée dans le dossier de GitGR, gardée sans l'o
     // Plus utilisée par personne : effacée du dossier de GitGR.
     await expect.poll(() => existsSync(join(config, "icons", icon))).toBe(false);
     expect(state().repos[0].icon).toBeUndefined();
+  } finally {
+    await app.close();
+  }
+});
+
+test("Initialiser : un dossier neuf devient un dépôt sur la branche choisie, ouvert dans un onglet", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  const folder = join(sandbox.root, "neuf", "projet");
+  const app = await launchApp(sandbox, [mine], { session: { openTabs: [], active: null } });
+  try {
+    const { page } = app;
+    await page.getByRole("button", { name: "Initialiser" }).click();
+    const dialog = page.getByRole("dialog", { name: "Initialiser un dépôt" });
+    await dialog.getByRole("textbox", { name: "Dossier" }).fill(folder);
+    await dialog.getByRole("textbox", { name: "Branche initiale" }).fill("trunk");
+    await dialog.getByRole("button", { name: "Créer le dépôt" }).click();
+    await expect(dialog).toBeHidden();
+    const tabs = page.getByRole("tablist", { name: "Dépôts ouverts" });
+    await expect(tabs.getByRole("tab", { name: /^projet/ })).toHaveAttribute("aria-selected", "true");
+    expect(git(folder, "symbolic-ref", "--short", "HEAD")).toBe("trunk");
+
+    // Un dossier qui est déjà un dépôt : refusé, la fenêtre reste ouverte.
+    await page.getByRole("button", { name: "Accueil" }).click();
+    await page.getByRole("button", { name: "Initialiser" }).click();
+    await dialog.getByRole("textbox", { name: "Dossier" }).fill(sandbox.top(mine));
+    await dialog.getByRole("button", { name: "Créer le dépôt" }).click();
+    await expect(dialog.getByRole("alert")).toHaveText("Ce dossier est déjà un dépôt Git : ouvrez-le plutôt.");
   } finally {
     await app.close();
   }

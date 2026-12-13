@@ -371,7 +371,7 @@ test("chaque onglet garde sa sélection", async ({ page }) => {
   const subject = await graph(page).getByRole("option", { selected: true }).locator(".commit-msg").innerText();
 
   await page.getByRole("button", { name: "Accueil" }).click();
-  await page.getByRole("button", { name: /Ouvrir un dépôt/ }).click();
+  await page.getByRole("button", { name: "Ouvrir", exact: true }).click();
   await expect(tab(page, "api-backend")).toHaveAttribute("aria-selected", "true");
   // api-backend a des modifications : la ligne « en cours » y est sélectionnée d'office.
   await expect(graph(page).getByRole("option", { selected: true })).toContainText("Modifications en cours");
@@ -413,7 +413,7 @@ test("branche courante et modifications en attente mises en avant", async ({ pag
   await expect(page.locator(".changes-pill")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Accueil" }).click();
-  await page.getByRole("button", { name: /Ouvrir un dépôt/ }).click();
+  await page.getByRole("button", { name: "Ouvrir", exact: true }).click();
   await expect(tab(page, "api-backend")).toHaveAttribute("aria-selected", "true");
   const pill = page.locator(".changes-pill");
   await expect(pill.locator(".pill-label")).toHaveText("4 modifications en attente");

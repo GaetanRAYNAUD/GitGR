@@ -46,14 +46,14 @@ test("nouveau groupe depuis l'accueil : la fenêtre « Renommer le groupe » s'o
     );
   });
   await page.reload();
-  await page.locator(".repo-row", { hasText: "GitGR" }).click({ button: "right" });
+  await page.getByRole("treeitem", { name: "GitGR" }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Ajouter au groupe" }).click();
   await page.getByRole("menuitem", { name: "Nouveau groupe" }).click();
   const dialog = page.getByRole("dialog", { name: "Renommer le groupe" });
   await expect(dialog.getByLabel("Nom")).toHaveValue("Groupe");
   await dialog.getByLabel("Nom").fill("Client Z");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("button", { name: /^Client Z 1 dépôt/ })).toBeVisible();
+  await expect(page.getByRole("treeitem", { name: /^Client Z, 1 dépôt/ })).toBeVisible();
 });
 
 test("groupes : un onglet pour le groupe, ses dépôts dans la deuxième barre, Alt+chiffre", async ({ page }) => {
@@ -93,10 +93,10 @@ test("groupes : un onglet pour le groupe, ses dépôts dans la deuxième barre, 
   await page.getByRole("menuitem", { name: "Fermer le groupe" }).click();
   await expect(tabs(page).getByRole("tab")).toHaveCount(1);
   await page.getByRole("button", { name: "Accueil" }).click();
-  const row = page.getByRole("button", { name: /^Client X 2 dépôts/ });
+  const row = page.getByRole("treeitem", { name: /^Client X, 2 dépôts/ });
   await expect(page.getByText("2 dépôts", { exact: false }).first()).toBeVisible();
   await page.getByRole("button", { name: "Déplier Client X" }).click();
-  await expect(page.locator(".repo-row.in-group")).toHaveCount(2);
+  await expect(page.locator(".wl-row.nested")).toHaveCount(2);
   // Ouvrir le groupe depuis l'accueil : son dernier dépôt consulté.
   await row.click();
   await expect(groupBar(page, "Client X").getByRole("tab", { selected: true })).toHaveText(/api-backend/);
@@ -166,7 +166,7 @@ test("groupes : un dernier dépôt introuvable cède la place aux autres du grou
     localStorage.setItem("gitgr.mock-state", JSON.stringify(state));
   });
   await page.reload();
-  await page.getByRole("button", { name: /^Client X 2 dépôts/ }).click();
+  await page.getByRole("treeitem", { name: /^Client X, 2 dépôts/ }).click();
   const bar = groupBar(page, "Client X");
   await expect(bar.getByRole("tab", { selected: true })).toHaveText(/GitGR/);
   await expect(bar.getByRole("tab", { name: /disparu/ })).toHaveClass(/missing/);
@@ -240,19 +240,21 @@ test("groupes à l'accueil : menu du groupe, dépôt introuvable à retirer", as
     );
   });
   await page.reload();
-  const row = page.getByRole("button", { name: /^Client X 2 dépôts/ });
-  await row.focus();
+  const row = page.getByRole("treeitem", { name: /^Client X, 2 dépôts/ });
+  // La liste se prend au clavier depuis la recherche ; → déplie le groupe.
+  await page.getByRole("textbox", { name: "Rechercher un dépôt" }).press("ArrowDown");
   await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("button", { name: "Replier Client X" })).toHaveAttribute("aria-expanded", "true");
-  const lost = page.locator(".repo-row.missing");
-  await expect(lost).toContainText("Dossier introuvable");
+  await expect(row).toHaveAttribute("aria-expanded", "true");
+  const lost = page.locator(".wl-row.wl-missing");
+  await expect(lost).toContainText("Introuvable");
   await lost.getByRole("button", { name: "Retirer" }).click();
-  await expect(page.getByRole("button", { name: /^Client X 1 dépôt/ })).toBeVisible();
+  await expect(page.getByRole("treeitem", { name: /^Client X, 1 dépôt/ })).toBeVisible();
   // Maj+F10 sur la ligne : le menu du groupe (renommer par une fenêtre).
-  await page.getByRole("button", { name: /^Client X 1 dépôt/ }).focus();
+  await page.getByRole("tree").focus();
+  await page.keyboard.press("Home");
   await page.keyboard.press("Shift+F10");
   await page.getByRole("menuitem", { name: "Renommer le groupe" }).click();
   await page.getByRole("dialog").getByLabel("Nom").fill("Client Y");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("button", { name: /^Client Y 1 dépôt/ })).toBeVisible();
+  await expect(page.getByRole("treeitem", { name: /^Client Y, 1 dépôt/ })).toBeVisible();
 });
