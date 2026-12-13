@@ -15,6 +15,7 @@ import type { LanguageSetting, PullStrategy, SecretStorage, ThemeSetting } from 
 import { changelogUrl, releaseUrl, updateMode } from "../lib/updates";
 import { useApp } from "../store/app";
 import { useDialogs } from "../store/dialogs";
+import { reportFeedback } from "../store/issues";
 import { changeSecretStorage } from "../store/secrets";
 import { ShortcutsList } from "../components/ShortcutsList";
 import { useUpdates } from "../store/updates";
@@ -151,7 +152,8 @@ function SecuritySection() {
   );
 }
 
-/** Section « À propos » : version installée, recherche et installation des mises à jour. */
+/** Section « À propos » : version installée, recherche et installation des mises à jour,
+ *  signaler un bug ou proposer une amélioration. */
 function AboutSection() {
   const { t, i18n } = useTranslation();
   const { kind, status, update, percent, error, check, install } = useUpdates();
@@ -225,6 +227,16 @@ function AboutSection() {
         )}
       </Row>
       {mode === "auto" && <Check id="st-auto-install" title={t("updates.autoInstall")} checked={!autoOff} onChange={(v) => updateSettings({ autoUpdateOff: !v })} />}
+      <Row id="st-feedback" title={t("feedback.row")} help={t("feedback.rowHint")}>
+        <div className="st-inline">
+          <button type="button" className="btn sm" onClick={() => void reportFeedback("bug")}>
+            {t("feedback.reportBug")}
+          </button>
+          <button type="button" className="btn sm" onClick={() => void reportFeedback("idea")}>
+            {t("feedback.suggest")}
+          </button>
+        </div>
+      </Row>
     </>
   );
 }

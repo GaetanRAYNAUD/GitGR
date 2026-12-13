@@ -2,8 +2,12 @@
 // issue, vue ouverte à la place du graphe. Lues seulement quand la section est affichée.
 
 import { create } from "zustand";
+import i18n from "../i18n";
 import { api, errorCode } from "../lib/api";
+import { feedbackAccounts, feedbackEnv, feedbackIssueUrl, feedbackTemplate, type FeedbackKind } from "../lib/feedback";
 import type { IssueDetail, IssueSummary } from "../lib/types";
+import { useApp } from "./app";
+import { useProfiles } from "./profiles";
 import { accountLogin, pullCtxKey, type PullContext, usePullList } from "./pullList";
 import { closeCenterViews } from "./range";
 
@@ -97,13 +101,26 @@ export const useIssues = create<IssuesState>((set, get) => ({
   },
 }));
 
-/** Fenêtre « Nouvelle issue » (`remote` : celui proposé d'abord). */
+/** Fenêtre « Nouvelle issue » : sur un dépôt (`remote` : celui proposé d'abord), ou sur celui de
+ *  GitGR pour signaler un bug / proposer une amélioration (`feedback`, sans dépôt). */
+export type IssueDialogOpen = { id: number; path: string; remote: string | null; feedback?: undefined } | { id: number; path: null; remote: null; feedback: FeedbackKind };
+
 export const useIssueDialog = create<{
-  open: { id: number; path: string; remote: string | null } | null;
+  open: IssueDialogOpen | null;
   show(path: string, remote?: string | null): void;
+  showFeedback(kind: FeedbackKind): void;
   close(): void;
 }>((set) => ({
   open: null,
   show: (path, remote = null) => set({ open: { id: Date.now(), path, remote } }),
+  showFeedback: (feedback) => set({ open: { id: Date.now(), path: null, remote: null, feedback } }),
   close: () => set({ open: null }),
 }));
+
+/** « Signaler un bug » / « Proposer une amélioration » : la fenêtre « Nouvelle issue » sur le
+ *  dépôt de GitGR avec un compte github.com, sinon la page de GitHub déjà remplie. */
+export async function reportFeedback(kind: FeedbackKind) {
+  if (feedbackAccounts(useProfiles.getState().profiles).length) return useIssueDialog.getState().showFeedback(kind);
+  const env = await feedbackEnv(useApp.getState().git?.version ?? null);
+  await api.openUrl(feedbackIssueUrl(feedbackTemplate(i18n.t, kind, env))).catch(() => {});
+}

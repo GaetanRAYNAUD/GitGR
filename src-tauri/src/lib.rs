@@ -199,6 +199,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::git_info,
             commands::install_kind,
+            commands::system_info,
             commands::get_state,
             commands::open_repo,
             commands::find_repos,

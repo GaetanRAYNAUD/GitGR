@@ -9,6 +9,7 @@ site, qu'ouvre l'app.
 
 ### Nouveautés et améliorations
 
+- **Signaler un bug, proposer une amélioration** : depuis la palette de commandes (Ctrl+P) ou Réglages › À propos. Avec un compte GitHub connecté, l'issue s'écrit dans GitGR (compte au choix s'il y en a plusieurs) ; sinon, la page de GitHub s'ouvre, déjà remplie. Le modèle d'un bug donne la version de GitGR, le système et la version de Git, rien de personnel, et tout le texte se relit avant l'envoi.
 - **Agents (serveur MCP)** : Claude Code, Cursor ou un autre agent peut faire commit, push, pull, checkout… par GitGR, avec le profil du dépôt (identité, signature, clé SSH, compte) et vos réglages. À activer dans Réglages › Agents, qui donne la commande à copier. Chaque dépôt est autorisé au premier appel, les actions destructives vous sont demandées, chaque action s'affiche, s'annule (Ctrl+Z) et reste dans le journal « Activité des agents ».
 - **Agents : consigne à copier** : Réglages › Agents donne une phrase à mettre dans le CLAUDE.md (ou AGENTS.md) pour que l'agent passe toujours par GitGR plutôt que par git dans un terminal ; le serveur MCP le lui demande aussi.
 - **Agents : la suite** : niveau d'accès propre à un dépôt (menu de l'onglet › Agents) ; un agent peut ouvrir une PR / MR, lire la CI, indexer quelques lignes d'un fichier et vous montrer un commit ou un diff dans GitGR ; il voit où en est son action, peut l'annuler, et plusieurs de ses actions avancent en même temps.

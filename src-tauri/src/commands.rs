@@ -12,6 +12,7 @@ use crate::worktree::{self, LineRef, WorkStatus};
 use crate::watch::RepoWatcher;
 use crate::store::{AppState, ColorValue, Profile, RepoEntry, RepoProfiles, RepoUi, Session, Settings, Store};
 use std::collections::HashMap;
+use serde::Serialize;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -48,6 +49,19 @@ pub fn install_kind() -> &'static str {
         Some(BundleType::App | BundleType::Dmg) if !cfg!(debug_assertions) => "app",
         _ => "none",
     }
+}
+
+/// Système et architecture, pour le rapport de bug (« Signaler un bug ») : rien de personnel,
+/// seulement ce qui aide à reproduire (`Windows 11 Pro (10.0.22631) [64-bit]`, `x86_64`).
+#[derive(Serialize)]
+pub struct SystemInfo {
+    pub os: String,
+    pub arch: &'static str,
+}
+
+#[tauri::command]
+pub fn system_info() -> SystemInfo {
+    SystemInfo { os: os_info::get().to_string(), arch: std::env::consts::ARCH }
 }
 
 #[tauri::command]
@@ -1684,4 +1698,16 @@ pub async fn agents_log() -> Vec<serde_json::Value> {
 #[tauri::command]
 pub async fn append_agents_log(entry: serde_json::Value) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || crate::mcp::append_log(entry)).await.map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn system_info_names_the_system() {
+        let info = system_info();
+        assert!(!info.os.trim().is_empty());
+        assert_eq!(info.arch, std::env::consts::ARCH);
+    }
 }

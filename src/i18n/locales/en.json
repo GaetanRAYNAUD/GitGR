@@ -3128,5 +3128,35 @@
     "levelDefault": "General level ({{level}})",
     "repoLevel": "Agents' access level in {{repo}}",
     "notAllowedYet": "No agent is allowed in this repository."
+  },
+  "feedback": {
+    "title": {
+      "bug": "Report a bug",
+      "idea": "Suggest an improvement"
+    },
+    "kinds": {
+      "bug": "Bug",
+      "idea": "Improvement idea"
+    },
+    "kind": "Type",
+    "account": "GitHub account",
+    "noAccount": "No github.com account connected.",
+    "public": "The issue will be public on GitHub, in the GitGR repository: read the text over before sending.",
+    "inBrowser": "Continue in the browser",
+    "created": "Issue #{{number}} created. Thank you!",
+    "happens": "What happens",
+    "expected": "What was expected",
+    "steps": "Steps to reproduce",
+    "env": "Environment",
+    "system": "System",
+    "unknown": "unknown",
+    "dev": "development",
+    "need": "The need",
+    "proposal": "The proposal",
+    "row": "A problem, an idea?",
+    "rowHint": "Opens an issue on the GitGR repository: in the app with a connected GitHub account, otherwise in the browser. Nothing personal is added, and you see all the text before sending.",
+    "reportBug": "Report a bug…",
+    "suggest": "Suggest an improvement…",
+    "line": "{{name}}: {{value}}"
   }
 }

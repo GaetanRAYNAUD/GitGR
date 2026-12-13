@@ -26,7 +26,7 @@ import { isNetworkOp, useOps } from "../store/ops";
 import { useProfiles } from "../store/profiles";
 import { usePublishDialog } from "../store/publish";
 import { usePullDialog } from "../store/pulls";
-import { useIssueDialog } from "../store/issues";
+import { reportFeedback, useIssueDialog } from "../store/issues";
 import { closeCenterViews, useBlameView, useCiView, useConflictView, useFileHistoryView, useReflogView, useSearchView } from "../store/range";
 import { usePullList } from "../store/pullList";
 import { api } from "../lib/api";
@@ -157,6 +157,8 @@ export function buildCommands(t: TFunction): Command[] {
     }),
     cmd("notifications", t("shortcuts.items.notifications"), g, () => useNotifications.getState().setPanel(true)),
     cmd("agentActivity", t("agents.activity"), g, openAgentSettings),
+    cmd("reportBug", t("feedback.reportBug"), g, () => void reportFeedback("bug")),
+    cmd("suggestIdea", t("feedback.suggest"), g, () => void reportFeedback("idea")),
     // Thème : les deux autres que celui en cours.
     ...(["system", "light", "dark"] as const)
       .filter((theme) => theme !== app.settings.theme)
