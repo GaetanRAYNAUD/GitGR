@@ -3224,7 +3224,7 @@
     },
     "kind": "Type",
     "account": "GitHub account",
-    "noAccount": "No github.com account connected: continue in the browser, on the pre-filled GitHub page, or connect an account to create the issue here.",
+    "noAccount": "No github.com account connected: the issue will open in your browser, pre-filled. It will be public, in the GitGR repository.",
     "public": "The issue will be public on GitHub, in the GitGR repository: read the text over before sending.",
     "inBrowser": "Continue in the browser",
     "created": "Issue #{{number}} created. Thank you!",
@@ -3238,10 +3238,25 @@
     "need": "The need",
     "proposal": "The proposal",
     "row": "A problem, an idea?",
-    "rowHint": "Opens an issue on the GitGR repository, also from the bug button in the title bar. With a connected GitHub account, it is sent from the app; otherwise, from the browser. Nothing personal is added, and you see all the text before sending.",
+    "rowHint": "Opens an issue on the GitGR repository, from the app with a GitHub account, otherwise in your browser. You review all the text before sending; nothing personal is added.",
     "reportBug": "Report a bug…",
     "suggest": "Suggest an improvement…",
-    "line": "{{name}}: {{value}}"
+    "line": "{{name}}: {{value}}",
+    "connect": "Connect an account…",
+    "keepText": "Keep my text",
+    "whyTitle": "Add a title.",
+    "whyBody": {
+      "bug": "Describe what happens.",
+      "idea": "Describe the need."
+    },
+    "titleHint": {
+      "bug": "e.g. The graph flickers after a fetch",
+      "idea": "e.g. Filter branches by author"
+    },
+    "bodyField": "Description",
+    "button": "Report a bug or suggest an idea",
+    "leave": "Discard this report?",
+    "leaveForAccounts": "The text you typed will be lost when opening the accounts page."
   },
   "init": {
     "title": "Initialize a repository",

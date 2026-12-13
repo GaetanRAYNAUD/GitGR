@@ -3224,7 +3224,7 @@
     },
     "kind": "Type",
     "account": "Compte GitHub",
-    "noAccount": "Aucun compte github.com connecté : continuez dans le navigateur, sur la page de GitHub déjà remplie, ou connectez un compte pour créer l’issue ici.",
+    "noAccount": "Pas de compte github.com connecté : l’issue s’ouvrira dans le navigateur, déjà remplie. Elle sera publique, dans le dépôt de GitGR.",
     "public": "L’issue sera publique sur GitHub, dans le dépôt de GitGR : relisez le texte avant l’envoi.",
     "inBrowser": "Continuer dans le navigateur",
     "created": "Issue #{{number}} créée. Merci !",
@@ -3238,10 +3238,25 @@
     "need": "Le besoin",
     "proposal": "La proposition",
     "row": "Un problème, une idée ?",
-    "rowHint": "Ouvre une issue sur le dépôt de GitGR, aussi par le bouton en forme d’insecte de la barre de titre. Avec un compte GitHub connecté, elle s’envoie depuis l’app ; sinon, depuis le navigateur. Rien de personnel n’est ajouté, vous voyez tout le texte avant l’envoi.",
+    "rowHint": "Ouvre une issue sur le dépôt de GitGR, depuis l’app avec un compte GitHub, sinon dans le navigateur. Vous relisez tout le texte avant l’envoi ; rien de personnel n’est ajouté.",
     "reportBug": "Signaler un bug…",
     "suggest": "Proposer une amélioration…",
-    "line": "{{name}} : {{value}}"
+    "line": "{{name}} : {{value}}",
+    "connect": "Connecter un compte…",
+    "keepText": "Garder mon texte",
+    "whyTitle": "Donnez un titre.",
+    "whyBody": {
+      "bug": "Décrivez ce qui se passe.",
+      "idea": "Décrivez le besoin."
+    },
+    "titleHint": {
+      "bug": "Ex. : le graphe clignote après un fetch",
+      "idea": "Ex. : filtrer les branches par auteur"
+    },
+    "bodyField": "Description",
+    "button": "Signaler un bug ou proposer une idée",
+    "leave": "Abandonner ce signalement ?",
+    "leaveForAccounts": "Le texte saisi sera perdu en ouvrant la page des comptes."
   },
   "init": {
     "title": "Initialiser un dépôt",

@@ -568,7 +568,7 @@ export function TitleBar() {
 
       <NotificationsBell />
 
-      <button className="wc" aria-label={t("feedback.title.bug")} title={t("feedback.title.bug")} onClick={() => reportFeedback("bug")}>
+      <button className="wc" aria-label={t("feedback.button")} title={t("feedback.button")} onClick={() => reportFeedback("bug")}>
         <Icon name="bug" size={16} />
       </button>
 

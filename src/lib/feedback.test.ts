@@ -12,7 +12,7 @@ describe("modèles « Signaler un bug » / « Proposer une amélioration »", ()
     expect(tpl.title).toBe("");
     expect(tpl.body).toContain("## Étapes pour reproduire");
     expect(tpl.body).toContain("- GitGR : 1.2.3 (nsis)");
-    expect(tpl.body).toContain("- Système : Windows 11 Pro (10.0.22631) [64-bit] (x86_64)");
+    expect(tpl.body).toContain("- Système : Windows 11 Pro (10.0.22631) [64-bit]\n");
     expect(tpl.body).toContain("- Git : 2.47.1");
   });
 

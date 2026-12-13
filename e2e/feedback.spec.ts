@@ -11,9 +11,15 @@ test("signaler un bug sans compte GitHub, depuis la barre de titre : fenêtre, p
   });
   await page.getByRole("button", { name: "Signaler un bug" }).click();
   const dialog = page.getByRole("dialog", { name: "Signaler un bug" });
-  await expect(dialog).toContainText("Aucun compte github.com connecté");
-  await expect(dialog.getByRole("textbox", { name: "Description (Markdown)" })).toHaveValue(/Environnement/);
+  await expect(dialog).toContainText("Pas de compte github.com connecté");
+  const body = dialog.getByRole("textbox", { name: "Description", exact: true });
+  await expect(body).toHaveValue(/Environnement/);
   await dialog.getByRole("textbox", { name: "Titre" }).fill("Plantage");
+  // Le modèle tel quel ne suffit pas.
+  await expect(dialog.getByRole("button", { name: "Continuer dans le navigateur" })).toBeDisabled();
+  await expect(dialog).toContainText("Décrivez ce qui se passe.");
+  await body.press("Control+Home");
+  await body.pressSequentially("Plante au démarrage");
   await dialog.getByRole("button", { name: "Continuer dans le navigateur" }).click();
   await expect(dialog).toHaveCount(0);
   await page.waitForFunction(() => (window as unknown as { __openedUrl?: string }).__openedUrl);
@@ -55,10 +61,12 @@ test("proposer une amélioration avec un compte GitHub : fenêtre au clavier dep
   const dialog = page.getByRole("dialog", { name: "Proposer une amélioration" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("en tant que demo");
-  await expect(dialog.getByRole("textbox", { name: "Description (Markdown)" })).toHaveValue(/## Le besoin/);
-  // Le titre a le focus ; Ctrl+Entrée crée l'issue.
+  await expect(dialog.getByRole("textbox", { name: "Description", exact: true })).toHaveValue(/## Le besoin/);
+  // Le titre a le focus ; Tab vers la description, Ctrl+Entrée crée l'issue.
   await expect(dialog.getByRole("textbox", { name: "Titre" })).toBeFocused();
   await page.keyboard.type("Un thème sépia");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("Lire le soir. ");
   await page.keyboard.press("Control+Enter");
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText(/Issue #\d+ créée\. Merci !/)).toBeVisible();
