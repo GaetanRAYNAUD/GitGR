@@ -17,6 +17,7 @@ import { api, errorCode } from "../lib/api";
 import { errorMessage } from "../lib/errors";
 import { FEEDBACK_KINDS, FEEDBACK_REPO, feedbackAccounts, feedbackEnv, feedbackIssueUrl, feedbackTemplate, type FeedbackKind } from "../lib/feedback";
 import { trapTab } from "../lib/focusTrap";
+import { onRadioGroupKeyDown } from "../lib/radioKeys";
 import { PROVIDER_NAMES } from "../lib/providers";
 import type { IssueTemplate } from "../lib/types";
 import { useDismiss } from "../lib/useDismiss";
@@ -124,8 +125,15 @@ function IssueDialog({ open }: { open: IssueDialogOpen }) {
       const ok = await useDialogs.getState().choose({
         title: t("pr.templateReplaceTitle"),
         body: t("pr.templateReplaceBody", { name: tpl.name }),
-        choices: [{ id: "replace", label: t("pr.templateReplace"), danger: true }],
+        // Bug / idée : on s'est trompé de type, le texte écrit reste bon.
+        choices: [...(feedback ? [{ id: "keep", label: t("feedback.keepText") }] : []), { id: "replace", label: t("pr.templateReplace"), danger: true }],
       });
+      if (ok === "keep" && feedback) {
+        setTemplateName(tpl.name);
+        setFbKind(FEEDBACK_KINDS[templates.indexOf(tpl)] ?? feedback);
+        setLabels(tpl.labels);
+        return;
+      }
       if (ok !== "replace") return;
     }
     setBody(tpl.body);
@@ -175,13 +183,23 @@ function IssueDialog({ open }: { open: IssueDialogOpen }) {
   }, [leaving]);
 
   const blocker = !ctx ? t(feedback ? "feedback.noAccount" : "issues.noForge") : !ctx.account ? t("issues.noAccountFor", { forge: PROVIDER_NAMES[ctx.kind], remote: ctx.remote }) : null;
-  const why = busy || blocker ? null : !title.trim() ? t("issues.whyTitle") : null;
-  const ready = !blocker && !why && !busy;
-
   /** Bug / idée sans compte github.com : l'action principale part dans le navigateur. */
   const browserOnly = !!feedback && !ctx;
+  // Bug / idée : le modèle tel quel n'apprend rien, il faut au moins une phrase.
+  const untouched = !!feedback && templates.some((tpl) => tpl.name === templateName && tpl.body.trim() === body.trim());
+  const why =
+    busy || (blocker && !browserOnly)
+      ? null
+      : !title.trim()
+        ? t(feedback ? "feedback.whyTitle" : "issues.whyTitle")
+        : untouched
+          ? t(`feedback.whyBody.${fbKind ?? feedback}`)
+          : null;
+  const ready = !blocker && !why && !busy;
+  const browserReady = !why && !busy;
+
   const submit = async () => {
-    if (browserOnly) return void (busy || inBrowser());
+    if (browserOnly) return void (browserReady && inBrowser());
     if (!ready || !ctx) return;
     setBusy(true);
     setError(null);
@@ -199,6 +217,7 @@ function IssueDialog({ open }: { open: IssueDialogOpen }) {
   const picking = contexts.length > 1;
   /** Bug / idée : le texte part dans le navigateur, sur la page de GitHub déjà remplie. */
   const inBrowser = async () => {
+    if (!browserReady) return;
     // Fermée seulement une fois le navigateur ouvert : sinon le texte saisi reste là.
     try {
       await api.openUrl(feedbackIssueUrl({ title: title.trim(), body, labels }));
@@ -206,6 +225,20 @@ function IssueDialog({ open }: { open: IssueDialogOpen }) {
     } catch (e) {
       setError(errorCode(e));
     }
+  };
+
+  /** Page des comptes : la saisie en cours n'est pas jetée sans le demander. */
+  const toAccounts = async () => {
+    if (dirty) {
+      const ok = await useDialogs.getState().choose({
+        title: t(feedback ? "feedback.leave" : "issues.leave"),
+        body: t("feedback.leaveForAccounts"),
+        choices: [{ id: "leave", label: t("pr.discard"), danger: true }],
+      });
+      if (ok !== "leave") return;
+    }
+    close();
+    useProfiles.getState().openPage();
   };
 
   const forgeField = picking && ctx && (
@@ -221,47 +254,85 @@ function IssueDialog({ open }: { open: IssueDialogOpen }) {
       </Picker>
     </div>
   );
+  /** Modèle d'issue (liste du dépôt). */
+  const templateField = templates.length > 0 && (
+    <div className="input-field">
+      <span>{t("pr.template")}</span>
+      <Picker
+        label={t("pr.template")}
+        disabled={busy}
+        items={() => templates.map((tpl) => ({ label: tpl.name, checked: tpl.name === templateName, onClick: () => void useTemplate(tpl) }))}
+      >
+        <Icon name="file" size={14} />
+        <span className="picker-text">{templateName ?? t("pr.templateNone")}</span>
+      </Picker>
+    </div>
+  );
+  /** Bug / idée : deux choix, côte à côte (← / → pour changer). */
+  const kindField = templates.length > 0 && (
+    <div className="input-field">
+      <span id="feedback-kind">{t("feedback.kind")}</span>
+      <div className="segmented feedback-kind" role="radiogroup" aria-labelledby="feedback-kind" onKeyDown={onRadioGroupKeyDown}>
+        {FEEDBACK_KINDS.map((k, i) => {
+          const on = (fbKind ?? feedback) === k;
+          return (
+            <button
+              key={k}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              tabIndex={on ? 0 : -1}
+              className={on ? "seg on" : "seg"}
+              disabled={busy}
+              onClick={() => !on && templates[i] && void useTemplate(templates[i])}
+            >
+              <Icon name={k === "idea" ? "wand" : "bug"} size={14} />
+              {t(`feedback.kinds.${k}`)}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
   const textFields = (
     <>
-      {feedback && forgeField}
+      {/* Signalement : le type d'abord (il change le titre de la fenêtre et le modèle), le focus
+          reste sur le titre ; le compte, s'il y a le choix, en dernier. */}
+      {feedback && kindField}
       <label className="input-field">
         <span>{t("pr.titleField")}</span>
-        <input autoFocus value={title} disabled={busy} onChange={(e) => setTitle(e.target.value)} autoComplete="off" />
+        <input
+          autoFocus
+          value={title}
+          disabled={busy}
+          placeholder={feedback ? t(`feedback.titleHint.${fbKind ?? feedback}`) : undefined}
+          onChange={(e) => setTitle(e.target.value)}
+          autoComplete="off"
+        />
       </label>
-      {templates.length > 0 && (
-        <div className="input-field">
-          <span>{t(feedback ? "feedback.kind" : "pr.template")}</span>
-          <Picker
-            label={t(feedback ? "feedback.kind" : "pr.template")}
-            disabled={busy}
-            items={() => templates.map((tpl) => ({ label: tpl.name, checked: tpl.name === templateName, onClick: () => void useTemplate(tpl) }))}
-          >
-            <Icon name={feedback ? (fbKind === "idea" ? "wand" : "bug") : "file"} size={14} />
-            <span className="picker-text">{templateName ?? t("pr.templateNone")}</span>
-          </Picker>
-        </div>
-      )}
+      {!feedback && templateField}
       <label className="input-field">
-        <span>{t("issues.bodyField")}</span>
+        <span>{t(feedback ? "feedback.bodyField" : "issues.bodyField")}</span>
         <textarea
           className="pf-input pull-body"
           value={body}
           disabled={busy}
-          rows={feedback ? 14 : 10}
+          rows={10}
           onChange={(e) => {
             setBody(e.target.value);
             bodyEdited.current = true;
           }}
         />
       </label>
+      {feedback && forgeField}
       {feedback && (
         <p className="feedback-note">
-          {t("feedback.public")}
-          {!browserOnly && (
+          {t(browserOnly ? "feedback.noAccount" : "feedback.public")}
+          {browserOnly && (
             <>
               {" "}
-              <button type="button" className="link" disabled={busy} onClick={() => void inBrowser()}>
-                {t("feedback.inBrowser")}
+              <button type="button" className="link" disabled={busy} onClick={() => void toAccounts()}>
+                {t("feedback.connect")}
               </button>
             </>
           )}
@@ -294,21 +365,16 @@ function IssueDialog({ open }: { open: IssueDialogOpen }) {
         {(ctx || feedback) && (
           <p className="account-hint dialog-as">
             <Icon name={ctx?.kind ?? "github"} size={14} /> {t("issues.on", { forge: PROVIDER_NAMES[ctx?.kind ?? "github"], repo: ctx?.repo ?? FEEDBACK_REPO })}
-            {me && <span className="muted"> · {t("release.as", { login: me })}</span>}
+            {/* Bug / idée avec plusieurs comptes : le compte est dans son champ, pas répété ici. */}
+            {me && !(feedback && picking) && <span className="muted"> · {t("release.as", { login: me })}</span>}
           </p>
         )}
-        {blocker && (
+        {/* Bug / idée sans compte : pas un blocage, la note sous la description le dit. */}
+        {blocker && !browserOnly && (
           <div className="pull-blocker" role="status">
             <p>{blocker}</p>
-            {((ctx && !ctx.account) || browserOnly) && (
-              <button
-                type="button"
-                className="link"
-                onClick={() => {
-                  close();
-                  useProfiles.getState().openPage();
-                }}
-              >
+            {ctx && !ctx.account && (
+              <button type="button" className="link" onClick={() => void toAccounts()}>
                 {t("pr.manageAccounts")}
               </button>
             )}
@@ -371,7 +437,7 @@ function IssueDialog({ open }: { open: IssueDialogOpen }) {
         {leaving ? (
           <div className="dialog-actions pull-leave" role="group" aria-labelledby="issue-leave">
             <span id="issue-leave" className="dialog-why">
-              {t("issues.leave")}
+              {t(feedback ? "feedback.leave" : "issues.leave")}
             </span>
             <button ref={leaveRef} type="button" className="btn" onClick={() => setLeaving(false)}>
               {t("pr.keepEditing")}
@@ -390,8 +456,20 @@ function IssueDialog({ open }: { open: IssueDialogOpen }) {
             <button ref={backRef} type="button" className="btn" onClick={cancel} disabled={busy}>
               {t("confirm.cancel")}
             </button>
+            {feedback && !browserOnly && (
+              <button type="button" className="btn" disabled={busy || !browserReady} aria-describedby={why ? "issue-why" : undefined} onClick={() => void inBrowser()}>
+                {t("feedback.inBrowser")}
+              </button>
+            )}
             {browserOnly ? (
-              <button type="submit" className="btn primary" aria-keyshortcuts="Control+Enter">
+              <button
+                type="submit"
+                className="btn primary"
+                disabled={!browserReady}
+                aria-describedby={why ? "issue-why" : undefined}
+                aria-keyshortcuts="Control+Enter"
+                title={t("pr.submitKeys")}
+              >
                 {t("feedback.inBrowser")}
               </button>
             ) : (

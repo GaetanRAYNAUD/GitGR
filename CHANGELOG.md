@@ -9,6 +9,7 @@ site, qu'ouvre l'app.
 
 ### Nouveautés et améliorations
 
+- **Signaler un bug, proposer une amélioration** : le type se choisit en premier, d'un clic ; changer de type après avoir écrit garde le texte si on le souhaite ; l'envoi attend un titre et une description remplie. Échap sur une question posée par-dessus une fenêtre ne ferme plus aussi la fenêtre.
 - **Accueil** : refait en lanceur. La recherche a le focus en arrivant : on tape, ↓ ou Entrée, et le dépôt s'ouvre. Chaque dépôt tient sur une ligne avec son état aligné en colonnes (branche, ↑↓, fichiers en attente) ; la liste se parcourt aux flèches, Suppr retire un dépôt (avec « Annuler »).
 - **Initialiser un dépôt** : depuis l'accueil, choisir un dossier (créé s'il n'existe pas) et la branche initiale ; le nouveau dépôt s'ouvre dans un onglet.
 - **Glisser un dossier sur la fenêtre** : il s'ouvre comme par « Ouvrir » ; un dossier qui contient plusieurs dépôts les propose tous.

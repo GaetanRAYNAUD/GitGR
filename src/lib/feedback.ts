@@ -32,7 +32,8 @@ export function feedbackTemplate(t: TFunction, kind: FeedbackKind, env: Feedback
   }
   const unknown = t("feedback.unknown");
   const install = env.install && env.install !== "none" ? env.install : t("feedback.dev");
-  const system = env.system ? `${env.system.os} (${env.system.arch})` : unknown;
+  // « Windows 11 (64-bit) (x86_64) » : l'architecture seulement si le système ne la dit pas déjà.
+  const system = env.system ? (/bit|x86|arm|aarch/i.test(env.system.os) ? env.system.os : `${env.system.os} (${env.system.arch})`) : unknown;
   const line = (name: string, value: string) => `- ${t("feedback.line", { name, value })}`;
   const body = [
     `## ${t("feedback.happens")}`,
