@@ -3128,5 +3128,35 @@
     "levelDefault": "Niveau général ({{level}})",
     "repoLevel": "Niveau d’accès des agents dans {{repo}}",
     "notAllowedYet": "Aucun agent n’est autorisé dans ce dépôt."
+  },
+  "feedback": {
+    "title": {
+      "bug": "Signaler un bug",
+      "idea": "Proposer une amélioration"
+    },
+    "kinds": {
+      "bug": "Bug",
+      "idea": "Idée d’amélioration"
+    },
+    "kind": "Type",
+    "account": "Compte GitHub",
+    "noAccount": "Aucun compte github.com connecté : continuez dans le navigateur, sur la page de GitHub déjà remplie, ou connectez un compte pour créer l’issue ici.",
+    "public": "L’issue sera publique sur GitHub, dans le dépôt de GitGR : relisez le texte avant l’envoi.",
+    "inBrowser": "Continuer dans le navigateur",
+    "created": "Issue #{{number}} créée. Merci !",
+    "happens": "Ce qui se passe",
+    "expected": "Ce qui était attendu",
+    "steps": "Étapes pour reproduire",
+    "env": "Environnement",
+    "system": "Système",
+    "unknown": "inconnu",
+    "dev": "développement",
+    "need": "Le besoin",
+    "proposal": "La proposition",
+    "row": "Un problème, une idée ?",
+    "rowHint": "Ouvre une issue sur le dépôt de GitGR, aussi par le bouton en forme d’insecte de la barre de titre. Avec un compte GitHub connecté, elle s’envoie depuis l’app ; sinon, depuis le navigateur. Rien de personnel n’est ajouté, vous voyez tout le texte avant l’envoi.",
+    "reportBug": "Signaler un bug…",
+    "suggest": "Proposer une amélioration…",
+    "line": "{{name}} : {{value}}"
   }
 }

@@ -97,6 +97,7 @@ import type { CiJob, CiLog,
   GitInfo,
   GpgKey,
   InstallKind,
+  SystemInfo,
   LineRef,
   NewPull,
   OpResult,
@@ -555,6 +556,8 @@ export interface Api {
   // Mises à jour de GitGR
   /** Paquet par lequel GitGR est installé : dit si l'app peut se mettre à jour seule. */
   installKind(): Promise<InstallKind>;
+  /** Système et architecture, pour un rapport de bug. */
+  systemInfo(): Promise<SystemInfo>;
   /** Lit le manifeste de la dernière release : la version plus récente, `null` si à jour. */
   checkUpdate(): Promise<UpdateInfo | null>;
   /** Télécharge en arrière-plan la version trouvée par le dernier `checkUpdate`, sans
@@ -912,6 +915,7 @@ const tauriApi: Api = {
     await openUrl(url);
   },
   installKind: () => invoke("install_kind"),
+  systemInfo: () => invoke("system_info"),
   async checkUpdate() {
     const { check } = await import("@tauri-apps/plugin-updater");
     const update = await check();
@@ -2364,6 +2368,9 @@ const mockApi: Api = {
   // fait échouer la vérification ; l'installation note le redémarrage dans `__mockRelaunched`.
   async installKind() {
     return mockWindow().__mockInstallKind ?? "nsis";
+  },
+  async systemInfo() {
+    return { os: "Windows 11 Pro (10.0.22631) [64-bit]", arch: "x86_64" };
   },
   async checkUpdate() {
     await mockDelay();

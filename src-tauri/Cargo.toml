@@ -37,6 +37,8 @@ sha1 = "0.10"
 getrandom = "0.3"
 # Dossier de configuration de l'app, retrouvé par le relais MCP sans Tauri (cf. mcp.rs).
 dirs = "7"
+# Système (nom et version) du rapport de bug, cf. `system_info`.
+os_info = { version = "3", default-features = false }
 
 # Phrases de passe des clés SSH : trousseau de l'OS (Gestionnaire d'identification Windows,
 # Secret Service sous Linux, trousseau macOS).

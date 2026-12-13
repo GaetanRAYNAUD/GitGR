@@ -10,6 +10,7 @@ import { TabMark } from "./TabMark";
 import { type MenuItem, openContextMenu, openMenuBelow, useContextMenu } from "./ContextMenu";
 import { Icon } from "./Icon";
 import { NotificationsBell } from "./NotificationsBell";
+import { reportFeedback } from "../store/issues";
 import { Logo } from "./Logo";
 import { useProfiles } from "../store/profiles";
 import { useShortcuts } from "../lib/useShortcut";
@@ -566,6 +567,10 @@ export function TitleBar() {
       <div className="titlebar-spacer" {...dragRegion} />
 
       <NotificationsBell />
+
+      <button className="wc" aria-label={t("feedback.title.bug")} title={t("feedback.title.bug")} onClick={() => reportFeedback("bug")}>
+        <Icon name="bug" size={16} />
+      </button>
 
       <button
         className={profilesOpen ? "wc on" : "wc"}

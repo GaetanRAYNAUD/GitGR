@@ -80,6 +80,12 @@ Un profil réunit un nom, un e-mail, une clé SSH, une signature des commits et 
 - Installé avec un paquet `.deb` ou `.rpm`, GitGR prévient seulement : la mise à jour passe par votre gestionnaire de paquets (`apt`, `dnf`…).
 - Windows : à l'installation, la case « Créer un raccourci sur le bureau » est décochée par défaut ; les mises à jour n'en créent pas.
 
+## Signaler un bug, proposer une idée
+
+- Bouton en forme d'insecte de la barre de titre (à côté des notifications), palette de commandes (Ctrl+P) › **Signaler un bug…** ou **Proposer une amélioration…**, ou **Réglages › À propos**.
+- L'issue s'écrit dans GitGR, sur le dépôt de GitGR. Avec un compte GitHub connecté, elle part de l'app ; sinon, **Continuer dans le navigateur** ouvre la page de GitHub déjà remplie.
+- Pour un bug, le texte proposé donne la version de GitGR, le système et la version de Git, rien de personnel ; vous relisez et modifiez tout avant l'envoi.
+
 ## À venir
 
 Groupes de dépôts, état des dépôts sur l'accueil, résolution de conflits intégrée… Le détail est dans [docs/NOTES.md](docs/NOTES.md).
