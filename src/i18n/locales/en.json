@@ -131,17 +131,15 @@
   },
   "welcome": {
     "title": "Repositories",
-    "subtitle": "Open, clone or create a repository. It will open in a new tab.",
-    "open": "Open a repository",
-    "openHint": "Existing local folder · {{keys}}",
+    "open": "Open",
+    "openHint": "Open an existing local repository · {{keys}}",
     "clone": "Clone",
-    "cloneHint": "From a URL, GitHub or GitLab",
+    "cloneHint": "Clone from a URL, GitHub or GitLab",
     "init": "Initialize",
-    "initHint": "New empty repository",
-    "soon": "Soon",
+    "initHint": "Create an empty repository",
     "recent": "Recent",
     "search": "Search repositories",
-    "empty": "No repositories yet. Open a folder to get started.",
+    "empty": "No repositories yet.",
     "noMatch": "No repository matches “{{q}}”.",
     "forget": "Remove {{name}} from the list",
     "unreadable": "Unreadable (folder moved or deleted?)",
@@ -149,11 +147,18 @@
     "syncHint": "Commits to push (↑) and to pull (↓), as of the last fetch",
     "pending_one": "{{count}} uncommitted file",
     "pending_other": "{{count}} uncommitted files",
-    "openedAt": "Opened {{when}}",
     "pickTitle": "Choose a Git repository folder",
     "gitDetected": "Git {{version}} detected",
     "version": "GitGR {{version}}",
-    "aboutHint": "About GitGR: version, updates"
+    "aboutHint": "About GitGR: version, updates",
+    "emptyHint": "Open a folder, clone a repository or initialize one. You can also drop a folder on the window; if it holds several repositories, GitGR offers them all.",
+    "forgetShort": "Remove from the list",
+    "forgotten": "{{name}} removed from the list",
+    "unreadableShort": "Unreadable",
+    "pendingShort_one": "{{count}} pending",
+    "pendingShort_other": "{{count}} pending",
+    "treeKeys": "Enter to open, right and left arrows to expand a group, Delete to remove from the list.",
+    "missingShort": "Not found"
   },
   "quickOpen": {
     "title": "Go to repository",
@@ -2338,7 +2343,8 @@
     "lfs_missing": "Git LFS is not installed on this machine.",
     "invalid_pattern": "This pattern is not valid.",
     "submodule_dirty": "The submodule has uncommitted changes: commit or stash them inside the submodule first.",
-    "conflict_submodule": "Submodule in conflict: keep the commit of one side."
+    "conflict_submodule": "Submodule in conflict: keep the commit of one side.",
+    "already_a_repo": "This folder is already a Git repository: open it instead."
   },
   "profiles": {
     "title": "Profiles",
@@ -3158,5 +3164,18 @@
     "reportBug": "Report a bug…",
     "suggest": "Suggest an improvement…",
     "line": "{{name}}: {{value}}"
+  },
+  "init": {
+    "title": "Initialize a repository",
+    "folder": "Folder",
+    "folderHint": "Created if it does not exist. Files already there stay untracked.",
+    "branch": "Initial branch",
+    "submit": "Create repository",
+    "creating": "Creating…",
+    "pickTitle": "Choose the folder of the new repository"
+  },
+  "drop": {
+    "over": "Drop a folder to open it",
+    "hint": "A repository opens in a tab; a folder of repositories offers them all."
   }
 }

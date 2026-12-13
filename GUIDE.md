@@ -10,10 +10,11 @@ GitGR est un client Git de bureau pour Windows et Linux : un graphe des commits 
 
 ## Ouvrir et cloner
 
-- **Accueil** (logo en haut à gauche) : vos dépôts récents, avec une recherche.
+- **Accueil** (logo en haut à gauche) : vos dépôts récents avec leur état (branche, commits à pousser / tirer, fichiers en attente). Tapez quelques lettres puis Entrée pour en ouvrir un, ou parcourez la liste aux flèches ; Suppr retire un dépôt de la liste.
 - **Raccourcis clavier** : F1 en affiche la liste, avec une recherche.
 - **Palette de commandes** (Ctrl+P) : tapez quelques lettres d'une action (« push », « checkout feat… », « reflog ») et Entrée.
-- **Ouvrir un dépôt** (Ctrl+O) : choisissez un dossier qui contient déjà un dépôt Git.
+- **Ouvrir un dépôt** (Ctrl+O) : choisissez un dossier qui contient déjà un dépôt Git, ou glissez-le sur la fenêtre.
+- **Initialiser** : choisissez un dossier (créé s'il n'existe pas) et la branche initiale ; le nouveau dépôt s'ouvre dans un onglet.
 - **Cloner** : collez une URL (https ou ssh), ou choisissez un dépôt dans la liste d'un compte GitHub / GitLab connecté. Les dépôts y sont rangés par propriétaire. GitGR propose le dossier de destination et le profil à utiliser, puis ouvre le dépôt dans un nouvel onglet.
 - **Onglets** : un dépôt par onglet. Ctrl+Tab passe d'un onglet à l'autre, Ctrl+1…9 va directement à un onglet, Ctrl+W ferme l'onglet. Double-cliquez sur un onglet pour le renommer ; un clic droit permet de lui donner une couleur.
 

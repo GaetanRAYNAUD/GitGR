@@ -1,7 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+// Accueil : un lanceur. La recherche a le focus en arrivant ; taper filtre, ↓ entre dans la
+// liste, Entrée ouvre. Les dépôts récents et les groupes sont mêlés par date (un groupe prend la
+// place de son dépôt le plus récemment ouvert), une ligne chacun avec l'état aligné en colonnes.
+//
+// Clavier de la liste (un seul arrêt de tabulation, `aria-activedescendant`) : ↑ / ↓, Début /
+// Fin ; Entrée ouvre ; → / ← déplie ou replie un groupe (ou va à son premier dépôt / à son
+// groupe) ; Suppr retire de la liste (avec « Annuler ») ; Maj+F10 ou Menu : le menu de la
+// ligne ; une lettre reprend la recherche ; ↑ sur la première ligne y retourne.
+
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { CloneDialog } from "../components/CloneDialog";
-import { Icon, type IconName } from "../components/Icon";
+import { Icon } from "../components/Icon";
+import { InitDialog } from "../components/InitDialog";
 import { api } from "../lib/api";
 import { dueRecent } from "../lib/autoFetch";
 import { groupKey, groupOf } from "../lib/groups";
@@ -12,6 +22,7 @@ import type { RepoEntry, RepoGroup, RepoSummary } from "../lib/types";
 import { repoColor, repoName, useApp } from "../store/app";
 import { TabMark } from "../components/TabMark";
 import { useShortcuts } from "../lib/useShortcut";
+import { forgetUndoable, useForgetLater } from "../store/forgetLater";
 
 function useRelativeTime() {
   const { t } = useTranslation();
@@ -19,35 +30,6 @@ function useRelativeTime() {
     const r = relativeTime(ms);
     return t(`time.${r.key}`, { count: r.count });
   };
-}
-
-function Action({
-  icon,
-  title,
-  hint,
-  onClick,
-  soon,
-}: {
-  icon: IconName;
-  title: string;
-  hint: string;
-  onClick?: () => void;
-  soon?: string;
-}) {
-  return (
-    <button className="action" onClick={onClick} disabled={!onClick}>
-      <span className="action-icon">
-        <Icon name={icon} size={20} />
-      </span>
-      <span>
-        <span className="action-title">
-          {title}
-          {soon && <span className="soon">{soon}</span>}
-        </span>
-        <span className="action-hint">{hint}</span>
-      </span>
-    </button>
-  );
 }
 
 /** Dépôts récents dont l'état est lu à l'accueil (les plus récents d'abord). */
@@ -124,40 +106,29 @@ const recentTried = new Map<string, number>();
 const RECENT_FETCH_FIRST_MS = 5_000;
 const RECENT_FETCH_TICK_MS = 30_000;
 
-/** Branche, avance / retard et travail en attente d'un dépôt récent. */
-function RepoState({ state }: { state: RepoSummary | "error" | undefined }) {
-  const { t } = useTranslation();
-  if (!state) return null;
-  if (state === "error") return <span className="repo-state muted">{t("welcome.unreadable")}</span>;
-  const sync = [state.ahead ? `↑${state.ahead}` : "", state.behind ? `↓${state.behind}` : ""].filter(Boolean).join(" ");
-  return (
-    <span className="repo-state">
-      <span className="repo-branch" title={state.upstream ? t("welcome.tracking", { upstream: state.upstream }) : undefined}>
-        <Icon name={state.branch ? "branch" : "commit"} size={12} />
-        {state.branch ?? t("repo.detached")}
-      </span>
-      {sync && (
-        <span className="mono repo-sync" title={t("welcome.syncHint")}>
-          {sync}
-        </span>
-      )}
-      {state.changes > 0 && <span className="repo-pending">{t("welcome.pending", { count: state.changes })}</span>}
-    </span>
-  );
-}
-
 /** Groupes dépliés à l'accueil, gardés le temps de la session (retour à l'accueil). */
 const unfoldedGroups = new Set<string>();
 
-/** Écran d'accueil : actions d'ouverture et dépôts récents. */
+/** Ligne de la liste : un dépôt (seul ou dans un groupe déplié), un groupe, ou un dépôt
+ *  introuvable d'un groupe déplié. */
+type Item =
+  | { kind: "repo"; key: string; repo: RepoEntry; parent: string | null }
+  | { kind: "group"; key: string; group: RepoGroup; members: RepoEntry[]; open: boolean }
+  | { kind: "missing"; key: string; path: string; parent: string };
+
+/** Un caractère tapé (pas un raccourci) : il reprend la recherche. */
+const typed = (e: KeyboardEvent) => e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey && e.key !== " ";
+
+/** Écran d'accueil : recherche, actions d'ouverture et dépôts récents. */
 export function Welcome() {
   const { t } = useTranslation();
   const shortcut = useShortcuts();
-  const repos = useApp((s) => s.repos);
+  const allRepos = useApp((s) => s.repos);
+  const hidden = useForgetLater((s) => s.hidden);
+  const repos = useMemo(() => (hidden.length ? allRepos.filter((r) => !hidden.includes(r.path)) : allRepos), [allRepos, hidden]);
   const git = useApp((s) => s.git);
   const openPath = useApp((s) => s.openPath);
   const pickAndOpen = useApp((s) => s.pickAndOpen);
-  const forget = useApp((s) => s.forget);
   const groups = useApp((s) => s.groups);
   const [q, setQ] = useState("");
   /** Groupes dépliés (leurs dépôts listés dessous). */
@@ -169,32 +140,97 @@ export function Welcome() {
       for (const id of n) unfoldedGroups.add(id);
       return n;
     });
-  const [cloning, setCloning] = useState(false);
+  const [dialog, setDialog] = useState<"clone" | "init" | null>(null);
   const ago = useRelativeTime();
-  const states = useRepoStates(repos);
+  // Tous les récents, masqués compris : masquer ou rendre un dépôt ne relance pas les lectures.
+  const states = useRepoStates(allRepos);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const treeRef = useRef<HTMLDivElement>(null);
+  /** Ligne active de la liste (sa clé), gardée quand la liste change. */
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+
+  // En arrivant sur l'accueil (clic sur Accueil, Ctrl+T, onglet fermé…), la recherche prend le
+  // focus, sauf si une fenêtre ou un menu l'a.
+  useEffect(() => {
+    if (document.activeElement?.closest('[role="dialog"], [role="menu"]')) return;
+    searchRef.current?.focus();
+  }, []);
 
   const needle = q.trim().toLowerCase();
   const filtered = useMemo(() => {
     if (!needle) return repos;
-    return repos.filter((r) => repoName(r).toLowerCase().includes(needle) || r.path.toLowerCase().includes(needle) || !!groupOf(groups, r.path)?.name.toLowerCase().includes(needle));
+    return repos.filter(
+      (r) =>
+        repoName(r).toLowerCase().includes(needle) || r.path.toLowerCase().includes(needle) || !!groupOf(groups, r.path)?.name.toLowerCase().includes(needle),
+    );
   }, [repos, needle, groups]);
-  /** Liste mêlée par date : un groupe prend la place de son dépôt le plus récemment ouvert. */
-  const entries = useMemo(() => {
-    const out: ({ kind: "repo"; repo: RepoEntry } | { kind: "group"; group: RepoGroup; members: RepoEntry[] })[] = [];
+
+  /** Lignes affichées, dans l'ordre : un groupe prend la place de son dépôt le plus récent ;
+   *  déplié (ou pendant une recherche), ses dépôts suivent, puis ses dépôts introuvables. */
+  const items = useMemo(() => {
+    const out: Item[] = [];
     const seen = new Set<string>();
     for (const r of filtered) {
       const g = groupOf(groups, r.path);
-      if (!g) out.push({ kind: "repo", repo: r });
-      else if (!seen.has(g.id)) {
-        seen.add(g.id);
-        const members = g.repos.map((p) => repos.find((x) => x.path === p)).filter((x): x is RepoEntry => !!x && filtered.includes(x));
-        out.push({ kind: "group", group: g, members });
+      if (!g) {
+        out.push({ kind: "repo", key: r.path, repo: r, parent: null });
+        continue;
       }
+      if (seen.has(g.id)) continue;
+      seen.add(g.id);
+      const members = g.repos.map((p) => repos.find((x) => x.path === p)).filter((x): x is RepoEntry => !!x && filtered.includes(x));
+      const open = !!needle || unfolded.has(g.id);
+      const key = groupKey(g.id);
+      out.push({ kind: "group", key, group: g, members, open });
+      if (!open) continue;
+      for (const m of members) out.push({ kind: "repo", key: m.path, repo: m, parent: key });
+      for (const p of g.repos) if (!allRepos.some((x) => x.path === p)) out.push({ kind: "missing", key: `missing:${p}`, path: p, parent: key });
     }
     return out;
-  }, [filtered, groups, repos]);
+  }, [filtered, groups, repos, allRepos, needle, unfolded]);
 
-  /** Clic droit sur un dépôt récent : l'ajouter à un groupe (ou l'en retirer). */
+  // Ligne active disparue (retirée, filtrée) : on reste à la même hauteur dans la liste.
+  const lastAt = useRef(0);
+  const found = items.findIndex((i) => i.key === activeKey);
+  const at = found >= 0 ? found : activeKey ? Math.min(lastAt.current, items.length - 1) : 0;
+  lastAt.current = Math.max(0, at);
+  const active: Item | undefined = items[at];
+
+  // La ligne active reste visible quand on la déplace au clavier.
+  useEffect(() => {
+    if (!active) return;
+    document.getElementById(rowId(active.key))?.scrollIntoView?.({ block: "nearest" });
+  }, [active]);
+
+  const nameOf = (p: string) => {
+    const r = allRepos.find((x) => x.path === p);
+    return r ? repoName(r) : (p.split(/[\\/]/).pop() ?? p);
+  };
+
+  const toggle = (id: string) =>
+    setUnfolded((u) => {
+      const n = new Set(u);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+
+  /** Entrée / clic : ouvre le dépôt ou le groupe ; un dépôt introuvable se localise. */
+  const activate = (item: Item | undefined) => {
+    if (!item) return;
+    if (item.kind === "repo") void openPath(item.repo.path);
+    else if (item.kind === "group") useApp.getState().activateGroup(item.group.id);
+    else void locateRepo(t, item.path);
+  };
+
+  /** Suppr : retire le dépôt de la liste (ou le dépôt introuvable de son groupe). */
+  const remove = (item: Item | undefined) => {
+    if (!item) return;
+    if (item.kind === "repo") forgetUndoable(t, item.repo.path);
+    else if (item.kind === "missing") removeFromGroupUndoable(t, item.path);
+  };
+
+  /** Clic droit sur un dépôt récent : l'ajouter à un groupe (ou l'en retirer), le retirer. */
   const repoMenu = (r: RepoEntry): MenuItem[] => {
     const app = useApp.getState();
     const own = groupOf(app.groups, r.path);
@@ -202,38 +238,153 @@ export function Welcome() {
       { header: repoName(r), plain: true },
       addToGroupSub(t, r.path),
       ...(own ? [{ label: t("groups.removeRepo", { group: own.name }), onClick: () => removeFromGroupUndoable(t, r.path) }] : []),
+      "sep",
+      { label: t("welcome.forgetShort"), keys: { label: t("shortcuts.keyNames.Delete"), aria: "Delete" }, onClick: () => forgetUndoable(t, r.path) },
     ];
   };
 
-  const repoRow = (r: RepoEntry, inGroup = false) => (
-    <div key={r.path} className={inGroup ? "repo-row in-group" : "repo-row"} onContextMenu={(e) => openContextMenu(e, repoMenu(r))}>
-      <button className="repo-open" onClick={() => openPath(r.path)} title={r.path}>
-        <TabMark className="lg" color={repoColor(r.path, r.color)} icon={r.icon} />
-        <span className="repo-text">
-          <span className="repo-name">{repoName(r)}</span>
-          <span className="repo-path mono">{r.path}</span>
-          <RepoState state={states[r.path]} />
-        </span>
-        <span className="repo-when">{t("welcome.openedAt", { when: ago(r.lastOpened) })}</span>
-      </button>
-      <button className="icon-btn" aria-label={t("welcome.forget", { name: repoName(r) })} title={t("welcome.forget", { name: repoName(r) })} onClick={() => forget(r.path)}>
-        <Icon name="close" size={14} />
-      </button>
-    </div>
-  );
+  const menuOf = (item: Item): MenuItem[] | null => {
+    if (item.kind === "repo") return repoMenu(item.repo);
+    if (item.kind === "group") return groupActions(t, item.group, { rename: () => void renameGroupDialog(t, item.group) });
+    return [
+      { header: nameOf(item.path), plain: true },
+      { label: t("groups.locate"), onClick: () => void locateRepo(t, item.path) },
+      { label: t("groups.removeShort"), onClick: () => removeFromGroupUndoable(t, item.path) },
+    ];
+  };
 
-  /** Ligne d'un groupe : son nom, un résumé de l'état de ses dépôts ; dépliée, ses dépôts dessous. */
-  const groupRow = (g: RepoGroup, members: RepoEntry[]) => {
-    const open = !!needle || unfolded.has(g.id);
+  const focusRow = (i: number) => {
+    const item = items[Math.max(0, Math.min(items.length - 1, i))];
+    if (item) setActiveKey(item.key);
+  };
+
+  const onTreeKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!active) return;
+    const parentIndex = active.kind !== "group" && active.parent ? items.findIndex((i) => i.key === active.parent) : -1;
+    switch (e.key) {
+      case "ArrowDown":
+        focusRow(at + 1);
+        break;
+      case "ArrowUp":
+        if (at === 0) searchRef.current?.focus();
+        else focusRow(at - 1);
+        break;
+      case "Home":
+        focusRow(0);
+        break;
+      case "End":
+        focusRow(items.length - 1);
+        break;
+      case "Enter":
+        activate(active);
+        break;
+      case "Delete":
+        remove(active);
+        break;
+      case "ArrowRight":
+        if (active.kind !== "group") return;
+        if (!active.open) toggle(active.group.id);
+        else focusRow(at + 1);
+        break;
+      case "ArrowLeft":
+        if (active.kind === "group" && active.open && !needle) toggle(active.group.id);
+        else if (parentIndex >= 0) focusRow(parentIndex);
+        else return;
+        break;
+      case "Escape":
+        if (!q) return;
+        setQ("");
+        searchRef.current?.focus();
+        break;
+      default: {
+        if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+          const row = document.getElementById(rowId(active.key));
+          const menu = menuOf(active);
+          if (row && menu) {
+            const box = row.getBoundingClientRect();
+            useContextMenu.getState().open(box.left + 24, box.bottom, menu);
+          }
+          break;
+        }
+        if (typed(e)) {
+          // La lettre part dans la recherche (son `onChange` la reçoit avec le focus).
+          searchRef.current?.focus();
+          return;
+        }
+        return;
+      }
+    }
+    e.preventDefault();
+  };
+
+  const onSearchKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown" && items.length) {
+      e.preventDefault();
+      focusRow(0);
+      treeRef.current?.focus();
+    } else if (e.key === "Enter" && items.length) {
+      e.preventDefault();
+      activate(items[0]);
+    } else if (e.key === "Escape" && q) {
+      e.preventDefault();
+      e.stopPropagation();
+      setQ("");
+    }
+  };
+
+  /** Colonnes d'état d'un dépôt : branche, ↑↓, fichiers en attente. Vides tant que l'état
+   *  n'est pas lu (pas de saut de mise en page). */
+  const stateCells = (path: string) => {
+    const st = states[path];
+    if (st === "error")
+      return (
+        <>
+          <span className="wl-branch wl-unreadable" title={t("welcome.unreadable")}>
+            {t("welcome.unreadableShort")}
+          </span>
+          <span />
+          <span />
+        </>
+      );
+    if (!st)
+      return (
+        <>
+          <span />
+          <span />
+          <span />
+        </>
+      );
+    return (
+      <>
+        <span className="wl-branch mono" title={st.upstream ? t("welcome.tracking", { upstream: st.upstream }) : undefined}>
+          <Icon name={st.branch ? "branch" : "commit"} size={12} />
+          <span className="wl-ellipsis">{st.branch ?? t("repo.detached")}</span>
+        </span>
+        <span className="wl-sync mono" title={st.ahead || st.behind ? t("welcome.syncHint") : undefined}>
+          {st.ahead > 0 && <span>↑{st.ahead}</span>}
+          {st.behind > 0 && <span>↓{st.behind}</span>}
+        </span>
+        <span className="wl-pending" title={st.changes ? t("welcome.pending", { count: st.changes }) : undefined}>
+          {st.changes > 0 && t("welcome.pendingShort", { count: st.changes })}
+        </span>
+      </>
+    );
+  };
+
+  const groupSummary = (group: RepoGroup) => {
+    // Un dépôt masqué (retrait en attente d'« Annuler ») ne compte plus.
+    const g = hidden.length ? { ...group, repos: group.repos.filter((p) => !hidden.includes(p)) } : group;
     const st = (p: string) => states[p];
-    const nameOf = (p: string) => {
-      const r = repos.find((x) => x.path === p);
-      return r ? repoName(r) : (p.split(/[\\/]/).pop() ?? p);
-    };
-    const behind = g.repos.filter((p) => { const x = st(p); return x && x !== "error" && x.behind > 0; });
-    const pending = g.repos.filter((p) => { const x = st(p); return x && x !== "error" && x.changes > 0; });
-    const lost = g.repos.filter((p) => !repos.some((r) => r.path === p) || st(p) === "error");
-    const summary = [
+    const behind = g.repos.filter((p) => {
+      const x = st(p);
+      return x && x !== "error" && x.behind > 0;
+    });
+    const pending = g.repos.filter((p) => {
+      const x = st(p);
+      return x && x !== "error" && x.changes > 0;
+    });
+    const lost = g.repos.filter((p) => !allRepos.some((r) => r.path === p) || st(p) === "error");
+    const text = [
       t("groups.count", { count: g.repos.length }),
       behind.length ? t("groups.behind", { count: behind.length }) : null,
       pending.length ? t("groups.pending", { count: pending.length }) : null,
@@ -249,146 +400,251 @@ export function Welcome() {
     ]
       .filter(Boolean)
       .join("\n");
-    const last = Math.max(0, ...g.repos.map((p) => repos.find((r) => r.path === p)?.lastOpened ?? 0));
-    const toggle = () =>
-      setUnfolded((u) => {
-        const n = new Set(u);
-        if (n.has(g.id)) n.delete(g.id);
-        else n.add(g.id);
-        return n;
-      });
-    const menu = () => groupActions(t, g, { rename: () => void renameGroupDialog(t, g) });
-    return (
-      <div key={groupKey(g.id)} className="repo-group">
-        <div className="repo-row group-row" onContextMenu={(e) => openContextMenu(e, menu())}>
-          {/* Chevron à gauche, comme les arbres de la barre latérale (la colonne de droite est
-              celle du « Retirer de la liste » des dépôts). */}
-          <button className="icon-btn group-fold" aria-expanded={open} aria-label={t(open ? "groups.fold" : "groups.unfold", { name: g.name })} title={needle ? t("groups.foldSearch") : t(open ? "groups.fold" : "groups.unfold", { name: g.name })} onClick={toggle} disabled={!!needle}>
-            <Icon name="chevron" size={14} className={open ? "chev" : "chev closed"} />
-          </button>
+    return { text, detail };
+  };
+
+  const row = (item: Item, i: number) => {
+    const on = i === at;
+    const common = {
+      id: rowId(item.key),
+      role: "treeitem",
+      "aria-selected": on,
+      onMouseDown: (e: React.MouseEvent) => {
+        // Le clic garde le focus dans la liste (pas sur un bouton de la ligne).
+        if (!(e.target as HTMLElement).closest("button")) e.preventDefault();
+        setActiveKey(item.key);
+        treeRef.current?.focus();
+      },
+      onContextMenu: (e: React.MouseEvent) => {
+        setActiveKey(item.key);
+        const menu = menuOf(item);
+        if (menu) openContextMenu(e, menu);
+      },
+    } as const;
+
+    if (item.kind === "group") {
+      const g = item.group;
+      const last = Math.max(0, ...g.repos.map((p) => allRepos.find((r) => r.path === p)?.lastOpened ?? 0));
+      const sum = groupSummary(g);
+      return (
+        <div
+          key={item.key}
+          {...common}
+          aria-level={1}
+          aria-expanded={item.open}
+          aria-label={`${g.name}, ${sum.text}`}
+          className={on ? "wl-row wl-group active" : "wl-row wl-group"}
+          title={t("groups.openGroup", { name: g.name })}
+          onClick={() => activate(item)}
+        >
           <button
-            className="repo-open"
-            onClick={() => useApp.getState().activateGroup(g.id)}
-            title={t("groups.openGroup", { name: g.name })}
-            onKeyDown={(e) => {
-              // → / ← : déplier / replier ; Maj+F10 : le menu du groupe.
-              if (e.key === "ArrowRight" && !open) {
-                e.preventDefault();
-                toggle();
-              } else if (e.key === "ArrowLeft" && open && !needle) {
-                e.preventDefault();
-                toggle();
-              } else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
-                e.preventDefault();
-                const box = e.currentTarget.getBoundingClientRect();
-                useContextMenu.getState().open(box.left, box.bottom, menu());
-              }
+            type="button"
+            tabIndex={-1}
+            className="wl-fold"
+            aria-label={t(item.open ? "groups.fold" : "groups.unfold", { name: g.name })}
+            title={needle ? t("groups.foldSearch") : t(item.open ? "groups.fold" : "groups.unfold", { name: g.name })}
+            disabled={!!needle}
+            onClick={(e) => {
+              e.stopPropagation();
+              toggle(g.id);
             }}
           >
-            <TabMark className="lg" color={groupColor(g)} icon={g.icon} />
-            <span className="repo-text">
-              <span className="repo-name">
-                <Icon name="folder" size={14} className="group-icon" />
-                {g.name}
-              </span>
-              <span className="repo-state" title={detail || undefined}>
-                {summary}
-              </span>
-            </span>
-            {last > 0 && <span className="repo-when">{t("welcome.openedAt", { when: ago(last) })}</span>}
+            <Icon name="chevron" size={13} className={item.open ? "chev" : "chev closed"} />
           </button>
+          <span className="wl-name">
+            <TabMark className="lg" color={groupColor(g)} icon={g.icon} />
+            <span className="wl-ellipsis">{g.name}</span>
+          </span>
+          <span className="wl-summary" title={sum.detail || undefined}>
+            {sum.text}
+          </span>
+          <span className="wl-when">{last > 0 ? ago(last) : ""}</span>
+          <span />
         </div>
-        {open && members.map((r) => repoRow(r, true))}
-        {/* Dépôts introuvables du groupe : signalés, à retirer ou localiser. */}
-        {open &&
-          lost
-            .filter((p) => !repos.some((r) => r.path === p))
-            .map((p) => (
-              <div key={p} className="repo-row in-group missing">
-                <span className="repo-open repo-missing">
-                  <Icon name="alert" size={14} />
-                  <span className="repo-text">
-                    <span className="repo-name">{nameOf(p)}</span>
-                    <span className="repo-path mono">{p}</span>
-                    <span className="repo-state">{t("groups.missing")}</span>
-                  </span>
-                </span>
-                <button className="btn sm" onClick={() => void locateRepo(t, p)}>
-                  {t("groups.locate")}
-                </button>
-                <button className="btn sm" onClick={() => removeFromGroupUndoable(t, p)}>
-                  {t("groups.removeShort")}
-                </button>
-              </div>
-            ))}
+      );
+    }
+
+    if (item.kind === "missing") {
+      return (
+        <div
+          key={item.key}
+          {...common}
+          aria-level={2}
+          aria-label={`${nameOf(item.path)}, ${t("groups.missing")}`}
+          className={on ? "wl-row wl-missing nested active" : "wl-row wl-missing nested"}
+          title={item.path}
+        >
+          <span />
+          <span className="wl-name">
+            <Icon name="alert" size={13} className="wl-alert" />
+            <span className="wl-ellipsis">{nameOf(item.path)}</span>
+          </span>
+          <span className="wl-path wl-missing-path">
+            <span className="mono wl-ellipsis">{item.path}</span>
+            <span className="wl-missing-label" title={t("groups.missing")}>
+              {t("welcome.missingShort")}
+            </span>
+            <button type="button" tabIndex={-1} className="btn sm" onClick={() => void locateRepo(t, item.path)}>
+              {t("groups.locate")}
+            </button>
+            <button type="button" tabIndex={-1} className="btn sm" onClick={() => removeFromGroupUndoable(t, item.path)}>
+              {t("groups.removeShort")}
+            </button>
+          </span>
+          <span />
+        </div>
+      );
+    }
+
+    const r = item.repo;
+    return (
+      <div
+        key={item.key}
+        {...common}
+        aria-level={item.parent ? 2 : 1}
+        aria-label={repoName(r)}
+        className={["wl-row", item.parent && "nested", on && "active"].filter(Boolean).join(" ")}
+        title={r.path}
+        onClick={() => activate(item)}
+      >
+        <span />
+        <span className="wl-name">
+          <TabMark className="lg" color={repoColor(r.path, r.color)} icon={r.icon} />
+          <span className="wl-ellipsis">{repoName(r)}</span>
+        </span>
+        <span className="wl-path mono wl-ellipsis">{r.path}</span>
+        {stateCells(r.path)}
+        <span />
+        <span className="wl-when">{ago(r.lastOpened)}</span>
+        <button
+          type="button"
+          tabIndex={-1}
+          className="icon-btn wl-forget"
+          aria-label={t("welcome.forget", { name: repoName(r) })}
+          title={t("welcome.forget", { name: repoName(r) })}
+          onClick={(e) => {
+            e.stopPropagation();
+            forgetUndoable(t, r.path);
+          }}
+        >
+          <Icon name="close" size={13} />
+        </button>
       </div>
+    );
+  };
+
+  /** Ouvrir, Cloner, Initialiser : dans la barre, ou au centre (plus grands, Ouvrir en
+   *  principal) quand la liste est vide. */
+  const actions = (empty: boolean) => {
+    const cls = empty ? "btn" : "btn sm";
+    const size = empty ? 15 : 14;
+    return (
+      <>
+        <button
+          type="button"
+          className={empty ? "btn primary" : cls}
+          autoFocus={empty}
+          onClick={() => pickAndOpen(t("welcome.pickTitle"))}
+          title={t("welcome.openHint", { keys: shortcut.label("openRepo") })}
+          aria-keyshortcuts={shortcut.aria("openRepo") || undefined}
+        >
+          <Icon name="folder" size={size} />
+          {t("welcome.open")}
+        </button>
+        <button type="button" className={cls} onClick={() => setDialog("clone")} title={t("welcome.cloneHint")}>
+          <Icon name="pull" size={size} />
+          {t("welcome.clone")}
+        </button>
+        <button type="button" className={cls} onClick={() => setDialog("init")} title={t("welcome.initHint")}>
+          <Icon name="plus" size={size} />
+          {t("welcome.init")}
+        </button>
+      </>
     );
   };
 
   return (
     <div className="welcome">
-      <div className="welcome-inner">
-        <div>
-          <h1>{t("welcome.title")}</h1>
-          <p className="muted">{t("welcome.subtitle")}</p>
+      <h1 className="visually-hidden">{t("welcome.title")}</h1>
+      {repos.length > 0 && (
+        <div className="welcome-bar">
+          <label className="search welcome-search">
+            <Icon name="search" size={14} />
+            <input
+              ref={searchRef}
+              value={q}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setActiveKey(null);
+              }}
+              onKeyDown={onSearchKey}
+              placeholder={t("welcome.search")}
+              aria-label={t("welcome.search")}
+              aria-controls="welcome-tree"
+              spellCheck={false}
+              autoComplete="off"
+            />
+          </label>
+          <div className="welcome-actions">{actions(false)}</div>
         </div>
+      )}
 
-        <div className="actions">
-          <Action
-            icon="folder"
-            title={t("welcome.open")}
-            hint={t("welcome.openHint", { keys: shortcut.label("openRepo") })}
-            onClick={() => pickAndOpen(t("welcome.pickTitle"))}
-          />
-          <Action icon="pull" title={t("welcome.clone")} hint={t("welcome.cloneHint")} onClick={() => setCloning(true)} />
-          <Action icon="plus" title={t("welcome.init")} hint={t("welcome.initHint")} soon={t("welcome.soon")} />
-        </div>
-
-        <section>
-          <div className="section-head">
-            <h2 className="eyebrow">{t("welcome.recent")}</h2>
-            {repos.length > 0 && (
-              <label className="search">
-                <Icon name="search" size={15} />
-                <input
-                  value={q}
-                  onChange={(e) => setQ(e.target.value)}
-                  placeholder={t("welcome.search")}
-                  aria-label={t("welcome.search")}
-                />
-              </label>
-            )}
+      <div className="welcome-body">
+        {repos.length === 0 ? (
+          <div className="welcome-empty">
+            <p className="welcome-empty-title">{t("welcome.empty")}</p>
+            <p className="muted">{t("welcome.emptyHint")}</p>
+            <div className="welcome-empty-actions">{actions(true)}</div>
           </div>
-
-          <div className="card repo-list">
-            {repos.length === 0 && <p className="empty">{t("welcome.empty")}</p>}
-            {repos.length > 0 && filtered.length === 0 && <p className="empty">{t("welcome.noMatch", { q })}</p>}
-            {entries.map((e) => (e.kind === "repo" ? repoRow(e.repo) : groupRow(e.group, e.members)))}
-          </div>
-        </section>
-
-        {/* Pied : Git détecté à gauche, version de GitGR à droite (ouvre « À propos »). */}
-        <div className="welcome-foot">
-          {git?.found && (
-            <p className="git-ok">
-              <Icon name="check" size={15} />
-              {t("welcome.gitDetected", { version: git.version })}
-            </p>
-          )}
-          <button
-            type="button"
-            className="welcome-version"
-            title={t("welcome.aboutHint")}
-            onClick={() => {
-              useApp.setState({ settingsSection: "about" });
-              useApp.getState().openSettings();
-            }}
+        ) : items.length === 0 ? (
+          <p className="welcome-nomatch" role="status">
+            {t("welcome.noMatch", { q })}
+          </p>
+        ) : (
+          <div
+            ref={treeRef}
+            id="welcome-tree"
+            className="welcome-tree"
+            role="tree"
+            tabIndex={0}
+            aria-label={t("welcome.recent")}
+            aria-description={t("welcome.treeKeys")}
+            aria-activedescendant={active ? rowId(active.key) : undefined}
+            onKeyDown={onTreeKey}
           >
-            {t("welcome.version", { version: __APP_VERSION__ })}
-          </button>
-        </div>
+            {items.map(row)}
+          </div>
+        )}
       </div>
-      {cloning && <CloneDialog onClose={() => setCloning(false)} />}
+
+      {/* Pied : Git détecté à gauche, version de GitGR à droite (ouvre « À propos »). */}
+      <div className="statusbar welcome-foot">
+        {git?.found && (
+          <span className="status-item git-ok">
+            <Icon name="check" size={13} />
+            {t("welcome.gitDetected", { version: git.version })}
+          </span>
+        )}
+        <button
+          type="button"
+          className="welcome-version"
+          title={t("welcome.aboutHint")}
+          onClick={() => {
+            useApp.setState({ settingsSection: "about" });
+            useApp.getState().openSettings();
+          }}
+        >
+          {t("welcome.version", { version: __APP_VERSION__ })}
+        </button>
+      </div>
+      {dialog === "clone" && <CloneDialog onClose={() => setDialog(null)} />}
+      {dialog === "init" && <InitDialog onClose={() => setDialog(null)} />}
     </div>
   );
+}
+
+/** Identifiant DOM d'une ligne (clé : chemin ou `group:…`, rendue sûre pour un id). */
+function rowId(key: string): string {
+  // `_` est échappé lui aussi : deux clés différentes ne donnent jamais le même id.
+  return "wl-" + key.replace(/[^A-Za-z0-9-]/g, (c) => "_" + c.charCodeAt(0).toString(36) + "_");
 }
