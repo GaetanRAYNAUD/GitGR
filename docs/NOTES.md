@@ -40,10 +40,6 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 
 - [ ] **Refonte de l'accueil** (`Welcome`, sortie de l'étape 13 : la page sera de toute façon retravaillée pour les groupes) : la passer par `/impeccable shape` puis critique / polish en même temps que les groupes — actions, dépôts récents avec leur état, recherche, état vide, clavier (liste à une tabulation), clair / sombre.
 
-### Idées (basse priorité)
-
-- [ ] **Thèmes de saison** (idée d'un testeur, 30/11) : des habillages thématiques proposés par défaut (Noël, Halloween, été…), avec couleurs et animations : guirlandes en haut de la fenêtre, père Noël qui traverse l'écran après un commit, etc. Volontairement « lourd » : chaque élément (couleurs, décor, animation sur un évènement — commit, push, merge) se règle ou se désactive un par un, et l'utilisateur peut composer le sien à partir d'un thème fourni. À prévoir : par-dessus les jetons de `styles.css` sans toucher au clair / sombre, désactivé avec « réduire les animations » du système, jamais devant le contenu du dépôt (cf. `DESIGN.md`), choix automatique selon la date en option.
-
 ### Étape 13 — revue de design (Impeccable)
 
 Passer chaque écran par `/impeccable critique` puis `/impeccable polish` (cf. CLAUDE.md, « Processus pour une fonctionnalité »), un écran par PR, en commençant par ceux qu'on voit le plus. Le système visuel de référence est `DESIGN.md` (« L'Établi »). Ce qu'on vérifie à chaque fois : densité, cohérence avec les autres écrans, clavier (un arrêt de tabulation par groupe de choix, focus visible, focus dans les fenêtres), textes FR / EN, thème clair et sombre, et états vides, d'erreur et de chargement.

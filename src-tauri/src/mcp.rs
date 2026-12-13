@@ -1,5 +1,4 @@
-//! Serveur MCP pour les agents (Claude Code, Cursor…) : outils Git qui passent par GitGR
-//! (cf. docs/cadrage-mcp.md).
+//! Serveur MCP pour les agents (Claude Code, Cursor…) : outils Git qui passent par GitGR.
 //!
 //! - **Relais** : l'agent lance `GitGR.exe mcp` (cf. `run_if_requested`, appelé par `main`).
 //!   Cette copie, sans fenêtre, parle JSON-RPC (MCP) sur son entrée / sa sortie standard. Elle

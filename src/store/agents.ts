@@ -1,4 +1,4 @@
-// Agents (serveur MCP, cf. src-tauri/src/mcp.rs et docs/cadrage-mcp.md) : chaque appel d'outil
+// Agents (serveur MCP, cf. src-tauri/src/mcp.rs) : chaque appel d'outil
 // arrive ici. GitGR vérifie que les agents sont activés, que le dépôt est autorisé (demandé au
 // premier appel) et que le niveau d'accès permet l'outil (destructif : confirmé par
 // l'utilisateur au niveau « Actions courantes »), puis l'exécute :

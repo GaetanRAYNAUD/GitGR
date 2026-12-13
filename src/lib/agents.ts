@@ -1,4 +1,4 @@
-// Serveur MCP des agents (cf. src-tauri/src/mcp.rs, docs/cadrage-mcp.md) : catégorie de chaque
+// Serveur MCP des agents (cf. src-tauri/src/mcp.rs) : catégorie de chaque
 // outil, résultats au format MCP, messages pour l'agent (en anglais) et pour le journal.
 
 import i18n from "../i18n";
