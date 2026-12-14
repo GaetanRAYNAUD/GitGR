@@ -250,6 +250,8 @@ pub fn run() {
             commands::rebase_plan,
             commands::interactive_rebase,
             commands::release_draft,
+            commands::remote_tag,
+            commands::repo_parent,
             commands::create_release,
             commands::list_releases,
             commands::release_detail,

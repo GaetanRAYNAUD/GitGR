@@ -1465,6 +1465,12 @@ pub async fn release_draft(path: String, tag: String) -> Result<crate::releases:
     crate::releases::draft(Path::new(&path), &tag)
 }
 
+/// Le tag sur le remote : `absent`, `same` ou `other` (fenêtre « Créer la release »).
+#[tauri::command]
+pub async fn remote_tag(path: String, remote: String, tag: String) -> Result<String, String> {
+    blocking(move || crate::releases::remote_tag(Path::new(&path), &remote, &tag).map(String::from)).await
+}
+
 /// Crée la release d'un tag (déjà poussé) sur le provider de l'instance `url`.
 #[tauri::command]
 pub async fn create_release(kind: String, url: String, account: Option<String>, request: crate::releases::NewRelease, store: StoreState<'_>) -> Result<crate::releases::CreatedRelease, String> {
@@ -1616,6 +1622,13 @@ pub async fn issue_templates(path: String, kind: String, remote: Option<String>)
 #[tauri::command]
 pub fn issue_branch_name(number: u64, title: String, prefix: String) -> String {
     crate::issues::branch_name(number, &title, &prefix)
+}
+
+/// Dépôt d'origine du fork `repo`, s'il en est un (cible proposée d'une PR / MR).
+#[tauri::command]
+pub async fn repo_parent(kind: String, url: String, repo: String, account: Option<String>, store: StoreState<'_>) -> Result<Option<crate::pulls::RepoParent>, String> {
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
+    blocking(move || crate::pulls::repo_parent(k, &api, &repo, &token)).await
 }
 
 /// Branche par défaut du dépôt `repo` (`propriétaire/nom`) sur l'instance `url`.

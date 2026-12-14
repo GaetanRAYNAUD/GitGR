@@ -28,7 +28,7 @@ import { type IssueDialogOpen, refreshLists, useIssueDialog, useIssues } from ".
 import { accountLogin, pullCtxKey, usePullContexts, type PullContext } from "../store/pullList";
 import { useProfiles } from "../store/profiles";
 import { Icon } from "./Icon";
-import { useIssuePicks } from "./issuePicks";
+import { MilestonePicker, useIssuePicks } from "./issuePicks";
 import { MultiPicker } from "./MultiPicker";
 import { Picker } from "./Picker";
 
@@ -73,6 +73,7 @@ function IssueDialog({ open }: { open: IssueDialogOpen }) {
   const [body, setBody] = useState("");
   const [assignees, setAssignees] = useState<string[]>([]);
   const [labels, setLabels] = useState<string[]>([]);
+  const [milestone, setMilestone] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const picks = useIssuePicks(!feedback && ctx?.account ? ctx : null);
@@ -218,7 +219,14 @@ function IssueDialog({ open }: { open: IssueDialogOpen }) {
     setBusy(true);
     setError(null);
     try {
-      const created = await api.createIssue(ctx.kind, ctx.url, ctx.account, ctx.repo, { title: title.trim(), body, assignees: picks.persons(assignees), labels });
+      const created = await api.createIssue(ctx.kind, ctx.url, ctx.account, ctx.repo, {
+        title: title.trim(),
+        body,
+        assignees: picks.persons(assignees),
+        labels,
+        // Un jalon d'une autre forge (choisi avant d'en changer) n'est pas envoyé.
+        milestone: picks.milestones.some((m) => m.id === milestone) ? milestone : null,
+      });
       close();
       announce(t, path, ctx, created.number, created.url);
     } catch (e) {
@@ -437,6 +445,9 @@ function IssueDialog({ open }: { open: IssueDialogOpen }) {
                     )}
                   </div>
                   <MultiPicker label={t("pr.labels")} options={picks.labelOptions} selected={labels} onChange={setLabels} disabled={busy} placeholder={t("pr.searchLabels")} />
+                  {picks.milestones.length > 0 && (
+                    <MilestonePicker label={t("issues.milestoneField")} none={t("issues.milestoneNone")} milestones={picks.milestones} value={milestone} onChange={setMilestone} disabled={busy} />
+                  )}
                 </div>
               )}
             </div>

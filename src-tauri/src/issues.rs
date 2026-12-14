@@ -25,6 +25,8 @@ pub struct IssueSummary {
     pub updated: i64,
     /// Titre du jalon.
     pub milestone: Option<String>,
+    /// Jalon tel que l'API l'attend pour le poser (numéro chez GitHub, identifiant chez GitLab).
+    pub milestone_id: Option<u64>,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -69,6 +71,7 @@ fn summary(kind: Kind, v: &Value) -> Option<IssueSummary> {
         url: url.to_string(),
         updated: time_of(&v["updated_at"]),
         milestone: text(&v["milestone"], "title"),
+        milestone_id: v["milestone"][if kind == Kind::GitHub { "number" } else { "id" }].as_u64(),
     })
 }
 
@@ -159,10 +162,18 @@ pub enum IssueAction {
         assignees: Vec<Person>,
         #[serde(default)]
         labels: Vec<String>,
+        /// Jalon : absent, inchangé ; `null`, retiré ; sinon celui-ci (cf. `Milestone::id`).
+        #[serde(default, deserialize_with = "present")]
+        milestone: Option<Option<u64>>,
     },
     /// Supprimer l'issue (GitLab : propriétaire du projet ; GitHub : administrateur du dépôt,
     /// par GraphQL, l'API REST ne le permet pas).
     Delete,
+}
+
+/// Un champ présent (même `null`) devient `Some` : distingue « retirer » de « ne pas toucher ».
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<u64>>, D::Error> {
+    Option::<u64>::deserialize(d).map(Some)
 }
 
 /// Ce qu'on fait sur une issue ; une action refusée par le provider rend `issue_forbidden`.
@@ -199,16 +210,23 @@ pub fn act(kind: Kind, api: &str, token: &str, repo: &str, number: u64, action: 
             }
             (base, json!({ "assignee_ids": ids }), "put")
         }
-        (_, IssueAction::Edit { title, body, assignees, labels }) => {
+        (_, IssueAction::Edit { title, body, assignees, labels, milestone }) => {
             let title = title.trim();
             if title.is_empty() {
                 return Err("issue_title_missing".into());
             }
-            let edit = match kind {
+            let mut edit = match kind {
                 Kind::GitHub => json!({ "title": title, "body": body, "assignees": logins(assignees), "labels": labels }),
                 // Liste vide : `[0]` retire tout le monde (une liste vide n'est pas comprise partout).
                 Kind::GitLab => json!({ "title": title, "description": body, "assignee_ids": if assignees.is_empty() { vec![0] } else { ids(assignees) }, "labels": labels.join(",") }),
             };
+            // Jalon retiré : `null` chez GitHub, `0` chez GitLab.
+            if let Some(m) = milestone {
+                match kind {
+                    Kind::GitHub => edit["milestone"] = json!(m),
+                    Kind::GitLab => edit["milestone_id"] = json!(m.unwrap_or(0)),
+                }
+            }
             (base, edit, if kind == Kind::GitHub { "patch" } else { "put" })
         }
     };
@@ -276,6 +294,9 @@ pub struct NewIssue {
     /// Noms des étiquettes.
     #[serde(default)]
     pub labels: Vec<String>,
+    /// Jalon (cf. `Milestone::id`).
+    #[serde(default)]
+    pub milestone: Option<u64>,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -308,6 +329,9 @@ pub fn create(kind: Kind, api: &str, token: &str, repo: &str, issue: &NewIssue) 
             Kind::GitHub => issue.labels.clone().into(),
             Kind::GitLab => issue.labels.join(",").into(),
         };
+    }
+    if let Some(m) = issue.milestone {
+        body[if kind == Kind::GitHub { "milestone" } else { "milestone_id" }] = m.into();
     }
     let r = request(kind, api, &format!("{}/issues", project(kind, repo)), token, Method::Post(&body))?;
     match r.status {
@@ -591,30 +615,35 @@ mod tests {
             (201, r#"{"iid":4,"web_url":"https://l/g/p/-/issues/4"}"#),
             (410, r#"{"message":"Issues are disabled for this repo"}"#),
         ]);
-        let new = NewIssue { title: " Bug ".into(), body: "Corps".into(), assignees: vec![person(7, "camille")], labels: vec!["bug".into(), "ui".into()] };
+        let new = NewIssue { title: " Bug ".into(), body: "Corps".into(), assignees: vec![person(7, "camille")], labels: vec!["bug".into(), "ui".into()], milestone: Some(3) };
         assert_eq!(create(Kind::GitHub, &url, "t", "o/r", &new).unwrap(), CreatedIssue { number: 9, url: "https://g/o/r/issues/9".into() });
         let r = requests.recv().unwrap();
-        assert!(r.starts_with("POST /repos/o/r/issues ") && r.contains(r#""title":"Bug""#) && r.contains(r#""assignees":["camille"]"#) && r.contains(r#""labels":["bug","ui"]"#), "{r}");
+        assert!(r.starts_with("POST /repos/o/r/issues ") && r.contains(r#""title":"Bug""#) && r.contains(r#""assignees":["camille"]"#) && r.contains(r#""labels":["bug","ui"]"#) && r.contains(r#""milestone":3"#), "{r}");
         assert_eq!(create(Kind::GitLab, &url, "t", "g/p", &new).unwrap().number, 4);
         let r = requests.recv().unwrap();
-        assert!(r.starts_with("POST /projects/g%2Fp/issues ") && r.contains(r#""description":"Corps""#) && r.contains(r#""assignee_ids":[7]"#) && r.contains(r#""labels":"bug,ui""#), "{r}");
+        assert!(r.starts_with("POST /projects/g%2Fp/issues ") && r.contains(r#""description":"Corps""#) && r.contains(r#""assignee_ids":[7]"#) && r.contains(r#""labels":"bug,ui""#) && r.contains(r#""milestone_id":3"#), "{r}");
         assert_eq!(create(Kind::GitHub, &url, "t", "o/r", &new).unwrap_err(), "issue_forbidden");
-        let blank = NewIssue { title: "  ".into(), body: String::new(), assignees: vec![], labels: vec![] };
+        let blank = NewIssue { title: "  ".into(), body: String::new(), assignees: vec![], labels: vec![], milestone: None };
         assert_eq!(create(Kind::GitHub, "http://127.0.0.1:9", "t", "o/r", &blank).unwrap_err(), "issue_title_missing");
     }
 
     #[test]
     fn edits_in_one_request() {
         let (url, requests) = serve(vec![(200, "{}"), (200, "{}")]);
-        let edit = IssueAction::Edit { title: "T".into(), body: "D".into(), assignees: vec![person(7, "camille")], labels: vec!["a".into(), "b".into()] };
+        let edit = IssueAction::Edit { title: "T".into(), body: "D".into(), assignees: vec![person(7, "camille")], labels: vec!["a".into(), "b".into()], milestone: Some(Some(3)) };
         act(Kind::GitHub, &url, "t", "o/r", 5, &edit).unwrap();
         let r = requests.recv().unwrap();
-        assert!(r.starts_with("PATCH /repos/o/r/issues/5 ") && r.contains(r#""body":"D""#) && r.contains(r#""assignees":["camille"]"#) && r.contains(r#""labels":["a","b"]"#), "{r}");
-        let clear = IssueAction::Edit { title: "T".into(), body: "D".into(), assignees: vec![], labels: vec![] };
+        assert!(r.starts_with("PATCH /repos/o/r/issues/5 ") && r.contains(r#""body":"D""#) && r.contains(r#""assignees":["camille"]"#) && r.contains(r#""labels":["a","b"]"#) && r.contains(r#""milestone":3"#), "{r}");
+        let clear = IssueAction::Edit { title: "T".into(), body: "D".into(), assignees: vec![], labels: vec![], milestone: Some(None) };
         act(Kind::GitLab, &url, "t", "g/p", 5, &clear).unwrap();
         let r = requests.recv().unwrap();
-        assert!(r.starts_with("PUT /projects/g%2Fp/issues/5 ") && r.contains(r#""assignee_ids":[0]"#) && r.contains(r#""labels":"""#) && r.contains(r#""description":"D""#), "{r}");
-        let blank = IssueAction::Edit { title: " ".into(), body: String::new(), assignees: vec![], labels: vec![] };
+        assert!(r.starts_with("PUT /projects/g%2Fp/issues/5 ") && r.contains(r#""assignee_ids":[0]"#) && r.contains(r#""labels":"""#) && r.contains(r#""description":"D""#) && r.contains(r#""milestone_id":0"#), "{r}");
+        // Sans `milestone` dans la demande : le jalon n'est pas touché.
+        let keep: IssueAction = serde_json::from_str(r#"{"type":"edit","title":"T","body":"D"}"#).unwrap();
+        assert!(matches!(keep, IssueAction::Edit { milestone: None, .. }));
+        let gone: IssueAction = serde_json::from_str(r#"{"type":"edit","title":"T","body":"D","milestone":null}"#).unwrap();
+        assert!(matches!(gone, IssueAction::Edit { milestone: Some(None), .. }));
+        let blank = IssueAction::Edit { title: " ".into(), body: String::new(), assignees: vec![], labels: vec![], milestone: None };
         assert_eq!(act(Kind::GitLab, "http://127.0.0.1:9", "t", "g/p", 5, &blank).unwrap_err(), "issue_title_missing");
     }
 

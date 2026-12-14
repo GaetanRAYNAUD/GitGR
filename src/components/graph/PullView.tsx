@@ -181,7 +181,11 @@ export function PullView({ path, ctx, number }: { path: string; ctx: PullContext
         {d.author && <PersonAvatar ctx={people} person={d.author} size={18} />}
         <span>{t("prv.openedBy", { name: d.author?.name ?? d.author?.login ?? t("prv.ghost"), ago: ago(d.createdAt) })}</span>
         <span className="mono pull-route">
-          {d.fork && <span className="pull-fork">{t("prv.fork")}</span>}
+          {d.fork && (
+            <span className="pull-fork" title={d.sourceRepo ? t("prv.forkOf", { repo: d.sourceRepo }) : undefined}>
+              {d.sourceRepo ?? t("prv.fork")}
+            </span>
+          )}
           {d.sourceBranch}
           <Icon name="arrow" size={12} />
           {d.targetBranch}

@@ -156,6 +156,38 @@ function PullDialog({ path, initial, from }: { path: string; initial?: PullTarge
     [remotes, profiles, binding],
   );
   const srcMark = side(source?.remote ?? null);
+
+  // Dépôt de la source fork d'un autre : son dépôt d'origine est la cible proposée d'office (son
+  // remote s'il en a un, sinon « Autre dépôt… » rempli), tant qu'on n'a pas choisi la cible.
+  /** Cible choisie (demandée à l'ouverture ou dans la liste) : plus rien n'est proposé. */
+  const targetChosen = useRef(!!initial?.remote);
+  const [parent, setParent] = useState<string | null>(null);
+  const srcKey = srcMark?.account && srcMark.url ? `${srcMark.provider}|${srcMark.url}|${srcMark.repo}|${srcMark.account}` : "";
+  useEffect(() => {
+    if (!srcKey || !srcMark?.url || targetChosen.current) return;
+    let live = true;
+    api.repoParent(srcMark.provider, srcMark.url, srcMark.repo, srcMark.account).then(
+      (p) => {
+        if (!live || !p || targetChosen.current) return;
+        setParent(p.repo);
+        const same = remotes.find((r) => {
+          const m = side(r.name);
+          return !!m && m.host.toLowerCase() === srcMark.host.toLowerCase() && m.repo.toLowerCase() === p.repo.toLowerCase();
+        });
+        if (same) {
+          setTargetRemote(same.name);
+          setOtherRepo(null);
+        } else setOtherRepo(p.repo);
+        setBranchTouched(false);
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+    // `srcMark` est rendu par sa clé.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [srcKey]);
   const tgt = otherRepo !== null ? (srcMark && otherRepoOk ? { ...srcMark, repo: otherRepo.trim() } : null) : side(targetRemote);
   /** Nom de la cible : le remote, ou le dépôt saisi. */
   const targetLabel = otherRepo !== null ? (otherRepoOk ? otherRepo.trim() : "?") : targetRemote;
@@ -565,6 +597,7 @@ function PullDialog({ path, initial, from }: { path: string; initial?: PullTarge
                         label: r.name,
                         checked: otherRepo === null && r.name === targetRemote,
                         onClick: () => {
+                          targetChosen.current = true;
                           setTargetRemote(r.name);
                           setOtherRepo(null);
                           setRepoTouched(false);
@@ -577,6 +610,7 @@ function PullDialog({ path, initial, from }: { path: string; initial?: PullTarge
                         title: t("pr.otherRepoHint", { remote: source?.remote ?? "" }),
                         checked: otherRepo !== null,
                         onClick: () => {
+                          targetChosen.current = true;
                           setOtherRepo((v) => v ?? "");
                           setBranchTouched(false);
                           requestAnimationFrame(() => document.getElementById("pull-other-repo")?.focus());
@@ -617,7 +651,10 @@ function PullDialog({ path, initial, from }: { path: string; initial?: PullTarge
                   autoComplete="off"
                   aria-invalid={repoTouched && repoError}
                   aria-describedby="pull-other-repo-note"
-                  onChange={(e) => setOtherRepo(e.target.value)}
+                  onChange={(e) => {
+                    targetChosen.current = true;
+                    setOtherRepo(e.target.value);
+                  }}
                   onBlur={() => setRepoTouched(true)}
                 />
                 {repoTouched && repoError && otherRepo.trim() ? (
@@ -630,6 +667,12 @@ function PullDialog({ path, initial, from }: { path: string; initial?: PullTarge
                   </span>
                 )}
               </div>
+            )}
+            {parent && (otherRepo !== null ? otherRepo.trim().toLowerCase() === parent.toLowerCase() : tgt?.repo.toLowerCase() === parent.toLowerCase()) && (
+              <p className="account-hint pull-parent">
+                <Icon name="pr" size={13} />
+                {t(`pr.forkParent_${term}`, { repo: parent })}
+              </p>
             )}
             {creator && (
               <p className="account-hint dialog-as">

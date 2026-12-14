@@ -110,15 +110,35 @@ test("détail d'une exécution : jobs, étape en échec dépliée, journal en co
   const log = view.getByRole("region", { name: "Journal du job test" });
   // Sections du journal (GitLab) : celles qui contiennent une erreur dépliées et marquées ;
   // couleurs ANSI ; ce qui suit la dernière section : « Fin du job ».
-  await expect(log.getByRole("button", { name: /Executing step_script/ })).toHaveAttribute("aria-expanded", "true");
-  await expect(log.getByRole("button", { name: /Executing step_script/ })).toContainText("contient une erreur");
-  await expect(log.getByRole("button", { name: /^Fin du job/ })).toHaveAttribute("aria-expanded", "true");
-  await expect(log.getByRole("button", { name: /^Début du job/ })).toHaveAttribute("aria-expanded", "false");
+  await expect(log.locator(".ci-step-head").filter({ hasText: /Executing step_script/ })).toHaveAttribute("aria-expanded", "true");
+  await expect(log.locator(".ci-step-head").filter({ hasText: /Executing step_script/ })).toContainText("contient une erreur");
+  await expect(log.locator(".ci-step-head").filter({ hasText: /^Fin du job/ })).toHaveAttribute("aria-expanded", "true");
+  await expect(log.locator(".ci-step-head").filter({ hasText: /^Début du job/ })).toHaveAttribute("aria-expanded", "false");
   await expect(log.locator(".ci-line").last()).toHaveText(/ERROR: Job failed: exit code 1/);
   await expect(log.locator(".ansi-1").last()).toHaveText("ERROR: Job failed: exit code 1");
-  await expect(log.getByRole("button", { name: /Install/ })).toContainText("55 s");
+  await expect(log.locator(".ci-step-head").filter({ hasText: /Install/ })).toContainText("55 s");
 
   // Recherche (Ctrl+F depuis le journal) : sur le résultat (étape repliée ouverte au besoin).
+  // Étapes au clavier : ↑ / ↓ de l'une à l'autre, ← / → les replient / déplient ; « Copier
+  // l'étape ».
+  const install = log.locator(".ci-step-head").filter({ hasText: /Install/ });
+  await install.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(install).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("ArrowLeft");
+  await expect(install).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("ArrowDown");
+  await expect(install).not.toBeFocused();
+  await expect(log.locator(".ci-step-head:focus")).toHaveCount(1);
+  await page.keyboard.press("ArrowUp");
+  await expect(install).toBeFocused();
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await log.getByRole("button", { name: /^Copier l’étape « Install/ }).click();
+  await expect(page.getByRole("status").filter({ hasText: /Étape « Install.* » copiée\./ })).toBeVisible();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied.length).toBeGreaterThan(0);
+  expect(copied).not.toContain("\u001b");
+
   await log.focus();
   await page.keyboard.press("Control+f");
   const search = view.getByRole("textbox", { name: "Chercher dans le journal" });
@@ -126,8 +146,10 @@ test("détail d'une exécution : jobs, étape en échec dépliée, journal en co
   await search.fill("ops.test");
   await search.press("Enter");
   await expect(view.getByRole("status").filter({ hasText: "1 / 1" })).toBeVisible();
-  await expect(log.getByRole("button", { name: /Executing step_script/ })).toHaveAttribute("aria-expanded", "true");
+  await expect(log.locator(".ci-step-head").filter({ hasText: /Executing step_script/ })).toHaveAttribute("aria-expanded", "true");
   await expect(log.locator(".ci-line.current")).toHaveText(/ops\.test\.ts \(1 en échec\)/);
+  // Le mot trouvé est surligné, pas seulement la ligne.
+  await expect(log.locator(".ci-line.current mark")).toHaveText("ops.test");
   await expect(log.locator(".ansi-1").first()).toHaveText("✗");
 
   // Échap : la recherche, puis le détail, puis l'écran.
@@ -180,10 +202,17 @@ test("CI dans la barre latérale et le graphe : pastille sur les commits, sectio
   const view = page.getByRole("region", { name: "Exécutions de CI" });
   await expect(view.getByRole("listbox", { name: "Exécutions, la plus récente d’abord" }).getByRole("option", { selected: true })).toHaveAttribute("aria-label", "CI, En échec");
   await expect(view.getByRole("tree", { name: "Jobs de l’exécution" })).toBeVisible();
-  // Échap remonte d'un niveau à chaque fois : le journal vers les jobs, le détail, l'écran.
+  // Ouverte depuis la barre latérale : la liste des jobs a le focus ; F6 passe au journal et
+  // revient. Échap remonte d'un niveau à chaque fois : le journal vers les jobs, le détail, l'écran.
+  const jobsTree = view.getByRole("tree", { name: "Jobs de l’exécution" });
+  await expect(jobsTree).toBeFocused();
+  await page.keyboard.press("F6");
   await expect(view.getByRole("region", { name: /^Journal du job/ })).toBeFocused();
+  await page.keyboard.press("F6");
+  await expect(jobsTree).toBeFocused();
+  await page.keyboard.press("F6");
   await page.keyboard.press("Escape");
-  await expect(view.getByRole("tree", { name: "Jobs de l’exécution" })).toBeFocused();
+  await expect(jobsTree).toBeFocused();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(view).toHaveCount(0);

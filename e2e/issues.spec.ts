@@ -135,6 +135,10 @@ test("issues : créer une issue avec un modèle, la modifier, la supprimer", asy
   await expect(dialog.getByRole("button", { name: /bug/ }).first()).toBeVisible();
   await dialog.getByRole("textbox", { name: "Titre" }).fill("Le panneau des stashs clignote");
   await dialog.getByRole("button", { name: "M’assigner" }).click();
+  // Jalon parmi ceux ouverts du dépôt.
+  await dialog.getByRole("button", { name: "Jalon Aucun jalon" }).click();
+  await page.getByRole("menu").getByRole("menuitemradio", { name: "v0.5" }).click();
+  await expect(dialog.getByRole("button", { name: "Jalon v0.5" })).toBeVisible();
   // Échap avec une saisie : confirmation d'abord, puis retour à la saisie.
   await page.keyboard.press("Escape");
   await expect(dialog).toContainText("Abandonner cette issue ?");
@@ -147,14 +151,18 @@ test("issues : créer une issue avec un modèle, la modifier, la supprimer", asy
   await expect(view.locator(".pull-view-title")).toHaveText("Le panneau des stashs clignote");
   await expect(view).toContainText("Assignée à Camille Dupont");
   await expect(view.locator(".pull-label")).toHaveText("bug");
+  await expect(view.locator(".issue-milestone")).toHaveText("v0.5");
 
-  // Modifier : titre et étiquettes, enregistrés d'un bloc (Ctrl+Entrée).
+  // Modifier : titre, étiquettes et jalon, enregistrés d'un bloc (Ctrl+Entrée).
   await view.getByRole("button", { name: "Modifier" }).click();
   const form = view.getByRole("form", { name: "Modifier l’issue #13" });
+  await form.getByRole("button", { name: "Jalon v0.5" }).click();
+  await page.getByRole("menu").getByRole("menuitemradio", { name: "v0.4" }).click();
   await form.getByRole("textbox", { name: "Titre" }).fill("Le panneau des stashs clignote au survol");
   await form.getByRole("textbox", { name: "Titre" }).press("Control+Enter");
   await expect(form).toHaveCount(0);
   await expect(view.locator(".pull-view-title")).toHaveText("Le panneau des stashs clignote au survol");
+  await expect(view.locator(".issue-milestone")).toHaveText("v0.4");
   await expect(view.getByRole("button", { name: "Modifier" })).toBeFocused();
 
   // Modifier puis Échap avec un changement : confirmation, et rien n'est enregistré.

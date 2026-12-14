@@ -71,15 +71,7 @@ Fait (14 à 20), cf. FAIT.md.
 
 #### Forges : PR / MR, issues, CI, releases
 
-- **26.** Dépôt parent d'un fork proposé d'office comme cible d'une PR / MR, et dépôt d'origine d'un fork dans la vue.
-- **28.** Issue : branches et MR liées en tête de la vue.
-- **29.** Issue : jalon choisi à la création et à la modification.
-- **30.** CI : surligner le mot trouvé dans le journal (pas seulement la ligne).
-- **31.** CI : raccourci jobs ↔ journal, ← / → sur les étapes, focus sur l'arbre des jobs à l'ouverture depuis la barre latérale.
-- **32.** CI : « Copier l'étape ».
-- **33.** Release : aperçu du Markdown des notes.
-- **34.** Release : release existante détectée avant l'envoi (avec un lien), tag déjà sur le remote (case « pousser le tag » décochée d'office).
-- **36.** Notification du système : une action au clic (ouvrir la PR, l'exécution…).
+Fait (26, 28 à 34, 36), cf. FAIT.md.
 
 #### Rebase, bisect
 

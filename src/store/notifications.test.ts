@@ -60,6 +60,8 @@ describe("lectures", () => {
     await useNotifications.getState().pollDue(true);
     expect(notify).toHaveBeenCalledTimes(1);
     expect(notify.mock.calls[0][1]).toContain("T2");
+    // Un clic sur la notification du système ouvre ce qu'elle annonce.
+    expect(notify.mock.calls[0][2]).toBeTypeOf("function");
     // `304` : la liste reste.
     poll.mockResolvedValueOnce({ changed: false, items: [], minInterval: null });
     await useNotifications.getState().pollDue(true);

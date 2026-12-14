@@ -301,6 +301,23 @@ test("MR depuis une branche qui n'est pas la courante, et vers un dépôt hors d
   await expect(remoteBranch(page, "profils")).toBeVisible();
 });
 
+test("fork : son dépôt d'origine proposé d'office comme cible", async ({ page }) => {
+  await seed(page, true);
+  await page.evaluate(() => localStorage.setItem("gitgr.mock-fork-parent", "amont/gitgr"));
+  await branch(page, "profils").click({ button: "right" });
+  await menu(page).getByRole("menuitem", { name: "Créer une merge request depuis feature/profils…" }).click();
+  const d = dialog(page);
+  // Pas un remote : « Autre dépôt… » rempli avec le dépôt d'origine, et la raison dite.
+  await expect(d.getByRole("textbox", { name: "Dépôt cible" })).toHaveValue("amont/gitgr");
+  await expect(d).toContainText("Fork de amont/gitgr : la MR est proposée vers le dépôt d’origine.");
+  await expect(d.locator(".pull-route")).toHaveText(/feature\/profils.*amont\/gitgr\/main/);
+  // Un autre remote choisi : la raison s'en va.
+  await d.getByRole("button", { name: /^Remote cible/ }).click();
+  await page.getByRole("menuitemradio", { name: "origin" }).click();
+  await expect(d).not.toContainText("Fork de amont/gitgr");
+  await expect(d.locator(".pull-route")).toHaveText(/feature\/profils.*origin\/main/);
+});
+
 test("glisser une branche locale (pas la courante) sur une distante : MR de l'une vers l'autre", async ({ page }) => {
   await seed(page, true);
   const from = branch(page, "profils");

@@ -7,7 +7,7 @@
 // le droit sur la forge, sinon le refus est dit. En tête, le travail lié : branches dont le nom
 // commence par son numéro (`12-…`) et PR / MR ouvertes depuis l'une d'elles (cf. lib/issues).
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PROVIDER_NAMES } from "../../lib/providers";
 import type { TFunction } from "i18next";
@@ -24,7 +24,7 @@ import { issueOfBranch } from "../../lib/issues";
 import { pullRef } from "../../lib/pulls";
 import { Icon } from "../Icon";
 import { Markdown } from "../Markdown";
-import { personKey, useIssuePicks } from "../issuePicks";
+import { MilestonePicker, personKey, useIssuePicks } from "../issuePicks";
 import { MultiPicker } from "../MultiPicker";
 import { PersonAvatar } from "../PersonAvatar";
 import { CommitText } from "./CommitText";
@@ -279,9 +279,12 @@ function IssueEdit({ ctx, d, busy, error, onCancel, onSave }: { ctx: PullContext
   const [body, setBody] = useState(d.body);
   const [assignees, setAssignees] = useState(() => d.assignees.map(personKey));
   const [labels, setLabels] = useState(() => d.labels.map((l) => l.name));
-  const picks = useIssuePicks(ctx, d.assignees, d.labels);
+  const [milestone, setMilestone] = useState<number | null>(d.milestoneId ?? null);
+  const seedMilestone = useMemo(() => (d.milestoneId != null && d.milestone ? { id: d.milestoneId, title: d.milestone } : null), [d.milestoneId, d.milestone]);
+  const picks = useIssuePicks(ctx, d.assignees, d.labels, seedMilestone);
   const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
-  const dirty = title !== d.title || body !== d.body || !same(assignees, d.assignees.map(personKey)) || !same(labels, d.labels.map((l) => l.name));
+  const dirty =
+    title !== d.title || body !== d.body || !same(assignees, d.assignees.map(personKey)) || !same(labels, d.labels.map((l) => l.name)) || milestone !== (d.milestoneId ?? null);
   useEffect(() => {
     issueEditing.dirty = dirty;
   }, [dirty]);
@@ -296,7 +299,9 @@ function IssueEdit({ ctx, d, busy, error, onCancel, onSave }: { ctx: PullContext
     onCancel();
   };
   const save = () => {
-    if (!busy && title.trim()) onSave({ type: "edit", title: title.trim(), body, assignees: picks.persons(assignees), labels });
+    // Jalon envoyé seulement s'il change (une issue lue sans son identifiant ne le perd pas).
+    const changed = milestone !== (d.milestoneId ?? null);
+    if (!busy && title.trim()) onSave({ type: "edit", title: title.trim(), body, assignees: picks.persons(assignees), labels, ...(changed ? { milestone } : {}) });
   };
   return (
     <form
@@ -335,6 +340,7 @@ function IssueEdit({ ctx, d, busy, error, onCancel, onSave }: { ctx: PullContext
         placeholder={t("pr.searchPeople")}
       />
       <MultiPicker label={t("pr.labels")} options={picks.labelOptions} selected={labels} onChange={setLabels} disabled={busy} placeholder={t("pr.searchLabels")} />
+      <MilestonePicker label={t("issues.milestoneField")} none={t("issues.milestoneNone")} milestones={picks.milestones} value={milestone} onChange={setMilestone} disabled={busy} />
       {error && (
         <p className="input-error" role="alert">
           {errorMessage(t, error)}

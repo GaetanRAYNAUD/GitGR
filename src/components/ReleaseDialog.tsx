@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { create } from "zustand";
 import { api, errorCode } from "../lib/api";
+import type { ReleaseSummary } from "../lib/types";
 import { errorMessage } from "../lib/errors";
 import { trapTab } from "../lib/focusTrap";
 import { releaseNotes } from "../lib/releases";
@@ -19,6 +20,7 @@ import { accountLogin, type PullContext, usePullContexts } from "../store/pullLi
 import { useDialogs } from "../store/dialogs";
 import { useProfiles } from "../store/profiles";
 import { Icon } from "./Icon";
+import { NotesField } from "./NotesField";
 import { Picker } from "./Picker";
 
 export const useReleaseDialog = create<{ open: { path: string; tag: string } | null; show(path: string, tag: string): void; hide(): void }>((set) => ({
@@ -47,6 +49,12 @@ function ReleaseDialog({ path, tag }: { path: string; tag: string }) {
   const [draft, setDraft] = useState(false);
   const [prerelease, setPrerelease] = useState(false);
   const [pushFirst, setPushFirst] = useState(true);
+  /** Case « Pousser d'abord » touchée : la vérification du remote ne la change plus. */
+  const pushTouched = useRef(false);
+  /** Le tag sur le remote choisi (`null` : pas encore lu, ou illisible). */
+  const [onRemote, setOnRemote] = useState<"absent" | "same" | "other" | null>(null);
+  /** Release du même tag déjà sur la forge. */
+  const [existing, setExisting] = useState<ReleaseSummary | null>(null);
   /** Étape en cours : tag poussé, puis release créée. */
   const [busy, setBusy] = useState<"push" | "create" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -98,11 +106,50 @@ function ReleaseDialog({ path, tag }: { path: string; tag: string }) {
     };
   }, [path, tag, t]);
 
+  // Le tag déjà sur le remote : « Pousser d'abord » décochée d'office (sinon cochée).
+  const remoteName = ctx?.remote ?? null;
+  useEffect(() => {
+    setOnRemote(null);
+    if (!remoteName) return;
+    let live = true;
+    api.remoteTag(path, remoteName, tag).then(
+      (state) => {
+        if (!live) return;
+        setOnRemote(state);
+        if (!pushTouched.current) setPushFirst(state === "absent");
+      },
+      () => live && setOnRemote(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [path, remoteName, tag]);
+  // Une release de ce tag existe déjà sur la forge : dite avant l'envoi, avec son lien.
+  const ctxKind = ctx?.kind;
+  const ctxUrl = ctx?.url;
+  const ctxAccount = ctx?.account ?? null;
+  const ctxRepo = ctx?.repo;
+  useEffect(() => {
+    // Autre forge (ou sans compte) : la release vue sur la précédente ne compte plus.
+    setExisting(null);
+    if (!ctxKind || !ctxUrl || !ctxRepo || !ctxAccount) return;
+    let live = true;
+    api.listReleases(ctxKind, ctxUrl, ctxAccount, ctxRepo).then(
+      (list) => live && setExisting(list.find((r) => r.tag === tag) ?? null),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [ctxKind, ctxUrl, ctxAccount, ctxRepo, tag]);
+
   const why = !ctx
     ? t("release.noForge")
     : !ctx.account
       ? t("release.noAccount", { remote: ctx.remote })
-      : notes === null
+      : existing
+        ? t("release.exists", { tag })
+        : notes === null
         ? t("release.loading")
         : !name.trim()
           ? t("release.nameMissing")
@@ -209,21 +256,19 @@ function ReleaseDialog({ path, tag }: { path: string; tag: string }) {
             }}
           />
         </label>
-        <label className="input-field">
-          <span>{t("release.notesLabel")}</span>
-          <textarea
-            className="pf-input release-notes mono"
-            rows={12}
-            value={notes ?? ""}
-            disabled={!!busy || notes === null}
-            aria-busy={notes === null || undefined}
-            placeholder={notes === null ? t("release.loading") : t("release.notesEmpty")}
-            onChange={(e) => {
-              setNotes(e.target.value);
-              touched.current = true;
-            }}
-          />
-        </label>
+        <NotesField
+          label={t("release.notesLabel")}
+          className="pf-input release-notes mono"
+          rows={12}
+          value={notes ?? ""}
+          disabled={!!busy || notes === null}
+          aria-busy={notes === null || undefined}
+          placeholder={notes === null ? t("release.loading") : t("release.notesEmpty")}
+          onChange={(v) => {
+            setNotes(v);
+            touched.current = true;
+          }}
+        />
         {github ? (
           <div className="release-checks">
             <label className="menu-check">
@@ -240,9 +285,30 @@ function ReleaseDialog({ path, tag }: { path: string; tag: string }) {
         )}
         {ctx && (
           <label className="menu-check">
-            <input type="checkbox" checked={pushFirst} disabled={!!busy} onChange={(e) => setPushFirst(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={pushFirst}
+              disabled={!!busy}
+              onChange={(e) => {
+                pushTouched.current = true;
+                setPushFirst(e.target.checked);
+              }}
+            />
             {t("release.pushFirst", { tag, remote: ctx.remote })}
           </label>
+        )}
+        {ctx && onRemote && onRemote !== "absent" && (
+          <p className="account-hint">{t(onRemote === "same" ? "release.tagOnRemote" : "release.tagOtherOnRemote", { tag, remote: ctx.remote })}</p>
+        )}
+        {existing && (
+          <p className="input-error" role="alert">
+            {t("release.existsLong", { tag })}{" "}
+            {existing.url && (
+              <button type="button" className="link" onClick={() => void api.openUrl(existing.url)}>
+                {t("release.open")}
+              </button>
+            )}
+          </p>
         )}
         {error && (
           <p className="input-error" role="alert">

@@ -34,6 +34,10 @@ pub struct PullSummary {
     pub source_branch: String,
     /// Branche source dans un autre dépôt (fork).
     pub fork: bool,
+    /// Dépôt de la branche source d'un fork (`propriétaire/dépôt`), s'il est connu (GitHub
+    /// toujours, GitLab dans le détail).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_repo: Option<String>,
     pub target_branch: String,
     pub head_sha: Option<String>,
     /// Secondes Unix.
@@ -357,6 +361,7 @@ const GH_FRAGMENTS: &str = r#"
 fragment A on Actor { login avatarUrl ... on User { name databaseId } ... on Bot { databaseId } }
 fragment P on PullRequest {
   number title url isDraft state createdAt updatedAt isCrossRepository
+  headRepository { nameWithOwner }
   headRefName headRefOid baseRefName
   author { ...A }
   reviewDecision
@@ -390,6 +395,7 @@ fn gh_summary(v: &Value) -> Option<PullSummary> {
         author: gh_person(&v["author"]),
         source_branch: v["headRefName"].as_str().unwrap_or_default().into(),
         fork: v["isCrossRepository"].as_bool().unwrap_or(false),
+        source_repo: v["isCrossRepository"].as_bool().filter(|&f| f).and_then(|_| text(&v["headRepository"], "nameWithOwner")),
         target_branch: v["baseRefName"].as_str().unwrap_or_default().into(),
         head_sha: text(v, "headRefOid"),
         created_at: time_of(&v["createdAt"]),
@@ -662,6 +668,7 @@ fn gl_summary(v: &Value, checks: Option<String>) -> Option<PullSummary> {
         author: parse_person(Kind::GitLab, &v["author"]),
         source_branch: v["source_branch"].as_str().unwrap_or_default().into(),
         fork: v["source_project_id"].as_u64().is_some() && v["source_project_id"] != v["target_project_id"],
+        source_repo: None,
         target_branch: v["target_branch"].as_str().unwrap_or_default().into(),
         head_sha: text(v, "sha"),
         created_at: time_of(&v["created_at"]),
@@ -709,7 +716,13 @@ fn gitlab_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
     let proj = get_ok(kind, api, &project(kind, repo), token).unwrap_or(Value::Null);
     let pipeline = &mr["head_pipeline"];
     let checks = pipeline["status"].as_str().map(gl_status);
-    let pull = gl_summary(&mr, checks).ok_or("provider_unexpected")?;
+    let mut pull = gl_summary(&mr, checks).ok_or("provider_unexpected")?;
+    // MR d'un fork : le chemin du projet source (la MR n'en donne que l'identifiant).
+    if pull.fork
+        && let Some(id) = mr["source_project_id"].as_u64()
+    {
+        pull.source_repo = get_ok(kind, api, &format!("/projects/{id}"), token).ok().and_then(|p| text(&p, "path_with_namespace"));
+    }
 
     // Relecteurs et leur état (GitLab 16+ : `/reviewers`), approbations sinon.
     let mut reviews: Vec<Review> = Vec::new();

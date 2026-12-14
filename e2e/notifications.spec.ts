@@ -116,3 +116,22 @@ test("notification d'une issue : ouverte dans GitGR, numéro en #", async ({ pag
   await item.click();
   await expect(page.getByRole("region", { name: /^Issue #12 / })).toBeVisible();
 });
+
+test("clic sur la notification du système : ouvre ce qu'elle annonce", async ({ page }) => {
+  await seed(page);
+  await openNextRepo(page, "GitGR");
+  await expect(bell(page)).toHaveAccessibleName("Notifications (2 nouvelles)");
+  await page.evaluate((account) => {
+    (window as unknown as { __mockAddNotification: (n: unknown) => void }).__mockAddNotification({
+      id: "n7", account, kind: "gitlab", url: "https://gitlab.exemple.fr", repo: "demo/gitgr", subject: "issue", number: 12,
+      title: "Le graphe saute au rechargement", reason: "assigned", webUrl: null, updatedAt: Math.floor(Date.now() / 1000),
+    });
+  }, ACCOUNT);
+  await bell(page).click();
+  await panel(page).getByRole("button", { name: "Actualiser" }).click();
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toHaveCount(0);
+  // Une seule nouvelle : le clic ouvre l'issue dans GitGR, comme depuis la cloche.
+  await page.evaluate(() => (window as unknown as { __mockClickSystemNotification: (i: number) => void }).__mockClickSystemNotification(0));
+  await expect(page.getByRole("region", { name: /^Issue #12 / })).toBeVisible();
+});
