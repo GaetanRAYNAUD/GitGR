@@ -16,11 +16,11 @@
 | Connexion aux providers | **Token personnel** partout (GitHub, GitHub Enterprise, gitlab.com, GitLab self-hosted) + **OAuth GitHub** (*device flow*). **Pas d'OAuth pour GitLab self-hosted** : il faudrait qu'un administrateur de chaque instance enregistre une application GitGR. OAuth gitlab.com : peut-être plus tard |
 | Identité Git | Injectée **uniquement par l'app** (`-c user.name/-c user.email`). Bouton optionnel « Appliquer au repo » qui écrit dans `.git/config` |
 | Licence | **MIT** |
-| Git requis | Au démarrage, détection de `git`. Absent → proposer de l'installer **ou** utiliser un Git embarqué (Windows : MinGit portable téléchargé à la demande) |
+| Git requis | Au démarrage, détection de `git`. Absent → lien vers le site de Git pour l'installer. **Pas de Git embarqué** : on part du principe que Git est installé (décidé le 14/12) |
 | Groupes / workspaces | Faits (cf. FAIT.md) : un onglet par groupe et une **deuxième bande** sous les onglets pour ses dépôts (gardée le 29/11 plutôt que des sous-onglets dans l'onglet du groupe : la barre d'onglets resterait chargée) ; à l'accueil, les groupes restent **mêlés aux récents par date** |
 | Thème | Clair **et** sombre, option « suivre l'OS » ou forcer |
 | Langue | **i18n dès le départ** (FR + EN) |
-| macOS | Porte ouverte : paquet `.dmg` construit par la CI (`build.yml`), vérifié sur un Mac par un testeur, non signé par Apple (signature ad hoc) |
+| macOS | Pas une cible suivie (décidé le 14/12) : le paquet `.dmg` construit par la CI (non signé par Apple, signature ad hoc) reste tel quel, sans travail dédié |
 | Installateur Windows | **NSIS seul** (`-setup.exe`, installation par utilisateur, sans droits administrateur). **MSI abandonné** : il crée toujours un raccourci sur le bureau, et deux installateurs (par machine / par utilisateur) donneraient deux installations |
 | Mises à jour | **`tauri-plugin-updater`** : manifeste `latest.json` joint à chaque GitHub Release, lu à `releases/latest/download/latest.json` ; paquets signés avec la clé de l'updater (clé privée hors du dépôt, dans les secrets GitHub). Se mettent à jour seuls : NSIS, AppImage, macOS ; deb / rpm : l'app prévient seulement |
 | Releases | Workflow **« Nouvelle version »** (`version.yml`, niveau patch / minor / major au choix, lançable de partout) qui monte la version, date le `CHANGELOG.md`, tague et pousse ; le tag lance **`release.yml`** qui construit tout et crée une release **en brouillon**, publiée à la main |
@@ -36,7 +36,84 @@ Voir [FAIT.md](FAIT.md).
 
 Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont notées dans [FAIT.md](FAIT.md), à la fin de chaque partie.
 
-Rien d'ouvert pour l'instant : l'étape 13 (revue de design) est close, cf. [FAIT.md](FAIT.md).
+### Étape 14 — limites utiles à reprendre
+
+Rien n'est encore choisi : la liste ci-dessous rassemble les limites connues jugées utiles (relevées dans FAIT.md le 14/12), numérotées pour choisir lesquelles faire.
+
+#### Site
+
+1. Présenter le serveur MCP (agents qui passent par GitGR) sur le site, avant la partie sur les forges.
+
+#### Graphe et historique
+
+2. Blame en marge du diff (qui a écrit chaque ligne, à côté du diff d'un commit).
+3. Saut vers HEAD au clavier dans le graphe.
+4. Couleur de voie des branches (reprise dans la barre latérale, la palette…).
+5. Pagination du graphe en flux (`git log` lu au fil de l'eau ou cache côté Rust) si c'est lent au-delà de 100 000 commits : aujourd'hui `--date-order` + `--skip` relit tout à chaque page.
+6. Liste des opérations annulables (aujourd'hui seule la dernière est dite, en infobulle).
+
+#### Modifications, stash, conflits
+
+7. Indexer une partie d'un fichier non suivi (aujourd'hui le fichier entier seulement).
+8. Prévenir avant d'appliquer / pop un stash quand les modifications en cours peuvent entrer en conflit.
+9. « Restaurer ce fichier depuis le stash ».
+10. Après une opération en échec, dire aussi quand l'auto-stash n'a pas pu être réappliqué (aujourd'hui seule l'erreur de l'opération est affichée).
+11. Auto-stash réglable par dépôt.
+12. Ctrl+Z après un déplacement de ligne dans le résultat d'un conflit (seul « Réinitialiser » le défait).
+13. Conflit pris en entier : voir le diff du côté modifié avant d'accepter une suppression.
+
+#### Branches, remotes, réseau
+
+14. Fetch d'un seul remote.
+15. « Tirer depuis » une autre branche que celle du même nom.
+16. Deux remotes du même hôte avec deux clés SSH différentes (le premier l'emporte ; il faudrait un alias d'hôte).
+17. Clone superficiel ou d'une seule branche.
+18. Marque submodule / LFS dans les listes de fichiers.
+19. Git LFS : verrous (`git lfs lock`) et « Ne plus suivre ».
+20. Submodules : en ajouter, en retirer, changer leur adresse ou leur branche suivie.
+
+#### Profils et secrets
+
+21. Profil par défaut d'un groupe de dépôts.
+22. Profil du dépôt montré sur l'onglet (deux dépôts homonymes de clients différents).
+23. Phrase de passe fausse donnée à la demande : ne pas la garder en mémoire.
+24. Clé qu'aucun profil ne cite : la retirer du trousseau au passage en mémoire.
+25. Droits du token vérifiés à la connexion d'un compte.
+
+#### Forges : PR / MR, issues, CI, releases
+
+26. Dépôt parent d'un fork proposé d'office comme cible d'une PR / MR, et dépôt d'origine d'un fork dans la vue.
+27. Brouillons de relecture d'une PR / MR gardés après la fermeture de l'app.
+28. Issue : branches et MR liées en tête de la vue.
+29. Issue : jalon choisi à la création et à la modification.
+30. CI : surligner le mot trouvé dans le journal (pas seulement la ligne).
+31. CI : raccourci jobs ↔ journal, ← / → sur les étapes, focus sur l'arbre des jobs à l'ouverture depuis la barre latérale.
+32. CI : « Copier l'étape ».
+33. Release : aperçu du Markdown des notes.
+34. Release : release existante détectée avant l'envoi (avec un lien), tag déjà sur le remote (case « pousser le tag » décochée d'office).
+35. Publier un dépôt : modèle de `.gitignore` et licence.
+36. Notification du système : une action au clic (ouvrir la PR, l'exécution…).
+
+#### Rebase, bisect
+
+37. Rebase interactif : sélection multiple.
+38. Rebase interactif : identité et signature avec lesquelles les commits seront recréés, dites avant de lancer.
+39. Rebase interactif : entrée de menu grisée pendant une opération.
+40. Bisect : marquer bon / mauvais par un raccourci.
+
+#### Palette, menus, aide
+
+41. Palette : pertinence de la recherche floue (« co » devrait donner les checkout d'abord) et mots-clés des commandes.
+42. Palette : marque des actions destructives (Revert, Reset).
+43. Sélecteur rapide : lettres trouvées surlignées.
+44. Aides des listes (blame, recherche, rebase…) : citer les touches réglées dans les raccourcis plutôt que les touches par défaut.
+45. Aperçu d'image : zoom 1:1 et petites images agrandies dans le Rideau.
+
+#### Agents
+
+46. Décompte visible avant le refus automatique d'une demande d'agent (2 min, aujourd'hui dit dans le texte).
+
+À décider : la liste des raccourcis (F1) reste une page des Réglages, ou devient un panneau flottant au-dessus du dépôt.
 
 ---
 
@@ -54,7 +131,7 @@ Principes directeurs :
 - **Peu de modales, peu de clics.** Palette de commandes (Ctrl+P / Ctrl+Shift+P) pour tout.
 - **Réversible** : undo/redo des actions Git quand c'est possible (via le reflog).
 
-Cibles : **Windows + Linux** (macOS non exclu plus tard **[?]**).
+Cibles : **Windows + Linux** (macOS : paquet construit par la CI, sans travail dédié).
 
 ## 2. Fonctionnalités
 
@@ -158,7 +235,7 @@ Rendu du graphe : liste virtualisée + **Canvas** pour les lignes (le DOM/SVG ne
 ### 6.2 Moteur Git — approche hybride
 - **Lecture** (log, graphe, status, diff, refs) : bibliothèque native Rust — `gix` (gitoxide) ou `git2` (libgit2) → rapide, pas de parsing de texte.
 - **Écriture & réseau** (commit, push/pull/fetch, merge, rebase, stash, checkout) : **appel au binaire `git`** → compatibilité maximale (hooks, `.gitattributes`, credential helpers, SSH de l'OS, LFS).
-- Prérequis : Git installé (sur Windows, on peut embarquer un Git portable **[?]**).
+- Prérequis : Git installé (pas de Git embarqué : lien vers le site de Git s'il manque).
 - Surveillance du dossier (`notify`) pour rafraîchir le status en temps réel.
 
 ### 6.3 Stockage local
