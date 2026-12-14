@@ -40,14 +40,17 @@ export function relativeTime(ms: number, now: number = Date.now()): RelativeTime
 export type CommitDate = RelativeTime | { key: "date"; text: string };
 
 /** Date d'un commit dans la liste : relative sur les 7 derniers jours, sinon date courte. */
-export function commitDate(ms: number, lang: string, now: number = Date.now()): CommitDate {
+export function commitDate(ms: number, lang: string, now: number = Date.now(), withTime = false): CommitDate {
   const rel = relativeTime(ms, now);
   if (rel.key !== "days" || rel.count < 7) return rel;
   const d = new Date(ms);
   const sameYear = d.getFullYear() === new Date(now).getFullYear();
   return {
     key: "date",
-    text: d.toLocaleDateString(lang, { day: "numeric", month: "short", year: sameYear ? undefined : "numeric" }),
+    // `withTime` : l'heure en plus (colonne de date du graphe).
+    text: withTime
+      ? d.toLocaleString(lang, { day: "numeric", month: "short", year: sameYear ? undefined : "numeric", hour: "2-digit", minute: "2-digit" })
+      : d.toLocaleDateString(lang, { day: "numeric", month: "short", year: sameYear ? undefined : "numeric" }),
   };
 }
 

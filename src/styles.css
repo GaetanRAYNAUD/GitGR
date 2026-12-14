@@ -1292,7 +1292,7 @@ h2 {
   display: flex;
   --col-refs: 180px;
   --col-author: 130px;
-  --col-date: 96px;
+  --col-date: 144px;
   --col-sha: 72px;
 }
 
@@ -3659,7 +3659,7 @@ h2 {
   .repo-body {
     --col-refs: 120px;
     --col-author: 90px;
-    --col-date: 80px;
+    --col-date: 120px;
     --col-sha: 0px;
   }
 
