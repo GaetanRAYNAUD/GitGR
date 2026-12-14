@@ -109,6 +109,9 @@ test("issues : liste lue sur GitLab, vue d'une issue, commentaire envoyé", asyn
     await expect(view.locator(".issue-comment")).toContainText("Je regarde");
 
     // Nouvelle issue, avec le modèle du dépôt.
+    // Barre latérale étroite (fenêtre de la CI) : les boutons de l'en-tête n'apparaissent qu'au
+    // survol de celui-ci ; masqués, le titre de la section passe par-dessus.
+    await sidebar.getByRole("treeitem", { name: /^Issues/ }).hover();
     await sidebar.getByRole("button", { name: "Nouvelle issue…" }).click();
     const dialog = page.getByRole("dialog", { name: "Nouvelle issue" });
     await dialog.getByRole("button", { name: /^Modèle/ }).click();
