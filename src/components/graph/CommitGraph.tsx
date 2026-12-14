@@ -15,6 +15,7 @@ import { useTranslation } from "react-i18next";
 import { commitDate, initials } from "../../lib/format";
 import { layoutGraph, PALETTE_SIZE, SIDE_COLOR, type GraphLayout } from "../../lib/graph";
 import { clamp, colKey, LIMITS, useLayoutValue } from "../../lib/layout";
+import { useLaneColors } from "../../store/laneColors";
 import { branchColorRules, chipFixedColor, customColors, fixedColorsByCommit, laneCss } from "../../lib/branchColors";
 import { chipsByCommit, fitChips, type ChipSize, type RefChip } from "../../lib/refs";
 import type { BranchColorRule, Commit, GitRef, GraphColumn, RefsInfo, StashEntry } from "../../lib/types";
@@ -544,6 +545,23 @@ export function CommitGraph({ path, changes }: Props) {
   const fixed = useMemo(() => fixedColorsByCommit(rules, graph?.refs ?? null), [rules, graph?.refs]);
   const layout = useMemo(() => layoutGraph(commits, fixed), [commits, fixed]);
   const palette = useMemo(() => [...readPalette(), ...customColors(rules)], [themeVersion, rules]);
+  // Couleur de voie de chaque branche (barre latérale, palette) : celle de la ligne de son
+  // commit, ou sa couleur fixe, comme sa puce.
+  useEffect(() => {
+    const at = new Map(commits.map((c, i) => [c.sha, i]));
+    const custom = customColors(rules);
+    const out: Record<string, string> = {};
+    for (const r of graph?.refs?.refs ?? []) {
+      if (r.kind === "tag") continue;
+      const i = at.get(r.target);
+      const row = i === undefined ? undefined : layout.rows[i];
+      const fixedColor = chipFixedColor(rules, r.kind, r.short);
+      const index = fixedColor ?? row?.color;
+      if (index === undefined || index === SIDE_COLOR) continue;
+      out[r.name] = laneCss(index, custom);
+    }
+    useLaneColors.getState().set(path, out);
+  }, [commits, layout, rules, graph?.refs, path]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const sideColor = useMemo(() => readSideColor(), [themeVersion]);
   // eslint-disable-next-line react-hooks/exhaustive-deps

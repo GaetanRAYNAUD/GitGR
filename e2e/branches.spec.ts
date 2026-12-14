@@ -234,6 +234,13 @@ test.describe("dépôt propre", () => {
     await expect(tool(page, "Rétablir")).toBeDisabled();
   });
 
+  test("couleur de voie : la pastille d'une branche dans la barre latérale reprend celle de sa puce", async ({ page }) => {
+    const chip = graph(page).locator(".chip", { hasText: /^main/ }).first();
+    const want = await chip.evaluate((e) => getComputedStyle(e).getPropertyValue("--chip").trim());
+    const dot = branch(page, "main").first().locator(".side-lane");
+    await expect.poll(() => dot.evaluate((e) => getComputedStyle(e).getPropertyValue("--lane").trim())).toBe(want);
+  });
+
   test("pile d'annulation : clic droit sur Annuler, annuler jusqu'à une opération plus ancienne", async ({ page }) => {
     for (const name of ["pile/un", "pile/deux"]) {
       await tool(page, "Branche").click();

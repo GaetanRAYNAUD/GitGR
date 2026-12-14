@@ -5,6 +5,7 @@
 // une recherche, le groupe à droite de chaque ligne. ↑ / ↓ (Début, Fin, Pg↑, Pg↓), Entrée pour
 // lancer, Échap pour fermer. Une commande impossible dit pourquoi sur sa ligne.
 
+import { useLaneColors } from "../store/laneColors";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -65,6 +66,8 @@ export interface Command {
   /** Autres mots qui la trouvent (synonymes, alias git comme `co`), séparés par des espaces ;
    *  un mot égal à la recherche la met en tête. */
   keywords?: string;
+  /** Couleur de voie de la branche (checkout), en pastille devant le libellé. */
+  lane?: string;
   run(): void;
 }
 
@@ -281,7 +284,8 @@ export function buildCommands(t: TFunction): Command[] {
     const b = t("palette.groups.branches");
     for (const ref of refs?.refs ?? []) {
       if (ref.kind !== "local" || ref.short === refs?.headBranch) continue;
-      list.push(cmd(`checkout:${ref.short}`, t("palette.checkout", { branch: ref.short }), b, () => void ops.checkout(path, ref.short), blocked));
+      const lane = useLaneColors.getState().byRepo[path]?.[ref.name];
+      list.push({ ...cmd(`checkout:${ref.short}`, t("palette.checkout", { branch: ref.short }), b, () => void ops.checkout(path, ref.short), blocked), lane });
     }
   }
   list.push(...appCommands);
@@ -459,6 +463,7 @@ function CommandPalette() {
                     run(c);
                   }}
                 >
+                  {c.lane && <span className="side-lane" aria-hidden="true" style={{ "--lane": c.lane } as React.CSSProperties} />}
                   <span className="quick-name">
                     <Marked text={c.label} at={searching ? fuzzyPositions(q, c.label) : null} />
                   </span>
