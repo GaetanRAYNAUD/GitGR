@@ -17,8 +17,15 @@ test("suivre les *.png avec Git LFS, puis le commit montre l'image et non le poi
   try {
     const { page } = app;
     const unstaged = page.getByRole("complementary", { name: "Modifications en cours" }).getByRole("listbox", { name: "Non indexés", exact: true });
-    await unstaged.getByText("logo.png").click({ button: "right" });
-    await page.getByRole("menu").getByRole("menuitem", { name: "Suivre les fichiers *.png avec Git LFS" }).click();
+    // L'entrée n'apparaît qu'une fois l'état LFS du dépôt lu, et reste grisée pendant une
+    // opération : menu rouvert jusqu'à ce qu'elle soit là et active.
+    const track = page.getByRole("menu").getByRole("menuitem", { name: "Suivre les fichiers *.png avec Git LFS" });
+    await expect(async () => {
+      if (await page.getByRole("menu").isVisible()) await page.keyboard.press("Escape");
+      await unstaged.getByText("logo.png").click({ button: "right" });
+      await expect(track).toBeEnabled({ timeout: 1000 });
+    }).toPass();
+    await track.click();
     await expect(page.getByText("Les fichiers *.png sont maintenant suivis avec Git LFS.")).toBeVisible();
     expect(readFileSync(join(mine, ".gitattributes"), "utf8")).toContain("*.png filter=lfs diff=lfs merge=lfs -text");
     // Motif suivi : plus proposé.

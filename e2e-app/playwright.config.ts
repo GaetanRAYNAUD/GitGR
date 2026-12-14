@@ -19,7 +19,9 @@ export default defineConfig({
   expect: { timeout: process.env.CI ? 20_000 : 5_000 },
   // En CI, les échecs deviennent aussi des annotations de la PR (lisibles sans connexion).
   reporter: process.env.CI ? [["github"], ["list"]] : "list",
-  use: { trace: "off" },
+  // Un clic sans délai attendrait jusqu'à la fin du test sans dire sur quoi : délai par action,
+  // et en CI une trace des échecs (étapes, dans le rapport téléchargeable).
+  use: { trace: process.env.CI ? "retain-on-failure" : "off", actionTimeout: process.env.CI ? 30_000 : 10_000 },
   webServer: {
     command: "npm run dev",
     url: "http://localhost:1420",
