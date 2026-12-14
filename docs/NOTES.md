@@ -36,13 +36,7 @@ Voir [FAIT.md](FAIT.md).
 
 Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont notées dans [FAIT.md](FAIT.md), à la fin de chaque partie.
 
-### Étape 13 — revue de design (Impeccable)
-
-Passer chaque écran par `/impeccable critique` puis `/impeccable polish` (cf. CLAUDE.md, « Processus pour une fonctionnalité »), un écran par PR, en commençant par ceux qu'on voit le plus. Le système visuel de référence est `DESIGN.md` (« L'Établi »). Ce qu'on vérifie à chaque fois : densité, cohérence avec les autres écrans, clavier (un arrêt de tabulation par groupe de choix, focus visible, focus dans les fenêtres), textes FR / EN, thème clair et sombre, et états vides, d'erreur et de chargement.
-
-Tous les écrans sont passés (cf. [FAIT.md](FAIT.md)). Reste :
-
-- [ ] Restes des petits ajouts (fait, cf. FAIT.md) : Ctrl+Z après un déplacement de ligne dans le résultat d'un conflit (glisser, Alt+↑ / ↓ : seul « Réinitialiser » défait) ; couleur « Un seul côté » des conflits, aujourd'hui l'accent (celle de la sélection) : à décider, puis `/impeccable document` ; repère sur la ligne d'un nouveau fil fermé par Échap avec son brouillon ; jalon choisi à la création / modification d'une issue ; petites images agrandies dans le Rideau ; ouverture d'une exécution de CI depuis la barre latérale : focus sur l'arbre des jobs plutôt que sur le journal ; étapes du bisect automatique gardées dans le bandeau.
+Rien d'ouvert pour l'instant : l'étape 13 (revue de design) est close, cf. [FAIT.md](FAIT.md).
 
 ---
 
