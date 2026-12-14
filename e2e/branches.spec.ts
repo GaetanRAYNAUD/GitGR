@@ -96,7 +96,7 @@ test.describe("dépôt propre", () => {
     // lettre va à l'élément qui commence par elle, Tab ferme le menu.
     const del = menu(page).getByRole("menuitem", { name: "Supprimer…" });
     await expect(del).toHaveAttribute("aria-disabled", "true");
-    await expect(del).toHaveAttribute("aria-description", "Impossible de supprimer la branche courante.");
+    await expect(del).toHaveAttribute("aria-description", "Impossible de supprimer la branche courante. · Action destructive");
     await page.keyboard.press("End");
     await expect(menu(page).locator(":scope > button").last()).toBeFocused();
     await page.keyboard.press("Home");

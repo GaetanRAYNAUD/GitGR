@@ -9109,6 +9109,25 @@ body.commit-dragging * {
   grid-area: 1 / 1;
 }
 
+/* Taille réelle (1:1) : ni ajustées au cadre ni agrandies ; le cadre défile. */
+.bin-actual .bin-frame img {
+  max-width: none;
+  max-height: none;
+}
+
+.bin-actual .bin-curtain {
+  max-width: none;
+}
+
+/* Taille réelle et facteur d'agrandissement, à côté des tailles. */
+.bin-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  font-size: 12px;
+}
+
 /* Rideau : les deux images superposées dans une boîte à la taille de la plus grande ; le
    calque de l'image d'après (taille de la boîte) découpé à gauche de `--curtain`, un trait à
    l'endroit. */
@@ -9168,7 +9187,8 @@ body.commit-dragging * {
 }
 
 /* Bascule à libellés (pas des icônes) : largeur du texte. */
-.bin-bar .view-toggle button {
+.bin-bar .view-toggle button,
+.bin-zoom .view-toggle button {
   width: auto;
   padding: 0 8px;
   font-size: 12px;
@@ -9539,6 +9559,20 @@ kbd {
 
 .palette .quick-item.disabled .quick-name {
   color: var(--faint);
+}
+
+/* Action destructive (comme dans les menus) : en rouge ; grisée, elle reste grise. */
+.palette .quick-item.danger:not(.disabled) .quick-name {
+  color: var(--del);
+}
+
+/* Lettres trouvées par la recherche (palette, sélecteur rapide) : soulignées, sans fond. */
+.fuzzy-hit {
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
 }
 
 .palette .quick-item.on.disabled .quick-name {

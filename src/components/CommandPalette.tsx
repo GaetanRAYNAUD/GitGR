@@ -10,7 +10,8 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { create } from "zustand";
 import { trapTab } from "../lib/focusTrap";
-import { fuzzyFilter } from "../lib/fuzzy";
+import { fuzzyFilter, fuzzyPositions } from "../lib/fuzzy";
+import { Marked } from "./Marked";
 import { keyLabel, keyParts, shortcutKeys } from "../lib/shortcuts";
 import { useDismiss } from "../lib/useDismiss";
 import { useRestoreFocus } from "../lib/useRestoreFocus";
@@ -59,6 +60,11 @@ export interface Command {
   keys?: string;
   /** Raison pour laquelle la commande est impossible (grisée, lue). */
   why?: string;
+  /** Action destructive (en rouge dans les menus) : marquée de même, et lue. */
+  danger?: boolean;
+  /** Autres mots qui la trouvent (synonymes, alias git comme `co`), séparés par des espaces ;
+   *  un mot égal à la recherche la met en tête. */
+  keywords?: string;
   run(): void;
 }
 
@@ -104,7 +110,7 @@ function menuCommands(items: MenuItem[], prefix: string, group: string, unavaila
   const out: Command[] = [];
   items.forEach((item, i) => {
     if (item === "sep" || isHeader(item) || isSub(item)) return;
-    out.push({ id: `${prefix}:${i}`, label: item.label, group, why: item.disabled ? (item.title ?? unavailable) : undefined, run: () => void item.onClick() });
+    out.push({ id: `${prefix}:${i}`, label: item.label, group, why: item.disabled ? (item.title ?? unavailable) : undefined, danger: item.danger, run: () => void item.onClick() });
   });
   return out;
 }
@@ -142,6 +148,8 @@ export function buildCommands(t: TFunction): Command[] {
     group,
     keys: keysOf(id),
     why: why ?? undefined,
+    // Mots de la commande (`checkout:main` : ceux de « checkout »), s'il y en a.
+    keywords: t(`palette.keywords.${id.split(":")[0]}`, { defaultValue: "" }) || undefined,
     run,
   });
   const g = t("palette.groups.app");
@@ -332,7 +340,10 @@ function CommandPalette() {
   const all = useMemo(() => buildCommands(t), [t]);
   const recent = useMemo(() => recentCommands(), []);
   const searching = !!q.trim();
-  const matched = useMemo(() => (searching ? fuzzyFilter(all, q, (c) => c.label, (c) => c.group) : withRecentFirst(all, recent)), [all, q, recent, searching]);
+  const matched = useMemo(
+    () => (searching ? fuzzyFilter(all, q, (c) => c.label, (c) => c.group, (c) => c.keywords?.split(/\s+/) ?? []) : withRecentFirst(all, recent)),
+    [all, q, recent, searching],
+  );
   // Aucun résultat dans un dépôt ouvert : chercher le texte dans le graphe, plutôt qu'une impasse.
   const path = useApp((s) => (s.active && !s.settingsOpen ? s.active : null));
   const results = useMemo<Command[]>(() => {
@@ -434,8 +445,8 @@ function CommandPalette() {
                   aria-selected={on}
                   aria-disabled={c.why ? true : undefined}
                   aria-label={[c.label, c.group, c.keys && spoken(c.keys)].filter(Boolean).join(", ")}
-                  aria-description={c.why}
-                  className={[on ? "quick-item on" : "quick-item", c.why && "disabled"].filter(Boolean).join(" ")}
+                  aria-description={[c.why, c.danger && t("menu.destructive")].filter(Boolean).join(" · ") || undefined}
+                  className={[on ? "quick-item on" : "quick-item", c.why && "disabled", c.danger && "danger"].filter(Boolean).join(" ")}
                   title={c.why}
                   onMouseMove={() => i !== at && setCursor(i)}
                   onMouseDown={(e) => {
@@ -443,7 +454,9 @@ function CommandPalette() {
                     run(c);
                   }}
                 >
-                  <span className="quick-name">{c.label}</span>
+                  <span className="quick-name">
+                    <Marked text={c.label} at={searching ? fuzzyPositions(q, c.label) : null} />
+                  </span>
                   {aside && <span className={on && c.why ? "quick-path palette-why" : "quick-path"}>{aside}</span>}
                   {c.keys && <Keys combo={c.keys} />}
                 </li>

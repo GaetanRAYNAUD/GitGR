@@ -5,7 +5,7 @@
 //
 // Souris : clic = ses détails ; double-clic = le montrer dans le graphe ; clic droit = ses
 // actions. Clavier : une seule tabulation, puis ↑ / ↓ (Pg↑ / Pg↓, Début / Fin) de ligne en
-// ligne, F7 / Maj+F7 de bloc en bloc, Entrée = détails, Maj+Entrée = dans le graphe,
+// ligne, F7 / Maj+F7 (touches du diff, réglables) de bloc en bloc, Entrée = détails, Maj+Entrée = dans le graphe,
 // Maj+F10 / touche Menu = actions.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -21,6 +21,7 @@ import { useWork } from "../../store/worktree";
 import { fileViewGoBack, useBlameView, useFileHistoryView, type BlameTarget } from "../../store/range";
 import { type MenuItem, openContextMenu, useContextMenu } from "../ContextMenu";
 import { Icon } from "../Icon";
+import { pressed, useShortcuts } from "../../lib/useShortcut";
 import { useEscape, useReturnFocus } from "./DiffBody";
 import { BackButton } from "./DiffView";
 import { commitMenu, fileMenu } from "./menus";
@@ -42,6 +43,7 @@ interface CommitShown {
 
 export function BlameView({ path, target }: { path: string; target: BlameTarget }) {
   const { t, i18n } = useTranslation();
+  const shortcut = useShortcuts();
   const sectionRef = useRef<HTMLElement>(null);
   const gridRef = useRef<HTMLTableElement>(null);
   const returnFocus = useReturnFocus(sectionRef);
@@ -262,7 +264,9 @@ export function BlameView({ path, target }: { path: string; target: BlameTarget 
     else if (e.key === "PageUp") go(at - page);
     else if (e.key === "Home") go(0);
     else if (e.key === "End") go(lines.length - 1);
-    else if (e.key === "F7") block(e.shiftKey ? -1 : 1);
+    // Bloc suivant / précédent : les touches du diff (réglables, F7 / Maj+F7 d'origine).
+    else if (pressed(e.nativeEvent, "diffHunkNext")) block(1);
+    else if (pressed(e.nativeEvent, "diffHunkPrev")) block(-1);
     else if (e.key === "Enter" && c) {
       if (e.shiftKey) {
         if (!uncommitted(c.sha)) reveal(c.sha);
@@ -290,7 +294,7 @@ export function BlameView({ path, target }: { path: string; target: BlameTarget 
         </button>
       </header>
       <p className="muted reflog-hint blame-hint" title={t("blame.ageHint")}>
-        {t("blame.keys")}
+        {t("blame.keys", { next: shortcut.label("diffHunkNext"), prev: shortcut.label("diffHunkPrev") })}
       </p>
       {blame?.truncated && <p className="details-note muted blame-note">{t("blame.truncated")}</p>}
       {missing && (

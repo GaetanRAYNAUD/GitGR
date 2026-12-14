@@ -162,3 +162,27 @@ test("palette : verdicts du bisect, nouveau worktree", async ({ page }) => {
   await input.press("Enter");
   await expect(page.getByRole("dialog", { name: "Nouveau worktree" }).or(page.getByRole("dialog").filter({ hasText: "worktree" })).first()).toBeVisible();
 });
+
+test("palette : alias git, lettres trouvées soulignées, actions destructives marquées", async ({ page }) => {
+  await page.goto("/");
+  await openNextRepo(page, "GitGR");
+  await page.keyboard.press("Control+p");
+  const palette = page.getByRole("dialog", { name: "Palette de commandes" });
+  const input = palette.getByRole("combobox");
+
+  // « co » : l'alias git du checkout met les checkout en tête, devant « Commiter… ».
+  await input.fill("co");
+  await expect(palette.getByRole("option").first()).toContainText("Checkout");
+  // Lettres trouvées soulignées, le nom lu en entier.
+  await input.fill("push");
+  await expect(palette.getByRole("option").first().locator("mark.fuzzy-hit")).toHaveText("Push");
+  await page.keyboard.press("Escape");
+
+  // Reset d'un commit : destructif, en rouge et dit.
+  await page.getByRole("listbox", { name: "Historique des commits" }).getByRole("option").nth(2).click();
+  await page.keyboard.press("Control+p");
+  await input.fill("reset");
+  const reset = palette.getByRole("option").filter({ hasText: /^Reset/ }).first();
+  await expect(reset).toHaveClass(/danger/);
+  await expect(reset).toHaveAttribute("aria-description", /Action destructive/);
+});

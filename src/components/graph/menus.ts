@@ -90,6 +90,8 @@ function resetItem(t: TFunction, path: string, sha: string, refs: RefsInfo | nul
   const same = !refs?.head || sha === refs.head;
   return {
     label: t("menu.resetHere", { branch: head }),
+    // Un reset peut perdre des commits ou des modifications (hard) : marqué comme destructif.
+    danger: true,
     disabled: same,
     title: !refs?.head ? t("menu.why.noHead") : same ? t("menu.why.sameCommit", { branch: head }) : undefined,
     onClick: () => void ops.resetTo(path, sha),
@@ -615,6 +617,7 @@ export function commitMenu(t: TFunction, path: string, sha: string, refs: RefsIn
     { label: t("menu.revert"), title: t("multi.revertHint"), disabled: !refs?.head, onClick: () => void ops.revert(path, [sha]) },
     {
       label: t("menu.resetHere", { branch: refs?.headBranch ?? "HEAD" }),
+      danger: true,
       disabled: !refs?.head || sha === refs.head,
       onClick: () => void ops.resetTo(path, sha),
     },

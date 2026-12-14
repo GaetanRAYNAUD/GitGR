@@ -7,7 +7,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { create } from "zustand";
 import { trapTab } from "../lib/focusTrap";
-import { fuzzyFilter } from "../lib/fuzzy";
+import { fuzzyFilter, fuzzyPositions } from "../lib/fuzzy";
+import { Marked } from "./Marked";
 import { useDismiss } from "../lib/useDismiss";
 import { useRestoreFocus } from "../lib/useRestoreFocus";
 import { repoColor, repoName, useApp } from "../store/app";
@@ -124,7 +125,9 @@ function QuickOpen() {
                 }}
               >
                 <TabMark color={repoColor(r.path, r.color)} icon={r.icon} />
-                <span className="quick-name">{repoName(r)}</span>
+                <span className="quick-name">
+                  <Marked text={repoName(r)} at={q.trim() ? fuzzyPositions(q, repoName(r)) : null} />
+                </span>
                 {/* Chemin coupé au début : la fin (le dossier du dépôt) reste lisible. */}
                 <span className="quick-path mono path-tail">
                   <bdi>{r.path}</bdi>

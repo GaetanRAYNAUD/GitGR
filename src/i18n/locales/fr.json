@@ -629,6 +629,31 @@
     }
   },
   "palette": {
+    "keywords": {
+      "checkout": "co switch checkout basculer changer",
+      "commit": "ci commit valider commiter",
+      "pull": "pull tirer mettre à jour",
+      "push": "push pousser envoyer",
+      "fetch": "fetch récupérer",
+      "stash": "stash remiser mettre de côté",
+      "pop": "pop stash réappliquer",
+      "branch": "br branch branche créer",
+      "recentBranches": "co switch récentes",
+      "theme": "thème sombre clair dark light apparence",
+      "settings": "préférences options configuration",
+      "shortcuts": "raccourcis clavier touches aide",
+      "reflog": "reflog commit perdu récupérer",
+      "createPull": "pr mr pull request merge request",
+      "createIssue": "issue bug ticket",
+      "reportBug": "bug problème signaler",
+      "suggestIdea": "idée suggestion amélioration",
+      "profiles": "profil compte identité github gitlab",
+      "refresh": "actualiser recharger",
+      "searchChanges": "grep pickaxe chercher texte",
+      "authorFilter": "auteur author filtre",
+      "openRepo": "ouvrir dossier dépôt",
+      "quickOpen": "dépôts récents ouvrir"
+    },
     "ciDispatch": "Lancer un workflow / un pipeline…",
     "unavailableCommit": "Pas possible sur ce commit.",
     "unavailableFile": "Pas possible sur ce fichier.",
@@ -1352,7 +1377,7 @@
     "deleted": "Le fichier n’existe plus à ce commit.",
     "truncated": "Fichier tronqué : il est trop long pour être affiché en entier.",
     "of": "Blame de",
-    "keys": "↑ ↓ lignes · F7 bloc suivant · Entrée détails · Maj+Entrée dans le graphe · Maj+F10 actions",
+    "keys": "↑ ↓ lignes · {{next}} / {{prev}} bloc suivant / précédent · Entrée détails · Maj+Entrée dans le graphe · Maj+F10 actions",
     "atCommitSame": "Déjà affiché à ce commit.",
     "gridLabel": "Blame de {{file}}",
     "row": "Ligne {{n}}, {{summary}}, {{who}}",
@@ -1686,6 +1711,9 @@
     "copyFailed": "Copie impossible : le presse-papiers est indisponible."
   },
   "binary": {
+    "actual": "Taille réelle",
+    "actualHint": "Afficher les images à leur taille réelle (1:1), sans les ajuster ni les agrandir",
+    "enlarged": "Agrandies ×{{scale}}",
     "curtain": "Rideau",
     "dims": "{{w}} × {{h}} px",
     "curtainLabel": "Rideau entre {{a}} (à gauche) et {{b}} (à droite)",
@@ -2032,6 +2060,7 @@
     "goneFailed": "Pas supprimées : {{branches}}."
   },
   "menu": {
+    "destructive": "Action destructive",
     "filter": "Filtrer",
     "noMatch": "Aucun résultat",
     "openInEditorLine": "Ouvrir dans l’éditeur à la ligne {{line}}",
