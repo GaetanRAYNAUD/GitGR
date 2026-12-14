@@ -39,80 +39,78 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 
 ### Étape 14 — limites utiles à reprendre
 
-Rien n'est encore choisi : la liste ci-dessous rassemble les limites connues jugées utiles (relevées dans FAIT.md le 14/12), numérotées pour choisir lesquelles faire.
+Rien n'est encore choisi : la liste ci-dessous rassemble les limites connues jugées utiles (relevées dans FAIT.md le 14/12), numérotées pour choisir lesquelles faire (un numéro retiré n'est pas réattribué).
 
 #### Site
 
-1. Présenter le serveur MCP (agents qui passent par GitGR) sur le site, avant la partie sur les forges.
+- **1.** Présenter le serveur MCP (agents qui passent par GitGR) sur le site, avant la partie sur les forges.
 
 #### Graphe et historique
 
-2. Blame en marge du diff (qui a écrit chaque ligne, à côté du diff d'un commit).
-3. Saut vers HEAD au clavier dans le graphe.
-4. Couleur de voie des branches (reprise dans la barre latérale, la palette…).
-5. Pagination du graphe en flux (`git log` lu au fil de l'eau ou cache côté Rust) si c'est lent au-delà de 100 000 commits : aujourd'hui `--date-order` + `--skip` relit tout à chaque page.
-6. Liste des opérations annulables (aujourd'hui seule la dernière est dite, en infobulle).
+- **2.** Blame en marge du diff (qui a écrit chaque ligne, à côté du diff d'un commit).
+- **3.** Saut vers HEAD au clavier dans le graphe.
+- **4.** Couleur de voie des branches (reprise dans la barre latérale, la palette…).
+- **5.** Pagination du graphe en flux (`git log` lu au fil de l'eau ou cache côté Rust) si c'est lent au-delà de 100 000 commits : aujourd'hui `--date-order` + `--skip` relit tout à chaque page.
+- **6.** Liste des opérations annulables (aujourd'hui seule la dernière est dite, en infobulle).
 
 #### Modifications, stash, conflits
 
-7. Indexer une partie d'un fichier non suivi (aujourd'hui le fichier entier seulement).
-8. Prévenir avant d'appliquer / pop un stash quand les modifications en cours peuvent entrer en conflit.
-9. « Restaurer ce fichier depuis le stash ».
-10. Après une opération en échec, dire aussi quand l'auto-stash n'a pas pu être réappliqué (aujourd'hui seule l'erreur de l'opération est affichée).
-11. Auto-stash réglable par dépôt.
-12. Ctrl+Z après un déplacement de ligne dans le résultat d'un conflit (seul « Réinitialiser » le défait).
-13. Conflit pris en entier : voir le diff du côté modifié avant d'accepter une suppression.
+- **7.** Indexer une partie d'un fichier non suivi (aujourd'hui le fichier entier seulement).
+- **8.** Prévenir avant d'appliquer / pop un stash quand les modifications en cours peuvent entrer en conflit.
+- **9.** « Restaurer ce fichier depuis le stash ».
+- **10.** Après une opération en échec, dire aussi quand l'auto-stash n'a pas pu être réappliqué (aujourd'hui seule l'erreur de l'opération est affichée).
+- **11.** Auto-stash réglable par dépôt.
+- **12.** Ctrl+Z après un déplacement de ligne dans le résultat d'un conflit (seul « Réinitialiser » le défait).
+- **13.** Conflit pris en entier : voir le diff du côté modifié avant d'accepter une suppression.
 
 #### Branches, remotes, réseau
 
-14. Fetch d'un seul remote.
-15. « Tirer depuis » une autre branche que celle du même nom.
-16. Deux remotes du même hôte avec deux clés SSH différentes (le premier l'emporte ; il faudrait un alias d'hôte).
-17. Clone superficiel ou d'une seule branche.
-18. Marque submodule / LFS dans les listes de fichiers.
-19. Git LFS : verrous (`git lfs lock`) et « Ne plus suivre ».
-20. Submodules : en ajouter, en retirer, changer leur adresse ou leur branche suivie.
+- **14.** Fetch d'un seul remote.
+- **15.** « Tirer depuis » une autre branche que celle du même nom.
+- **16.** Deux remotes du même hôte avec deux clés SSH différentes (le premier l'emporte ; il faudrait un alias d'hôte).
+- **17.** Clone superficiel ou d'une seule branche.
+- **18.** Marque submodule / LFS dans les listes de fichiers.
+- **19.** Git LFS : verrous (`git lfs lock`) et « Ne plus suivre ».
+- **20.** Submodules : en ajouter, en retirer, changer leur adresse ou leur branche suivie.
 
 #### Profils et secrets
 
-21. Profil par défaut d'un groupe de dépôts.
-22. Profil du dépôt montré sur l'onglet (deux dépôts homonymes de clients différents).
-23. Phrase de passe fausse donnée à la demande : ne pas la garder en mémoire.
-24. Clé qu'aucun profil ne cite : la retirer du trousseau au passage en mémoire.
-25. Droits du token vérifiés à la connexion d'un compte.
+- **21.** Profil par défaut d'un groupe de dépôts.
+- **22.** Profil du dépôt montré sur l'onglet (deux dépôts homonymes de clients différents).
+- **23.** Phrase de passe fausse donnée à la demande : ne pas la garder en mémoire.
+- **24.** Clé qu'aucun profil ne cite : la retirer du trousseau au passage en mémoire.
+- **25.** Droits du token vérifiés à la connexion d'un compte.
 
 #### Forges : PR / MR, issues, CI, releases
 
-26. Dépôt parent d'un fork proposé d'office comme cible d'une PR / MR, et dépôt d'origine d'un fork dans la vue.
-27. Brouillons de relecture d'une PR / MR gardés après la fermeture de l'app.
-28. Issue : branches et MR liées en tête de la vue.
-29. Issue : jalon choisi à la création et à la modification.
-30. CI : surligner le mot trouvé dans le journal (pas seulement la ligne).
-31. CI : raccourci jobs ↔ journal, ← / → sur les étapes, focus sur l'arbre des jobs à l'ouverture depuis la barre latérale.
-32. CI : « Copier l'étape ».
-33. Release : aperçu du Markdown des notes.
-34. Release : release existante détectée avant l'envoi (avec un lien), tag déjà sur le remote (case « pousser le tag » décochée d'office).
-35. Publier un dépôt : modèle de `.gitignore` et licence.
-36. Notification du système : une action au clic (ouvrir la PR, l'exécution…).
+- **26.** Dépôt parent d'un fork proposé d'office comme cible d'une PR / MR, et dépôt d'origine d'un fork dans la vue.
+- **28.** Issue : branches et MR liées en tête de la vue.
+- **29.** Issue : jalon choisi à la création et à la modification.
+- **30.** CI : surligner le mot trouvé dans le journal (pas seulement la ligne).
+- **31.** CI : raccourci jobs ↔ journal, ← / → sur les étapes, focus sur l'arbre des jobs à l'ouverture depuis la barre latérale.
+- **32.** CI : « Copier l'étape ».
+- **33.** Release : aperçu du Markdown des notes.
+- **34.** Release : release existante détectée avant l'envoi (avec un lien), tag déjà sur le remote (case « pousser le tag » décochée d'office).
+- **36.** Notification du système : une action au clic (ouvrir la PR, l'exécution…).
 
 #### Rebase, bisect
 
-37. Rebase interactif : sélection multiple.
-38. Rebase interactif : identité et signature avec lesquelles les commits seront recréés, dites avant de lancer.
-39. Rebase interactif : entrée de menu grisée pendant une opération.
-40. Bisect : marquer bon / mauvais par un raccourci.
+- **37.** Rebase interactif : sélection multiple.
+- **38.** Rebase interactif : identité et signature avec lesquelles les commits seront recréés, dites avant de lancer.
+- **39.** Rebase interactif : entrée de menu grisée pendant une opération.
+- **40.** Bisect : marquer bon / mauvais par un raccourci.
 
 #### Palette, menus, aide
 
-41. Palette : pertinence de la recherche floue (« co » devrait donner les checkout d'abord) et mots-clés des commandes.
-42. Palette : marque des actions destructives (Revert, Reset).
-43. Sélecteur rapide : lettres trouvées surlignées.
-44. Aides des listes (blame, recherche, rebase…) : citer les touches réglées dans les raccourcis plutôt que les touches par défaut.
-45. Aperçu d'image : zoom 1:1 et petites images agrandies dans le Rideau.
+- **41.** Palette : pertinence de la recherche floue (« co » devrait donner les checkout d'abord) et mots-clés des commandes.
+- **42.** Palette : marque des actions destructives (Revert, Reset).
+- **43.** Sélecteur rapide : lettres trouvées surlignées.
+- **44.** Aides des listes (blame, recherche, rebase…) : citer les touches réglées dans les raccourcis plutôt que les touches par défaut.
+- **45.** Aperçu d'image : zoom 1:1 et petites images agrandies dans le Rideau.
 
 #### Agents
 
-46. Décompte visible avant le refus automatique d'une demande d'agent (2 min, aujourd'hui dit dans le texte).
+- **46.** Décompte visible avant le refus automatique d'une demande d'agent (2 min, aujourd'hui dit dans le texte).
 
 ---
 
