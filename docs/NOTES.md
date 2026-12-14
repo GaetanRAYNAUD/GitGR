@@ -27,6 +27,7 @@
 | Répartition du travail | Claude fait le gros du développement ; intervention humaine en cas de blocage |
 | Filtres du graphe | Recherche, auteur, fichier, branche : les commits trouvés sont **mis en avant, les autres estompés, jamais masqués** (pas de recalcul des voies sur un historique filtré) — décidé le 01/12 |
 | Palette de commandes | **Ctrl+P seulement** (pas de Ctrl+Maj+P, qui reste à Pop) — décidé le 01/12 |
+| Liste des raccourcis (F1) | Reste une **page des Réglages** (pas de panneau flottant au-dessus du dépôt) — décidé le 14/12 |
 
 ## Fait
 
@@ -112,8 +113,6 @@ Rien n'est encore choisi : la liste ci-dessous rassemble les limites connues jug
 #### Agents
 
 46. Décompte visible avant le refus automatique d'une demande d'agent (2 min, aujourd'hui dit dans le texte).
-
-À décider : la liste des raccourcis (F1) reste une page des Réglages, ou devient un panneau flottant au-dessus du dépôt.
 
 ---
 
