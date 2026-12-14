@@ -644,6 +644,24 @@ function Tools({ path, changes }: { path: string; changes: number }) {
         badgeTitle: t("range.pushBadge", { count: data?.ahead ?? 0 }),
       });
 
+  /** Toute la pile (clic droit, Maj+F10, touche Menu) : de la plus récente à la plus ancienne ;
+   *  une entrée annule (ou rétablit) jusqu'à elle, une opération après l'autre. */
+  const undoMenu = (dir: "undo" | "redo", el: HTMLElement) => {
+    const stack = [...(useUndo.getState().stacks[path]?.[dir] ?? [])].reverse();
+    if (!stack.length || busyWhy) return;
+    openMenuBelow(el, [
+      { header: t(`undo.${dir}Stack`), plain: true },
+      ...stack.map(
+        (entry, i): MenuItem => ({
+          label: undoLabel(entry),
+          title: i ? t(`undo.${dir}Until`, { count: i + 1 }) : undefined,
+          onClick: async () => {
+            for (let k = 0; k <= i; k++) if (!(await ops.replay(path, dir))) break;
+          },
+        }),
+      ),
+    ]);
+  };
   const undoTool = (dir: "undo" | "redo") => {
     const entry = dir === "undo" ? undoNext : redoNext;
     const keys = shortcut.label(dir);
@@ -651,10 +669,21 @@ function Tools({ path, changes }: { path: string; changes: number }) {
     return (
       <button
         className="tbtn"
+        aria-haspopup={why ? undefined : "menu"}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          undoMenu(dir, e.currentTarget);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+            e.preventDefault();
+            undoMenu(dir, e.currentTarget);
+          }
+        }}
         aria-disabled={!!why || undefined}
         aria-description={why ?? undefined}
         aria-keyshortcuts={shortcut.aria(dir)}
-        title={why ?? (entry ? t(`undo.${dir}Hint`, { label: undoLabel(entry), keys }) : undefined)}
+        title={why ?? (entry ? `${t(`undo.${dir}Hint`, { label: undoLabel(entry), keys })}\n${t("undo.stackHint")}` : undefined)}
         onClick={() => {
           if (!why) void ops.replay(path, dir);
         }}

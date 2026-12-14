@@ -12,7 +12,7 @@ import { Icon } from "./Icon";
 import { NotificationsBell } from "./NotificationsBell";
 import { reportFeedback } from "../store/issues";
 import { Logo } from "./Logo";
-import { useProfiles } from "../store/profiles";
+import { activeProfile, useProfiles } from "../store/profiles";
 import { useShortcuts } from "../lib/useShortcut";
 
 /** Distance (px) à parcourir avant qu'un appui devienne un glisser. */
@@ -252,6 +252,11 @@ export function TitleBar() {
   const closeTab = useApp((s) => s.closeTab);
   const settingsOpen = useApp((s) => s.settingsOpen);
   const profilesOpen = useProfiles((s) => s.pageOpen);
+  // Profil de chaque dépôt : dit sur l'onglet quand deux onglets portent le même nom (dépôts
+  // homonymes de clients différents), toujours dans l'infobulle.
+  const profileList = useProfiles((s) => s.profiles);
+  const repoProfiles = useProfiles((s) => s.repoProfiles);
+  const profileState = { profiles: profileList, repoProfiles };
   const tabsRef = useRef<HTMLDivElement>(null);
   /** Entrées de la barre : un dépôt seul, ou un groupe (un seul onglet pour ses dépôts). */
   const units = tabUnits(tabs, groups);
@@ -408,10 +413,12 @@ export function TitleBar() {
         }}
         {...dragRegion}
       >
-        {units.map((unit) => {
+        {units.map((unit, _i, all) => {
           const path = unit.key;
           const group = unit.kind === "group" ? unit.group : null;
           const name = group ? group.name : nameOf(path);
+          const profile = group ? null : activeProfile(path, profileState)?.name ?? null;
+          const twin = !group && all.some((u) => u.kind !== "group" && u.key !== path && nameOf(u.key) === name);
           const on = path === activeKey;
           // Travail en attente (fichiers pas encore commités, commits à pousser / tirer) :
           // une marque sur la pastille, le détail dans l'infobulle ; pour un groupe, celui de
@@ -445,7 +452,7 @@ export function TitleBar() {
               key={path}
               data-tab-path={path}
               className={["tab", group && "tab-group", on && "on", dragging === path && "dragged", over === path && "drop-into", arming === path && "drop-arming"].filter(Boolean).join(" ")}
-              title={group ? [t("groups.tabTitle", { count: group.repos.length }), state].filter(Boolean).join("\n") : [path, state, t("tabs.renameHint")].filter(Boolean).join("\n")}
+              title={group ? [t("groups.tabTitle", { count: group.repos.length }), state].filter(Boolean).join("\n") : [path, profile && t("tabs.profile", { name: profile }), state, t("tabs.renameHint")].filter(Boolean).join("\n")}
               onAuxClick={(e) => e.button === 1 && close()}
               onContextMenu={(e) => openContextMenu(e, unit.kind === "group" ? groupMenu(unit) : tabMenu(path))}
             >
@@ -455,7 +462,7 @@ export function TitleBar() {
                 role="tab"
                 aria-selected={on}
                 aria-label={group ? t("groups.tabLabel", { name, count: group.repos.length }) : undefined}
-                aria-description={state || undefined}
+                aria-description={[profile && t("tabs.profile", { name: profile }), state].filter(Boolean).join(" · ") || undefined}
                 tabIndex={editing === path ? undefined : path === stop ? 0 : -1}
                 className="tab-main"
                 onClick={editing === path ? undefined : () => (group ? useApp.getState().activateGroup(group.id) : activate(path))}
@@ -499,6 +506,11 @@ export function TitleBar() {
                   />
                 ) : (
                   <span className="tab-name">{name}</span>
+                )}
+                {twin && profile && editing !== path && (
+                  <span className="tab-profile" aria-hidden="true">
+                    {profile}
+                  </span>
                 )}
               </Main>
               {/* Hors tabulation : au clavier, Suppr ferme l'onglet qui a le focus. */}
