@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, errorCode } from "../../lib/api";
 import type { CiRun } from "../../lib/types";
+import { PROVIDER_NAMES } from "../../lib/providers";
 import { useApp } from "../../store/app";
 import { useGraph } from "../../store/graph";
 import { accountLogin, type PullContext, usePullContexts } from "../../store/pullList";
@@ -158,7 +159,7 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
   const items = (r: CiRun): MenuItem[] => [
     { header: longName(r) },
     { label: t("ci.jobs"), onClick: () => showJobs(r) },
-    { label: t("ci.open"), disabled: !r.url, onClick: () => open(r) },
+    { label: t("ci.open", { provider: ctx ? PROVIDER_NAMES[ctx.kind] : "" }), disabled: !r.url, onClick: () => open(r) },
     { label: t("ci.showCommit"), onClick: () => reveal(r) },
     {
       label: t("ci.retry"),

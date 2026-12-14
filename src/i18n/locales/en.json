@@ -1050,7 +1050,7 @@
     },
     "commitTitle": "CI",
     "commitLabel": "CI runs of this commit",
-    "commitRunHint": "{{name}}: {{state}} — open in the browser",
+    "commitRunHint": "{{name}}: {{state}} — see the jobs (right-click: open on the forge)",
     "workflow": "Workflow",
     "allWorkflows": "All workflows",
     "label": "CI runs",
@@ -1059,7 +1059,7 @@
     "asHint": "Re-runs and cancels use this account",
     "pipelineFilter": "Pipeline",
     "allPipelines": "All pipelines",
-    "keysDetail": "Jobs: ↑ ↓ choose · ← → fold / unfold · Enter: the log · Log: Ctrl+F search · F3 / Shift+F3 next / previous · Esc: back to the jobs, then to the list",
+    "keysDetail": "Jobs: ↑ ↓ · ← → fold · Enter: log · Log: Ctrl+F search · F3 next · Esc: go back",
     "jobState": {
       "success": "Passed",
       "failure": "Failed",
@@ -1079,11 +1079,11 @@
       "failure": "Failed",
       "running": "Running"
     },
-    "refresh": "Reload",
+    "refresh": "Refresh CI",
     "keys": "↑ ↓ choose · Enter: jobs and log · Shift+Enter: the commit in the graph · Shift+F10: actions · Esc: go back",
     "noForge": "No GitHub or GitLab remote known for this repository.",
     "noAccount": "No account for {{remote}}: connect one in the profiles.",
-    "empty": "No run.",
+    "empty": "No runs.",
     "emptyFilter": "No run in this state.",
     "list": "Runs, most recent first",
     "pipeline": "Pipeline #{{id}}",
@@ -1137,7 +1137,8 @@
     "emptyClosed": {
       "all": "No closed issues.",
       "mine": "No closed issues assigned to you.",
-      "mentioned": "No closed issues mention you."
+      "mentioned": "No closed issues mention you.",
+      "mentionedGitlab": "No closed issue mentions you in its title or description (GitLab does not search comments)."
     },
     "linked_pr": "Linked work:",
     "linked_mr": "Linked work:",
@@ -1177,9 +1178,11 @@
     "labelHint": "Only show issues with a given label",
     "labelAll": "All labels",
     "section": "Issues",
-    "refresh": "Reload issues",
+    "refresh": "Refresh issues",
     "filter": "Issue filter",
-    "filterWho": "Open issues: which ones",
+    "filterWho": "Which issues",
+    "countFiltered": "{{count}}, filtered",
+    "filteredHint": "Filters on (closed, label or milestone)",
     "noAccount": "Connect a {{provider}} account to see its issues here.",
     "refreshOne": "Reload the issue",
     "unassignMe": "Unassign me",
@@ -2575,6 +2578,9 @@
     "team": "Team",
     "template": "Template",
     "templateNone": "None",
+    "templateProposed": "Proposed description",
+    "templateBackBody": "The description you wrote will be replaced by the proposed one.",
+    "templateClearBody": "The description you wrote will be cleared.",
     "templateDefault": "Default template",
     "templateReplaceTitle": "Replace the description?",
     "templateReplaceBody": "The description you typed will be replaced by the “{{name}}” template.",
@@ -2662,6 +2668,7 @@
     "useProfileHint": "This profile will also be used for pushes and pulls to {{remote}} (identity, SSH key)."
   },
   "prv": {
+    "ghost": "Deleted account",
     "section_pr": "Pull requests",
     "section_mr": "Merge requests",
     "refresh": "Refresh",
@@ -2710,7 +2717,7 @@
       "success": "Checks passed",
       "failure": "Checks failed",
       "pending": "Checks running",
-      "neutral": "Checks skipped or cancelled"
+      "neutral": "Checks skipped or canceled"
     },
     "tab": {
       "conversation": "Conversation",
@@ -2829,12 +2836,12 @@
     "checkGroup": {
       "failure": "{{count}} failing",
       "pending": "{{count}} running",
-      "neutral": "{{count}} skipped or cancelled"
+      "neutral": "{{count}} skipped or canceled"
     },
     "checkGroupTitle": {
       "failure": "Failing ({{count}})",
       "pending": "Running ({{count}})",
-      "neutral": "Skipped or cancelled ({{count}})",
+      "neutral": "Skipped or canceled ({{count}})",
       "success": "Passed ({{count}})"
     },
     "retryFailed": "Re-run failed jobs",

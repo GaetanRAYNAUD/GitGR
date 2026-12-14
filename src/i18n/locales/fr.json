@@ -1050,7 +1050,7 @@
     },
     "commitTitle": "CI",
     "commitLabel": "Exécutions de CI de ce commit",
-    "commitRunHint": "{{name}} : {{state}} — ouvrir dans le navigateur",
+    "commitRunHint": "{{name}} : {{state}} — voir les jobs (clic droit : ouvrir sur la forge)",
     "workflow": "Workflow",
     "allWorkflows": "Tous les workflows",
     "label": "Exécutions de CI",
@@ -1059,7 +1059,7 @@
     "asHint": "Relancer et annuler se font avec ce compte",
     "pipelineFilter": "Pipeline",
     "allPipelines": "Tous les pipelines",
-    "keysDetail": "Jobs : ↑ ↓ choisir · ← → replier / déplier · Entrée : le journal · Journal : Ctrl+F chercher · F3 / Maj+F3 suivant / précédent · Échap : revenir aux jobs, puis à la liste",
+    "keysDetail": "Jobs : ↑ ↓ · ← → replier · Entrée : journal · Journal : Ctrl+F chercher · F3 suivant · Échap : remonter",
     "jobState": {
       "success": "Réussi",
       "failure": "En échec",
@@ -1079,7 +1079,7 @@
       "failure": "En échec",
       "running": "En cours"
     },
-    "refresh": "Relire",
+    "refresh": "Actualiser la CI",
     "keys": "↑ ↓ choisir · Entrée : jobs et journal · Maj+Entrée : le commit dans le graphe · Maj+F10 : actions · Échap : remonter",
     "noForge": "Aucun remote GitHub ou GitLab connu pour ce dépôt.",
     "noAccount": "Pas de compte pour {{remote}} : connectez-en un dans les profils.",
@@ -1137,7 +1137,8 @@
     "emptyClosed": {
       "all": "Aucune issue fermée.",
       "mine": "Aucune issue fermée ne vous est assignée.",
-      "mentioned": "Aucune issue fermée ne vous mentionne."
+      "mentioned": "Aucune issue fermée ne vous mentionne.",
+      "mentionedGitlab": "Aucune issue fermée ne vous mentionne dans son titre ou sa description (GitLab ne cherche pas dans les commentaires)."
     },
     "linked_pr": "Travail lié :",
     "linked_mr": "Travail lié :",
@@ -1177,9 +1178,11 @@
     "labelHint": "Ne montrer que les issues qui portent une étiquette",
     "labelAll": "Toutes les étiquettes",
     "section": "Issues",
-    "refresh": "Relire les issues",
+    "refresh": "Actualiser les issues",
     "filter": "Filtre des issues",
-    "filterWho": "Issues ouvertes : lesquelles",
+    "filterWho": "Issues : lesquelles",
+    "countFiltered": "{{count}}, filtrées",
+    "filteredHint": "Filtres actifs (fermées, étiquette ou jalon)",
     "noAccount": "Connectez un compte {{provider}} pour voir ses issues ici.",
     "refreshOne": "Relire l’issue",
     "unassignMe": "Me retirer",
@@ -2575,6 +2578,9 @@
     "team": "Équipe",
     "template": "Modèle",
     "templateNone": "Aucun",
+    "templateProposed": "Description proposée",
+    "templateBackBody": "La description écrite sera remplacée par celle proposée.",
+    "templateClearBody": "La description écrite sera effacée.",
     "templateDefault": "Modèle par défaut",
     "templateReplaceTitle": "Remplacer la description ?",
     "templateReplaceBody": "La description saisie sera remplacée par le modèle « {{name}} ».",
@@ -2662,6 +2668,7 @@
     "useProfileHint": "Ce profil servira aussi pour les push et pull vers {{remote}} (identité, clé SSH)."
   },
   "prv": {
+    "ghost": "Compte supprimé",
     "section_pr": "Pull requests",
     "section_mr": "Merge requests",
     "refresh": "Actualiser",

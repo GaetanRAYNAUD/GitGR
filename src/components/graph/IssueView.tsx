@@ -7,7 +7,7 @@
 // le droit sur la forge, sinon le refus est dit. En tête, le travail lié : branches dont le nom
 // commence par son numéro (`12-…`) et PR / MR ouvertes depuis l'une d'elles (cf. lib/issues).
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PROVIDER_NAMES } from "../../lib/providers";
 import type { TFunction } from "i18next";
@@ -17,6 +17,7 @@ import type { IssueAction, IssueDetail } from "../../lib/types";
 import { useGraph } from "../../store/graph";
 import { detailKey, refreshLists, useIssues } from "../../store/issues";
 import { useApp } from "../../store/app";
+import { useDialogs } from "../../store/dialogs";
 import { useOps } from "../../store/ops";
 import { accountLogin, pullCtxKey, usePullList, type PullContext } from "../../store/pullList";
 import { issueOfBranch } from "../../lib/issues";
@@ -92,8 +93,19 @@ export function IssueView({ path, ctx, number }: { path: string; ctx: PullContex
   const act = async (name: string, action: IssueAction) => {
     // Une action en cours : les boutons restent focalisables (aria-disabled), le clic est ignoré.
     if (busy) return;
+    if (action.type === "delete") {
+      // Le texte conseille de fermer plutôt : le choix est proposé, pas seulement dit.
+      const prev = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const choice = await useDialogs.getState().choose({
+        title: t("issues.deleteConfirmTitle", { number }),
+        body: t("issues.deleteConfirmBody", { provider: PROVIDER_NAMES[ctx.kind] }),
+        choices: [...(d?.state === "open" ? [{ id: "close", label: t("issues.close") }] : []), { id: "delete", label: t("issues.delete"), danger: true }],
+      });
+      if (prev?.isConnected) prev.focus();
+      if (choice === "close") return act("state", { type: "close" });
+      if (choice !== "delete") return;
+    }
     if (action.type === "close" && !(await confirmClose(t, number, PROVIDER_NAMES[ctx.kind]))) return;
-    if (action.type === "delete" && !(await confirmAction(t("issues.deleteConfirmTitle", { number }), t("issues.deleteConfirmBody", { provider: PROVIDER_NAMES[ctx.kind] }), t("issues.delete"), true))) return;
     setBusy(name);
     setError(null);
     try {
@@ -170,10 +182,10 @@ export function IssueView({ path, ctx, number }: { path: string; ctx: PullContex
         <div className="issue-body">
           <div className="pull-view-meta">
             {d.author && <PersonAvatar ctx={people} person={d.author} size={16} />}
-            <span title={full(d.created)}>{t("issues.openedBy", { name: d.author?.name ?? d.author?.login ?? "?", when: when(d.created) })}</span>
+            <span title={full(d.created)}>{t("issues.openedBy", { name: d.author?.name ?? d.author?.login ?? t("prv.ghost"), when: when(d.created) })}</span>
             {d.milestone && (
               <span className="issue-milestone" title={t("issues.milestone", { name: d.milestone })}>
-                <Icon name="tag" size={11} />
+                <Icon name="milestone" size={11} />
                 {d.milestone}
               </span>
             )}
@@ -221,7 +233,7 @@ export function IssueView({ path, ctx, number }: { path: string; ctx: PullContex
                 <li key={c.id} className="issue-comment">
                   <div className="issue-comment-head">
                     {c.author && <PersonAvatar ctx={people} person={c.author} size={16} />}
-                    <strong>{c.author?.name ?? c.author?.login}</strong>
+                    <strong>{c.author?.name ?? c.author?.login ?? t("prv.ghost")}</strong>
                     <span className="muted" title={full(c.at)}>
                       {when(c.at)}
                     </span>
@@ -260,6 +272,7 @@ type EditAction = Extract<IssueAction, { type: "edit" }>;
 
 /** Titre, description, assignés et étiquettes de l'issue, enregistrés d'un bloc. */
 function IssueEdit({ ctx, d, busy, error, onCancel, onSave }: { ctx: PullContext; d: IssueDetail; busy: boolean; error: string | null; onCancel: () => void; onSave: (edit: EditAction) => void }) {
+  const editId = useId();
   const { t } = useTranslation();
   const [title, setTitle] = useState(d.title);
   const [body, setBody] = useState(d.body);
@@ -327,12 +340,24 @@ function IssueEdit({ ctx, d, busy, error, onCancel, onSave }: { ctx: PullContext
         </p>
       )}
       <div className="pull-compose-actions">
-        {!title.trim() && <span className="muted">{t("issues.whyTitle")}</span>}
+        {!title.trim() && (
+          <span id={`${editId}-why`} className="muted">
+            {t("issues.whyTitle")}
+          </span>
+        )}
         <span className="status-spacer" />
         <button type="button" className="btn" onClick={() => void cancel()} disabled={busy}>
           {t("confirm.cancel")}
         </button>
-        <button type="submit" className="btn primary" disabled={!title.trim()} aria-disabled={busy || undefined} aria-keyshortcuts="Control+Enter" title={t("pr.submitKeys")}>
+        <button
+          type="submit"
+          className="btn primary"
+          disabled={!title.trim()}
+          aria-disabled={busy || undefined}
+          aria-describedby={!title.trim() ? `${editId}-why` : undefined}
+          aria-keyshortcuts="Control+Enter"
+          title={t("pr.submitKeys")}
+        >
           {busy ? t("prv.saving") : t("prv.save")}
         </button>
       </div>

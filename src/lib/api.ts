@@ -2294,6 +2294,8 @@ const mockApi: Api = {
       { id: 7, login: "camille", name: "Camille Dupont" },
       { id: 8, login: "auteur", name: "Auteur Refusé" },
       ...Array.from({ length: 298 }, (_, i) => ({ id: 100 + i, login: `dev-${String(i + 1).padStart(3, "0")}`, name: `Développeur ${i + 1}` })),
+      // Une équipe GitHub, proposée comme relectrice (icône de groupe).
+      ...(kind === "github" ? [{ id: 9, login: "@site-org/front", name: "Équipe front" }] : []),
     ];
     const labels = [
       { name: "bug", color: "d73a4a", description: "Quelque chose ne marche pas" },

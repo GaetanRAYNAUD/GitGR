@@ -5996,8 +5996,10 @@ p.pf-account-keys.bad,
 
 .pull-people-head {
   display: flex;
+  /* Colonne étroite : le titre du groupe sur sa ligne, l'état et les liens dessous. */
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 12px;
+  gap: 2px 12px;
   font-size: 12px;
   color: var(--muted);
 }
@@ -6005,12 +6007,6 @@ p.pf-account-keys.bad,
 .pull-people-status {
   flex: 1;
   min-width: 0;
-}
-
-/* Colonne étroite : le titre du groupe sur sa ligne, l'état et les liens dessous. */
-.pull-people-head {
-  flex-wrap: wrap;
-  row-gap: 2px;
 }
 
 .pull-people-title {
@@ -6171,6 +6167,11 @@ p.pf-account-keys.bad,
   white-space: nowrap;
 }
 
+/* Branches cibles : « par défaut » / « récente » restent entiers à côté d'un long nom. */
+.mpick-field .mpick-detail {
+  flex: none;
+}
+
 .mpick-detail {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -6286,6 +6287,61 @@ p.pf-account-keys.bad,
   display: contents;
 }
 
+/* Issues : le choix exclusif en un bloc soudé, sur sa ligne ; les filtres qui s'y ajoutent
+   (case « Fermées », listes Étiquette et Jalon) sur la ligne suivante, d'une autre forme. */
+.pull-filters .pull-filter-radios.attached {
+  display: inline-flex;
+}
+
+.pull-filter-radios.attached button {
+  border-radius: 0;
+}
+
+.pull-filter-radios.attached button + button {
+  margin-left: -1px;
+}
+
+.pull-filter-radios.attached button:first-child {
+  border-radius: 10px 0 0 10px;
+}
+
+.pull-filter-radios.attached button:last-child {
+  border-radius: 0 10px 10px 0;
+}
+
+.pull-filter-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  width: 100%;
+}
+
+.pull-filter-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pull-filter-check input {
+  margin: 0;
+}
+
+.pull-filter-check:has(input:checked) {
+  color: var(--text);
+}
+
+/* Compteur d'une section filtrée : un entonnoir, visible même section repliée. */
+.section-filtered {
+  display: inline-flex;
+  margin-left: 3px;
+  vertical-align: -1px;
+}
+
 .pull-filters button.on {
   background: var(--sel);
   border-color: transparent;
@@ -6300,6 +6356,19 @@ p.pf-account-keys.bad,
 
 .pull-item .side-label {
   flex: 1;
+}
+
+/* Barre latérale étroite : les boutons d'en-tête (+, actualiser) n'apparaissent qu'au survol ou
+   au focus, pour que le nom de la section reste lisible. */
+@container (max-width: 220px) {
+  /* Masqués à l'œil seulement : ils restent atteignables au clavier. */
+  .pulls-head:not(:hover, :focus-within) .pulls-refresh {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 /* Barre latérale étroite : sans l'avatar, le titre d'une PR / MR garde de la place. */
@@ -6351,9 +6420,18 @@ p.pf-account-keys.bad,
 
 /* Section « Releases » : état en petite pastille (comme « Brouillon » des PR), la dernière
    publiée cerclée de vert (comme sur la forge) ; un brouillon a son nom estompé. */
+/* Barre étroite : l'état se coupe avant le nom de la release (qui garde quelques caractères). */
+.release-item .side-label {
+  min-width: 6ch;
+}
+
 .release-state {
-  flex: none;
-  font-size: 10px;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
   padding: 0 4px;
   border: 1px solid var(--border-strong);
   border-radius: 4px;
@@ -6512,7 +6590,7 @@ p.pf-account-keys.bad,
 .pull-label {
   --label: var(--faint);
   padding: 0 7px;
-  border-radius: 9px;
+  border-radius: 10px;
   font-size: 11px;
   /* Contour mêlé à border-strong : une étiquette noire en sombre (blanche en clair) reste visible. */
   border: 1px solid color-mix(in srgb, var(--label) 60%, var(--border-strong));
@@ -9896,7 +9974,7 @@ body.row-dragging * {
   gap: 3px;
   padding: 0 6px;
   border: 1px solid var(--border-strong);
-  border-radius: 9px;
+  border-radius: 10px;
   font-size: 11px;
   color: var(--text);
 }
@@ -10445,7 +10523,9 @@ tr:hover > .ln > .ln-add,
 }
 
 .ci-job-title {
-  flex: 0 1 auto;
+  /* Le nom du job passe avant la recherche : il garde au moins quelques caractères. */
+  flex: 1 1 auto;
+  min-width: 8ch;
   font-weight: 600;
 }
 
@@ -10623,9 +10703,16 @@ tr:hover > .ln > .ln-add,
 }
 
 .ci-log-search {
-  flex: 0 1 240px;
-  min-width: 140px;
+  flex: 0 1 200px;
+  min-width: 110px;
   margin-left: auto;
+}
+
+.ci-job-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
 }
 
 .ci-log-count {

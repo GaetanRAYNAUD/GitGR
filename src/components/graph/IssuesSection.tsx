@@ -67,10 +67,11 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
   const toggleOpen = () => setUi(path, { ...ui, collapsed: open ? [...ui.collapsed, ISSUES_SECTION] : ui.collapsed.filter((k) => k !== ISSUES_SECTION) });
   const headMenu = (e: React.MouseEvent) =>
     openContextMenu(e, [
-      ...(withAccount.length ? [{ label: t("issues.new"), onClick: () => useIssueDialog.getState().show(path) }, "sep" as const] : []),
+      ...(withAccount.length ? [{ label: t("issues.new"), onClick: () => useIssueDialog.getState().show(path, withAccount[0]?.remote ?? null) }, "sep" as const] : []),
       { label: t(open ? "sidebar.collapse" : "sidebar.expand"), onClick: toggleOpen },
       { label: t("sidebar.hideSection"), onClick: () => setUi(path, { ...ui, hidden: [...ui.hidden, ISSUES_SECTION] }) },
     ]);
+  const filtered = closed || !!label || !!milestone;
   const head = (count: number | null) => (
     <button
       className="section-btn pulls-toggle"
@@ -86,7 +87,17 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
         <Icon name="comment" size={15} />
       </span>
       <span className="section-name">{name}</span>
-      {count !== null && <span className="section-count">{count}</span>}
+      {count !== null && (
+        // Filtres actifs (fermées, étiquette, jalon) : dits au compteur, visibles section repliée.
+        <span className="section-count" aria-label={filtered ? t("issues.countFiltered", { count }) : undefined}>
+          {count}
+          {filtered && (
+            <span className="section-filtered" aria-hidden="true" title={t("issues.filteredHint")}>
+              <Icon name="filter" size={10} />
+            </span>
+          )}
+        </span>
+      )}
     </button>
   );
 
@@ -130,6 +141,8 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
   const labels = [...new Set([...groups.flatMap((g) => (g.entry?.list ?? []).flatMap((i) => i.labels.map((l) => l.name))), ...(label ? [label] : [])])].sort(
     (a, b) => a.localeCompare(b),
   );
+  // Couleur de chaque étiquette (forge), pour la pastille du menu.
+  const labelColors = new Map(groups.flatMap((g) => (g.entry?.list ?? []).flatMap((i) => i.labels.map((l) => [l.name, `#${l.color}`] as const))));
   const total = groups.reduce((n, g) => n + g.issues.length, 0);
   if (q && total === 0) return null;
   const loading = groups.some((g) => g.entry?.loading);
@@ -162,7 +175,7 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
         <ResizableBlock layoutKey={sectionKey(ISSUES_SECTION)} label={t("layout.section", { name })} className="side-content">
           <div className="pull-filters" role="group" aria-label={t("issues.filter")}>
             {/* Choix exclusif : un seul arrêt de tabulation, flèches pour changer. */}
-            <span className="pull-filter-radios" role="radiogroup" aria-label={t("issues.filterWho")} onKeyDown={onRadioGroupKeyDown}>
+            <span className="pull-filter-radios attached" role="radiogroup" aria-label={t("issues.filterWho")} onKeyDown={onRadioGroupKeyDown}>
               {FILTERS.map((f) => {
                 // GitLab n'a pas de filtre de mention : la réserve est dite, pas seulement survolée.
                 const hint = f === "mentioned" && gitlab ? t("issues.mentionedHint") : undefined;
@@ -182,26 +195,24 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
                 );
               })}
             </span>
-            {/* Ouvertes ou fermées : une bascule, les autres filtres restent. */}
-            <button
-              className={closed ? "on pull-filter-pick" : "pull-filter-pick"}
-              aria-pressed={closed}
-              title={t("issues.closedHint")}
-              onClick={() => setClosed((v) => !v)}
-            >
-              <span className="pull-filter-text">{t("issues.closedFilter")}</span>
-            </button>
+            {/* Deuxième ligne, d'une autre forme : une case (fermées) et des listes (étiquette,
+                jalon), qui s'ajoutent au choix exclusif au-dessus. */}
+            <span className="pull-filter-more">
+            <label className="pull-filter-check" title={t("issues.closedHint")}>
+              <input type="checkbox" checked={closed} onChange={() => setClosed((v) => !v)} />
+              {t("issues.closedFilter")}
+            </label>
             {labels.length > 0 && (
               <button
                 className={label ? "on pull-filter-pick" : "pull-filter-pick"}
                 aria-haspopup="menu"
                 aria-label={label ? t("issues.labelChosen", { label }) : t("issues.labelFilter")}
-                title={t("issues.labelHint")}
+                title={label ?? t("issues.labelHint")}
                 onClick={(e) =>
                   openMenuBelow(e.currentTarget, [
                     { label: t("issues.labelAll"), checked: label === null, onClick: () => setLabel(null) },
                     "sep",
-                    ...labels.map((l): MenuItem => ({ label: l, checked: l === label, onClick: () => setLabel(l) })),
+                    ...labels.map((l): MenuItem => ({ label: l, checked: l === label, swatch: labelColors.get(l) ?? null, onClick: () => setLabel(l) })),
                   ])
                 }
               >
@@ -214,7 +225,7 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
                 className={milestone ? "on pull-filter-pick" : "pull-filter-pick"}
                 aria-haspopup="menu"
                 aria-label={milestone ? t("issues.milestoneChosen", { milestone }) : t("issues.milestoneFilter")}
-                title={t("issues.milestoneHint")}
+                title={milestone ?? t("issues.milestoneHint")}
                 onClick={(e) =>
                   openMenuBelow(e.currentTarget, [
                     { label: t("issues.milestoneAll"), checked: milestone === null, onClick: () => setMilestone(null) },
@@ -227,6 +238,7 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
                 <Icon name="chevron" size={10} />
               </button>
             )}
+            </span>
           </div>
           {groups.map(({ ctx, entry, issues }) => (
             <div key={pullCtxKey(ctx)} className="pull-group">
@@ -245,7 +257,7 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
                   {label || milestone
                     ? t("issues.emptyFiltered")
                     : closed
-                      ? t(`issues.emptyClosed.${filter}`)
+                      ? t(filter === "mentioned" && ctx.kind === "gitlab" ? "issues.emptyClosed.mentionedGitlab" : `issues.emptyClosed.${filter}`)
                       : filter === "mentioned" && ctx.kind === "gitlab"
                         ? t("issues.empty.mentionedGitlab")
                         : t(`issues.empty.${filter}`)}

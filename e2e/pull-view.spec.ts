@@ -321,8 +321,10 @@ test("commenter une ligne du diff, puis répondre au fil depuis le diff", async 
 
 test("barre d'outils : « MR » ouvre la création d'une merge request", async ({ page }) => {
   await seed(page);
-  const tool = page.getByRole("toolbar", { name: "Actions du dépôt" }).getByRole("button", { name: "MR" });
-  await expect(tool).toHaveAttribute("title", "Créer une merge request…");
+  const tool = page.getByRole("toolbar", { name: "Actions du dépôt" }).getByRole("button", { name: "Créer une merge request…" });
+  // Le libellé visible reste « MR » ; l'infobulle donne le raccourci.
+  await expect(tool).toHaveText("MR");
+  await expect(tool).toHaveAttribute("title", "Créer une merge request… (Ctrl+Maj+R)");
   await tool.click();
   await expect(page.getByRole("dialog").filter({ hasText: "merge request" }).first()).toBeVisible();
 });

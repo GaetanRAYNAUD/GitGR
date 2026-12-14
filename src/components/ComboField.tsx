@@ -6,7 +6,7 @@
 // Entrée choisit la suggestion active (sans envoyer le formulaire), Échap ferme la liste
 // (pas la fenêtre).
 
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { matchOptions, placeList } from "./MultiPicker";
 
 const SHOWN = 50;
@@ -60,12 +60,20 @@ export function ComboField({
     setActive(-1);
   };
 
+  // L'option active reste visible quand on parcourt une longue liste au clavier.
+  useEffect(() => {
+    if (active >= 0) document.getElementById(`${id}-o${active}`)?.scrollIntoView({ block: "nearest" });
+  }, [active, id]);
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       setOpen(true);
       const n = shown.length;
       if (n) setActive((a) => (e.key === "ArrowDown" ? (a + 1) % n : (a - 1 + n) % n));
+    } else if ((e.key === "Home" || e.key === "End") && open && shown.length) {
+      e.preventDefault();
+      setActive(e.key === "Home" ? 0 : shown.length - 1);
     } else if (e.key === "Enter" && open && shown[active]) {
       e.preventDefault();
       pick(shown[active].label);
@@ -107,7 +115,8 @@ export function ComboField({
               key={o.id}
               id={`${id}-o${i}`}
               role="option"
-              aria-selected={o.label === value}
+              // L'option active (lue en la parcourant) ; la valeur choisie garde sa coche.
+              aria-selected={i === active}
               className={i === active ? "mpick-option active" : "mpick-option"}
               // Le champ garde le focus (pas de blur avant le clic).
               onMouseDown={(e) => e.preventDefault()}

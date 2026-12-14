@@ -3,6 +3,7 @@
 // leur date. Clic : la release à la place du graphe (cf. ReleaseView) ; clic droit : l'ouvrir dans
 // le navigateur, copier le lien, montrer le tag dans le graphe. Repliée d'office : rien n'est lu tant qu'elle n'est pas dépliée.
 
+import { PROVIDER_NAMES } from "../../lib/providers";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -30,7 +31,7 @@ function releaseMenu(t: TFunction, path: string, ctx: PullContext, r: ReleaseSum
   return [
     { header: r.name },
     { label: t("releases.view"), onClick: () => useReleases.getState().show(path, ctx, r) },
-    { label: t("releases.open"), onClick: () => void api.openUrl(r.url).catch(() => {}) },
+    { label: t("ci.open", { provider: PROVIDER_NAMES[ctx.kind] }), onClick: () => void api.openUrl(r.url).catch(() => {}) },
     { label: t("pr.copy"), onClick: () => void navigator.clipboard?.writeText(r.url).catch(() => {}) },
     "sep",
     {
@@ -105,6 +106,16 @@ export function ReleasesSection({ path, contexts, query, ui }: { path: string; c
           {open && loaded && <span className="section-count">{total}</span>}
         </button>
         <AccountAlert path={path} contexts={withAccount} errors={groups.map((g) => g.entry?.error)} />
+        {/* Actualiser visible, comme dans la section des issues (pas seulement au clic droit). */}
+        <button
+          className={loading ? "icon-btn pulls-refresh running" : "icon-btn pulls-refresh"}
+          aria-label={t("releases.refresh")}
+          title={t("releases.refresh")}
+          disabled={loading}
+          onClick={() => withAccount.forEach((c) => void ensure(c, true))}
+        >
+          <Icon name="fetch" size={13} />
+        </button>
       </div>
       {open && (
         <ResizableBlock layoutKey={sectionKey(RELEASES_SECTION)} label={t("layout.section", { name })} className="side-content">
@@ -142,7 +153,9 @@ export function ReleasesSection({ path, contexts, query, ui }: { path: string; c
                         style={{ "--depth": 0 } as React.CSSProperties}
                         aria-label={r.name}
                         aria-description={[state, r.name !== r.tag ? r.tag : null, when, r.author].filter(Boolean).join(", ")}
+                        // Le nom d'abord : coupé dans une barre étroite, il reste lisible au survol.
                         title={[
+                          r.name,
                           r.name !== r.tag ? r.tag : null,
                           r.at ? full(r.at) : null,
                           r.author ? t("releases.by", { author: r.author }) : null,

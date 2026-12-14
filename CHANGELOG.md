@@ -15,6 +15,12 @@ site, qu'ouvre l'app.
 - **Branches récentes (Ctrl+Maj+O)** : sans branche extraite récemment, le menu propose les branches locales.
 - **Rebase interactif** : un commit à « Modifier » porte « s'arrête ici » ; à l'arrêt, « Continuer » est le seul bouton principal.
 - **Pastille d'une commande réseau** : « Annuler » devient « Arrêter », pour ne plus se confondre avec l'annulation de la barre d'outils.
+- **Modèles de PR / MR et d'issue** : on peut revenir à la description proposée (ou à « Aucun ») après avoir choisi un modèle ; « Closes #12 » est gardé ; changer de modèle d'issue remplace ses étiquettes au lieu de les cumuler.
+- **Issues de la barre latérale** : « Fermées » devient une case, à côté des listes Étiquette et Jalon, sous le choix « Toutes / Les miennes / … » ; un entonnoir près du nom dit que la liste est filtrée ; les étiquettes du menu ont leur couleur.
+- **Supprimer une issue** : la fenêtre propose aussi « Fermer l'issue », comme son texte le conseille.
+- **CI** : les pastilles de CI d'un commit ouvrent ses jobs et son journal dans GitGR (clic droit : ouvrir sur la forge) et passent avant la signature ; l'exécution ouverte est marquée dans la barre latérale, qui montre aussi le titre du commit ; « Relancer les jobs en échec » dit pourquoi il est indisponible pendant l'exécution.
+- **Sections CI et Releases** : un bouton « Actualiser » visible, comme pour les issues ; « Ouvrir sur GitHub / GitLab » dans le menu d'une release.
+- **Listes à choisir au clavier** (branche cible…) : l'option active reste visible en parcourant une longue liste ; Début et Fin vont aux extrémités.
 
 - **Indexer, retirer ou abandonner au clic droit dans le diff** : sur une ligne, sa ligne ou son bloc ; dans un texte sélectionné à la souris, les lignes qu'il couvre.
 - **Indexer par bloc ou par ligne avec « Ignorer les espaces » ou « Fichier entier »** : les boutons de bloc et la sélection de lignes restent là ; un bloc indexé emporte aussi ses changements d'espaces.
@@ -45,6 +51,7 @@ site, qu'ouvre l'app.
 - **Nouveau tag** : choisir la version suivante d'un clic puis cliquer à côté de la fenêtre ne la ferme plus en perdant ce choix.
 - **Préfixe des branches d'issue** : un préfixe qui donnerait des noms de branche invalides est refusé dans les réglages ; un préfixe sans « / » (`issue-`) relie bien la branche à son issue.
 - **Fenêtres ouvertes depuis un menu** (nouveau tag, bisect, PR / MR) : à la fermeture, le focus revient à ce qui avait ouvert le menu.
+- **Commentaires d'un compte supprimé** : ils sont signés « Compte supprimé » au lieu de « ? ».
 
 - **Diff** : Ctrl+A sélectionne tout le code du diff, et seulement lui ; la copie (Ctrl+C, texte sélectionné à la souris) ne garde que le code, sans numéros de ligne ni « Ajout, ligne N : ».
 - **Diff** : côte à côte, une sélection qui commence sur l'en-tête d'un bloc se copie aussi.

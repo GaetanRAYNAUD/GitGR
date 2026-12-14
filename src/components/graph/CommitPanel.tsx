@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { openContextMenu } from "../ContextMenu";
+import { useCiView } from "../../store/range";
+import { PROVIDER_NAMES } from "../../lib/providers";
 import { AuthorBadge, useAuthorContext } from "./CommitGraph";
 import { fileMenu } from "./menus";
 import { CommitText, jumpBack, jumpTo, panelNav } from "./CommitText";
@@ -158,10 +160,18 @@ function CiLine({ path, sha }: { path: string; sha: string }) {
             key={r.id}
             type="button"
             className={`pull-state ci-state ci-${r.state} ci-chip`}
-            disabled={!r.url}
             title={t("ci.commitRunHint", { name, state: t(`ci.state.${r.state}`) })}
             aria-label={`${name}, ${t(`ci.state.${r.state}`)}`}
-            onClick={() => r.url && void api.openUrl(r.url)}
+            // Comme la section CI et la pastille du graphe : jobs et journal dans GitGR ; le site
+            // de la forge au clic droit.
+            onClick={() => useCiView.getState().show(path, null, { remote: ctx!.remote, run: r.id })}
+            onContextMenu={(e) =>
+              openContextMenu(e, [
+                { header: name, plain: true },
+                { label: t("ci.jobs"), onClick: () => useCiView.getState().show(path, null, { remote: ctx!.remote, run: r.id }) },
+                { label: t("ci.open", { provider: PROVIDER_NAMES[ctx!.kind] }), disabled: !r.url, onClick: () => r.url && void api.openUrl(r.url).catch(() => {}) },
+              ])
+            }
           >
             <Icon name={CI_ICONS[r.state] ?? "commit"} size={12} />
             {name}
@@ -226,8 +236,9 @@ function Details({ path, d }: { path: string; d: CommitDetails }) {
               )}
             </div>
           </div>
-          <SignatureLine path={path} sha={d.sha} />
+          {/* CI avant la signature : son état se voit sans faire défiler les détails. */}
           <CiLine path={path} sha={d.sha} />
+          <SignatureLine path={path} sha={d.sha} />
           <div className="meta-line">
             <span className="sha-line">
               <span className="mono" title={d.sha}>

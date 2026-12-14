@@ -320,7 +320,7 @@ test("barre des exécutions de CI : filtres près du titre, « En tant que » au
   const states = await view.getByRole("radiogroup", { name: /état/i }).boundingBox();
   expect(states!.x).toBeLessThan(bar!.x + bar!.width / 2);
   expect(as!.x + as!.width).toBeGreaterThan(bar!.x + bar!.width - 40);
-  const refresh = view.getByRole("button", { name: "Relire" });
+  const refresh = view.getByRole("button", { name: "Actualiser la CI" });
   await expect(refresh).toHaveAttribute("aria-keyshortcuts", "F5");
-  await expect(refresh).toHaveAttribute("title", "Relire (F5)");
+  await expect(refresh).toHaveAttribute("title", "Actualiser la CI (F5)");
 });

@@ -179,7 +179,7 @@ export function PullView({ path, ctx, number }: { path: string; ctx: PullContext
       </header>
       <div className="pull-view-meta">
         {d.author && <PersonAvatar ctx={people} person={d.author} size={18} />}
-        <span>{t("prv.openedBy", { name: d.author?.name ?? d.author?.login ?? "?", ago: ago(d.createdAt) })}</span>
+        <span>{t("prv.openedBy", { name: d.author?.name ?? d.author?.login ?? t("prv.ghost"), ago: ago(d.createdAt) })}</span>
         <span className="mono pull-route">
           {d.fork && <span className="pull-fork">{t("prv.fork")}</span>}
           {d.sourceBranch}
@@ -465,7 +465,7 @@ function ThreadCard({
           <div key={c.id} className="pull-comment">
             <div className="pull-comment-head">
               {c.author && <PersonAvatar ctx={people} person={c.author} size={18} />}
-              <strong>{c.author?.name ?? c.author?.login ?? "?"}</strong>
+              <strong>{c.author?.name ?? c.author?.login ?? t("prv.ghost")}</strong>
               <span className="muted">{ago(c.at)}</span>
             </div>
             <Body path={path} text={c.body} />
@@ -893,7 +893,7 @@ function Files({ path, ctx, d, want, onFinish }: { path: string; ctx: PullContex
               )}
               {th.comments.map((c) => (
                 <div key={c.id} className="diff-thread-comment">
-                  <strong>{c.author?.name ?? c.author?.login ?? "?"}</strong>
+                  <strong>{c.author?.name ?? c.author?.login ?? t("prv.ghost")}</strong>
                   <Markdown text={c.body} className="pull-text" />
                 </div>
               ))}
