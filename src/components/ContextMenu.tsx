@@ -325,7 +325,8 @@ function MenuList({ x, y, items, label, labelledBy, altX, onBack, focusFirst, on
             aria-checked={item.checked}
             aria-disabled={item.disabled || undefined}
             // La raison d'un élément grisé, lue avec lui (pas seulement en infobulle).
-            aria-description={item.disabled ? item.title : undefined}
+            // Action destructive : dite aussi, pas seulement par la couleur.
+            aria-description={[item.disabled && item.title, item.danger && t("menu.destructive")].filter(Boolean).join(" · ") || undefined}
             aria-keyshortcuts={item.keys?.aria}
             className={[item.danger ? "menu-item danger" : "menu-item", options?.mono && "mono"].filter(Boolean).join(" ")}
             // Libellé complet en infobulle quand il est coupé (nom de branche long).

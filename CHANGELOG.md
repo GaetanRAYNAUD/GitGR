@@ -9,6 +9,10 @@ site, qu'ouvre l'app.
 
 ### Nouveautés et améliorations
 
+- **Palette de commandes** : « co » donne les checkout, « ci » commiter (mots-clés et alias git) ; ce qui commence par la recherche passe d'abord ; les lettres trouvées sont soulignées, aussi dans le sélecteur rapide de dépôts.
+- **Actions destructives** : marquées en rouge dans la palette comme dans les menus, et dites aux lecteurs d'écran ; « Reset ici » l'est aussi.
+- **Blame** : bloc suivant / précédent suit les touches choisies dans les raccourcis du diff.
+- **Aperçu d'image** : bouton « Taille réelle » (1:1) ; les petites images (icônes) sont agrandies, pixels nets, dans les trois modes.
 - **Bouton PR / MR de la barre d'outils** : il mène à la PR / MR déjà ouverte depuis la branche (« #12 »), dit pourquoi il est grisé (aucun compte connecté) et a son raccourci, Ctrl+Maj+R.
 - **Raccourcis clavier** : une combinaison déjà prise par un autre raccourci s'échange d'un appui sur Entrée ; la combinaison actuelle reste visible pendant la saisie ; « Rétablir tous les raccourcis » demande confirmation.
 - **Bisect avec vos termes** : les deux termes sont vérifiés dans la fenêtre (différents, 24 caractères au plus) ; les marques ne sont plus vertes et rouges, le changement cherché n'étant pas forcément un bug ; le bandeau sépare les commits marqués des boutons de verdict.

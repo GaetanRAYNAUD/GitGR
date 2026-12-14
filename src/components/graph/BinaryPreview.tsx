@@ -32,6 +32,10 @@ export function formatSize(bytes: number, lang: string, units: [string, string, 
 
 type Loaded = { old: BlobPreview | null; new: BlobPreview | null };
 
+/** Côté le plus grand (px) jusqu'auquel une image est dite petite, et agrandie vers `ENLARGED`. */
+const SMALL_IMAGE = 96;
+const ENLARGED = 256;
+
 export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: [string, string] }) {
   const { t, i18n } = useTranslation();
   const [state, setState] = useState<{ key: string; data?: Loaded; error?: string } | null>(null);
@@ -40,6 +44,8 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
   /** Rideau : part de la largeur (en %) où l'on voit encore l'image d'avant, à gauche. */
   const [curtain, setCurtain] = useState(50);
   const [dims, setDims] = useState<{ old?: [number, number]; new?: [number, number] }>({});
+  /** Taille réelle (1:1) au lieu de l'ajustement au cadre (et de l'agrandissement des petites). */
+  const [actual, setActual] = useState(false);
   // Images que la WebView n'a pas su décoder (fichier abîmé, format non pris en charge).
   const [broken, setBroken] = useState<{ old?: boolean; new?: boolean }>({});
   const [reload, setReload] = useState(0);
@@ -169,6 +175,20 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
     );
 
   const tooBig = (b: BlobPreview | null) => !!b && !b.data;
+  // Petites images (icônes…) : agrandies d'un facteur entier, pixels nets, pour qu'on voie la
+  // différence (surtout en Fondu et Rideau) ; « Taille réelle » les rend à 1:1.
+  const known = [dims.old, dims.new].filter((d): d is [number, number] => !!d);
+  const largest = known.length ? Math.max(...known.flat()) : 0;
+  const scale = !actual && largest > 0 && largest <= SMALL_IMAGE ? Math.max(2, Math.floor(ENLARGED / largest)) : 1;
+  const measure = (which: "old" | "new") => (e: React.SyntheticEvent<HTMLImageElement>) => {
+    const img = e.currentTarget;
+    setDims((x) => ({ ...x, [which]: [img.naturalWidth, img.naturalHeight] }));
+  };
+  // Largeur imposée (agrandie) d'une image, une fois ses dimensions connues.
+  const sized = (which: "old" | "new"): React.CSSProperties | undefined => {
+    const d = dims[which];
+    return scale > 1 && d ? { width: d[0] * scale, maxWidth: "none", imageRendering: "pixelated" } : undefined;
+  };
   const side = (which: "old" | "new", b: BlobPreview | null) => {
     const d = dims[which];
     return (
@@ -195,10 +215,8 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
             <img
               src={b.data!}
               alt={which === "old" ? alt0 : alt1}
-              onLoad={(e) => {
-                const img = e.currentTarget;
-                setDims((x) => ({ ...x, [which]: [img.naturalWidth, img.naturalHeight] }));
-              }}
+              style={sized(which)}
+              onLoad={measure(which)}
               onError={() => setBroken((x) => ({ ...x, [which]: true }))}
             />
           )}
@@ -207,12 +225,24 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
     );
   };
   const canFade = !!before?.data && !!after?.data && !broken.old && !broken.new;
+  const shown = [before, after].some((b) => !!b?.data);
 
   return (
-    <div className="bin-preview">
+    <div className={actual ? "bin-preview bin-actual" : "bin-preview"}>
       {lfsLine}
       <div className="bin-bar">
         {sizes}
+        {shown && (
+          <span className="bin-zoom">
+            {scale > 1 && <span className="muted">{t("binary.enlarged", { scale })}</span>}
+            {/* Bascule pressée, dans la forme des autres bascules de l'en-tête. */}
+            <span className="view-toggle">
+              <button type="button" className={actual ? "on" : undefined} aria-pressed={actual} title={t("binary.actualHint")} onClick={() => setActual((v) => !v)}>
+                {t("binary.actual")}
+              </button>
+            </span>
+          </span>
+        )}
         {canFade && (
           <div className="view-toggle" role="radiogroup" aria-label={t("binary.mode")} onKeyDown={onRadioGroupKeyDown}>
             {(["side", "fade", "curtain"] as const).map((m) => (
@@ -235,8 +265,8 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
             </span>
           </figcaption>
           <div className="bin-frame bin-stack">
-            <img src={before!.data!} alt={alt0} />
-            <img src={after!.data!} alt={alt1} style={{ opacity: fade / 100 }} />
+            <img src={before!.data!} alt={alt0} style={sized("old")} onLoad={measure("old")} />
+            <img src={after!.data!} alt={alt1} style={{ ...sized("new"), opacity: fade / 100 }} onLoad={measure("new")} />
           </div>
         </figure>
       ) : canFade && mode === "curtain" ? (
@@ -262,9 +292,9 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
               la taille de la boîte) découpée à gauche du rideau, le trait au même endroit. */}
           <div className="bin-frame">
             <div className="bin-curtain" style={{ "--curtain": `${curtain}%` } as React.CSSProperties} onPointerDown={drag} onPointerMove={drag}>
-              <img src={before!.data!} alt={alt0} draggable={false} />
+              <img src={before!.data!} alt={alt0} draggable={false} style={sized("old")} onLoad={measure("old")} />
               <div className="bin-curtain-after">
-                <img src={after!.data!} alt={alt1} draggable={false} />
+                <img src={after!.data!} alt={alt1} draggable={false} style={sized("new")} onLoad={measure("new")} />
               </div>
               <span className="bin-curtain-line" aria-hidden="true" />
             </div>

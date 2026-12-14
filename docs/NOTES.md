@@ -104,11 +104,7 @@ Les limites connues jugées utiles (relevées dans FAIT.md le 14/12), numéroté
 
 #### Palette, menus, aide
 
-- **41.** Palette : pertinence de la recherche floue (« co » devrait donner les checkout d'abord) et mots-clés des commandes.
-- **42.** Palette : marque des actions destructives (Revert, Reset).
-- **43.** Sélecteur rapide : lettres trouvées surlignées.
-- **44.** Aides des listes (blame, recherche, rebase…) : citer les touches réglées dans les raccourcis plutôt que les touches par défaut.
-- **45.** Aperçu d'image : zoom 1:1 et petites images agrandies dans le Rideau.
+Fait (41 à 45), cf. FAIT.md.
 
 #### Agents
 

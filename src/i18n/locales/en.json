@@ -629,6 +629,31 @@
     }
   },
   "palette": {
+    "keywords": {
+      "checkout": "co switch checkout",
+      "commit": "ci commit",
+      "pull": "pull update",
+      "push": "push upload",
+      "fetch": "fetch",
+      "stash": "stash shelve",
+      "pop": "pop stash apply",
+      "branch": "br branch create",
+      "recentBranches": "co switch recent",
+      "theme": "theme dark light appearance",
+      "settings": "preferences options configuration",
+      "shortcuts": "keyboard shortcuts keys help",
+      "reflog": "reflog lost commit recover",
+      "createPull": "pr mr pull request merge request",
+      "createIssue": "issue bug ticket",
+      "reportBug": "bug problem report",
+      "suggestIdea": "idea suggestion improvement",
+      "profiles": "profile account identity github gitlab",
+      "refresh": "reload",
+      "searchChanges": "grep pickaxe search text",
+      "authorFilter": "author filter",
+      "openRepo": "open folder repository",
+      "quickOpen": "recent repositories open"
+    },
     "ciDispatch": "Run a workflow / pipeline…",
     "unavailableCommit": "Not possible on this commit.",
     "unavailableFile": "Not possible on this file.",
@@ -1352,7 +1377,7 @@
     "deleted": "The file no longer exists at this commit.",
     "truncated": "File truncated: too long to be shown in full.",
     "of": "Blame:",
-    "keys": "↑ ↓ lines · F7 next block · Enter details · Shift+Enter in the graph · Shift+F10 actions",
+    "keys": "↑ ↓ lines · {{next}} / {{prev}} next / previous block · Enter details · Shift+Enter in the graph · Shift+F10 actions",
     "atCommitSame": "Already shown at this commit.",
     "gridLabel": "Blame of {{file}}",
     "row": "Line {{n}}, {{summary}}, {{who}}",
@@ -1686,6 +1711,9 @@
     "copyFailed": "Copy failed: the clipboard is unavailable."
   },
   "binary": {
+    "actual": "Actual size",
+    "actualHint": "Show the images at their actual size (1:1), without fitting or enlarging them",
+    "enlarged": "Enlarged ×{{scale}}",
     "curtain": "Curtain",
     "dims": "{{w}} × {{h}} px",
     "curtainLabel": "Curtain between {{a}} (left) and {{b}} (right)",
@@ -2032,6 +2060,7 @@
     "goneFailed": "Not deleted: {{branches}}."
   },
   "menu": {
+    "destructive": "Destructive action",
     "filter": "Filter",
     "noMatch": "No match",
     "openInEditorLine": "Open in editor at line {{line}}",
