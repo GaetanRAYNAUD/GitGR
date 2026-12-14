@@ -161,6 +161,8 @@ export interface SecretStorageInfo {
 export interface SecretPrompt {
   id: number;
   subject: string;
+  /** La phrase donnée juste avant n'ouvrait pas la clé : redemandée. */
+  wrong?: boolean;
 }
 
 /** Branches dont le nom correspond à `pattern` (`*` = n'importe quoi) : couleur `color` du graphe. */
@@ -257,6 +259,9 @@ export interface Account {
   login: string;
   /** Nom affiché sur le provider, s'il est renseigné. */
   name: string | null;
+  /** Droits nécessaires que le token n'a pas (`repo`, `read:org`, `api`) ; absent si la forge
+   *  ne les dit pas. */
+  missingScopes?: string[];
 }
 
 /** "" : configuration Git ; "off" : jamais ; "gpg" ; "ssh". */

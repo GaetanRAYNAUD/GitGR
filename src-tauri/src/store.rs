@@ -444,7 +444,7 @@ mod tests {
     #[test]
     fn accounts_round_trip_and_are_listed_once() {
         use crate::providers::Account;
-        let account = |login: &str| Account { id: format!("github|https://github.com|{login}"), kind: "github".into(), url: "https://github.com".into(), login: login.into(), name: None };
+        let account = |login: &str| Account { id: format!("github|https://github.com|{login}"), kind: "github".into(), url: "https://github.com".into(), login: login.into(), name: None, ..Default::default() };
         let mut state = AppState { profiles: vec![profile("perso", None), profile("boulot", None), profile("vide", None)], ..Default::default() };
         state.profiles[0].accounts = vec![account("moi")];
         state.profiles[1].accounts = vec![account("moi"), account("pro")];

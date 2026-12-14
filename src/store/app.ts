@@ -379,6 +379,22 @@ export const useApp = create<AppStore>((set, get) => ({
 
   setGroupProfile(id, profile) {
     saveGroups(set, get, get().groups.map((g) => (g.id === id ? { ...g, profile } : g)));
+    // Profil par défaut du groupe : pris par ses dépôts qui n'en ont pas ; proposé à ceux qui
+    // en ont un autre (choisi exprès, on ne l'écrase pas sans le demander).
+    const g = get().groups.find((x) => x.id === id);
+    const profiles = useProfiles.getState();
+    const wanted = profile ? profiles.profiles.find((p) => p.id === profile) : undefined;
+    if (!g || !wanted) return;
+    const others: string[] = [];
+    for (const path of g.repos) {
+      const own = profiles.repoProfiles[path]?.active ?? null;
+      if (!own) void profiles.setActive(path, wanted.id);
+      else if (own !== wanted.id) others.push(path);
+    }
+    if (others.length)
+      get().notify(i18n.t("groups.profileOthers", { count: others.length, group: g.name, profile: wanted.name }), true, [
+        { label: i18n.t("groups.profileAlign", { profile: wanted.name }), onClick: () => others.forEach((p) => void profiles.setActive(p, wanted.id)) },
+      ]);
   },
 
   ungroup(id) {

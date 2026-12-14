@@ -281,7 +281,7 @@ mod tests {
     use super::*;
 
     fn account(kind: &str, url: &str) -> Account {
-        Account { id: format!("{kind}|{url}|moi"), kind: kind.into(), url: url.into(), login: "moi".into(), name: None }
+        Account { id: format!("{kind}|{url}|moi"), kind: kind.into(), url: url.into(), login: "moi".into(), name: None, ..Default::default() }
     }
 
     /// Faux provider : répond `304` quand l'ETag reçu est `"v1"`, sinon la liste avec cet ETag.
