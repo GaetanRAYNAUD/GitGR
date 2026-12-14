@@ -167,7 +167,7 @@ test("fermer une MR demande confirmation ; brouillon d'un fork sans droits", asy
   await expect(view(page).getByRole("button", { name: "Rouvrir la merge request" })).toBeVisible();
 
   await item(page, "!14").click();
-  await expect(view(page).locator(".pull-view-meta")).toContainText("fork");
+  await expect(view(page).locator(".pull-view-meta")).toContainText("zoe/gitgr");
   await expect(view(page).getByText("C’est un brouillon : son auteur doit la marquer comme prête.")).toBeVisible();
   // Pas de droits : ni brouillon ni fermeture proposés.
   await expect(view(page).getByRole("button", { name: "Marquer comme prête" })).toHaveCount(0);

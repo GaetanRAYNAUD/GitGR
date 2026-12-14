@@ -114,6 +114,7 @@ function seed(path: string, kind: ProviderKind, url: string, repo: string): Pull
       state: "draft",
       sourceBranch: "es",
       fork: true,
+      sourceRepo: "zoe/gitgr",
       headSha: mockHistory(path).commits[40]?.sha ?? null,
       checks: "failure",
       checksList: [{ name: "lint", state: "failure", url: "https://ci.exemple.fr/3" }],

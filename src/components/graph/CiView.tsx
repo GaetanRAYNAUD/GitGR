@@ -45,6 +45,8 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
   const [opened, setOpened] = useState<number | null>(initialRun ?? null);
   /** Change à chaque ouverture au clavier : le journal prend le focus. */
   const [focusLog, setFocusLog] = useState(0);
+  /** Ouverte sur une exécution (barre latérale) : la liste de ses jobs prend le focus. */
+  const [focusJobs, setFocusJobs] = useState(0);
   const back = useCallback(() => {
     returnFocus();
     close(path);
@@ -123,7 +125,7 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
   const openedRun = opened === null ? null : (list.find((r) => r.id === opened) ?? null);
 
   // Focus sur la liste dès qu'elle a des lignes (une fois) ; ouverte sur une exécution (barre
-  // latérale) : sa ligne choisie, et le journal prend le focus.
+  // latérale) : sa ligne choisie, et la liste de ses jobs prend le focus.
   const focused = useRef(false);
   useEffect(() => {
     if (list.length && !focused.current) {
@@ -132,7 +134,7 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
       if (i >= 0) {
         setRow(i);
         scrollRow(`ci-${i}`);
-        setFocusLog((n) => n + 1);
+        setFocusJobs((n) => n + 1);
       } else {
         if (initialRun !== undefined) setOpened(null);
         listRef.current?.focus({ preventScroll: true });
@@ -335,6 +337,7 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
                   ctx={ctx}
                   run={openedRun}
                   focusLog={focusLog}
+                  focusJobs={focusJobs}
                   onChanged={() => setReload((n) => n + 1)}
                   onClose={() => {
                     setOpened(null);

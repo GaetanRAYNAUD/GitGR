@@ -67,6 +67,21 @@ fn check_tag(tag: &str) -> Result<(), String> {
 }
 
 /// Commits de la release `tag` : depuis le tag précédent (`git describe --tags --abbrev=0 tag^`).
+/// Le tag sur le remote (`git ls-remote`) : `absent`, `same` (le même que le tag local) ou
+/// `other` (un tag du même nom, mais un autre objet).
+pub fn remote_tag(path: &Path, remote: &str, tag: &str) -> Result<&'static str, String> {
+    check_dir(path)?;
+    let local = run(Some(path), &["rev-parse", "-q", "--verify", &format!("refs/tags/{tag}")]).unwrap_or_default();
+    let refname = format!("refs/tags/{tag}");
+    let out = run(Some(path), &["ls-remote", "--tags", "--", remote, &refname])?;
+    let remote_sha = out.lines().find_map(|l| l.split_once('\t').filter(|(_, r)| *r == refname).map(|(sha, _)| sha.trim().to_string()));
+    Ok(match remote_sha {
+        None => "absent",
+        Some(sha) if sha == local.trim() => "same",
+        Some(_) => "other",
+    })
+}
+
 pub fn draft(path: &Path, tag: &str) -> Result<ReleaseDraft, String> {
     check_dir(path)?;
     check_tag(tag)?;
@@ -399,6 +414,24 @@ mod tests {
 
     fn req(repo: &str, draft: bool) -> NewRelease {
         NewRelease { repo: repo.into(), tag: "v1.0.0".into(), name: " ".into(), body: "Notes".into(), draft, prerelease: false }
+    }
+
+    #[test]
+    fn tag_on_the_remote_is_found() {
+        let dir = temp_repo();
+        let repo = dir.path();
+        commit_file(repo, "a.txt", "a");
+        let remote = tempfile::tempdir().unwrap();
+        run(Some(remote.path()), &["init", "-q", "--bare", "-b", "main"]).unwrap();
+        run(Some(repo), &["remote", "add", "origin", &remote.path().to_string_lossy()]).unwrap();
+        run(Some(repo), &["tag", "-a", "v1", "-m", "v1"]).unwrap();
+        assert_eq!(remote_tag(repo, "origin", "v1").unwrap(), "absent");
+        run(Some(repo), &["push", "-q", "origin", "v1"]).unwrap();
+        assert_eq!(remote_tag(repo, "origin", "v1").unwrap(), "same");
+        // Même nom, autre tag : refait en local.
+        commit_file(repo, "b.txt", "b");
+        run(Some(repo), &["tag", "-f", "-a", "v1", "-m", "v1 bis"]).unwrap();
+        assert_eq!(remote_tag(repo, "origin", "v1").unwrap(), "other");
     }
 
     #[test]

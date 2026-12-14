@@ -4054,6 +4054,30 @@ body.resizing-y * {
 }
 
 /* Git-Is-Mono : URL, chemins, branches gardent la chasse fixe malgré la règle ci-dessus. */
+/* Champ de notes : libellé et « Aperçu » sur une ligne ; l'aperçu, cadré comme le champ. */
+.notes-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.notes-field-head .mini[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.notes-preview {
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel2);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .input-field input.mono {
   font-family: "JetBrains Mono", ui-monospace, monospace;
 }
@@ -10861,6 +10885,37 @@ tr:hover > .ln > .ln-add,
 
 .ci-step-head:hover {
   background: var(--hover);
+}
+
+/* En-tête d'une étape et « Copier l'étape », montré au survol ou au focus. */
+.ci-step-row {
+  display: flex;
+  align-items: center;
+}
+
+.ci-step-row:hover {
+  background: var(--hover);
+}
+
+.ci-step-row .ci-step-head:hover {
+  background: transparent;
+}
+
+.ci-step-copy {
+  margin-right: 6px;
+  opacity: 0;
+}
+
+.ci-step-row:hover .ci-step-copy,
+.ci-step-copy:focus-visible {
+  opacity: 1;
+}
+
+/* Mot trouvé dans le journal. */
+.ci-hit {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--mod) 35%, transparent);
+  color: inherit;
 }
 
 .ci-lines {

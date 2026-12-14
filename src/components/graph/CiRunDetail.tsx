@@ -5,9 +5,10 @@
 // 10 s tant que la fenêtre est visible (GitHub : 5 000 requêtes / h ; GitLab.com : 2 000 / min) ;
 // GitHub ne donne le journal d'un job qu'une fois le job fini.
 //
-// Clavier : ↑ / ↓ dans les jobs (← / → replient les groupes), Entrée va au journal ; Ctrl+F
-// cherche dans le journal, Entrée / F3 au suivant, Maj+Entrée / Maj+F3 au précédent. Échap
-// remonte (cf. CiView). Un changement d'état du job choisi est annoncé (lecteur d'écran).
+// Clavier : ↑ / ↓ dans les jobs (← / → replient les groupes), Entrée va au journal ; F6 passe
+// des jobs au journal et retour ; dans le journal, ↑ / ↓ d'une étape à l'autre, ← / → la
+// replient / déplient ; Ctrl+F cherche (le mot trouvé surligné), Entrée / F3 au suivant,
+// Maj+Entrée / Maj+F3 au précédent. Échap remonte (cf. CiView). Un changement d'état du job choisi est annoncé (lecteur d'écran).
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -59,7 +60,22 @@ export function plainLog(text: string): string {
     .join("\n");
 }
 
-export function CiRunDetail({ ctx, run, focusLog, onChanged, onClose }: { ctx: PullContext; run: CiRun; focusLog: number; onChanged: () => void; onClose?: () => void }) {
+export function CiRunDetail({
+  ctx,
+  run,
+  focusLog,
+  focusJobs = 0,
+  onChanged,
+  onClose,
+}: {
+  ctx: PullContext;
+  run: CiRun;
+  focusLog: number;
+  /** Change quand la liste des jobs doit prendre le focus (ouverture depuis la barre latérale). */
+  focusJobs?: number;
+  onChanged: () => void;
+  onClose?: () => void;
+}) {
   const { t } = useTranslation();
   const [jobs, setJobs] = useState<CiJob[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -116,6 +132,24 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged, onClose }: { ctx: P
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lagging, run]);
 
+  // Liste des jobs au focus quand on le demande, dès qu'elle est là.
+  const jobsFocused = useRef(0);
+  const hasJobs = !!jobs?.length;
+  useEffect(() => {
+    if (!focusJobs || jobsFocused.current === focusJobs || !hasJobs) return;
+    jobsFocused.current = focusJobs;
+    document.getElementById(`ci-job-${run.id}-tree`)?.focus();
+  }, [focusJobs, hasJobs, run.id]);
+  /** F6 : des jobs au journal, et retour. */
+  const switchPane = (e: React.KeyboardEvent) => {
+    if (e.key !== "F6" || e.ctrlKey || e.altKey || e.metaKey) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const tree = document.getElementById(`ci-job-${run.id}-tree`);
+    if (tree && document.activeElement === tree) setToLog((n) => n + 1);
+    else tree?.focus();
+  };
+
   const job = jobs?.find((j) => j.id === jobId) ?? null;
   const jobActive = !!job && isActiveState(job.state);
   const active = isActiveState(run.state) || !!jobs?.some((j) => isActiveState(j.state));
@@ -160,7 +194,7 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged, onClose }: { ctx: P
   if (!jobs.length) return <p className="muted pull-pad">{t("ci.job.none")}</p>;
 
   return (
-    <div className="ci-detail">
+    <div className="ci-detail" onKeyDown={switchPane}>
       <div className="ci-detail-side">
         <div className="ci-detail-head">
           <span className="ci-detail-title" title={run.sha ? `${runTitle(t, run)} · ${run.sha.slice(0, 7)}` : runTitle(t, run)}>
@@ -345,11 +379,31 @@ export function CiJobPane({
     requestAnimationFrame(() => document.getElementById(`ci-line-${si}-${li}`)?.scrollIntoView({ block: "center" }));
   };
 
+  const copyText = (text: string, done: string) =>
+    void navigator.clipboard?.writeText(text).then(() => useApp.getState().notify(done), () => useApp.getState().notify(t("ci.log.copyFailed"), true));
   const copyLog = () => {
     if (!log || !("text" in log)) return;
-    const text = plainLog(log.text);
-    void navigator.clipboard?.writeText(text).then(() => useApp.getState().notify(t("ci.log.copied")), () => useApp.getState().notify(t("ci.log.copyFailed"), true));
+    copyText(plainLog(log.text), t("ci.log.copied"));
   };
+  /** Une étape en texte brut (ses lignes, sans couleurs). */
+  const copyStep = (s: LogSection) => copyText(s.lines.map((l) => plainText(l.text)).join("\n"), t("ci.log.stepCopied", { name: s.name }));
+  /** Clavier sur l'en-tête d'une étape : ↑ / ↓ d'une étape à l'autre, ← / → la replient / déplient. */
+  const stepKey = (e: React.KeyboardEvent, si: number) => {
+    const go = (to: number) => {
+      e.preventDefault();
+      e.stopPropagation();
+      document.getElementById(`ci-step-${job.id}-${to}`)?.focus();
+    };
+    const count = sections?.length ?? 0;
+    if (e.key === "ArrowDown" && si + 1 < count) go(si + 1);
+    else if (e.key === "ArrowUp" && si > 0) go(si - 1);
+    else if ((e.key === "ArrowRight" && !opened.has(si)) || (e.key === "ArrowLeft" && opened.has(si))) {
+      e.preventDefault();
+      e.stopPropagation();
+      toggle(si);
+    }
+  };
+  const needle = query.trim().toLowerCase();
 
   const searchKey = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" || e.key === "F3") {
@@ -475,7 +529,8 @@ export function CiJobPane({
               const hidden = s.lines.length - lines.length;
               return (
                 <div key={si} className="ci-step">
-                  <button className="ci-step-head" aria-expanded={isOpen} onClick={() => toggle(si)}>
+                  <div className="ci-step-row">
+                  <button id={`ci-step-${job.id}-${si}`} className="ci-step-head" aria-expanded={isOpen} onClick={() => toggle(si)} onKeyDown={(e) => stepKey(e, si)}>
                     <Icon name="chevron" size={12} className={isOpen ? "chev" : "chev closed"} />
                     {s.state ? (
                       <span className={`ci-dot ci-${s.state}`} title={jobState(s.state)}>
@@ -492,6 +547,10 @@ export function CiJobPane({
                     <span className="visually-hidden">{s.state ? `, ${jobState(s.state)}` : sectionFailed(s) ? `, ${t("ci.log.hasError")}` : ""}</span>
                     {s.duration !== undefined && <span className="muted ci-job-time">{formatDuration(s.duration)}</span>}
                   </button>
+                  <button className="icon-btn sm ci-step-copy" aria-label={t("ci.log.copyStep", { name: s.name })} title={t("ci.log.copyStep", { name: s.name })} disabled={!s.lines.length} onClick={() => copyStep(s)}>
+                    <Icon name="copy" size={12} />
+                  </button>
+                  </div>
                   {isOpen && (
                     <ol className="ci-lines mono">
                       {hidden > 0 && (
@@ -523,9 +582,9 @@ export function CiJobPane({
                                   <span className="visually-hidden">{t(isError ? "ci.log.error" : "ci.log.warning")}</span>
                                 </span>
                               )}
-                              {ansiSegments(l.text).map((seg, j) => (
+                              {markHits(ansiSegments(l.text), isHit ? needle : "").map((seg, j) => (
                                 <span key={j} className={[seg.fg !== undefined && `ansi-${seg.fg}`, seg.bold && "ansi-bold"].filter(Boolean).join(" ") || undefined}>
-                                  {seg.text}
+                                  {seg.parts.map((p, k) => (p.hit ? <mark key={k} className="ci-hit">{p.text}</mark> : p.text))}
                                 </span>
                               ))}
                             </span>
@@ -546,6 +605,27 @@ export function CiJobPane({
       </div>
     </section>
   );
+}
+
+/** Segments d'une ligne découpés autour du mot cherché (`needle`, en minuscules), pour le
+ *  surligner ; le mot peut chevaucher deux segments de couleur. */
+export function markHits<S extends { text: string }>(segs: S[], needle: string): (S & { parts: { text: string; hit: boolean }[] })[] {
+  if (!needle) return segs.map((s) => ({ ...s, parts: [{ text: s.text, hit: false }] }));
+  const whole = segs.map((s) => s.text).join("").toLowerCase();
+  const hit = new Uint8Array(whole.length);
+  for (let i = whole.indexOf(needle); i >= 0; i = whole.indexOf(needle, i + needle.length)) hit.fill(1, i, i + needle.length);
+  let at = 0;
+  return segs.map((s) => {
+    const parts: { text: string; hit: boolean }[] = [];
+    for (let i = 0; i < s.text.length; i++) {
+      const h = hit[at + i] === 1;
+      const last = parts[parts.length - 1];
+      if (last && last.hit === h) last.text += s.text[i];
+      else parts.push({ text: s.text[i], hit: h });
+    }
+    at += s.text.length;
+    return { ...s, parts: parts.length ? parts : [{ text: "", hit: false }] };
+  });
 }
 
 /** Confirmation puis annulation d'une exécution en cours. Le focus revient où il était, ou à

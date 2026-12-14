@@ -59,7 +59,7 @@ import {
   mockStashPush,
 } from "./mockBranches";
 import { mockAuthors, mockBlobPreview, mockLfsInfo, mockLfsLock, mockLfsLocks, mockLfsPull, mockLfsTrack, mockLfsUnlock, mockLfsUntrack, mockCommit, mockDetails, mockDiff, mockHeadMessage, mockHistory, mockIgnoreWs } from "./mockHistory";
-import { mockMarkNotificationRead, mockPollNotifications, mockSeenNotifications, mockSystemNotifications } from "./mockNotifications";
+import { mockMarkNotificationRead, mockPollNotifications, mockSeenNotifications, mockSystemNotificationClicks, mockSystemNotifications } from "./mockNotifications";
 import { mockListPulls, mockPullAct, mockPullActions, mockPullDetail, mockPullFileDiff, mockPullFiles, mockPullsPath } from "./mockPulls";
 import { mockAddConflict, mockConflictSideDiff, mockConflictSides, mockConflictVersions, mockResolveConflict, mockResolveConflictWith,
   mockChangeCount,
@@ -539,6 +539,10 @@ export interface Api {
   ciDispatch(kind: ProviderKind, url: string, account: string | null, repo: string, workflow: string, gitRef: string, inputs: Record<string, unknown>, variables?: Record<string, string>): Promise<void>;
   /** Commits de la release d'un tag (depuis le tag précédent). */
   releaseDraft(path: string, tag: string): Promise<ReleaseDraft>;
+  /** Dépôt d'origine du fork `repo`, `null` s'il n'en est pas un. */
+  repoParent(kind: ProviderKind, url: string, repo: string, account: string | null): Promise<{ repo: string; defaultBranch: string | null } | null>;
+  /** Le tag sur le remote : absent, le même que le local, ou un autre du même nom. */
+  remoteTag(path: string, remote: string, tag: string): Promise<"absent" | "same" | "other">;
   /** Crée la release d'un tag déjà poussé, avec le compte donné. */
   createRelease(kind: ProviderKind, url: string, account: string | null, request: NewRelease): Promise<CreatedRelease>;
   /** Releases du dépôt, les plus récentes d'abord (30 au plus). */
@@ -579,7 +583,8 @@ export interface Api {
   notificationsSeen(): Promise<string[]>;
   addNotificationsSeen(keys: string[]): Promise<void>;
   /** Notification du système (permission demandée au premier usage). */
-  systemNotify(title: string, body: string): Promise<void>;
+  /** `onClick` : un clic sur la notification (GitGR revient d'abord au premier plan). */
+  systemNotify(title: string, body: string, onClick?: () => void): Promise<void>;
   // Clone
   /** Clone `url` dans `parent/name` avec la clé SSH du profil `profile` (`null` : configuration
    *  ssh habituelle) ; renvoie la racine du nouveau dépôt. Un seul clone à la fois. */
@@ -676,7 +681,7 @@ const mockReleases: (NewRelease & { kind: ProviderKind })[] = [];
 
 /** Issues du backend simulé (modifiées par les actions). */
 const mockIssues: IssueDetail[] = [
-  { number: 12, title: "Le graphe saute au rechargement", state: "open", author: { id: 8, login: "max", name: "Max", avatar: null }, assignees: [{ id: 7, login: "camille", name: "Camille", avatar: null }], labels: [{ name: "bug", color: "d73a4a", description: null }], comments: 1, url: "https://gitlab.exemple.fr/demo/gitgr/-/issues/12", updated: 1764300000, body: "Après un **fetch**, la sélection revient en haut.", created: 1764200000, milestone: "v0.4", commentsList: [{ id: "1", author: { id: 8, login: "max", name: "Max", avatar: null }, body: "Vu sous Windows.", at: 1764250000 }] },
+  { number: 12, title: "Le graphe saute au rechargement", state: "open", author: { id: 8, login: "max", name: "Max", avatar: null }, assignees: [{ id: 7, login: "camille", name: "Camille", avatar: null }], labels: [{ name: "bug", color: "d73a4a", description: null }], comments: 1, url: "https://gitlab.exemple.fr/demo/gitgr/-/issues/12", updated: 1764300000, body: "Après un **fetch**, la sélection revient en haut.", created: 1764200000, milestone: "v0.4", milestoneId: 4, commentsList: [{ id: "1", author: { id: 8, login: "max", name: "Max", avatar: null }, body: "Vu sous Windows.", at: 1764250000 }] },
   { number: 5, title: "Raccourci Ctrl+Maj+F sans effet", state: "closed", author: { id: 8, login: "max", name: "Max", avatar: null }, assignees: [{ id: 7, login: "camille", name: "Camille", avatar: null }], labels: [], comments: 0, url: "https://gitlab.exemple.fr/demo/gitgr/-/issues/5", updated: 1763900000, body: "Corrigé dans la 0.2.", created: 1763800000, milestone: null, commentsList: [] },
   { number: 9, title: "Thème sombre : contraste des étiquettes", state: "open", author: { id: 7, login: "camille", name: "Camille", avatar: null }, assignees: [], labels: [], comments: 0, url: "https://gitlab.exemple.fr/demo/gitgr/-/issues/9", updated: 1764100000, body: "Vu avec @camille : les étiquettes claires sont illisibles.", created: 1764000000, milestone: null, commentsList: [] },
 ];
@@ -710,6 +715,37 @@ function downloadProgress(onProgress: (downloaded: number, total: number | null)
     else if (e.event === "Progress") downloaded += e.data.chunkLength;
     onProgress(downloaded, total);
   };
+}
+
+
+/** Notifications du système envoyées, et quoi faire au clic (`systemNotify`). */
+let systemNoteSeq = 0;
+const systemNoteClicks = new Map<number, () => void>();
+let systemClicksListening: Promise<void> | null = null;
+function listenSystemClicks(): Promise<void> {
+  systemClicksListening ??= (async () => {
+    const n = await import("@tauri-apps/plugin-notification");
+    await n.onAction((event) => {
+      if (event.actionId !== "tap") return;
+      const id = Number((event.notification as { id?: unknown } | undefined)?.id);
+      const run = systemNoteClicks.get(id);
+      if (!run) return;
+      systemNoteClicks.delete(id);
+      // GitGR au premier plan d'abord (réduit ou derrière une autre fenêtre).
+      void import("@tauri-apps/api/window")
+        .then(async ({ getCurrentWindow }) => {
+          const w = getCurrentWindow();
+          await w.unminimize();
+          await w.show();
+          await w.setFocus();
+        })
+        .catch(() => {})
+        .finally(run);
+    });
+  })().catch(() => {
+    systemClicksListening = null;
+  });
+  return systemClicksListening;
 }
 
 const tauriApi: Api = {
@@ -936,6 +972,8 @@ const tauriApi: Api = {
   ciDispatchWorkflows: (path, remote, branch, kind) => invoke("ci_dispatch_workflows", { path, remote, branch, kind: kind ?? null }),
   ciDispatch: (kind, url, account, repo, workflow, gitRef, inputs, variables) => invoke("ci_dispatch", { kind, url, account, repo, workflow, gitRef, inputs, variables: variables ?? null }),
   releaseDraft: (path, tag) => invoke("release_draft", { path, tag }),
+  remoteTag: (path, remote, tag) => invoke("remote_tag", { path, remote, tag }),
+  repoParent: (kind, url, repo, account) => invoke("repo_parent", { kind, url, repo, account }),
   createRelease: (kind, url, account, request) => invoke("create_release", { kind, url, account, request }),
   listReleases: (kind, url, account, repo) => invoke("list_releases", { kind, url, account, repo }),
   releaseDetail: (kind, url, account, repo, id) => invoke("release_detail", { kind, url, account, repo, id }),
@@ -956,11 +994,18 @@ const tauriApi: Api = {
   markNotificationRead: (account, id) => invoke("mark_notification_read", { account, id }),
   notificationsSeen: () => invoke("notifications_seen"),
   addNotificationsSeen: (keys) => invoke("add_notifications_seen", { keys }),
-  async systemNotify(title, body) {
+  async systemNotify(title, body, onClick) {
     const n = await import("@tauri-apps/plugin-notification");
     let granted = await n.isPermissionGranted();
     if (!granted) granted = (await n.requestPermission()) === "granted";
-    if (granted) n.sendNotification({ title, body });
+    if (!granted) return;
+    // Le clic n'est rapporté que pour une notification montrée pendant qu'un `onAction` écoute.
+    await listenSystemClicks();
+    const id = ++systemNoteSeq;
+    if (onClick) systemNoteClicks.set(id, onClick);
+    // Gardés pour les dernières seulement : un clic sur une vieille notification ne fait rien.
+    for (const old of [...systemNoteClicks.keys()]) if (old <= id - 20) systemNoteClicks.delete(old);
+    n.sendNotification({ id, title, body });
   },
   accountKeys: (profile, account) => invoke("account_keys", { profile, account }),
   addAccountKey: (profile, account, kind) => invoke("add_account_key", { profile, account, kind }),
@@ -2125,6 +2170,17 @@ const mockApi: Api = {
       ],
     };
   },
+  // Backend simulé : le dépôt est le fork de celui que dit `gitgr.mock-fork-parent` (tests e2e).
+  async repoParent() {
+    await mockDelay();
+    const parent = localStorage.getItem("gitgr.mock-fork-parent");
+    return parent ? { repo: parent, defaultBranch: "main" } : null;
+  },
+  // Backend simulé : les tags `v0.9…` sont déjà sur le remote, `v0.8…` aussi mais refaits en local.
+  async remoteTag(_path, _remote, tag) {
+    await mockDelay();
+    return tag.startsWith("v0.9") ? "same" : tag.startsWith("v0.8") ? "other" : "absent";
+  },
   async createRelease(kind, _url, account, request) {
     await mockDelay();
     if (!account) throw "account_missing";
@@ -2292,6 +2348,7 @@ const mockApi: Api = {
         assignees: action.assignees,
         labels: action.labels.map((n) => known.find((l) => l.name === n) ?? { name: n, color: null, description: null }),
         updated: Math.floor(Date.now() / 1000),
+        ...(action.milestone === undefined ? {} : { milestoneId: action.milestone, milestone: action.milestone === null ? null : `v0.${action.milestone}` }),
       });
       return;
     }
@@ -2324,7 +2381,9 @@ const mockApi: Api = {
       updated: now,
       body: issue.body,
       created: now,
-      milestone: null,
+      // Backend simulé : jalon n°n, « v0.n ».
+      milestone: issue.milestone ? `v0.${issue.milestone}` : null,
+      milestoneId: issue.milestone ?? null,
       commentsList: [],
     });
     return { number, url: issueUrl };
@@ -2377,7 +2436,11 @@ const mockApi: Api = {
       { name: "enhancement", color: "a2eeef" },
       { name: "urgent", color: "b60205" },
     ];
-    const options = { people: people.map((p) => ({ ...p, avatar: `mock:${p.login}` })), labels, fetchedAt: Math.floor(Date.now() / 1000), fromOwner: false, truncated: false };
+    const milestones = [
+      { id: 4, title: "v0.4" },
+      { id: 5, title: "v0.5" },
+    ];
+    const options = { people: people.map((p) => ({ ...p, avatar: `mock:${p.login}` })), labels, milestones, fetchedAt: Math.floor(Date.now() / 1000), fromOwner: false, truncated: false };
     mockOptionsCache.set(`${kind}|${url}|${repo.toLowerCase()}`, options);
     return options;
   },
@@ -2435,8 +2498,9 @@ const mockApi: Api = {
   async addNotificationsSeen(keys) {
     for (const k of keys) mockSeenNotifications.add(k);
   },
-  async systemNotify(title, body) {
+  async systemNotify(title, body, onClick) {
     mockSystemNotifications.push({ title, body });
+    mockSystemNotificationClicks.push(onClick);
   },
   async accountKeys(profile, account) {
     await mockDelay();

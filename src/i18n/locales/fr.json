@@ -871,6 +871,11 @@
     "saveKeys": "Ctrl+Entrée pour enregistrer",
     "otherOp": "Une autre opération est en cours sur ce dépôt."
   },
+  "notes": {
+    "preview": "Aperçu",
+    "previewOf": "Aperçu : {{label}}",
+    "empty": "Rien à afficher."
+  },
   "release": {
     "menu": "Créer la release…",
     "menuHint": "La release GitHub / GitLab de ce tag, avec ses notes",
@@ -892,6 +897,10 @@
     "notesEmpty": "Notes de la release",
     "draft": "Brouillon (visible de vous seul, à publier ensuite sur GitHub)",
     "prerelease": "Pré-version",
+    "exists": "Une release existe déjà pour ce tag.",
+    "existsLong": "Une release existe déjà pour {{tag}} : la modifier plutôt que d’en créer une autre.",
+    "tagOnRemote": "{{tag}} est déjà sur {{remote}}.",
+    "tagOtherOnRemote": "{{remote}} a déjà un tag {{tag}}, mais un autre : le pousser échouera.",
     "pushFirst": "Pousser d’abord le tag {{tag}} sur {{remote}}",
     "create": "Créer la release",
     "creating": "Création…",
@@ -1088,6 +1097,8 @@
       "showEarlier_other": "Afficher les {{count}} lignes précédentes",
       "emptyStep": "Rien d’écrit pour cette étape.",
       "copy": "Copier le journal",
+      "copyStep": "Copier l’étape « {{name}} »",
+      "stepCopied": "Étape « {{name}} » copiée.",
       "copied": "Journal copié.",
       "copyFailed": "Copie impossible : presse-papiers indisponible."
     },
@@ -1253,6 +1264,8 @@
       "closed": "Fermée"
     },
     "openedBy": "Ouverte par {{name}}, {{when}}",
+    "milestoneField": "Jalon",
+    "milestoneNone": "Aucun jalon",
     "milestone": "Jalon : {{name}}",
     "assignedTo": "Assignée à {{names}}",
     "unassigned": "Personne n’est assigné",
@@ -2667,6 +2680,8 @@
     "menuCreateFrom_pr": "Créer une pull request depuis {{source}}…",
     "menuCreateFrom_mr": "Créer une merge request depuis {{source}}…",
     "otherRepo": "Autre dépôt…",
+    "forkParent_pr": "Fork de {{repo}} : la PR est proposée vers le dépôt d’origine.",
+    "forkParent_mr": "Fork de {{repo}} : la MR est proposée vers le dépôt d’origine.",
     "otherRepoHint": "Un dépôt qui n’est pas un remote, sur la même forge que {{remote}} : le dépôt d’origine d’un fork, par exemple",
     "otherRepoLabel": "Dépôt cible",
     "otherRepoShort": "Autre dépôt",
@@ -2802,6 +2817,7 @@
     "checkout": "Checkout",
     "checkoutHint": "Passer sur la branche de la demande (créée au besoin)",
     "openedBy": "Ouverte par {{name}} {{ago}}",
+    "forkOf": "Branche du fork {{repo}}",
     "fork": "fork",
     "noBody": "Pas de description.",
     "reviews": "Relectures",

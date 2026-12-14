@@ -546,6 +546,8 @@ export interface IssueSummary {
   updated: number;
   /** Titre du jalon. */
   milestone: string | null;
+  /** Jalon tel que la forge l'attend (cf. `Milestone.id`). */
+  milestoneId?: number | null;
 }
 
 export interface IssueDetail extends IssueSummary {
@@ -561,7 +563,7 @@ export type IssueAction =
   | { type: "assign"; login: string }
   | { type: "unassign"; login: string }
   /** Titre, description, assignés et étiquettes d'un bloc (les listes remplacent celles de l'issue). */
-  | { type: "edit"; title: string; body: string; assignees: Person[]; labels: string[] }
+  | { type: "edit"; title: string; body: string; assignees: Person[]; labels: string[]; /** Absent : inchangé ; `null` : retiré. */ milestone?: number | null }
   /** Supprimer (GitLab : propriétaire du projet ; GitHub : administrateur du dépôt). */
   | { type: "delete" };
 
@@ -571,6 +573,8 @@ export interface NewIssue {
   assignees: Person[];
   /** Noms des étiquettes. */
   labels: string[];
+  /** Jalon (cf. `Milestone.id`). */
+  milestone?: number | null;
 }
 
 export interface CreatedIssue {
@@ -1031,9 +1035,17 @@ export interface Label {
 }
 
 /** Personnes et étiquettes proposées pour un dépôt (src-tauri/src/pulls.rs, en cache sur disque). */
+/** Jalon ouvert d'un dépôt ; `id` : numéro chez GitHub, identifiant chez GitLab. */
+export interface Milestone {
+  id: number;
+  title: string;
+}
+
 export interface PullOptions {
   people: Person[];
   labels: Label[];
+  /** Jalons ouverts (absents d'un cache écrit avant eux). */
+  milestones?: Milestone[];
   /** Lecture sur le provider, en secondes Unix. */
   fetchedAt: number;
   /** Pas encore lues pour ce dépôt : celles des autres dépôts du même propriétaire, en attendant. */
@@ -1056,6 +1068,8 @@ export interface PullSummary {
   sourceBranch: string;
   /** Branche source dans un autre dépôt (fork). */
   fork: boolean;
+  /** Dépôt de la branche source d'un fork (`propriétaire/dépôt`), s'il est connu. */
+  sourceRepo?: string;
   targetBranch: string;
   headSha: string | null;
   /** Secondes Unix. */

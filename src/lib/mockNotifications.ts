@@ -8,6 +8,8 @@ const lists = new Map<string, Notification[]>();
 const dirty = new Set<string>();
 export const mockSeenNotifications = new Set<string>();
 export const mockSystemNotifications: { title: string; body: string }[] = [];
+/** Clic sur chaque notification du système (même ordre), appelé par les tests e2e. */
+export const mockSystemNotificationClicks: ((() => void) | undefined)[] = [];
 export const mockNotificationPolls: { account: string; changed: boolean }[] = [];
 
 function seed(account: string): Notification[] {
@@ -48,6 +50,7 @@ if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window)) {
   Object.assign(window, {
     __mockAddNotification: mockAddNotification,
     __mockSystemNotifications: mockSystemNotifications,
+    __mockClickSystemNotification: (i: number) => mockSystemNotificationClicks[i]?.(),
     __mockNotificationPolls: mockNotificationPolls,
   });
 }

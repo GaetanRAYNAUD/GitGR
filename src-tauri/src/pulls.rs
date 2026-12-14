@@ -212,6 +212,28 @@ pub fn default_branch(kind: Kind, api: &str, repo: &str, token: &str) -> Result<
     v["default_branch"].as_str().filter(|s| !s.is_empty()).map(str::to_string).ok_or("provider_unexpected".into())
 }
 
+/// Dépôt d'origine d'un fork : la cible proposée d'office d'une PR / MR.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoParent {
+    /// `propriétaire/dépôt` sur la même forge.
+    pub repo: String,
+    pub default_branch: Option<String>,
+}
+
+/// Le dépôt d'origine de `repo` si c'est un fork (GitHub : `parent` ; GitLab :
+/// `forked_from_project`), `None` sinon.
+pub fn repo_parent(kind: Kind, api: &str, repo: &str, token: &str) -> Result<Option<RepoParent>, String> {
+    check_repo(repo)?;
+    let (status, v) = call(kind, api, &project(kind, repo), token, None)?;
+    if !(200..300).contains(&status) {
+        return Err(refused(status));
+    }
+    let parent = &v[if kind == Kind::GitHub { "parent" } else { "forked_from_project" }];
+    let Some(name) = text(parent, if kind == Kind::GitHub { "full_name" } else { "path_with_namespace" }) else { return Ok(None) };
+    Ok(Some(RepoParent { repo: name, default_branch: text(parent, "default_branch") }))
+}
+
 /// Demande de création, telle que l'interface la remplit.
 #[derive(Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -433,12 +455,23 @@ pub struct Label {
     pub description: Option<String>,
 }
 
-/// Personnes et étiquettes d'un dépôt.
+/// Un jalon ouvert du dépôt. `id` : numéro chez GitHub, identifiant chez GitLab (ce que
+/// leurs API attendent pour le poser).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+pub struct Milestone {
+    pub id: u64,
+    pub title: String,
+}
+
+/// Personnes, étiquettes et jalons ouverts d'un dépôt.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct PullOptions {
     pub people: Vec<Person>,
     pub labels: Vec<Label>,
+    /// Jalons ouverts (issues) ; absents d'un cache écrit avant eux.
+    #[serde(default)]
+    pub milestones: Vec<Milestone>,
     /// Lecture sur le provider (secondes Unix).
     pub fetched_at: u64,
     /// Pas encore lues pour ce dépôt : réunion de celles des autres dépôts du même propriétaire
@@ -540,7 +573,16 @@ pub fn fetch_options(kind: Kind, api: &str, repo: &str, token: &str) -> Result<P
     }
     let mut labels: Vec<Label> = labels.iter().filter_map(parse_label).collect();
     labels.sort_by_key(|l| l.name.to_lowercase());
-    Ok(PullOptions { people, labels, fetched_at: now(), from_owner: false, truncated: cut_people || cut_labels })
+    // Jalons ouverts : sans droit de les lire, aucun (sans erreur).
+    let state = if kind == Kind::GitHub { "open" } else { "active" };
+    let milestones = get_all(kind, api, &format!("{base}/milestones?state={state}"), token)
+        .map(|(list, _)| {
+            list.iter()
+                .filter_map(|m| Some(Milestone { id: m[if kind == Kind::GitHub { "number" } else { "id" }].as_u64()?, title: text(m, "title")? }))
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(PullOptions { people, labels, milestones, fetched_at: now(), from_owner: false, truncated: cut_people || cut_labels })
 }
 
 static CACHE_DIR: OnceLock<PathBuf> = OnceLock::new();
@@ -911,6 +953,9 @@ mod tests {
             if line.starts_with("GET /repos/org/depot/labels?per_page=100&page=1 ") {
                 return (200, String::new(), r##"[{"name":"bug","color":"D73A4A","description":"Ça casse"},{"name":"Docs","color":"0075ca"}]"##.into());
             }
+            if line.starts_with("GET /repos/org/depot/milestones?state=open&per_page=100&page=1 ") {
+                return (200, String::new(), r#"[{"number":3,"id":999,"title":"v1.2"}]"#.into());
+            }
             (404, String::new(), "{}".into())
         });
         let o = fetch_options(Kind::GitHub, &url, "org/depot", "ghp_x").unwrap();
@@ -921,8 +966,10 @@ mod tests {
             Label { name: "Docs".into(), color: Some("0075ca".into()), description: None },
         ]);
         assert!(!o.from_owner && !o.truncated && o.fetched_at > 0);
-        // Plus une pour les équipes (404 ici : aucune).
-        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 5);
+        // Jalons ouverts, par leur numéro.
+        assert_eq!(o.milestones, vec![Milestone { id: 3, title: "v1.2".into() }]);
+        // Plus une pour les équipes (404 ici : aucune) et une pour les jalons.
+        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 6);
     }
 
     #[test]
@@ -937,6 +984,8 @@ mod tests {
             (404, String::new(), "{}".into())
         });
         let o = fetch_options(Kind::GitLab, &url, "g/p", "glpat").unwrap();
+        // Jalons illisibles (404) : aucun, sans erreur.
+        assert!(o.milestones.is_empty());
         assert_eq!(o.people, vec![Person { id: 1, login: "camille".into(), name: Some("Camille".into()), avatar: None }]);
         assert_eq!(o.labels[0].color.as_deref(), Some("ff0000"));
     }
@@ -1138,6 +1187,19 @@ mod tests {
         assert_eq!(default_branch(Kind::GitLab, &url, "g/p", "glpat").unwrap(), "develop");
         assert!(requests.recv().unwrap().starts_with("GET /projects/g%2Fp "));
         assert_eq!(default_branch(Kind::GitHub, &url, "o/r", "ghp").unwrap_err(), "pull_repo_not_found");
+    }
+
+    #[test]
+    fn fork_parent_is_read() {
+        let (url, requests) = serve(vec![
+            (200, r#"{"full_name":"moi/r","fork":true,"parent":{"full_name":"org/r","default_branch":"main"}}"#),
+            (200, r#"{"path_with_namespace":"moi/p","forked_from_project":{"path_with_namespace":"g/p","default_branch":"develop"}}"#),
+            (200, r#"{"full_name":"org/r","fork":false}"#),
+        ]);
+        assert_eq!(repo_parent(Kind::GitHub, &url, "moi/r", "ghp").unwrap(), Some(RepoParent { repo: "org/r".into(), default_branch: Some("main".into()) }));
+        assert!(requests.recv().unwrap().starts_with("GET /repos/moi/r "));
+        assert_eq!(repo_parent(Kind::GitLab, &url, "moi/p", "glpat").unwrap(), Some(RepoParent { repo: "g/p".into(), default_branch: Some("develop".into()) }));
+        assert_eq!(repo_parent(Kind::GitHub, &url, "org/r", "ghp").unwrap(), None);
     }
 
     fn git(dir: &Path, args: &[&str]) -> String {

@@ -18,6 +18,7 @@ import { pullCtxKey } from "../../store/pullList";
 import { latestRelease, type OpenRelease, releaseKey, useReleases } from "../../store/releases";
 import { Icon } from "../Icon";
 import { Markdown } from "../Markdown";
+import { NotesField } from "../NotesField";
 import { PersonAvatar } from "../PersonAvatar";
 import { formatSize } from "./BinaryPreview";
 import { CommitText } from "./CommitText";
@@ -392,10 +393,7 @@ function ReleaseEditForm({ d, github, busy, error, onCancel, onSave }: { d: Rele
         <span>{t("release.name")}</span>
         <input value={name} placeholder={d.tag} onChange={(e) => setName(e.target.value)} readOnly={busy} autoFocus autoComplete="off" />
       </label>
-      <label className="input-field">
-        <span>{t("release.notesLabel")}</span>
-        <textarea className="pf-input pull-body" rows={14} value={body} onChange={(e) => setBody(e.target.value)} readOnly={busy} />
-      </label>
+      <NotesField label={t("release.notesLabel")} className="pf-input pull-body" rows={14} value={body} onChange={setBody} readOnly={busy} />
       {github && (
         <div className="release-checks">
           <label className="menu-check">

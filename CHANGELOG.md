@@ -9,6 +9,11 @@ site, qu'ouvre l'app.
 
 ### Nouveautés et améliorations
 
+- **PR / MR depuis un fork** : le dépôt d'origine est proposé d'office comme cible, et la vue d'une PR / MR d'un fork dit de quel dépôt vient la branche.
+- **Issues** : jalon choisi à la création et à la modification.
+- **Journal de CI** : mot trouvé surligné, F6 entre les jobs et le journal, étapes au clavier (↑ ↓ ← →), « Copier l'étape » ; ouverte depuis la barre latérale, la liste des jobs a le focus.
+- **Releases** : aperçu des notes en Markdown ; une release qui existe déjà pour le tag est signalée avant l'envoi, et « Pousser d'abord » est décochée si le tag est déjà sur le remote.
+- **Notifications du système** : un clic ouvre la PR / MR ou l'issue annoncée.
 - **Profil par défaut d'un groupe** : ses dépôts sans profil le prennent aussitôt ; pour ceux qui en ont un autre, GitGR propose de l'utiliser.
 - **Phrase de passe demandée** : une phrase fausse est redemandée au lieu d'être gardée en mémoire.
 - **Secrets en mémoire** : en passant au rangement en mémoire, les phrases de passe des clés qu'aucun profil n'utilise quittent aussi le trousseau.

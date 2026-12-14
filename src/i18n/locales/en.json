@@ -871,6 +871,11 @@
     "saveKeys": "Ctrl+Enter to save",
     "otherOp": "Another operation is running on this repository."
   },
+  "notes": {
+    "preview": "Preview",
+    "previewOf": "Preview: {{label}}",
+    "empty": "Nothing to show."
+  },
   "release": {
     "menu": "Create release…",
     "menuHint": "The GitHub / GitLab release of this tag, with its notes",
@@ -892,6 +897,10 @@
     "notesEmpty": "Release notes",
     "draft": "Draft (only you see it, publish it later on GitHub)",
     "prerelease": "Pre-release",
+    "exists": "A release already exists for this tag.",
+    "existsLong": "A release already exists for {{tag}}: edit it rather than creating another.",
+    "tagOnRemote": "{{tag}} is already on {{remote}}.",
+    "tagOtherOnRemote": "{{remote}} already has a different {{tag}} tag: pushing it will fail.",
     "pushFirst": "Push tag {{tag}} to {{remote}} first",
     "create": "Create release",
     "creating": "Creating…",
@@ -1088,6 +1097,8 @@
       "showEarlier_other": "Show the {{count}} previous lines",
       "emptyStep": "Nothing written for this step.",
       "copy": "Copy the log",
+      "copyStep": "Copy step “{{name}}”",
+      "stepCopied": "Step “{{name}}” copied.",
       "copied": "Log copied.",
       "copyFailed": "Couldn't copy: clipboard unavailable."
     },
@@ -1253,6 +1264,8 @@
       "closed": "Closed"
     },
     "openedBy": "Opened by {{name}}, {{when}}",
+    "milestoneField": "Milestone",
+    "milestoneNone": "No milestone",
     "milestone": "Milestone: {{name}}",
     "assignedTo": "Assigned to {{names}}",
     "unassigned": "Nobody assigned",
@@ -2667,6 +2680,8 @@
     "menuCreateFrom_pr": "Create a pull request from {{source}}…",
     "menuCreateFrom_mr": "Create a merge request from {{source}}…",
     "otherRepo": "Other repository…",
+    "forkParent_pr": "Fork of {{repo}}: the PR targets the original repository.",
+    "forkParent_mr": "Fork of {{repo}}: the MR targets the original repository.",
     "otherRepoHint": "A repository that is not a remote, on the same forge as {{remote}}: the origin of a fork, for example",
     "otherRepoLabel": "Target repository",
     "otherRepoShort": "Other repository",
@@ -2802,6 +2817,7 @@
     "checkout": "Check out",
     "checkoutHint": "Switch to the request's branch (created if needed)",
     "openedBy": "Opened by {{name}} {{ago}}",
+    "forkOf": "Branch of the {{repo}} fork",
     "fork": "fork",
     "noBody": "No description.",
     "reviews": "Reviews",
