@@ -948,20 +948,35 @@ pub fn existing_dir(full: &Path, root: &Path) -> PathBuf {
 pub struct CommitIdentity {
     pub name: String,
     pub email: String,
+    /// Signature des commits : `gpg`, `ssh` ou `x509` ; absente si les commits ne sont pas signés
+    /// (lue avec `commit_identity`, pas avec `parse_ident`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sign: Option<String>,
 }
 
 /// Identité qu'aurait un commit fait maintenant dans ce dépôt : celle du profil actif (injectée
 /// par `git::run`), sinon la configuration git. `None` si git n'en trouve aucune (il refuserait
 /// le commit).
 pub fn commit_identity(path: &Path) -> Result<Option<CommitIdentity>, String> {
-    Ok(run(Some(path), &["var", "GIT_AUTHOR_IDENT"]).ok().and_then(|out| parse_ident(&out)))
+    let Some(mut id) = run(Some(path), &["var", "GIT_AUTHOR_IDENT"]).ok().and_then(|out| parse_ident(&out)) else { return Ok(None) };
+    // Signature (profil ou configuration git, comme pour l'identité).
+    let signs = run(Some(path), &["config", "--bool", "commit.gpgsign"]).is_ok_and(|v| v.trim() == "true");
+    if signs {
+        let format = run(Some(path), &["config", "gpg.format"]).map(|v| v.trim().to_lowercase()).unwrap_or_default();
+        id.sign = Some(match format.as_str() {
+            "ssh" => "ssh",
+            "x509" => "x509",
+            _ => "gpg",
+        }.into());
+    }
+    Ok(Some(id))
 }
 
 /// « Nom <e-mail> horodatage fuseau » → nom et e-mail.
 fn parse_ident(line: &str) -> Option<CommitIdentity> {
     let (name, rest) = line.split_once(" <")?;
     let (email, _) = rest.split_once('>')?;
-    Some(CommitIdentity { name: name.trim().to_string(), email: email.trim().to_string() })
+    Some(CommitIdentity { name: name.trim().to_string(), email: email.trim().to_string(), sign: None })
 }
 
 #[cfg(test)]
@@ -1071,14 +1086,19 @@ mod tests {
     fn commit_identity_reads_the_author_git_would_use() {
         assert_eq!(
             parse_ident("Gaëtan R <g@exemple.fr> 1700000000 +0100"),
-            Some(CommitIdentity { name: "Gaëtan R".into(), email: "g@exemple.fr".into() })
+            Some(CommitIdentity { name: "Gaëtan R".into(), email: "g@exemple.fr".into(), sign: None })
         );
         assert_eq!(parse_ident("n'importe quoi"), None);
         let repo = crate::git::tests::temp_repo();
         let p = repo.path();
         run(Some(p), &["config", "user.name", "Locale"]).unwrap();
         run(Some(p), &["config", "user.email", "locale@exemple.fr"]).unwrap();
-        assert_eq!(commit_identity(p).unwrap(), Some(CommitIdentity { name: "Locale".into(), email: "locale@exemple.fr".into() }));
+        run(Some(p), &["config", "commit.gpgsign", "false"]).unwrap();
+        assert_eq!(commit_identity(p).unwrap(), Some(CommitIdentity { name: "Locale".into(), email: "locale@exemple.fr".into(), sign: None }));
+        // Commits signés : le format dit.
+        run(Some(p), &["config", "commit.gpgsign", "true"]).unwrap();
+        run(Some(p), &["config", "gpg.format", "ssh"]).unwrap();
+        assert_eq!(commit_identity(p).unwrap().unwrap().sign.as_deref(), Some("ssh"));
     }
 
     #[test]

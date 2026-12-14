@@ -39,6 +39,35 @@ test("rebase interactif : un commit retiré, un renommé, deux inversés ; vrai 
   }
 });
 
+test("rebase interactif : deux commits choisis ensemble puis retirés, identité dite avant de lancer", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  for (const name of ["x", "y", "z"]) sandbox.commit(mine, `${name}.txt`, `${name}\n`, `ajout de ${name}`);
+  git(mine, "config", "user.name", "Réécrivain");
+  git(mine, "config", "user.email", "re@exemple.fr");
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    const graph = page.getByRole("listbox", { name: "Historique des commits" });
+    await graph.getByRole("option", { name: /^ajout de x/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Rebase interactif à partir d’ici…" }).click();
+    const view = page.getByRole("region", { name: "Rebase interactif" });
+    const list = view.getByRole("listbox");
+    await expect(list).toBeFocused();
+    await expect(view.locator(".rebase-as")).toHaveText(/^Recréés par Réécrivain <re@exemple\.fr>, (sans signature|signés \(\w+\))$/);
+
+    // x et y choisis (Maj+↓), retirés d'une touche.
+    await page.keyboard.press("Shift+ArrowDown");
+    await page.keyboard.press("d");
+    await page.keyboard.press("Control+Enter");
+    await expect(page.getByText("Rebase de main terminé.")).toBeVisible();
+    expect(git(mine, "log", "--format=%s", "-n", "2").split("\n")).toEqual(["ajout de z", "init"]);
+    expect(git(mine, "log", "-1", "--format=%cn")).toBe("Réécrivain");
+  } finally {
+    await app.close();
+  }
+});
+
 test("rebase interactif : arrêt pour modifier un commit, ce qui est indexé y est ajouté", async ({ sandbox }) => {
   const mine = sandbox.clone("mine");
   for (const name of ["x", "y"]) sandbox.commit(mine, `${name}.txt`, `${name}\n`, `ajout de ${name}`);

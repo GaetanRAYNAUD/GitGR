@@ -29,6 +29,12 @@ test("bisect : un mauvais, un bon, des verdicts jusqu'au premier mauvais commit,
   await marks.getByRole("button", { name: /^bon / }).click();
   await expect(graph(page).getByRole("option", { selected: true }).locator(".bisect-mark.good")).toHaveCount(1);
 
+  // Au clavier : Alt+G marque bon le commit à tester (comme le bouton, qui le dit).
+  await expect(banner(page).getByRole("button", { name: "Bon", exact: true })).toHaveAttribute("aria-keyshortcuts", "Alt+G");
+  const before = await banner(page).textContent();
+  await graph(page).focus();
+  await page.keyboard.press("Alt+g");
+  await expect(banner(page)).not.toHaveText(before ?? "");
   // Toujours « Bon » : le mauvais connu finit par être le premier.
   for (let i = 0; i < 8 && !(await banner(page).textContent())?.includes("terminé"); i++) {
     await banner(page).getByRole("button", { name: "Bon", exact: true }).click();

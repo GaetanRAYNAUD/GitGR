@@ -4,7 +4,8 @@ import type { GitRef } from "../../lib/types";
 import { useApp } from "../../store/app";
 import { useBranchColorPopover } from "../BranchColorPopover";
 import { type MenuAction, type MenuItem, useContextMenu } from "../ContextMenu";
-import { absolutePath, branchColorItems, refMenu } from "./menus";
+import { useWork } from "../../store/worktree";
+import { absolutePath, branchColorItems, commitMenu, refMenu } from "./menus";
 
 const t = ((key: string) => key) as unknown as TFunction;
 const ref = (kind: GitRef["kind"], short: string): GitRef => ({
@@ -69,5 +70,20 @@ describe("branchColorItems", () => {
     expect(labels(refMenu(t, "/r", ref("local", "main"), null))).toContain("menu.branchColor");
     expect(labels(refMenu(t, "/r", ref("remote", "origin/main"), null))).toContain("menu.branchColor");
     expect(labels(refMenu(t, "/r", ref("tag", "v1"), null))).not.toContain("menu.branchColor");
+  });
+});
+
+describe("rebase interactif pendant une opération", () => {
+  const refs = { head: "h", headBranch: "main", refs: [] } as unknown as Parameters<typeof commitMenu>[3];
+  const entry = (items: MenuItem[], label: string) => items.find((i): i is MenuAction => i !== "sep" && !("items" in i) && "label" in i && i.label === label && "onClick" in i)!;
+  it("grise « Rebase interactif à partir d'ici » avec la raison, puis le rend", () => {
+    useWork.setState({ repos: { "/r": { status: { operation: "merge" } } } } as never);
+    const busy = entry(commitMenu(t, "/r", "abc", refs), "rebase.fromHere");
+    expect(busy.disabled).toBe(true);
+    expect(busy.title).toBe("menu.why.operation");
+    useWork.setState({ repos: { "/r": { status: { operation: null } } } } as never);
+    const free = entry(commitMenu(t, "/r", "abc", refs), "rebase.fromHere");
+    expect(free.disabled).toBe(false);
+    expect(free.title).toBe("rebase.fromHereHint");
   });
 });

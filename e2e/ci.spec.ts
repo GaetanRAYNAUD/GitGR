@@ -202,15 +202,15 @@ test("CI dans la barre latérale et le graphe : pastille sur les commits, sectio
   const view = page.getByRole("region", { name: "Exécutions de CI" });
   await expect(view.getByRole("listbox", { name: "Exécutions, la plus récente d’abord" }).getByRole("option", { selected: true })).toHaveAttribute("aria-label", "CI, En échec");
   await expect(view.getByRole("tree", { name: "Jobs de l’exécution" })).toBeVisible();
-  // Ouverte depuis la barre latérale : la liste des jobs a le focus ; F6 passe au journal et
+  // Ouverte depuis la barre latérale : la liste des jobs a le focus ; Ctrl+J passe au journal et
   // revient. Échap remonte d'un niveau à chaque fois : le journal vers les jobs, le détail, l'écran.
   const jobsTree = view.getByRole("tree", { name: "Jobs de l’exécution" });
   await expect(jobsTree).toBeFocused();
-  await page.keyboard.press("F6");
+  await page.keyboard.press("Control+j");
   await expect(view.getByRole("region", { name: /^Journal du job/ })).toBeFocused();
-  await page.keyboard.press("F6");
+  await page.keyboard.press("Control+j");
   await expect(jobsTree).toBeFocused();
-  await page.keyboard.press("F6");
+  await page.keyboard.press("Control+j");
   await page.keyboard.press("Escape");
   await expect(jobsTree).toBeFocused();
   await page.keyboard.press("Escape");

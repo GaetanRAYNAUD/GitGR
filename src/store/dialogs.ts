@@ -89,9 +89,11 @@ export interface InputAnswer {
 }
 
 /** `id` : numéro de la demande (une nouvelle fenêtre repart d'un état neuf). */
+/** `expiresAt` : heure (ms) où la fenêtre sera fermée sans réponse (demande d'un agent), dite
+ *  par un décompte. */
 type Pending =
-  | { id: number; request: ChoiceRequest; resolve: (id: string | null) => void }
-  | { id: number; request: InputRequest; resolve: (answer: InputAnswer | null) => void };
+  | { id: number; request: ChoiceRequest; resolve: (id: string | null) => void; expiresAt?: number }
+  | { id: number; request: InputRequest; resolve: (answer: InputAnswer | null) => void; expiresAt?: number };
 
 interface DialogStore {
   current: Pending | null;
@@ -101,6 +103,8 @@ interface DialogStore {
   input(request: Omit<InputRequest, "kind">): Promise<InputAnswer | null>;
   /** Ferme la fenêtre affichée avec cette réponse. */
   answer(value: string | InputAnswer | null): void;
+  /** La fenêtre `id` (si c'est encore elle) sera fermée sans réponse à `at` : décompte affiché. */
+  expire(id: number, at: number): void;
 }
 
 let seq = 0;
@@ -122,6 +126,10 @@ export const useDialogs = create<DialogStore>((set, get) => {
       if (!cur) return;
       set({ current: null });
       (cur.resolve as (v: typeof value) => void)(value);
+    },
+    expire(id, at) {
+      const cur = get().current;
+      if (cur?.id === id) set({ current: { ...cur, expiresAt: at } });
     },
   };
 });

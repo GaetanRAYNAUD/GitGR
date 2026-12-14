@@ -4135,6 +4135,19 @@ body.resizing-y * {
   text-align: left;
 }
 
+/* Temps avant qu'une demande d'agent soit refusée d'elle-même : discret, puis en avertissement
+   sur les 30 dernières secondes. */
+.dialog-countdown {
+  margin: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.dialog-countdown.soon {
+  color: var(--mod);
+}
+
 .dialog-output {
   max-height: 240px;
   overflow: auto;
@@ -9837,6 +9850,13 @@ body.row-dragging * {
 .rebase-summary {
   flex: 1;
   min-width: 0;
+}
+
+.rebase-as {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .rebase-warn {

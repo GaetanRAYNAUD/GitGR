@@ -616,6 +616,9 @@
       "rowMenu": "Menu du commit",
       "back": "Revenir au commit d’avant (détails)",
       "graphHead": "Aller au commit extrait (HEAD)",
+      "bisectGood": "Bisect : le commit à tester est bon",
+      "bisectBad": "Bisect : le commit à tester est mauvais",
+      "bisectSkip": "Bisect : passer le commit à tester",
       "parentRepo": "Revenir au dépôt parent (submodule)",
       "sidebarFocus": "Aller à la barre latérale",
       "sidebarCheckout": "Checkout de la branche",
@@ -936,7 +939,8 @@
     "into": "↳ réuni dans {{sha}}",
     "startHint": "Ctrl+Entrée",
     "list": "Commits à rejouer, du plus ancien au plus récent",
-    "keys": "Du plus ancien (en haut) au plus récent · ↑ ↓ choisir · Alt+↑ ↓ ou glisser : déplacer · P garder (pick) · R renommer (reword) · E s’arrêter pour modifier (edit) · S réunir (squash) · F réunir sans son message (fixup) · D ou Suppr retirer (drop) · Entrée : écrire le message · Ctrl+Entrée : lancer",
+    "keys": "Du plus ancien (en haut) au plus récent · ↑ ↓ choisir · Maj+↑ ↓ ou Ctrl+clic : plusieurs · Alt+↑ ↓ ou glisser : déplacer · P garder (pick) · R renommer (reword) · E s’arrêter pour modifier (edit) · S réunir (squash) · F réunir sans son message (fixup) · D ou Suppr retirer (drop) · Entrée : écrire le message · Ctrl+Entrée : lancer",
+    "blockOnly": "Seuls des commits qui se suivent se déplacent ensemble.",
     "actions": {
       "pick": "Garder",
       "reword": "Renommer",
@@ -967,6 +971,9 @@
     "squashed_other": "{{count}} réunis",
     "dropped_one": "{{count}} retiré",
     "dropped_other": "{{count}} retirés",
+    "as": "Recréés par {{name}} <{{email}}>, sans signature",
+    "asSigned": "Recréés par {{name}} <{{email}}>, signés ({{sign}})",
+    "asHint": "Chaque commit garde son auteur ; le rebase les recrée avec cette identité (committer) et cette signature, celles du profil du dépôt.",
     "pushedWarn": "Des commits déjà poussés seront réécrits.",
     "start": "Lancer le rebase",
     "done": "Rebase de {{branch}} terminé.",
@@ -3077,7 +3084,9 @@
   "dialog": {
     "output": "Sortie de la commande",
     "fill": "Remplissez « {{label}} ».",
-    "pickOne": "Cochez au moins un élément."
+    "pickOne": "Cochez au moins un élément.",
+    "autoRefuse": "Sans réponse : « {{button}} » dans {{time}}",
+    "autoRefuseSoon": "« {{button}} » automatique dans {{secs}} secondes"
   },
   "markdown": {
     "details": "Détails"
@@ -3251,7 +3260,7 @@
     "allowAlways": "Toujours",
     "refuse": "Refuser",
     "allow": "Autoriser",
-    "confirmBody": "Refuser répond à l’agent que vous avez dit non. Sans réponse dans 2 minutes, c’est refusé.",
+    "confirmBody": "Refuser répond à l’agent que vous avez dit non.",
     "working": "Dernière action de {{agent}} dans ce dépôt : {{when}}",
     "pill": "{{agent}} : {{tool}}",
     "pillNet": "{{agent}} : {{tool}} depuis {{elapsed}}",

@@ -5,8 +5,8 @@
 // 10 s tant que la fenêtre est visible (GitHub : 5 000 requêtes / h ; GitLab.com : 2 000 / min) ;
 // GitHub ne donne le journal d'un job qu'une fois le job fini.
 //
-// Clavier : ↑ / ↓ dans les jobs (← / → replient les groupes), Entrée va au journal ; F6 passe
-// des jobs au journal et retour ; dans le journal, ↑ / ↓ d'une étape à l'autre, ← / → la
+// Clavier : ↑ / ↓ dans les jobs (← / → replient les groupes), Entrée va au journal ; Ctrl+J
+// passe des jobs au journal et retour (F6 reste le raccourci global des messages) ; dans le journal, ↑ / ↓ d'une étape à l'autre, ← / → la
 // replient / déplient ; Ctrl+F cherche (le mot trouvé surligné), Entrée / F3 au suivant,
 // Maj+Entrée / Maj+F3 au précédent. Échap remonte (cf. CiView). Un changement d'état du job choisi est annoncé (lecteur d'écran).
 
@@ -140,9 +140,9 @@ export function CiRunDetail({
     jobsFocused.current = focusJobs;
     document.getElementById(`ci-job-${run.id}-tree`)?.focus();
   }, [focusJobs, hasJobs, run.id]);
-  /** F6 : des jobs au journal, et retour. */
+  /** Ctrl+J : des jobs au journal, et retour. */
   const switchPane = (e: React.KeyboardEvent) => {
-    if (e.key !== "F6" || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "j") return;
     e.preventDefault();
     e.stopPropagation();
     const tree = document.getElementById(`ci-job-${run.id}-tree`);

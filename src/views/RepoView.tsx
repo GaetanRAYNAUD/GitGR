@@ -62,6 +62,7 @@ const STRATEGIES: PullStrategy[] = ["ff-only", "merge", "rebase"];
  *  mauvais commit, et « Terminer ». */
 function BisectBanner({ path }: { path: string }) {
   const { t } = useTranslation();
+  const keys = useShortcuts();
   const state = useBisect((s) => s.states[path]);
   const run = useBisect((s) => s.runs[path]);
   const running = useOps((s) => !!s.running[path]);
@@ -97,13 +98,13 @@ function BisectBanner({ path }: { path: string }) {
         !done && (
           <>
             {/* Pendant une commande : focalisables, la raison lue ; le focus reste au même bouton. */}
-            <button className="mini banner-long" aria-disabled={running || undefined} aria-description={busy} title={busy ?? verdictHint(t, terms, "good", short(state.current))} onClick={() => !running && void ops.bisect(path, "good", null)}>
+            <button className="mini banner-long" aria-disabled={running || undefined} aria-description={busy} title={busy ?? `${verdictHint(t, terms, "good", short(state.current))} (${keys.label("bisectGood")})`} aria-keyshortcuts={keys.aria("bisectGood")} onClick={() => !running && void ops.bisect(path, "good", null)}>
               {capitalize(verdictLabel(t, terms, "good"))}
             </button>
-            <button className="mini banner-long" aria-disabled={running || undefined} aria-description={busy} title={busy ?? verdictHint(t, terms, "bad", short(state.current))} onClick={() => !running && void ops.bisect(path, "bad", null)}>
+            <button className="mini banner-long" aria-disabled={running || undefined} aria-description={busy} title={busy ?? `${verdictHint(t, terms, "bad", short(state.current))} (${keys.label("bisectBad")})`} aria-keyshortcuts={keys.aria("bisectBad")} onClick={() => !running && void ops.bisect(path, "bad", null)}>
               {capitalize(verdictLabel(t, terms, "bad"))}
             </button>
-            <button className="mini" aria-disabled={running || undefined} aria-description={busy} title={busy ?? t("bisect.skipHint")} onClick={() => !running && void ops.bisect(path, "skip", null)}>
+            <button className="mini" aria-disabled={running || undefined} aria-description={busy} title={busy ?? `${t("bisect.skipHint")} (${keys.label("bisectSkip")})`} aria-keyshortcuts={keys.aria("bisectSkip")} onClick={() => !running && void ops.bisect(path, "skip", null)}>
               {t("bisect.skip")}
             </button>
             <button
@@ -1083,6 +1084,23 @@ export function RepoView({ path }: { path: string }) {
     openMenuBelow(el, items);
     setRecentId(useContextMenu.getState().menu?.id ?? null);
   };
+  // Bisect en cours : bon / mauvais / passer sur le commit à tester, au clavier (comme dans la
+  // palette), hors d'une fenêtre et d'une opération en cours.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const settings = useApp.getState().settings.shortcuts;
+      const verdict = matches(e, "bisectGood", settings) ? "good" : matches(e, "bisectBad", settings) ? "bad" : matches(e, "bisectSkip", settings) ? "skip" : null;
+      if (!verdict || e.defaultPrevented || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      const b = useBisect.getState();
+      const bs = b.states[path];
+      if (!bs || b.runs[path] || bs.firstBad || bs.possible.length || bs.remaining === null || !bs.current) return;
+      e.preventDefault();
+      if (useOps.getState().running[path]) return;
+      void useOps.getState().bisect(path, verdict, null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [path]);
   const recentKey = useRef(recentMenu);
   recentKey.current = recentMenu;
   useEffect(() => {

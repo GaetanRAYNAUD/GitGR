@@ -75,10 +75,7 @@ Fait (26, 28 à 34, 36), cf. FAIT.md.
 
 #### Rebase, bisect
 
-- **37.** Rebase interactif : sélection multiple.
-- **38.** Rebase interactif : identité et signature avec lesquelles les commits seront recréés, dites avant de lancer.
-- **39.** Rebase interactif : entrée de menu grisée pendant une opération.
-- **40.** Bisect : marquer bon / mauvais par un raccourci.
+Fait (37 à 40), cf. FAIT.md.
 
 #### Palette, menus, aide
 
@@ -86,7 +83,7 @@ Fait (41 à 45), cf. FAIT.md.
 
 #### Agents
 
-- **46.** Décompte visible avant le refus automatique d'une demande d'agent (2 min, aujourd'hui dit dans le texte).
+Fait (46), cf. FAIT.md.
 
 ---
 

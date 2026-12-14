@@ -9,9 +9,14 @@ site, qu'ouvre l'app.
 
 ### Nouveautés et améliorations
 
+- **Rebase interactif** : plusieurs commits se choisissent ensemble (Maj, Ctrl+clic) pour leur donner la même action ou les déplacer d'un bloc.
+- **Rebase interactif** : l'identité et la signature avec lesquelles les commits seront recréés sont dites avant de lancer.
+- **Rebase interactif** : grisé, avec la raison, pendant un merge ou un autre rebase en cours.
+- **Bisect** : Alt+G, Alt+B et Alt+S marquent le commit à tester bon, mauvais ou passé.
+- **Agents** : un décompte montre quand une demande sans réponse sera refusée.
 - **PR / MR depuis un fork** : le dépôt d'origine est proposé d'office comme cible, et la vue d'une PR / MR d'un fork dit de quel dépôt vient la branche.
 - **Issues** : jalon choisi à la création et à la modification.
-- **Journal de CI** : mot trouvé surligné, F6 entre les jobs et le journal, étapes au clavier (↑ ↓ ← →), « Copier l'étape » ; ouverte depuis la barre latérale, la liste des jobs a le focus.
+- **Journal de CI** : mot trouvé surligné, Ctrl+J entre les jobs et le journal, étapes au clavier (↑ ↓ ← →), « Copier l'étape » ; ouverte depuis la barre latérale, la liste des jobs a le focus.
 - **Releases** : aperçu des notes en Markdown ; une release qui existe déjà pour le tag est signalée avant l'envoi, et « Pousser d'abord » est décochée si le tag est déjà sur le remote.
 - **Notifications du système** : un clic ouvre la PR / MR ou l'issue annoncée.
 - **Profil par défaut d'un groupe** : ses dépôts sans profil le prennent aussitôt ; pour ceux qui en ont un autre, GitGR propose de l'utiliser.

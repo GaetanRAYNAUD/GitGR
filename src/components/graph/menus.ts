@@ -137,7 +137,8 @@ function tipItems(t: TFunction, path: string, r: GitRef, refs: RefsInfo | null):
         },
     ...(isHead || !refs?.headBranch ? [] : [{
       label: t("rebase.ontoMenu", { branch: head }),
-      title: t("rebase.ontoHint", { branch: head, onto: r.short }),
+      title: useWork.getState().repos[path]?.status?.operation ? t("menu.why.operation") : t("rebase.ontoHint", { branch: head, onto: r.short }),
+      disabled: !!useWork.getState().repos[path]?.status?.operation,
       onClick: () => useRebaseView.getState().show(path, r.name, r.short, true),
     }]),
     ...(isHead ? [] : [{
@@ -607,12 +608,16 @@ export function commitMenu(t: TFunction, path: string, sha: string, refs: RefsIn
     { label: t("menu.checkoutDetached"), disabled: sha === refs?.head && !refs?.headBranch, onClick: () => ops.checkoutDetached(path, sha) },
     { label: t("menu.newBranch"), onClick: () => ops.newBranch(path, sha, sha.slice(0, 7)) },
     { label: t("worktrees.newMenu"), title: t("worktrees.newHint"), onClick: () => void useWorktrees.getState().create(path, { start: sha, startLabel: sha.slice(0, 7) }) },
-    {
-      label: t("rebase.fromHere"),
-      title: refs?.headBranch ? t("rebase.fromHereHint", { branch: refs.headBranch }) : t("errors.detached_head"),
-      disabled: !refs?.headBranch,
-      onClick: () => openRebaseFrom(path, sha),
-    },
+    (() => {
+      // Grisée pendant une opération (merge, rebase, cherry-pick… en cours), la raison dite.
+      const inOp = !!useWork.getState().repos[path]?.status?.operation;
+      return {
+        label: t("rebase.fromHere"),
+        title: !refs?.headBranch ? t("errors.detached_head") : inOp ? t("menu.why.operation") : t("rebase.fromHereHint", { branch: refs.headBranch }),
+        disabled: !refs?.headBranch || inOp,
+        onClick: () => openRebaseFrom(path, sha),
+      };
+    })(),
     { label: t("tag.newHere"), onClick: () => void ops.newTag(path, sha, sha.slice(0, 7)) },
     "sep",
     {
