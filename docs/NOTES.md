@@ -35,11 +35,7 @@ Voir [FAIT.md](FAIT.md).
 
 ## Reste à faire
 
-Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont notées dans [FAIT.md](FAIT.md), à la fin de chaque partie.
-
-### Étape 14 — limites utiles à reprendre
-
-Faite (1 à 46, sauf 27 et 35 retirés), cf. FAIT.md.
+Rien pour l'instant : l'étape 14, la dernière, est faite (cf. FAIT.md). Les limites connues de ce qui est fait sont notées dans [FAIT.md](FAIT.md), à la fin de chaque partie.
 
 ---
 
