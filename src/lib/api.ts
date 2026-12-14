@@ -319,7 +319,8 @@ export interface Api {
    *  qu'il est sur le disque, avec les marqueurs de git. */
   conflictVersions(path: string, file: string): Promise<ConflictVersions>;
   /** Identité qu'aurait un commit fait maintenant (profil actif, sinon config git) ; `null` : aucune. */
-  commitIdentity(path: string): Promise<{ name: string; email: string } | null>;
+  /** `sign` : `gpg`, `ssh` ou `x509` si les commits sont signés. */
+  commitIdentity(path: string): Promise<{ name: string; email: string; sign?: string } | null>;
   /** Écrit la résolution d'un conflit et marque le fichier résolu (`git add`). */
   resolveConflict(path: string, file: string, content: string): Promise<void>;
   /** Versions d'un fichier en conflit binaire ou supprimé d'un côté. */
@@ -1720,7 +1721,9 @@ const mockApi: Api = {
     const s = mockLoad();
     const active = s.repoProfiles?.[path]?.active;
     const p = active ? s.profiles?.find((x) => x.id === active) : undefined;
-    return p ? { name: p.userName, email: p.userEmail } : { name: "Démo", email: "demo@exemple.fr" };
+    if (!p) return { name: "Démo", email: "demo@exemple.fr" };
+    const sign = p.signing === "gpg" ? "gpg" : p.signing === "ssh" ? "ssh" : undefined;
+    return { name: p.userName, email: p.userEmail, ...(sign ? { sign } : {}) };
   },
   async conflictSides(path, file) {
     await mockDelay();

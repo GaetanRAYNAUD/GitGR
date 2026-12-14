@@ -43,6 +43,41 @@ test("rebase interactif : depuis un commit, actions au clavier, déplacement, re
   await expect(page.getByText("Rebase de main terminé.")).toBeVisible();
 });
 
+test("rebase interactif : plusieurs commits choisis, une action pour tous ; identité dite", async ({ page }) => {
+  await page.goto("/");
+  await openNextRepo(page, "GitGR");
+  await graph(page).getByRole("option").nth(4).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Rebase interactif à partir d’ici…" }).click();
+  const view = page.getByRole("region", { name: "Rebase interactif" });
+  const list = view.getByRole("listbox", { name: "Commits à rejouer, du plus ancien au plus récent" });
+  await expect(list).toBeFocused();
+  await expect(list).toHaveAttribute("aria-multiselectable", "true");
+  const rows = list.getByRole("option");
+  // L'identité avec laquelle les commits seront recréés, dite avant de lancer.
+  await expect(view.locator(".rebase-as")).toHaveText("Recréés par Démo <demo@exemple.fr>, sans signature");
+
+  // Maj+↓ : les deux premiers ; D les retire tous les deux.
+  await page.keyboard.press("Shift+ArrowDown");
+  await expect(list.getByRole("option", { selected: true })).toHaveCount(2);
+  await page.keyboard.press("d");
+  await expect(rows.nth(0)).toHaveAttribute("aria-label", /, Retirer$/);
+  await expect(rows.nth(1)).toHaveAttribute("aria-label", /, Retirer$/);
+  // Suppr sur une sélection toute retirée : rendue.
+  await page.keyboard.press("Delete");
+  await expect(rows.nth(0)).toHaveAttribute("aria-label", /, Garder$/);
+  // Bloc suivi déplacé d'un cran (Alt+↓) : il garde sa sélection.
+  const [a, b] = [(await rows.nth(0).getAttribute("aria-label"))!, (await rows.nth(1).getAttribute("aria-label"))!];
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(rows.nth(1)).toHaveAttribute("aria-label", a);
+  await expect(rows.nth(2)).toHaveAttribute("aria-label", b);
+  await expect(list.getByRole("option", { selected: true })).toHaveCount(2);
+  // ↑ seul : la sélection revient à une ligne ; Ctrl+clic en ajoute une.
+  await page.keyboard.press("ArrowUp");
+  await expect(list.getByRole("option", { selected: true })).toHaveCount(1);
+  await rows.nth(0).locator(".rebase-subject").click({ modifiers: ["Control"] });
+  await expect(list.getByRole("option", { selected: true })).toHaveCount(2);
+});
+
 test("rebase interactif de la branche courante sur une autre, depuis le menu de celle-ci", async ({ page }) => {
   await page.goto("/");
   await openNextRepo(page, "GitGR");

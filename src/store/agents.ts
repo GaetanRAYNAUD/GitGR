@@ -157,7 +157,10 @@ function queued<T>(st: CallState, expired: T, open: () => Promise<T>): Promise<T
     const close = () => {
       if (useDialogs.getState().current?.id === id) useDialogs.getState().answer(null);
     };
-    const timer = setTimeout(close, Math.max(0, Math.min(ASK_TIMEOUT_MS, st.deadline - Date.now())));
+    const wait = Math.max(0, Math.min(ASK_TIMEOUT_MS, st.deadline - Date.now()));
+    const timer = setTimeout(close, wait);
+    // Décompte dans la fenêtre : on voit avant qu'elle se ferme d'elle-même.
+    useDialogs.getState().expire(id, Date.now() + wait);
     st.stops.add(close);
     try {
       return await result;

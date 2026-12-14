@@ -65,6 +65,11 @@ test("agents : activés dans les réglages, dépôt autorisé au premier appel, 
   await expect(confirm).toContainText("supprimer la branche feature/graph-rendering");
   await expect(confirm.getByRole("button", { name: "Supprimer la branche" })).toBeVisible();
   await expect(confirm.getByRole("button", { name: "Refuser" })).toBeFocused();
+  // Décompte avant le refus automatique (2 min), qui avance.
+  const left = confirm.locator(".dialog-countdown");
+  await expect(left).toHaveText(/^Sans réponse : « Refuser » dans [12]:\d\d$/);
+  const first = await left.textContent();
+  await expect(left).not.toHaveText(first ?? "");
   await page.keyboard.press("Escape");
   await expect.poll(async () => (await del())?.structuredContent?.error).toBe("refused_by_user");
 

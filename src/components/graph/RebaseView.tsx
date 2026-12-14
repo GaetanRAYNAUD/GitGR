@@ -3,6 +3,9 @@
 // on choisit leur sort (garder, renommer, réunir au précédent, réunir sans son message,
 // retirer : touches P, R, S, F, D comme dans `git rebase -i`), puis on lance le rebase.
 //
+// Sélection multiple : Maj+↑ / ↓ (Maj+clic) étend, Ctrl+clic ajoute ou retire, Ctrl+A prend
+// tout ; les touches d'action valent pour toute la sélection, Alt+↑ / ↓ déplace un bloc suivi.
+//
 // Clavier : une seule tabulation pour la liste (↑ / ↓, Début / Fin), Entrée sur un commit à
 // renommer amène dans son message, Échap revient à la liste puis ferme la vue, Ctrl+Entrée
 // lance le rebase. Un commit réuni dit dans quel commit il se fond.
@@ -63,9 +66,26 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
   const [reload, setReload] = useState(0);
   const [at, setAt] = useState(0);
   const [dragging, setDragging] = useState<number | null>(null);
+  /** Commits choisis en plus de la ligne active (par sha : un déplacement les garde). Vide :
+   *  la ligne active seule. */
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  /** Point de départ d'une sélection étendue (Maj). */
+  const anchor = useRef(0);
   /** Pourquoi la dernière touche n'a rien fait (merge, déplacement hors de la branche). */
   const [notice, setNotice] = useState<string | null>(null);
   const [merges, setMerges] = useState(false);
+  /** Identité et signature avec lesquelles les commits seront recréés (dites avant de lancer). */
+  const [identity, setIdentity] = useState<{ name: string; email: string; sign?: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.commitIdentity(path).then(
+      (id) => live && setIdentity(id),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [path]);
   const { when, full } = useCommitWhen();
 
   useEffect(() => {
@@ -115,10 +135,22 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
   const sum = useMemo(() => summary(list, original), [list, original]);
   const pushed = rows ? rewritesPushed(rows, original, onto) : false;
 
-  const setAction = (i: number, action: RebaseAction) => {
-    if (list[i] && !actionsFor(list[i]).includes(action)) return setNotice(t("rebase.mergeOnly"));
-    setNotice(null);
-    setRows((rs) => rs && rs.map((r, k) => (k === i ? { ...r, action } : r)));
+  /** Lignes visées : la sélection, sinon la ligne active. */
+  const targets = (): number[] => {
+    const all = list.flatMap((r, k) => (picked.has(r.sha) ? [k] : []));
+    return all.length ? all : [cur];
+  };
+  /** Une action sur plusieurs lignes : celles qui ne l'acceptent pas (merge) restent, et c'est dit. */
+  const setActions = (idx: number[], action: RebaseAction) => {
+    const ok = idx.filter((k) => list[k] && actionsFor(list[k]).includes(action));
+    setNotice(ok.length < idx.length ? t("rebase.mergeOnly") : null);
+    if (!ok.length) return;
+    setRows((rs) => rs && rs.map((r, k) => (ok.includes(k) ? { ...r, action } : r)));
+  };
+  /** Sélection de `from` à `to` (Maj). */
+  const pickRange = (from: number, to: number) => {
+    const [a, b] = from < to ? [from, to] : [to, from];
+    setPicked(new Set(list.slice(a, b + 1).map((r) => r.sha)));
   };
   const move = (from: number, to: number) => {
     if (to < 0 || to >= list.length) return;
@@ -131,6 +163,8 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
   const moveTo = (from: number, to: number) => {
     setRows((rs) => rs && to >= 0 && to < rs.length ? moveRow(rs, from, to) : rs);
     setAt(to);
+    // La ligne déplacée devient le départ d'une sélection étendue (Maj).
+    anchor.current = to;
   };
   /** Glisser une ligne pour la déplacer (événements pointer : le glisser-déposer HTML5 est pris
    *  par Tauri sous Windows). Pas depuis un bouton ni le message ; Échap rend l'ordre d'avant. */
@@ -183,7 +217,7 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
           checked: list[i]?.action === a,
           keys: { label: Object.keys(ACTION_KEYS).find((k) => ACTION_KEYS[k] === a)!.toUpperCase(), aria: Object.keys(ACTION_KEYS).find((k) => ACTION_KEYS[k] === a)!.toUpperCase() },
           onClick: () => {
-            setAction(i, a);
+            setActions(picked.has(list[i]?.sha) ? list.flatMap((r, k) => (picked.has(r.sha) ? [k] : [])) : [i], a);
             // Renommer : dans le message ; sinon le focus revient à la liste (ses touches).
             requestAnimationFrame(() => (a === "reword" ? document.getElementById(`rb-msg-${i}`) : listRef.current)?.focus());
           },
@@ -198,18 +232,42 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
       return;
     }
     if (!list.length || e.target !== e.currentTarget) return;
+    /** Va à la ligne `i` ; avec Maj, la sélection va de l'ancre jusqu'à elle, sinon elle se vide. */
     const go = (i: number) => {
       const k = Math.max(0, Math.min(list.length - 1, i));
+      if (e.shiftKey) pickRange(anchor.current, k);
+      else {
+        anchor.current = k;
+        setPicked(new Set());
+      }
       setAt(k);
       scrollRow(`rb-${k}`);
     };
-    if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) move(cur, cur + (e.key === "ArrowUp" ? -1 : 1));
-    else if (e.key === "ArrowDown" && !e.altKey) go(cur + 1);
+    const idx = targets();
+    if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      const up = e.key === "ArrowUp";
+      const [a, b] = [idx[0], idx[idx.length - 1]];
+      // Un bloc suivi se déplace d'un cran : la ligne voisine passe de l'autre côté.
+      if (idx.length > 1 && b - a + 1 === idx.length) {
+        const [from, to] = up ? [a - 1, b] : [b + 1, a];
+        if (from < 0 || from >= list.length) return e.preventDefault();
+        if (!canMove(list, from, to) || idx.some((k) => !canMove(list, k, k + (up ? -1 : 1)))) setNotice(t("rebase.segmentLimit"));
+        else {
+          setNotice(null);
+          setRows((rs) => rs && moveRow(rs, from, to));
+          setAt(cur + (up ? -1 : 1));
+          anchor.current += up ? -1 : 1;
+          scrollRow(`rb-${up ? a - 1 : b + 1}`);
+        }
+      } else if (idx.length > 1) setNotice(t("rebase.blockOnly"));
+      else move(cur, cur + (up ? -1 : 1));
+    } else if (e.key === "ArrowDown" && !e.altKey) go(cur + 1);
     else if (e.key === "ArrowUp" && !e.altKey) go(cur - 1);
     else if (e.key === "Home") go(0);
     else if (e.key === "End") go(list.length - 1);
-    else if (!e.ctrlKey && !e.altKey && !e.metaKey && ACTION_KEYS[e.key.toLowerCase()]) setAction(cur, ACTION_KEYS[e.key.toLowerCase()]);
-    else if (e.key === "Delete") setAction(cur, list[cur].action === "drop" ? "pick" : "drop");
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") setPicked(new Set(list.map((r) => r.sha)));
+    else if (!e.ctrlKey && !e.altKey && !e.metaKey && ACTION_KEYS[e.key.toLowerCase()]) setActions(idx, ACTION_KEYS[e.key.toLowerCase()]);
+    else if (e.key === "Delete") setActions(idx, idx.every((k) => list[k].action === "drop") ? "pick" : "drop");
     else if (e.key === "Enter") document.getElementById(`rb-msg-${cur}`)?.focus();
     else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
       const el = document.getElementById(`rb-act-${cur}`);
@@ -246,6 +304,7 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
             role="listbox"
             tabIndex={0}
             aria-label={t("rebase.list")}
+            aria-multiselectable="true"
             aria-activedescendant={`rb-${cur}`}
             onKeyDown={onKeyDown}
           >
@@ -255,17 +314,32 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
               // Commits qui s'y fondent : le message du commit réuni se voit et se modifie ici.
               const group = followers(rows, i);
               const text = r.action === "reword" || group.length > 0;
+              const chosen = picked.size ? picked.has(r.sha) : i === cur;
               return (
               <li
                 key={r.sha}
                 id={`rb-${i}`}
                 role="option"
-                aria-selected={i === cur}
+                aria-selected={chosen}
                 aria-label={`${r.subject}, ${t(`rebase.actions.${r.action}`)}`}
                 aria-description={[r.merge && t("rebase.mergeRow"), mergedBy && t("rebase.side", { sha: mergedBy.sha.slice(0, 7) }), into && t("rebase.into", { sha: into.sha.slice(0, 7) }), r.pushed && t("rebase.pushed"), r.sha.slice(0, 7), when(r.time)].filter(Boolean).join(", ")}
-                className={["rebase-row", `act-${r.action}`, r.side && "side", r.merge && "merge", i === cur && "on active", dragging === i && "dragging"].filter(Boolean).join(" ")}
+                className={["rebase-row", `act-${r.action}`, r.side && "side", r.merge && "merge", chosen && "on", i === cur && "active", dragging === i && "dragging"].filter(Boolean).join(" ")}
                 onPointerDown={(e) => startRowDrag(e, i)}
-                onClick={() => setAt(i)}
+                onClick={(e) => {
+                  // Maj+clic : de l'ancre à cette ligne ; Ctrl+clic : ajoutée ou retirée.
+                  if (e.shiftKey) pickRange(anchor.current, i);
+                  else if (e.ctrlKey || e.metaKey) {
+                    const next = new Set(picked.size ? picked : [list[cur].sha]);
+                    if (next.has(r.sha)) next.delete(r.sha);
+                    else next.add(r.sha);
+                    setPicked(next);
+                    anchor.current = i;
+                  } else {
+                    setPicked(new Set());
+                    anchor.current = i;
+                  }
+                  setAt(i);
+                }}
               >
                 <span className="rebase-grip" aria-hidden="true">
                   ⋮⋮
@@ -280,6 +354,8 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
                   // Le focus reste sur la liste : ses touches (P, R, S, F, D…) marchent encore.
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={(e) => {
+                    // Sur une ligne de la sélection : l'action vaut pour toute la sélection.
+                    if (!picked.has(r.sha)) setPicked(new Set());
                     setAt(i);
                     actionMenu(i, e.currentTarget);
                   }}
@@ -377,6 +453,11 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
                 .filter(Boolean)
                 .join(" · ")}
             </span>
+            {identity && (
+              <span className="muted rebase-as" title={t("rebase.asHint")}>
+                {t(identity.sign ? "rebase.asSigned" : "rebase.as", { name: identity.name, email: identity.email, sign: (identity.sign ?? "").toUpperCase() })}
+              </span>
+            )}
             {pushed && !problem && <span className="rebase-warn">{t("rebase.pushedWarn")}</span>}
             {problem && (
               <span id="rebase-why" className="dialog-why">

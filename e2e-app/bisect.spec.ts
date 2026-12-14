@@ -22,9 +22,13 @@ test("bisect : mauvais puis bon au clic droit, verdicts dans le bandeau, premier
     // On teste le fichier extrait, comme le ferait l'utilisateur.
     for (let i = 0; i < 6; i++) {
       if ((await banner.textContent())?.includes("terminé")) break;
+      // Checkout du commit à tester fini (la touche est sans effet pendant une commande).
+      await expect(banner.getByRole("button", { name: /^(Arrêter|Terminer)$/ })).toBeEnabled();
       const bug = git(mine, "show", "HEAD:v.txt").startsWith("bug");
       const before = (await banner.textContent()) ?? "";
-      await banner.getByRole("button", { name: bug ? "Mauvais" : "Bon", exact: true }).click();
+      // Au clavier, comme le dit le bouton : Alt+B mauvais, Alt+G bon.
+      await graph.focus();
+      await page.keyboard.press(bug ? "Alt+b" : "Alt+g");
       // Le bandeau change (commit suivant, ou trouvé) une fois le checkout fait : pas avant,
       // sinon le fichier lu serait encore celui du commit précédent.
       await expect(banner).not.toHaveText(before);

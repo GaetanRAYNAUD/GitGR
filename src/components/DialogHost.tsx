@@ -10,9 +10,32 @@ import { useDismiss } from "../lib/useDismiss";
 import { useRestoreFocus } from "../lib/useRestoreFocus";
 import { Icon } from "./Icon";
 
+/** Temps avant la fermeture sans réponse (demande d'un agent) : « 1:45 », relu chaque seconde.
+ *  Lu par les lecteurs d'écran à 30 s puis à 10 s, pas à chaque seconde. */
+export function Countdown({ at, cancel }: { at: number; cancel: string }) {
+  const { t } = useTranslation();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const left = Math.max(0, Math.ceil((at - now) / 1000));
+  const time = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+  const soon = left <= 30;
+  return (
+    <p className={soon ? "dialog-countdown soon" : "dialog-countdown"}>
+      {t("dialog.autoRefuse", { button: cancel, time })}
+      <span className="visually-hidden" role="status">
+        {left <= 10 ? t("dialog.autoRefuseSoon", { button: cancel, secs: 10 }) : soon ? t("dialog.autoRefuseSoon", { button: cancel, secs: 30 }) : ""}
+      </span>
+    </p>
+  );
+}
+
 function ChoiceDialog({ request }: { request: ChoiceRequest }) {
   const { t } = useTranslation();
   const answer = useDialogs((s) => s.answer);
+  const expiresAt = useDialogs((s) => s.current?.expiresAt);
   const ref = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const id = useId();
@@ -71,6 +94,7 @@ function ChoiceDialog({ request }: { request: ChoiceRequest }) {
             ))}
           </fieldset>
         )}
+        {expiresAt && <Countdown at={expiresAt} cancel={request.cancelLabel ?? t("confirm.cancel")} />}
         <div className="dialog-actions">
           <button className="btn" ref={cancelRef} onClick={() => answer(null)}>
             {request.cancelLabel ?? t("confirm.cancel")}

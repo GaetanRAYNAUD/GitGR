@@ -616,6 +616,9 @@
       "rowMenu": "Commit menu",
       "back": "Back to the previous commit (details)",
       "graphHead": "Go to the checked-out commit (HEAD)",
+      "bisectGood": "Bisect: the commit to test is good",
+      "bisectBad": "Bisect: the commit to test is bad",
+      "bisectSkip": "Bisect: skip the commit to test",
       "parentRepo": "Back to the parent repository (submodule)",
       "sidebarFocus": "Go to the sidebar",
       "sidebarCheckout": "Check out the branch",
@@ -936,7 +939,8 @@
     "into": "↳ squashed into {{sha}}",
     "startHint": "Ctrl+Enter",
     "list": "Commits to replay, oldest first",
-    "keys": "Oldest (top) to newest · ↑ ↓ choose · Alt+↑ ↓ or drag: move · P pick · R reword · E stop to edit · S squash · F fixup · D or Del drop · Enter: write the message · Ctrl+Enter: start",
+    "keys": "Oldest (top) to newest · ↑ ↓ choose · Shift+↑ ↓ or Ctrl+click: several · Alt+↑ ↓ or drag: move · P pick · R reword · E stop to edit · S squash · F fixup · D or Del drop · Enter: write the message · Ctrl+Enter: start",
+    "blockOnly": "Only consecutive commits move together.",
     "actions": {
       "pick": "Pick",
       "reword": "Reword",
@@ -967,6 +971,9 @@
     "squashed_other": "{{count}} squashed",
     "dropped_one": "{{count}} dropped",
     "dropped_other": "{{count}} dropped",
+    "as": "Recreated by {{name}} <{{email}}>, unsigned",
+    "asSigned": "Recreated by {{name}} <{{email}}>, signed ({{sign}})",
+    "asHint": "Each commit keeps its author; the rebase recreates them with this identity (committer) and signature, those of the repository’s profile.",
     "pushedWarn": "Commits already pushed will be rewritten.",
     "start": "Start rebase",
     "done": "Rebase of {{branch}} done.",
@@ -3077,7 +3084,9 @@
   "dialog": {
     "output": "Command output",
     "fill": "Fill in “{{label}}”.",
-    "pickOne": "Tick at least one item."
+    "pickOne": "Tick at least one item.",
+    "autoRefuse": "Without an answer: “{{button}}” in {{time}}",
+    "autoRefuseSoon": "Automatic “{{button}}” in {{secs}} seconds"
   },
   "markdown": {
     "details": "Details"
@@ -3251,7 +3260,7 @@
     "allowAlways": "Always",
     "refuse": "Refuse",
     "allow": "Allow",
-    "confirmBody": "Refusing tells the agent you said no. Without an answer within 2 minutes, it is refused.",
+    "confirmBody": "Refusing tells the agent you said no.",
     "working": "{{agent}}'s last action in this repository: {{when}}",
     "pill": "{{agent}}: {{tool}}",
     "pillNet": "{{agent}}: {{tool}} for {{elapsed}}",
