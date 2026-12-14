@@ -221,7 +221,7 @@ test.describe("dépôt propre", () => {
     await dialog.getByLabel("Nom de la branche").fill("essai/annuler");
     await dialog.getByRole("button", { name: "Créer" }).click();
     await expect(current(page)).toHaveText("essai/annuler");
-    await expect(tool(page, "Annuler")).toHaveAttribute("title", "Annuler : création de branche (Ctrl+Z)");
+    await expect(tool(page, "Annuler")).toHaveAttribute("title", "Annuler : création de branche (Ctrl+Z)\nClic droit : toutes les opérations");
 
     await page.locator("body").press("Control+z");
     await expect(page.getByRole("status").filter({ hasText: "Annulé : création de branche." })).toBeVisible();
@@ -232,6 +232,32 @@ test.describe("dépôt propre", () => {
     await expect(current(page)).toHaveText("essai/annuler");
     await expect(branch(page, "annuler")).toHaveCount(1);
     await expect(tool(page, "Rétablir")).toBeDisabled();
+  });
+
+  test("couleur de voie : la pastille d'une branche dans la barre latérale reprend celle de sa puce", async ({ page }) => {
+    const chip = graph(page).locator(".chip", { hasText: /^main/ }).first();
+    const want = await chip.evaluate((e) => getComputedStyle(e).getPropertyValue("--chip").trim());
+    const dot = branch(page, "main").first().locator(".side-lane");
+    await expect.poll(() => dot.evaluate((e) => getComputedStyle(e).getPropertyValue("--lane").trim())).toBe(want);
+  });
+
+  test("pile d'annulation : clic droit sur Annuler, annuler jusqu'à une opération plus ancienne", async ({ page }) => {
+    for (const name of ["pile/un", "pile/deux"]) {
+      await tool(page, "Branche").click();
+      const dialog = page.getByRole("dialog", { name: "Nouvelle branche" });
+      await dialog.getByLabel("Nom de la branche").fill(name);
+      await dialog.getByRole("button", { name: "Créer" }).click();
+      await expect(current(page)).toHaveText(name);
+    }
+    // Au clavier : Maj+F10 sur le bouton ouvre la pile, la plus récente en haut.
+    await tool(page, "Annuler").focus();
+    await page.keyboard.press("Shift+F10");
+    const items = page.getByRole("menu").getByRole("menuitem");
+    await expect(items).toHaveText(["création de branche", "création de branche"]);
+    await expect(items.nth(1)).toHaveAttribute("title", "Annule les 2 dernières opérations, jusqu’à celle-ci");
+    await items.nth(1).click();
+    await expect(current(page)).toHaveText("main");
+    await expect(tool(page, "Annuler")).toBeDisabled();
   });
 
   test("glisser une sélection de commits sur une branche : cherry-pick du lot, checkout d'abord", async ({ page }) => {

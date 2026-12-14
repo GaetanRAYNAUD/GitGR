@@ -3,6 +3,7 @@
 // seule tabulation (lib/treeNav) : ↑ / ↓, → / ←, Entrée (le commit dans le graphe),
 // Maj+Entrée (checkout), Maj+F10 (menu), recherche à la frappe ; Ctrl+Maj+E y amène.
 
+import { useLaneColors } from "../../store/laneColors";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { parseRemote, profileColor, remoteProfile } from "../../lib/profiles";
@@ -137,9 +138,11 @@ export function RefsSidebar({ path }: { path: string }) {
   };
 
   const remoteNames = useMemo(() => (refs?.remotes ?? []).map((x) => x.name), [refs]);
+  const lanes = useLaneColors((s) => s.byRepo[path]);
   const localNames = useMemo(() => new Set((refs?.refs ?? []).filter((x) => x.kind === "local").map((x) => x.short)), [refs]);
 
   const refButton = (r: GitRef, label: string, depth: number, parent: string) => {
+    // Pastille de la couleur de voie (celle du graphe), vide si la branche n'y est pas dessinée.
     const current = r.kind === "local" && r.short === refs?.headBranch;
     const meta = [r.ahead ? `↑${r.ahead}` : "", r.behind ? `↓${r.behind}` : ""].filter(Boolean).join(" ");
     // Sélection : la ref cliquée ; si la sélection vient d'ailleurs (graphe), toutes celles du commit.
@@ -192,6 +195,7 @@ export function RefsSidebar({ path }: { path: string }) {
           data-drop-ref={r.kind !== "tag" ? r.name : undefined}
           title={missing === r.name ? t("sidebar.notFound") : r.kind === "tag" ? r.short : `${r.short}\n${hint}`}
         >
+          {r.kind !== "tag" && <span className="side-lane" aria-hidden="true" style={lanes?.[r.name] ? ({ "--lane": lanes[r.name] } as React.CSSProperties) : undefined} />}
           <span className="side-label">{label}</span>
           {pr && prRef && (
             <span

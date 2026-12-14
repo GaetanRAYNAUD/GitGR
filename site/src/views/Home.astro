@@ -18,6 +18,8 @@ const f = s.features;
 const features = [
   { key: "profiles", shot: "profils", color: 1 },
   { key: "graph", shot: "graphe", color: 2 },
+  // Agents : pas de capture, la commande qui branche un agent sur GitGR.
+  { key: "agents", shot: null, color: 6 },
   { key: "forges", shot: "pr", color: 3 },
   { key: "conflicts", shot: "conflits", color: 4 },
 ] as const;
@@ -53,7 +55,14 @@ const facts = f.light.facts
             {f[feat.key].title}
           </h2>
           <p class="commit-text">{f[feat.key].text}</p>
-          <Shot name={feat.shot} lang={lang} alt={f[feat.key].alt} eager={i === 0} />
+          {feat.shot ? (
+            <Shot name={feat.shot} lang={lang} alt={f[feat.key].alt} eager={i === 0} />
+          ) : (
+            <figure class="agent-cmd">
+              <figcaption>{f.agents.alt}</figcaption>
+              <pre><code>claude mcp add gitgr -- "C:\Program Files\GitGR\GitGR.exe" mcp</code></pre>
+            </figure>
+          )}
         </Commit>
       ))
     }

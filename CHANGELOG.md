@@ -9,6 +9,9 @@ site, qu'ouvre l'app.
 
 ### Nouveautés et améliorations
 
+- **Onglets** : deux dépôts du même nom se distinguent par leur profil, affiché sur l'onglet.
+- **Annuler / Rétablir** : un clic droit montre toutes les opérations annulables, et en choisir une annule jusqu'à elle.
+- **Branches** : la couleur de chaque branche dans le graphe est reprise dans la barre latérale et la palette.
 - **Graphe** : la colonne de date donne aussi l'heure du commit au-delà d'une semaine.
 - **Rebase interactif** : plusieurs commits se choisissent ensemble (Maj, Ctrl+clic) pour leur donner la même action ou les déplacer d'un bloc.
 - **Rebase interactif** : l'identité et la signature avec lesquelles les commits seront recréés sont dites avant de lancer.
