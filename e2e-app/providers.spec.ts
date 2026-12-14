@@ -67,8 +67,14 @@ test("connecter un compte GitLab par token : vérifié, rangé dans le trousseau
     await expect(row).toContainText(`Camille Boulot · ${gitlab.url}`);
     // « connecté » : le token a été relu dans le trousseau et accepté par l'instance.
     await expect(row.getByRole("status")).toHaveText("connecté");
-    // Vérifications du compte ; la lecture des notifications (To-Do) en plus, dès la connexion.
-    expect(gitlab.requests.filter((r) => !r.startsWith("GET /api/v4/todos"))).toEqual(["GET /api/v4/user", "GET /api/v4/user", "GET /api/v4/user"]);
+    // Vérifications du compte, et les droits du token lus à la connexion ; la lecture des
+    // notifications (To-Do) en plus, dès la connexion.
+    expect(gitlab.requests.filter((r) => !r.startsWith("GET /api/v4/todos"))).toEqual([
+      "GET /api/v4/user",
+      "GET /api/v4/user",
+      "GET /api/v4/personal_access_tokens/self",
+      "GET /api/v4/user",
+    ]);
 
     // Le compte est dans state.json, pas son token.
     const stateFile = join(sandbox.root, "config", "state.json");
