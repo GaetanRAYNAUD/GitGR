@@ -668,6 +668,28 @@ a.chip:hover {
 /* Faits (Léger et rapide) : lignes de 36px, comme une liste de l'app */
 /* ---------------------------------------------------------------- */
 
+/* Commande qui branche un agent sur GitGR : à la place d'une capture. */
+.agent-cmd {
+  max-width: 720px;
+  margin: 24px 0 0;
+}
+
+.agent-cmd figcaption {
+  margin-bottom: 8px;
+  color: var(--faint);
+  font-size: 14px;
+}
+
+.agent-cmd pre {
+  overflow-x: auto;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  font: 400 13px var(--mono);
+}
+
 .facts {
   max-width: 720px;
   margin: 28px 0 0;

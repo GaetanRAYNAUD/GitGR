@@ -39,51 +39,7 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 
 ### Étape 14 — limites utiles à reprendre
 
-Les limites connues jugées utiles (relevées dans FAIT.md le 14/12), numérotées ; un numéro retiré n'est pas réattribué. Décidé le 14/12 : tout est à faire, par lots (une PR et une revue de code par lot).
-
-**Gardés pour après, à passer d'abord par Impeccable** (`/impeccable shape` : nouvel écran ou gros changement d'interface, cf. CLAUDE.md) : **1** (section MCP du site), **2** (blame en marge du diff), **4** (couleur de voie des branches dans toute l'interface), **6** (liste des opérations annulables), **22** (profil du dépôt sur l'onglet). Un autre point dont la bonne forme ne se décide qu'avec Impeccable y est ajouté en cours de route.
-
-#### Site
-
-- **1.** Présenter le serveur MCP (agents qui passent par GitGR) sur le site, avant la partie sur les forges.
-
-#### Graphe et historique
-
-- **2.** Blame en marge du diff (qui a écrit chaque ligne, à côté du diff d'un commit).
-- **4.** Couleur de voie des branches (reprise dans la barre latérale, la palette…).
-- **6.** Liste des opérations annulables (aujourd'hui seule la dernière est dite, en infobulle).
-
-3 et 5 faits, cf. FAIT.md.
-
-#### Modifications, stash, conflits
-
-Fait (7 à 13), cf. FAIT.md.
-
-#### Branches, remotes, réseau
-
-Fait (14 à 20), cf. FAIT.md.
-
-#### Profils et secrets
-
-- **22.** Profil du dépôt montré sur l'onglet (deux dépôts homonymes de clients différents).
-
-21, 23, 24 et 25 faits, cf. FAIT.md.
-
-#### Forges : PR / MR, issues, CI, releases
-
-Fait (26, 28 à 34, 36), cf. FAIT.md.
-
-#### Rebase, bisect
-
-Fait (37 à 40), cf. FAIT.md.
-
-#### Palette, menus, aide
-
-Fait (41 à 45), cf. FAIT.md.
-
-#### Agents
-
-Fait (46), cf. FAIT.md.
+Faite (1 à 46, sauf 27 et 35 retirés), cf. FAIT.md.
 
 ---
 

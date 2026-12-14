@@ -70,6 +70,12 @@ const fr = {
       text: "Clic droit sur un commit ou une branche, glisser-déposer pour un merge, un rebase ou un cherry-pick, palette de commandes (Ctrl+P). Rebase interactif, bisect, worktrees, et annuler / rétablir les opérations par le reflog. Les modifications en cours sont mises de côté au changement de branche : rien n'est perdu.",
       alt: "Graphe des commits de GitGR : voies colorées, branches et tags, auteurs, dates et SHA.",
     },
+    agents: {
+      branch: "feature/agents",
+      title: "Vos agents passent par GitGR",
+      text: "Claude Code, Cursor ou tout client MCP font leurs commits, push et pulls par GitGR : avec l'identité, la signature, la clé SSH et le compte du profil du dépôt. Chaque dépôt est autorisé au premier appel, les actions destructives vous sont demandées, et tout ce que l'agent fait se voit dans l'app et s'annule.",
+      alt: "Brancher Claude Code sur GitGR (Réglages › Agents) :",
+    },
     forges: {
       branch: "feature/forges",
       title: "GitHub et GitLab dans l'app",
@@ -171,6 +177,12 @@ const en: Dict = {
       title: "Everything starts from the graph",
       text: "Right-click a commit or a branch, drag and drop to merge, rebase or cherry-pick, command palette (Ctrl+P). Interactive rebase, bisect, worktrees, and undo / redo of operations through the reflog. Pending changes are set aside when you switch branches: nothing gets lost.",
       alt: "GitGR commit graph: colored lanes, branches and tags, authors, dates and SHAs.",
+    },
+    agents: {
+      branch: "feature/agents",
+      title: "Your agents go through GitGR",
+      text: "Claude Code, Cursor or any MCP client commit, push and pull through GitGR: with the identity, signing, SSH key and account of the repository's profile. Each repository is allowed on the first call, destructive actions are asked to you, and everything the agent does shows in the app and can be undone.",
+      alt: "Connect Claude Code to GitGR (Settings › Agents):",
     },
     forges: {
       branch: "feature/forges",
