@@ -62,7 +62,7 @@ test("fichier entier : bascule mémorisée, blocs toujours indexables ; pas d'an
   // Côté indexé : la marge de blame n'est pas possible, et le diff le dit.
   await page.keyboard.press("Control+Alt+b");
   await staged(page).getByRole("option").first().click();
-  await expect(page.locator(".diff-note")).toContainText("Pas d’annotations sur la version stagée");
+  await expect(page.locator(".diff-blame-note")).toContainText("Pas d’annotations sur la version stagée");
 });
 
 test("la ligne « en cours » est sélectionnée d'office et liste les fichiers", async ({ page }) => {
@@ -510,17 +510,18 @@ test("résolution de conflit : copier un côté, la version commune ou le résul
   await expect(view.getByRole("group", { name: /^Conflit 1 \/ 2/ }).getByRole("textbox")).toBeFocused();
   await copyBtn.focus();
   await page.keyboard.press("Enter");
-  await menu.getByRole("menuitem", { name: "Notre branche" }).click();
+  await menu.getByRole("menuitem", { name: /^Notre branche · / }).click();
   await expect(page.getByText("Copié dans le presse-papiers : Notre branche.")).toBeVisible();
   expect(await clip()).toBe(VERSIONS.ours);
 
   await copyBtn.click();
-  await menu.getByRole("menuitem", { name: "Version commune" }).click();
+  await menu.getByRole("menuitem", { name: "Version commune", exact: true }).click();
   expect(await clip()).toBe(VERSIONS.base);
 
   // Le résultat tel qu'il est : la modification de l'autre côté seule appliquée d'office, les
   // conflits sur la version commune.
   await copyBtn.click();
-  await menu.getByRole("menuitem", { name: /^Résultat/ }).click();
+  // Deux conflits pas réglés : le menu le dit avant de copier.
+  await menu.getByRole("menuitem", { name: "Résultat (2 conflits non réglés, version commune)" }).click();
   expect(await clip()).toBe(VERSIONS.base + "// ajout\n");
 });

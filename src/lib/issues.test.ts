@@ -14,6 +14,13 @@ describe("issueOfBranch", () => {
     expect(issueOfBranch("12-x/suite")).toBeNull();
     expect(issueOfBranch("0-x")).toBeNull();
   });
+  it("reconnaît un préfixe des Réglages sans « / »", () => {
+    expect(issueOfBranch("issue-12-ecran-lent", "issue-")).toBe(12);
+    expect(issueOfBranch("origin/issue-12", "issue-")).toBe(12);
+    expect(issueOfBranch("team/issue-7-x", "team/issue-")).toBe(7);
+    expect(issueOfBranch("issue-12-x")).toBeNull();
+    expect(issueOfBranch("bug-12-x", "issue-")).toBeNull();
+  });
 });
 
 describe("withCloses", () => {

@@ -78,9 +78,14 @@ test("section Merge requests : filtres, étiquettes des branches, vue de suivi",
   // Réponse à un fil sur le code, puis résolution.
   await view(page).getByRole("button", { name: "Répondre" }).click();
   await view(page).getByRole("textbox", { name: "Répondre" }).fill("Pour rester lisible.");
-  // Échap pendant la saisie ne ferme pas la vue.
+  // Échap pendant la saisie ferme la réponse (pas la vue) en gardant son texte ; le focus
+  // revient au bouton, qui la rouvre.
   await view(page).getByRole("textbox", { name: "Répondre" }).press("Escape");
   await expect(view(page)).toBeVisible();
+  const resume = view(page).getByRole("button", { name: "Reprendre la réponse" });
+  await expect(resume).toBeFocused();
+  await resume.press("Enter");
+  await expect(view(page).getByRole("textbox", { name: "Répondre" })).toHaveValue("Pour rester lisible.");
   await view(page).locator(".pull-reply").getByRole("button", { name: "Répondre" }).click();
   await expect(view(page).locator(".pull-text").getByText("Pour rester lisible.")).toBeVisible();
   await view(page).getByRole("button", { name: "Résoudre le fil" }).click();
@@ -321,8 +326,10 @@ test("commenter une ligne du diff, puis répondre au fil depuis le diff", async 
 
 test("barre d'outils : « MR » ouvre la création d'une merge request", async ({ page }) => {
   await seed(page);
-  const tool = page.getByRole("toolbar", { name: "Actions du dépôt" }).getByRole("button", { name: "MR" });
-  await expect(tool).toHaveAttribute("title", "Créer une merge request…");
+  const tool = page.getByRole("toolbar", { name: "Actions du dépôt" }).getByRole("button", { name: "Créer une merge request…" });
+  // Le libellé visible reste « MR » ; l'infobulle donne le raccourci.
+  await expect(tool).toHaveText("MR");
+  await expect(tool).toHaveAttribute("title", "Créer une merge request… (Ctrl+Maj+R)");
   await tool.click();
   await expect(page.getByRole("dialog").filter({ hasText: "merge request" }).first()).toBeVisible();
 });

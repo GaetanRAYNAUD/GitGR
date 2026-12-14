@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, errorCode } from "../../lib/api";
 import type { CiRun } from "../../lib/types";
+import { PROVIDER_NAMES } from "../../lib/providers";
 import { useApp } from "../../store/app";
 import { useGraph } from "../../store/graph";
 import { accountLogin, type PullContext, usePullContexts } from "../../store/pullList";
@@ -61,6 +62,12 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
   const contexts = usePullContexts(path);
   const [remote, setRemote] = useState<string | null>(initialRemote ?? null);
   const ctx: PullContext | undefined = contexts.find((c) => c.remote === remote) ?? contexts.find((c) => c.remote === "origin") ?? contexts[0];
+  // L'exécution montrée est marquée dans la barre latérale, même choisie ici.
+  const ctxRemote = ctx?.remote ?? null;
+  useEffect(() => {
+    useCiView.getState().setCurrent(path, opened !== null && ctxRemote ? { remote: ctxRemote, run: opened } : null);
+  }, [path, opened, ctxRemote]);
+  useEffect(() => () => useCiView.getState().setCurrent(path, null), [path]);
   const allRefs = useGraph((s) => s.graphs[path]?.refs?.refs);
   const locals = useMemo(() => (allRefs ?? []).filter((r) => r.kind === "local").map((r) => r.short), [allRefs]);
   const head = useGraph((s) => s.graphs[path]?.refs?.headBranch ?? null);
@@ -158,7 +165,7 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
   const items = (r: CiRun): MenuItem[] => [
     { header: longName(r) },
     { label: t("ci.jobs"), onClick: () => showJobs(r) },
-    { label: t("ci.open"), disabled: !r.url, onClick: () => open(r) },
+    { label: t("ci.open", { provider: ctx ? PROVIDER_NAMES[ctx.kind] : "" }), disabled: !r.url, onClick: () => open(r) },
     { label: t("ci.showCommit"), onClick: () => reveal(r) },
     {
       label: t("ci.retry"),

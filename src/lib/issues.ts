@@ -3,9 +3,13 @@
 // « Créer une branche… »), et la PR / MR ouverte depuis cette branche, qui la ferme à la fusion
 // (« Closes #12 », compris par GitHub et GitLab).
 
-/** Numéro d'issue d'un nom de branche (`12-titre`, `feature/12-titre`, `12`), sinon `null`. */
-export function issueOfBranch(branch: string): number | null {
-  const last = branch.split("/").pop() ?? "";
+/** Numéro d'issue d'un nom de branche (`12-titre`, `feature/12-titre`, `12`), sinon `null`.
+ *  `prefix` : préfixe des branches d'issue des Réglages, qui peut finir sans « / »
+ *  (`issue-12-titre`). */
+export function issueOfBranch(branch: string, prefix = ""): number | null {
+  let last = branch.split("/").pop() ?? "";
+  const tail = prefix.split("/").pop() ?? "";
+  if (tail && !/^\d/.test(last) && last.startsWith(tail)) last = last.slice(tail.length);
   const m = /^(\d{1,7})(?:-|$)/.exec(last);
   if (!m) return null;
   const n = Number(m[1]);

@@ -30,7 +30,7 @@ test("issues : section de la barre latérale, vue d'une issue, commenter, fermer
   const sidebar = page.getByRole("navigation", { name: "Branches et tags" });
   await expect(sidebar.getByRole("treeitem", { name: /^Issues/ })).toContainText("1");
   // Filtres exclusifs : un groupe radio, aux flèches.
-  const who = sidebar.getByRole("radiogroup", { name: "Issues ouvertes : lesquelles" });
+  const who = sidebar.getByRole("radiogroup", { name: "Issues : lesquelles" });
   // Par défaut : les miennes ; ← passe à toutes, → revient.
   await expect(who.getByRole("radio", { name: "Les miennes" })).toHaveAttribute("aria-checked", "true");
   await who.getByRole("radio", { name: "Les miennes" }).focus();
@@ -218,15 +218,18 @@ test("issues : les fermées, à la demande", async ({ page }) => {
   await seed(page);
   const sidebar = page.getByRole("navigation", { name: "Branches et tags" });
   const filters = sidebar.getByRole("group", { name: "Filtre des issues" });
-  const closed = filters.getByRole("button", { name: "Fermées" });
-  await expect(closed).toHaveAttribute("aria-pressed", "false");
+  // Une case, pas un quatrième choix exclusif : elle s'ajoute à « Toutes / Les miennes / … ».
+  const closed = filters.getByRole("checkbox", { name: "Fermées" });
+  await expect(closed).not.toBeChecked();
   await closed.click();
-  await expect(closed).toHaveAttribute("aria-pressed", "true");
+  await expect(closed).toBeChecked();
+  // Le compteur dit que la liste est filtrée (visible même section repliée).
+  await expect(sidebar.getByRole("treeitem", { name: /^Issues/ }).locator(".section-filtered")).toBeVisible();
   await expect(sidebar.getByRole("treeitem", { name: /^#5/ })).toBeVisible();
   await expect(sidebar.getByRole("treeitem", { name: /^#12/ })).toHaveCount(0);
   // Fermées et me mentionnent : rien, et la liste le dit.
   await filters.getByRole("radio", { name: "Me mentionnent" }).click();
-  await expect(sidebar.getByText("Aucune issue fermée ne vous mentionne.")).toBeVisible();
+  await expect(sidebar.getByText(/^Aucune issue fermée ne vous mentionne dans son titre/)).toBeVisible();
   await closed.click();
   await expect(sidebar.getByRole("treeitem", { name: /^#9/ })).toBeVisible();
 });

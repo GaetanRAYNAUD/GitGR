@@ -120,15 +120,18 @@ function IssueDialog({ open }: { open: IssueDialogOpen }) {
   }, [feedback, path, kind, ctxRemote]);
   /** Titre posé par le modèle précédent (remplacé par le suivant tant qu'on n'y a pas touché). */
   const templateTitle = useRef("");
-  const useTemplate = async (tpl: IssueTemplate) => {
+  /** Étiquettes ajoutées par le modèle choisi (retirées si on en prend un autre). */
+  const templateLabels = useRef<string[]>([]);
+  /** `null` : aucun modèle (description vide). */
+  const useTemplate = async (tpl: IssueTemplate | null) => {
     if (bodyEdited.current && body.trim()) {
       const ok = await useDialogs.getState().choose({
         title: t("pr.templateReplaceTitle"),
-        body: t("pr.templateReplaceBody", { name: tpl.name }),
+        body: tpl ? t("pr.templateReplaceBody", { name: tpl.name }) : t("pr.templateClearBody"),
         // Bug / idée : on s'est trompé de type, le texte écrit reste bon.
         choices: [...(feedback ? [{ id: "keep", label: t("feedback.keepText") }] : []), { id: "replace", label: t("pr.templateReplace"), danger: true }],
       });
-      if (ok === "keep" && feedback) {
+      if (ok === "keep" && feedback && tpl) {
         setTemplateName(tpl.name);
         setFbKind(FEEDBACK_KINDS[templates.indexOf(tpl)] ?? feedback);
         setLabels(tpl.labels);
@@ -136,19 +139,28 @@ function IssueDialog({ open }: { open: IssueDialogOpen }) {
       }
       if (ok !== "replace") return;
     }
-    setBody(tpl.body);
-    setTemplateName(tpl.name);
+    setBody(tpl?.body ?? "");
+    setTemplateName(tpl?.name ?? null);
     bodyEdited.current = false;
-    if (!title.trim() || title === templateTitle.current) setTitle(tpl.title);
-    templateTitle.current = tpl.title;
+    if (!title.trim() || title === templateTitle.current) setTitle(tpl?.title ?? "");
+    templateTitle.current = tpl?.title ?? "";
+    if (!tpl) {
+      setLabels(labels.filter((l) => !templateLabels.current.includes(l)));
+      templateLabels.current = [];
+      return;
+    }
     if (feedback) {
       // Bug / idée : l'étiquette du type seulement (pas de choix à garder).
       setFbKind(FEEDBACK_KINDS[templates.indexOf(tpl)] ?? feedback);
       setLabels(tpl.labels);
       return;
     }
-    // Étiquettes du modèle ajoutées (celles déjà choisies restent).
-    setLabels((cur) => [...cur, ...tpl.labels.filter((l) => !cur.includes(l))]);
+    // Étiquettes du modèle ajoutées (celles choisies à la main restent) ; celles du modèle
+    // précédent s'en vont : une issue « bug » passée en « idée » ne garde pas « bug ».
+    const base = labels.filter((l) => !templateLabels.current.includes(l));
+    const added = tpl.labels.filter((l) => !base.includes(l));
+    templateLabels.current = added;
+    setLabels([...base, ...added]);
   };
 
   // Autre forge : les personnes et étiquettes du dépôt précédent n'y ont pas cours.
@@ -159,6 +171,8 @@ function IssueDialog({ open }: { open: IssueDialogOpen }) {
     shown.current = k;
     setAssignees([]);
     setLabels([]);
+    setTemplateName(null);
+    templateLabels.current = [];
   }, [ctx, feedback]);
 
   const dirty = (title.trim() !== "" && title !== templateTitle.current) || bodyEdited.current || assignees.length > 0 || (labels.length > 0 && !templateName);
@@ -261,7 +275,11 @@ function IssueDialog({ open }: { open: IssueDialogOpen }) {
       <Picker
         label={t("pr.template")}
         disabled={busy}
-        items={() => templates.map((tpl) => ({ label: tpl.name, checked: tpl.name === templateName, onClick: () => void useTemplate(tpl) }))}
+        items={() => [
+          { label: t("pr.templateNone"), checked: !templateName, onClick: () => void useTemplate(null) },
+          "sep",
+          ...templates.map((tpl) => ({ label: tpl.name, checked: tpl.name === templateName, onClick: () => void useTemplate(tpl) })),
+        ]}
       >
         <Icon name="file" size={14} />
         <span className="picker-text">{templateName ?? t("pr.templateNone")}</span>

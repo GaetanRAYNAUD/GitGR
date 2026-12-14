@@ -1167,7 +1167,15 @@ h2 {
 }
 
 .net-pill-cancel {
+  position: relative;
   font-size: 12px;
+}
+
+/* Cible de clic de 24 px, sans grandir la pastille. */
+.net-pill-cancel::after {
+  content: "";
+  position: absolute;
+  inset: -4px -6px;
 }
 
 .op-pill .ico {
@@ -2834,7 +2842,7 @@ h2 {
   margin-left: auto;
   display: flex;
   gap: 6px;
-  font-family: "Inter Variable", Inter, system-ui, sans-serif;
+  font-family: "Inter Variable", Inter, "Segoe UI", system-ui, sans-serif;
 }
 
 .diff-table.selectable tr.add,
@@ -3157,7 +3165,8 @@ h2 {
   opacity: calc(0.1 + 0.6 * var(--age, 0));
 }
 
-.diff-note {
+/* Blame indisponible : une ligne sous l'en-tête du diff (pas une note de relecture). */
+.diff-blame-note {
   margin: 0;
   padding: 4px 12px;
   border-bottom: 1px solid var(--border);
@@ -4099,6 +4108,7 @@ body.resizing-y * {
 /* Valeurs proposées d'un clic sous le champ (version suivante d'un tag). */
 .input-dialog .input-suggest {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   margin-top: -4px;
@@ -4106,7 +4116,7 @@ body.resizing-y * {
 }
 
 .input-dialog .input-suggest .segmented {
-  flex: 1;
+  flex: 1 1 280px;
   min-width: 0;
 }
 
@@ -5733,6 +5743,12 @@ p.pf-account-keys.bad,
   color: var(--muted);
 }
 
+/* Ce qui se tape tel quel (`{file}`, `feature/`) : en chasse fixe. */
+.st-row-help code {
+  font: 11.5px "JetBrains Mono", ui-monospace, monospace;
+  color: var(--text);
+}
+
 .st-row-control {
   display: flex;
   flex-direction: column;
@@ -5981,8 +5997,10 @@ p.pf-account-keys.bad,
 
 .pull-people-head {
   display: flex;
+  /* Colonne étroite : le titre du groupe sur sa ligne, l'état et les liens dessous. */
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 12px;
+  gap: 2px 12px;
   font-size: 12px;
   color: var(--muted);
 }
@@ -5990,12 +6008,6 @@ p.pf-account-keys.bad,
 .pull-people-status {
   flex: 1;
   min-width: 0;
-}
-
-/* Colonne étroite : le titre du groupe sur sa ligne, l'état et les liens dessous. */
-.pull-people-head {
-  flex-wrap: wrap;
-  row-gap: 2px;
 }
 
 .pull-people-title {
@@ -6156,6 +6168,11 @@ p.pf-account-keys.bad,
   white-space: nowrap;
 }
 
+/* Branches cibles : « par défaut » / « récente » restent entiers à côté d'un long nom. */
+.mpick-field .mpick-detail {
+  flex: none;
+}
+
 .mpick-detail {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -6271,6 +6288,61 @@ p.pf-account-keys.bad,
   display: contents;
 }
 
+/* Issues : le choix exclusif en un bloc soudé, sur sa ligne ; les filtres qui s'y ajoutent
+   (case « Fermées », listes Étiquette et Jalon) sur la ligne suivante, d'une autre forme. */
+.pull-filters .pull-filter-radios.attached {
+  display: inline-flex;
+}
+
+.pull-filter-radios.attached button {
+  border-radius: 0;
+}
+
+.pull-filter-radios.attached button + button {
+  margin-left: -1px;
+}
+
+.pull-filter-radios.attached button:first-child {
+  border-radius: 10px 0 0 10px;
+}
+
+.pull-filter-radios.attached button:last-child {
+  border-radius: 0 10px 10px 0;
+}
+
+.pull-filter-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  width: 100%;
+}
+
+.pull-filter-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pull-filter-check input {
+  margin: 0;
+}
+
+.pull-filter-check:has(input:checked) {
+  color: var(--text);
+}
+
+/* Compteur d'une section filtrée : un entonnoir, visible même section repliée. */
+.section-filtered {
+  display: inline-flex;
+  margin-left: 3px;
+  vertical-align: -1px;
+}
+
 .pull-filters button.on {
   background: var(--sel);
   border-color: transparent;
@@ -6285,6 +6357,19 @@ p.pf-account-keys.bad,
 
 .pull-item .side-label {
   flex: 1;
+}
+
+/* Barre latérale étroite : les boutons d'en-tête (+, actualiser) n'apparaissent qu'au survol ou
+   au focus, pour que le nom de la section reste lisible. */
+@container (max-width: 220px) {
+  /* Masqués à l'œil seulement : ils restent atteignables au clavier. */
+  .pulls-head:not(:hover, :focus-within) .pulls-refresh {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 /* Barre latérale étroite : sans l'avatar, le titre d'une PR / MR garde de la place. */
@@ -6336,9 +6421,18 @@ p.pf-account-keys.bad,
 
 /* Section « Releases » : état en petite pastille (comme « Brouillon » des PR), la dernière
    publiée cerclée de vert (comme sur la forge) ; un brouillon a son nom estompé. */
+/* Barre étroite : l'état se coupe avant le nom de la release (qui garde quelques caractères). */
+.release-item .side-label {
+  min-width: 6ch;
+}
+
 .release-state {
-  flex: none;
-  font-size: 10px;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
   padding: 0 4px;
   border: 1px solid var(--border-strong);
   border-radius: 4px;
@@ -6497,7 +6591,7 @@ p.pf-account-keys.bad,
 .pull-label {
   --label: var(--faint);
   padding: 0 7px;
-  border-radius: 9px;
+  border-radius: 10px;
   font-size: 11px;
   /* Contour mêlé à border-strong : une étiquette noire en sombre (blanche en clair) reste visible. */
   border: 1px solid color-mix(in srgb, var(--label) 60%, var(--border-strong));
@@ -6901,6 +6995,18 @@ p.pf-account-keys.bad,
   align-items: flex-start;
   gap: 14px;
   margin-top: 8px;
+}
+
+/* Réponse ouverte : le champ prend la largeur, ses boutons à droite (comme un nouveau fil),
+   « Résoudre le fil » dessous. */
+.pull-thread-actions.replying {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.pull-thread-actions.replying > .link {
+  align-self: flex-start;
 }
 
 /* Liens-boutons de la vue (Répondre, Résoudre, Modifier…) : une cible d'au moins 24 px. */
@@ -7804,7 +7910,7 @@ body.commit-dragging * {
   width: var(--blame-col);
   min-width: var(--blame-col);
   max-width: var(--blame-col);
-  font-family: "Inter Variable", Inter, system-ui, sans-serif;
+  font-family: "Inter Variable", Inter, "Segoe UI", system-ui, sans-serif;
   font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
@@ -8587,8 +8693,21 @@ body.commit-dragging * {
   cursor: grab;
 }
 
+.mres-line .mres-grip {
+  border-radius: 4px;
+}
+
+/* La poignée se voit dès qu'on survole la ligne, pas seulement le numéro. */
+.mres-line:hover .mres-grip {
+  background: var(--hover);
+}
+
 .mres-line .mres-grip:hover {
   color: var(--text);
+}
+
+.drag-source {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 /* Une ligne glissée (d'un côté, ou du résultat par son numéro) : pas de sélection de texte. */
@@ -8669,13 +8788,19 @@ body.commit-dragging * {
 /* Légende des couleurs des modifications, à droite de l'en-tête : les mêmes teintes que les
    rangées. Elle cède la place la première quand l'en-tête manque de largeur. */
 .conflict-legend {
-  display: inline-flex;
+  /* Ne fait jamais passer l'en-tête sur deux lignes : la légende prend la place qui reste,
+     et un élément qui n'y tient pas disparaît en entier (il passe à la ligne, masquée). */
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
-  gap: 10px;
-  flex: 0 1 auto;
+  gap: 0 10px;
+  flex: 1 1 0;
   min-width: 0;
+  max-height: 18px;
   overflow: hidden;
   font-size: 12px;
+  line-height: 18px;
   color: var(--muted);
 }
 
@@ -8701,7 +8826,7 @@ body.commit-dragging * {
 .conflict-legend-swatch {
   width: 10px;
   height: 10px;
-  border-radius: 2px;
+  border-radius: 4px;
   background: color-mix(in srgb, var(--m) 15%, transparent);
   border: 1px solid color-mix(in srgb, var(--m) 45%, transparent);
 }
@@ -8953,6 +9078,11 @@ body.commit-dragging * {
 }
 
 .bin-label {
+  /* Nom de branche d'un conflit : coupé avant d'écraser la réglette (entier en infobulle). */
+  max-width: 30%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 600;
   color: var(--text);
 }
@@ -9104,6 +9234,12 @@ body.commit-dragging * {
   line-height: 16px;
   color: var(--text);
   background: var(--hover);
+  /* Terme choisi par l'utilisateur : coupé plutôt que d'élargir la ligne. */
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
 }
 
 .bisect-mark.good {
@@ -9119,7 +9255,17 @@ body.commit-dragging * {
   background: color-mix(in srgb, var(--accent) 24%, transparent);
 }
 
-/* Bandeau du bisect : même forme que celui de l'auto-stash, teinte de l'accent. */
+/* Termes choisis (« lent » / « rapide »…) : le changement cherché n'est pas forcément un bug,
+   donc pas de vert / rouge ; l'ancien état en neutre, le nouveau à l'accent. */
+.bisect-mark.terms.good {
+  background: var(--hover);
+}
+
+.bisect-mark.terms.bad,
+.bisect-mark.terms.firstBad {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
 /* Icône d'un worktree verrouillé / disparu, avant le nom. */
 .worktree-mark {
   flex: none;
@@ -9140,12 +9286,10 @@ body.commit-dragging * {
   color: var(--accent);
 }
 
+/* Bandeau du bisect : même forme que celui de l'auto-stash, teinte de l'accent. */
 /* Le texte français est long : les boutons passent à la ligne plutôt que de l'écraser. */
 .bisect-banner {
   flex-wrap: wrap;
-}
-
-.bisect-banner {
   border-bottom-color: color-mix(in srgb, var(--accent) 40%, var(--border));
   background: color-mix(in srgb, var(--accent) 10%, var(--panel));
 }
@@ -9164,10 +9308,21 @@ body.commit-dragging * {
   gap: 4px;
 }
 
+/* Libellé des marques, séparé du texte du bandeau : ce sont des liens vers des commits, pas
+   les boutons de verdict qui suivent. */
+.bisect-marks-label {
+  padding-left: 10px;
+  border-left: 1px solid var(--border-strong);
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
 .bisect-marks .bisect-mark {
   margin-right: 0;
   border: 0;
   font-family: inherit;
+  /* Cible de clic à la hauteur des boutons voisins. */
+  line-height: 22px;
   cursor: pointer;
 }
 
@@ -9188,6 +9343,7 @@ body.commit-dragging * {
   color: var(--muted);
   font: inherit;
   font-size: 11px;
+  line-height: 22px;
   cursor: pointer;
 }
 
@@ -9200,6 +9356,11 @@ body.commit-dragging * {
    bandeau, à la largeur du dépôt. */
 .bisect-run > span {
   flex: 0 1 auto;
+}
+
+/* Sortie dépliée ou vide : les boutons restent à droite, comme dans le bandeau du bisect. */
+.bisect-run > .mini:first-of-type {
+  margin-left: auto;
 }
 
 .bisect-banner .bisect-last {
@@ -9279,7 +9440,9 @@ body.commit-dragging * {
 }
 
 .shortcuts-table td.shortcuts-edit {
-  width: 1%;
+  /* Même largeur dans chaque tableau : « Modifier » et « Par défaut » ne décalent pas les
+     colonnes d'une zone à l'autre. */
+  width: 13em;
   padding-left: 14px;
   text-align: right;
   white-space: nowrap;
@@ -9287,6 +9450,29 @@ body.commit-dragging * {
 
 .shortcuts-edit .link + .link {
   margin-left: 10px;
+}
+
+/* Une quarantaine de « Modifier » : discrets, en couleur de lien au survol ou au focus. */
+.shortcuts-edit .link {
+  color: var(--muted);
+}
+
+.shortcuts-table tr:hover .shortcuts-edit .link,
+.shortcuts-edit .link:focus-visible {
+  color: var(--link);
+}
+
+.shortcuts-intro .btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* Pendant la saisie : la combinaison actuelle et de quoi annuler à la souris. */
+.shortcut-was {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
 }
 
 .shortcut-changed {
@@ -9514,6 +9700,17 @@ body.row-dragging * {
 
 .rebase-action .ico {
   color: var(--faint);
+}
+
+/* Commit à modifier : le rebase s'y arrêtera. */
+.rebase-stop {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--mod) 18%, transparent);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 18px;
 }
 
 /* Commit réuni : la cible, sous le sujet. */
@@ -9814,7 +10011,7 @@ body.row-dragging * {
   gap: 3px;
   padding: 0 6px;
   border: 1px solid var(--border-strong);
-  border-radius: 9px;
+  border-radius: 10px;
   font-size: 11px;
   color: var(--text);
 }
@@ -10082,7 +10279,7 @@ body.row-dragging * {
   background: var(--panel2);
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
-  font-family: "Inter Variable", Inter, system-ui, sans-serif;
+  font-family: "Inter Variable", Inter, "Segoe UI", system-ui, sans-serif;
   white-space: normal;
 }
 
@@ -10095,12 +10292,28 @@ body.row-dragging * {
 
 .diff-thread {
   padding-left: 8px;
-  border-left: 2px solid var(--accent);
+  /* Neutre : le liseré d'accent est réservé au fil où l'on est (focus). */
+  border-left: 2px solid var(--border-strong);
+}
+
+.diff-thread:focus-within {
+  border-left-color: var(--accent);
 }
 
 .diff-thread.resolved {
-  border-left-color: var(--border-strong);
-  opacity: 0.8;
+  color: var(--muted);
+}
+
+.diff-thread-fold {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.diff-thread-when {
+  font-size: 11.5px;
 }
 
 .diff-thread-comment {
@@ -10363,7 +10576,9 @@ tr:hover > .ln > .ln-add,
 }
 
 .ci-job-title {
-  flex: 0 1 auto;
+  /* Le nom du job passe avant la recherche : il garde au moins quelques caractères. */
+  flex: 1 1 auto;
+  min-width: 8ch;
   font-weight: 600;
 }
 
@@ -10541,9 +10756,16 @@ tr:hover > .ln > .ln-add,
 }
 
 .ci-log-search {
-  flex: 0 1 240px;
-  min-width: 140px;
+  flex: 0 1 200px;
+  min-width: 110px;
   margin-left: auto;
+}
+
+.ci-job-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
 }
 
 .ci-log-count {

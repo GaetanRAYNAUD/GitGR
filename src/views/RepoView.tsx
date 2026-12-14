@@ -1,5 +1,5 @@
 import { useUndo } from "../store/undo";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CommitGraph } from "../components/graph/CommitGraph";
 import { CommitPanel } from "../components/graph/CommitPanel";
@@ -8,6 +8,7 @@ import { WorkDiffView } from "../components/graph/WorkDiffView";
 import { RefsSidebar } from "../components/graph/RefsSidebar";
 import { type MenuItem, openMenuBelow, useContextMenu } from "../components/ContextMenu";
 import { Icon, type IconName } from "../components/Icon";
+import { ShaText } from "../components/ShaText";
 import { ProfilePill } from "../components/ProfilePill";
 import { Splitter } from "../components/Splitter";
 import { errorMessage } from "../lib/errors";
@@ -31,10 +32,11 @@ import { remoteMarkOf } from "../components/RemoteMark";
 import { useProfiles } from "../store/profiles";
 import { usePublishDialog } from "../store/publish";
 import { usePullDialog } from "../store/pulls";
-import { pullSource } from "../lib/pulls";
+import { pullRef, pullSource } from "../lib/pulls";
+import { PROVIDER_NAMES } from "../lib/providers";
 import { pullTermOf } from "../components/graph/menus";
 import { usePullOptions, type OptionsContext } from "../store/pullOptions";
-import { usePullContexts, usePullList } from "../store/pullList";
+import { pullCtxKey, usePullContexts, usePullList } from "../store/pullList";
 import { PullView } from "../components/graph/PullView";
 import { RangeView } from "../components/graph/RangeView";
 import { closeCenterViews, useCiView, useRebaseView, useConflictView, useBlameView, useFileHistoryView, useRangeView, useReflogView, useSearchView } from "../store/range";
@@ -82,7 +84,9 @@ function BisectBanner({ path }: { path: string }) {
     <div className="autostash-banner bisect-banner">
       <Icon name="bisect" size={16} />
       {/* Seul le texte est annoncé (pas les libellés des boutons à chaque étape). */}
-      <span role="status">{text}</span>
+      <span role="status">
+        <ShaText text={text} />
+      </span>
       <BisectMarks path={path} state={state} />
       {state.firstBad ? (
         <button className="mini" onClick={() => void useGraph.getState().reveal(path, state.firstBad!)}>
@@ -93,16 +97,29 @@ function BisectBanner({ path }: { path: string }) {
         !done && (
           <>
             {/* Pendant une commande : focalisables, la raison lue ; le focus reste au même bouton. */}
-            <button className="mini" aria-disabled={running || undefined} aria-description={busy} title={busy ?? verdictHint(t, terms, "good", short(state.current))} onClick={() => !running && void ops.bisect(path, "good", null)}>
-              {verdictLabel(t, terms, "good")}
+            <button className="mini banner-long" aria-disabled={running || undefined} aria-description={busy} title={busy ?? verdictHint(t, terms, "good", short(state.current))} onClick={() => !running && void ops.bisect(path, "good", null)}>
+              {capitalize(verdictLabel(t, terms, "good"))}
             </button>
-            <button className="mini" aria-disabled={running || undefined} aria-description={busy} title={busy ?? verdictHint(t, terms, "bad", short(state.current))} onClick={() => !running && void ops.bisect(path, "bad", null)}>
-              {verdictLabel(t, terms, "bad")}
+            <button className="mini banner-long" aria-disabled={running || undefined} aria-description={busy} title={busy ?? verdictHint(t, terms, "bad", short(state.current))} onClick={() => !running && void ops.bisect(path, "bad", null)}>
+              {capitalize(verdictLabel(t, terms, "bad"))}
             </button>
             <button className="mini" aria-disabled={running || undefined} aria-description={busy} title={busy ?? t("bisect.skipHint")} onClick={() => !running && void ops.bisect(path, "skip", null)}>
               {t("bisect.skip")}
             </button>
-            <button className="mini" aria-disabled={running || undefined} aria-description={busy} title={busy ?? bisectRunHint(t, terms)} onClick={() => !running && void ops.bisectRun(path)}>
+            <button
+              ref={(el) => {
+                // Retour d'un bisect automatique interrompu : le focus revient ici.
+                if (el && focusRunButton) {
+                  focusRunButton = false;
+                  el.focus();
+                }
+              }}
+              className="mini"
+              aria-disabled={running || undefined}
+              aria-description={busy}
+              title={busy ?? bisectRunHint(t, terms)}
+              onClick={() => !running && void ops.bisectRun(path)}
+            >
               {t("bisect.run")}
             </button>
           </>
@@ -125,6 +142,9 @@ function BisectBanner({ path }: { path: string }) {
   );
 }
 
+/** Terme d'un verdict en tête de bouton (« Ancien », comme « Bon »). */
+const capitalize = (s: string) => s.charAt(0).toLocaleUpperCase() + s.slice(1);
+
 /** Commits marqués au-delà desquels la liste du bandeau se résume (« +N »). */
 const BISECT_MARKS_SHOWN = 4;
 
@@ -133,6 +153,12 @@ const BISECT_MARKS_SHOWN = 4;
 function BisectMarks({ path, state }: { path: string; state: BisectState }) {
   const { t } = useTranslation();
   const [all, setAll] = useState(false);
+  const group = useRef<HTMLSpanElement>(null);
+  // « +N » s'en va : le focus passe au premier commit qu'il montrait.
+  const showAll = () => {
+    setAll(true);
+    requestAnimationFrame(() => group.current?.querySelectorAll<HTMLButtonElement>(".bisect-mark")[BISECT_MARKS_SHOWN]?.focus());
+  };
   if (state.firstBad) return null;
   const marks: [string, "bad" | "good" | "skipped"][] = [
     ...(state.bad ? [[state.bad, "bad"] as [string, "bad"]] : []),
@@ -147,23 +173,29 @@ function BisectMarks({ path, state }: { path: string; state: BisectState }) {
       .reveal(path, sha)
       .then((ok) => !ok && useApp.getState().notify(t("bisect.notInGraph")));
   return (
-    <span className="bisect-marks" role="group" aria-label={t("bisect.marksLabel")}>
+    <span className="bisect-marks" role="group" aria-label={t("bisect.marksLabel")} ref={group}>
+      <span className="bisect-marks-label" aria-hidden="true">
+        {t("bisect.marked")}
+      </span>
       {shown.map(([sha, mark]) => {
         const label = markLabel(t, state.terms, mark);
         return (
-          <button key={sha} type="button" className={`bisect-mark ${mark}`} title={t("bisect.showMark", { sha: sha.slice(0, 7), mark: label })} onClick={() => show(sha)}>
+          <button key={sha} type="button" className={`bisect-mark ${mark}${state.terms ? " terms" : ""}`} title={t("bisect.showMark", { sha: sha.slice(0, 7), mark: label })} onClick={() => show(sha)}>
             {label} <span className="mono">{sha.slice(0, 7)}</span>
           </button>
         );
       })}
       {marks.length > shown.length && (
-        <button type="button" className="bisect-more" aria-label={t("bisect.moreMarks", { count: marks.length - shown.length })} title={t("bisect.moreMarks", { count: marks.length - shown.length })} onClick={() => setAll(true)}>
+        <button type="button" className="bisect-more" aria-label={t("bisect.moreMarks", { count: marks.length - shown.length })} title={t("bisect.moreMarks", { count: marks.length - shown.length })} onClick={showAll}>
           +{marks.length - shown.length}
         </button>
       )}
     </span>
   );
 }
+
+/** « Interrompre » a été pressé : le bouton « Automatique… » du bandeau revenu reprend le focus. */
+let focusRunButton = false;
 
 /** Sortie du bisect automatique dépliée (gardé d'un lancement à l'autre). */
 let bisectOutputOpen = false;
@@ -173,6 +205,7 @@ let bisectOutputOpen = false;
 function BisectRunBanner({ path, run }: { path: string; run: BisectRun }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(bisectOutputOpen);
+  const outputId = useId();
   const out = useRef<HTMLPreElement>(null);
   const stick = useRef(true);
   const last = run.lines[run.lines.length - 1] ?? "";
@@ -195,18 +228,28 @@ function BisectRunBanner({ path, run }: { path: string; run: BisectRun }) {
             {last}
           </code>
         )}
-        <button className="mini" aria-expanded={open} aria-controls={`bisect-output-${path}`} onClick={toggle}>
+        <button className="mini" aria-expanded={open} aria-controls={outputId} onClick={toggle}>
           <Icon name="chevron" size={11} className={open ? "chev" : "chev closed"} />
           {t("bisect.output")}
         </button>
-        <button className="mini" aria-disabled={run.stopping || undefined} title={t("bisect.interruptHint")} onClick={() => void useBisect.getState().stopRun(path)}>
+        <button
+          className="mini"
+          aria-disabled={run.stopping || undefined}
+          aria-description={run.stopping ? t("bisect.runStopping", { command: run.command }) : undefined}
+          title={t("bisect.interruptHint")}
+          onClick={() => {
+            if (run.stopping) return;
+            focusRunButton = true;
+            void useBisect.getState().stopRun(path);
+          }}
+        >
           {t(run.stopping ? "bisect.interrupting" : "bisect.interrupt")}
         </button>
       </div>
       {open && (
         <pre
           ref={out}
-          id={`bisect-output-${path}`}
+          id={outputId}
           className="dialog-output bisect-output"
           role="log"
           tabIndex={0}
@@ -538,7 +581,21 @@ function Tools({ path, changes }: { path: string; changes: number }) {
   useProfiles((s) => s.repoProfiles[path]);
   const pullRemote = refsInfo?.headBranch ? (pullSource(refsInfo, refsInfo.headBranch)?.remote ?? refsInfo.remotes[0]?.name ?? null) : (refsInfo?.remotes[0]?.name ?? null);
   const pullTerm = refsInfo ? pullTermOf(path, refsInfo, pullRemote) : null;
-  const pullWhy2 = busyWhy ?? (detached ? t("errors.detached_head") : opWhy);
+  const pullCtx = usePullContexts(path).find((c) => c.remote === pullRemote) ?? null;
+  // PR / MR déjà ouverte depuis la branche courante : le bouton y mène au lieu d'en créer une.
+  const openPull = usePullList((s) =>
+    pullCtx && refsInfo?.headBranch ? (s.lists[pullCtxKey(pullCtx)]?.list?.pulls.find((p) => !p.fork && p.sourceBranch === refsInfo.headBranch) ?? null) : null,
+  );
+  const pullWhy2 =
+    busyWhy ??
+    (detached
+      ? t("errors.detached_head")
+      : (opWhy ?? (pullCtx && !pullCtx.account && !openPull ? t("pr.noAccount", { provider: PROVIDER_NAMES[pullCtx.kind], remote: pullCtx.remote }) : null)));
+  const pullLabel = openPull && pullTerm ? t(`pr.viewOpen_${pullTerm}`, { ref: pullRef(pullCtx?.kind ?? null, openPull.number) }) : t(`pr.menuCreate_${pullTerm ?? "pr"}`);
+  const pullAction = () => {
+    if (openPull && pullCtx) usePullList.getState().show(path, pullCtx, openPull.number);
+    else usePullDialog.getState().show(path);
+  };
 
   const actions: Record<string, { run: () => void; why: string | null }> = {
     pull: { run: () => ops.pull(path), why: pullWhy },
@@ -547,14 +604,17 @@ function Tools({ path, changes }: { path: string; changes: number }) {
     branch: { run: () => ops.newBranch(path, null, data?.branch ?? "HEAD"), why: branchWhy },
     stash: { run: () => ops.stash(path), why: stashWhy },
     pop: { run: () => ops.pop(path), why: popWhy },
+    createPull: { run: pullAction, why: pullTerm ? pullWhy2 : t("pr.unknownProviderShort") },
   };
   // Raccourci d'un outil (Ctrl+Maj+lettre d'origine) : la même action que le bouton, si elle est
   // possible (pas sous une fenêtre).
   const keysRef = useRef<(e: KeyboardEvent) => void>(() => {});
   keysRef.current = (e) => {
-    const key = TOOL_IDS.find((k) => matches(e, k, useApp.getState().settings.shortcuts));
-    if (!key || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+    const key = [...TOOL_IDS, "createPull"].find((k) => matches(e, k, useApp.getState().settings.shortcuts));
+    if (!key) return;
+    // Toujours retenu, même sous une fenêtre : Ctrl+Maj+R rechargerait sinon la page (WebView2).
     e.preventDefault();
+    if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
     const a = actions[key];
     if (running || a.why) {
       useApp.getState().notify(running ? t("repo.busy") : a.why!);
@@ -607,16 +667,19 @@ function Tools({ path, changes }: { path: string; changes: number }) {
   // Une seule tabulation pour toute la barre : la flèche déplace le focus d'un bouton à l'autre,
   // et le dernier bouton focalisé garde l'arrêt de tabulation.
   const bar = useRef<HTMLDivElement>(null);
-  const stop = useRef(0);
+  // L'arrêt est gardé par bouton (pas par rang) : un bouton qui apparaît (PR / MR) ne le décale pas.
+  const stop = useRef<HTMLButtonElement | null>(null);
   useLayoutEffect(() => {
-    bar.current?.querySelectorAll<HTMLButtonElement>("button").forEach((b, i) => (b.tabIndex = i === stop.current ? 0 : -1));
+    const all = [...(bar.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
+    const keep = stop.current && all.includes(stop.current) ? stop.current : all[0];
+    all.forEach((b) => (b.tabIndex = b === keep ? 0 : -1));
   });
   const buttons = () => [...(bar.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
   const onBarFocus = (e: React.FocusEvent) => {
     const all = buttons();
     const i = all.indexOf(e.target as HTMLButtonElement);
     if (i < 0) return;
-    stop.current = i;
+    stop.current = all[i];
     all.forEach((b, j) => (b.tabIndex = j === i ? 0 : -1));
   };
   const onBarKey = (e: React.KeyboardEvent) => {
@@ -695,14 +758,16 @@ function Tools({ path, changes }: { path: string; changes: number }) {
           className="tbtn"
           aria-disabled={!!pullWhy2 || undefined}
           aria-description={pullWhy2 ?? undefined}
-          title={pullWhy2 ?? t(`pr.menuCreate_${pullTerm}`)}
+          title={pullWhy2 ?? `${pullLabel} (${shortcut.label("createPull")})`}
+          aria-label={pullLabel}
+          aria-keyshortcuts={shortcut.aria("createPull")}
           data-tool="createPull"
           onClick={() => {
-            if (!pullWhy2) usePullDialog.getState().show(path);
+            if (!pullWhy2) pullAction();
           }}
         >
           <Icon name="pr" />
-          <span className="tbtn-label">{t(`pr.toolbar_${pullTerm}`)}</span>
+          <span className="tbtn-label">{openPull ? pullRef(pullCtx?.kind ?? null, openPull.number) : t(`pr.toolbar_${pullTerm}`)}</span>
         </button>
       )}
       <span className="tool-sep" />
@@ -776,7 +841,13 @@ function NetworkPill({ path }: { path: string }) {
   const net = running && isNetworkOp(running) ? running : null;
   const [since, setSince] = useState<{ op: string; start: number; now: number } | null>(null);
   const [stopping, setStopping] = useState(false);
+  // « Arrêter » avait le focus quand la pastille s'en va : il passe au bouton de la commande.
+  const cancelFocused = useRef<string | null>(null);
   useEffect(() => {
+    if (!net && cancelFocused.current && (document.activeElement === document.body || !document.activeElement)) {
+      document.querySelector<HTMLElement>(`[data-tool="${cancelFocused.current}"]`)?.focus();
+      cancelFocused.current = null;
+    }
     setStopping(false);
     if (!net) return setSince(null);
     const start = Date.now();
@@ -788,7 +859,7 @@ function NetworkPill({ path }: { path: string }) {
   // Action d'un agent : montrée tout de suite, à son nom (« Claude Code : push »).
   if (agent && (!net || secs < 2)) {
     return (
-      <span className="net-pill agent-pill" role="status">
+      <span className="net-pill agent-pill" role="status" title={t("agents.pill", { agent: agent.agent, tool: toolLabel(agent.tool) })}>
         <Icon name="agent" size={14} />
         <span className="pill-label">{t("agents.pill", { agent: agent.agent, tool: toolLabel(agent.tool) })}</span>
       </span>
@@ -797,16 +868,22 @@ function NetworkPill({ path }: { path: string }) {
   if (!net || secs < 2) return null;
   const op = t(`repo.${net}`);
   const elapsed = secs < 60 ? t("repo.netSecs", { secs }) : t("repo.netMins", { mins: Math.floor(secs / 60), secs: secs % 60 });
+  const label = agent ? t("agents.pillNet", { agent: agent.agent, tool: toolLabel(agent.tool), elapsed }) : t("repo.netRunning", { op, elapsed });
   return (
-    <span className="net-pill">
+    <span className="net-pill" title={label}>
       <span className="check-spinner" aria-hidden="true" />
-      <span className="pill-label">{agent ? t("agents.pillNet", { agent: agent.agent, tool: toolLabel(agent.tool), elapsed }) : t("repo.netRunning", { op, elapsed })}</span>
+      <span className="pill-label">{label}</span>
+      {/* Pendant l'arrêt : reste focalisable (le focus ne tombe pas), la raison lue. */}
       <button
         className="link net-pill-cancel"
-        disabled={stopping}
+        aria-disabled={stopping || undefined}
+        aria-description={stopping ? t("repo.netStopping") : undefined}
         title={t("repo.netCancelHint")}
-        aria-label={t("repo.netCancelOp", { op })}
+        aria-label={t("repo.netCancelOp", { op: op.toLowerCase() })}
+        onFocus={() => (cancelFocused.current = net)}
+        onBlur={(e) => e.relatedTarget && (cancelFocused.current = null)}
         onClick={() => {
+          if (stopping) return;
           setStopping(true);
           // Rien à arrêter à cet instant (entre deux étapes d'un pull, git pas encore lancé) :
           // le bouton reste utilisable.
@@ -996,9 +1073,12 @@ export function RepoView({ path }: { path: string }) {
     const locals = (refs?.refs ?? []).filter((r) => r.kind === "local").map((r) => r.short);
     const names = recentBranches(log, locals, refs?.headBranch ?? null);
     const why = useOps.getState().running[path] ? t("repo.busy") : operation ? t("repo.blockedBy", { op: t(`op.${operation}`) }) : undefined;
-    const items: MenuItem[] = [{ header: t("repo.recentBranches") }];
-    if (!names.length) items.push({ label: t("repo.noRecentBranches"), disabled: true, onClick: () => {} });
-    for (const name of names)
+    const items: MenuItem[] = [{ header: t("repo.recentBranches"), plain: true }];
+    // Aucun checkout dans le reflog : les branches locales, plutôt qu'un menu vide.
+    const fallback = names.length ? [] : locals.filter((n) => n !== refs?.headBranch).sort((a, b) => a.localeCompare(b));
+    if (fallback.length) items[0] = { header: t("repo.localBranches"), plain: true };
+    if (!names.length && !fallback.length) items.push({ label: t("repo.noRecentBranches"), disabled: true, onClick: () => {} });
+    for (const name of [...names, ...fallback])
       items.push({ label: name, disabled: !!why, title: why ?? t("repo.recentCheckout", { name }), onClick: () => void useOps.getState().checkout(path, name) });
     openMenuBelow(el, items);
     setRecentId(useContextMenu.getState().menu?.id ?? null);
@@ -1100,10 +1180,11 @@ export function RepoView({ path }: { path: string }) {
 
       <AgentBanner path={path} />
       <AutostashBanner path={path} />
-      <BisectBanner path={path} />
       <LfsBanner path={path} />
       <SubmoduleBanner path={path} />
       <DetachedBanner path={path} />
+      {/* En dernier : la sortie du bisect automatique se déplie sous tous les bandeaux. */}
+      <BisectBanner path={path} />
       <div className="repo-body">
         <RefsSidebar path={path} />
         <Splitter

@@ -96,7 +96,7 @@ test("issues : liste lue sur GitLab, vue d'une issue, commentaire envoyé", asyn
 
     const sidebar = page.getByRole("navigation", { name: "Branches et tags" });
     // Les fermées, à la demande (state=closed), puis retour aux ouvertes.
-    const closed = sidebar.getByRole("group", { name: "Filtre des issues" }).getByRole("button", { name: "Fermées" });
+    const closed = sidebar.getByRole("group", { name: "Filtre des issues" }).getByRole("checkbox", { name: "Fermées" });
     await closed.click();
     await expect(sidebar.getByRole("treeitem", { name: /^#3/ })).toBeVisible();
     await closed.click();

@@ -56,7 +56,10 @@ test("raccourcis modifiables : refus d'une combinaison prise, nouvelle combinais
   // Rétablir : Ctrl+P à nouveau.
   await page.keyboard.press("F1");
   await section.getByRole("button", { name: "Rétablir tous les raccourcis" }).click();
+  // Confirmé d'abord (plusieurs raccourcis peuvent être perdus d'un coup).
+  await page.getByRole("alertdialog").getByRole("button", { name: "Rétablir", exact: true }).click();
   await expect(section.getByRole("row", { name: /Palette de commandes/ })).toContainText("CtrlP");
+  await expect(section.getByRole("searchbox")).toBeFocused();
 });
 
 test("raccourcis des zones modifiables : Chercher dans le graphe et Commiter suivent la combinaison choisie", async ({ page }) => {
@@ -98,4 +101,21 @@ test("raccourcis des zones modifiables : Chercher dans le graphe et Commiter sui
   await expect(bar).toHaveCount(0);
   await page.keyboard.press("Control+Alt+f");
   await expect(bar.getByRole("textbox")).toBeFocused();
+});
+
+test("combinaison prise par un autre raccourci modifiable : Entrée échange les deux", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Dépôts", level: 1 })).toBeVisible();
+  await page.keyboard.press("F1");
+  const section = page.getByRole("region", { name: "Raccourcis clavier" });
+  const push = section.getByRole("row", { name: /^Push/ });
+  await push.getByRole("button", { name: "Modifier le raccourci de « Push »" }).click();
+  // La combinaison actuelle reste affichée pendant la saisie.
+  await expect(push).toContainText("actuel :");
+  await page.keyboard.press("Control+Shift+L");
+  await expect(push.getByRole("alert")).toContainText("Entrée : échanger les deux");
+  await page.keyboard.press("Enter");
+  await expect(push).toContainText("CtrlMajL");
+  await expect(section.getByRole("row", { name: /^Pull/ })).toContainText("CtrlMajK");
+  await expect(push.getByRole("button", { name: "Modifier le raccourci de « Push »" })).toBeFocused();
 });

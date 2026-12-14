@@ -51,6 +51,11 @@ const PATHS = {
   alert: "M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z",
   image: "M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15 9.5h.01",
   user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20a7.5 7.5 0 0 1 15 0",
+  // Équipe (relecteurs) : deux personnes.
+  users: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2.5 20a6.5 6.5 0 0 1 13 0M16 4.3a3.5 3.5 0 0 1 0 6.4M18 13.6a6.5 6.5 0 0 1 3.5 6.4",
+  filter: "M4 5h16l-6.5 7.5V18l-3 2v-7.5Z",
+  // Jalon d'une issue : un fanion (pas l'étiquette des tags Git).
+  milestone: "M5 21V4M5 4h11l-2.5 4L16 12H5",
   lock: "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4",
   key: "M8 15a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM11 11h10M18 11v3M15 11v2",
   pr: "M6 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM6 9v12M18 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM18 15V8a2 2 0 0 0-2-2h-4m2-3-3 3 3 3",

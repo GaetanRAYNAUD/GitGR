@@ -38,7 +38,9 @@ test.describe("dépôt propre", () => {
   test("branches récentes : chevron de la pastille, Ctrl+Maj+O, checkout", async ({ page }) => {
     const recent = page.getByRole("button", { name: "Branches récentes" });
     await recent.click();
-    await expect(menu(page).getByRole("menuitem", { name: "Aucune autre branche extraite récemment" })).toHaveAttribute("aria-disabled", "true");
+    // Aucun checkout dans le reflog : les branches locales à la place d'un menu vide.
+    await expect(menu(page)).toContainText("Branches locales");
+    await expect(menu(page).getByRole("menuitem", { name: "feature/profils" })).toBeVisible();
     await page.keyboard.press("Escape");
     await branch(page, "profils").dblclick();
     await expect(current(page)).toHaveText("feature/profils");
@@ -325,11 +327,15 @@ test.describe("tags", () => {
     const dialog = page.getByRole("dialog", { name: "Nouveau tag" });
     await expect(dialog).toContainText(/Sur [0-9a-f]{7}/);
     // Version suivante proposée (patch), minor et major d'un clic.
-    const versions = dialog.getByRole("group", { name: "Version suivante" });
-    await expect(versions.getByRole("button", { name: /^Correctif/ })).toHaveAttribute("aria-pressed", "true");
-    await versions.getByRole("button", { name: /^Majeure/ }).click();
+    const versions = dialog.getByRole("radiogroup", { name: "Version suivante" });
+    await expect(versions.getByRole("radio", { name: /^Correctif/ })).toHaveAttribute("aria-checked", "true");
+    // Une seule tabulation pour le groupe : les flèches passent d'une version à l'autre.
+    await versions.getByRole("radio", { name: /^Correctif/ }).focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(versions.getByRole("radio", { name: /^Mineure/ })).toHaveAttribute("aria-checked", "true");
+    await versions.getByRole("radio", { name: /^Majeure/ }).click();
     await expect(dialog.getByLabel("Nom du tag")).toHaveValue(/^v\d+\.0\.0$/);
-    await expect(versions.getByRole("button", { name: /^Majeure/ })).toHaveAttribute("aria-pressed", "true");
+    await expect(versions.getByRole("radio", { name: /^Majeure/ })).toHaveAttribute("aria-checked", "true");
     await dialog.getByLabel("Nom du tag").fill("v 9");
     await expect(dialog.getByRole("button", { name: "Créer le tag" })).toBeDisabled();
     await dialog.getByLabel("Nom du tag").fill("v9.0.0");

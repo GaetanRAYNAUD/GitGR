@@ -108,6 +108,15 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
       {delta !== null && delta !== 0 && (
         <span className="bin-delta"> ({delta > 0 ? "+" : "−"}{size(Math.abs(delta))})</span>
       )}
+      {/* Fondu et Rideau superposent les images : leurs dimensions restent dites ici. */}
+      {mode !== "side" && dims.old && dims.new && (
+        <span className="muted">
+          {" · "}
+          {t("binary.dims", { w: dims.old[0], h: dims.old[1] })}
+          {labels ? " · " : " → "}
+          {t("binary.dims", { w: dims.new[0], h: dims.new[1] })}
+        </span>
+      )}
     </p>
   );
 
@@ -168,7 +177,7 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
           <span className="bin-label">{which === "old" ? l0 : l1}</span>
           {b && (
             <span className="muted">
-              {d ? `${d[0]} × ${d[1]} px · ` : ""}
+              {d ? `${t("binary.dims", { w: d[0], h: d[1] })} · ` : ""}
               {size(b.size)}
             </span>
           )}
@@ -217,11 +226,11 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
       {canFade && mode === "fade" ? (
         <figure className="bin-side bin-fade">
           <figcaption>
-            <span className="bin-label" aria-hidden="true">
+            <span className="bin-label" aria-hidden="true" title={l0}>
               {l0}
             </span>
             <input aria-label={t("binary.fadeLabel", { a: l0, b: l1 })} type="range" min={0} max={100} value={fade} onChange={(e) => setFade(Number(e.target.value))} aria-valuetext={t("binary.fadeValue", { value: fade, b: l1 })} />
-            <span className="bin-label" aria-hidden="true">
+            <span className="bin-label" aria-hidden="true" title={l1}>
               {l1}
             </span>
           </figcaption>
@@ -233,7 +242,7 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
       ) : canFade && mode === "curtain" ? (
         <figure className="bin-side bin-fade">
           <figcaption>
-            <span className="bin-label" aria-hidden="true">
+            <span className="bin-label" aria-hidden="true" title={l0}>
               {l0}
             </span>
             <input
@@ -245,7 +254,7 @@ export function BinaryPreview({ sides, labels }: { sides: BinarySides; labels?: 
               onChange={(e) => setCurtain(Number(e.target.value))}
               aria-valuetext={t("binary.curtainValue", { value: 100 - curtain, b: l1 })}
             />
-            <span className="bin-label" aria-hidden="true">
+            <span className="bin-label" aria-hidden="true" title={l1}>
               {l1}
             </span>
           </figcaption>

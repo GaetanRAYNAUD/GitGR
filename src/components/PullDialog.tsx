@@ -17,7 +17,7 @@ import { errorMessage } from "../lib/errors";
 import { trapTab } from "../lib/focusTrap";
 import { useRestoreFocus } from "../lib/useRestoreFocus";
 import { linkedAccounts, PROVIDER_NAMES } from "../lib/providers";
-import { draftText, orderTargets, pullRef, pullSource, type PullTarget } from "../lib/pulls";
+import { draftText, isTeam, orderTargets, pullRef, pullSource, type PullTarget } from "../lib/pulls";
 import { closesIssue, issueOfBranch, withCloses } from "../lib/issues";
 import { recentBranches } from "../lib/refs";
 import { relativeTime } from "../lib/format";
@@ -33,7 +33,6 @@ import { optionsKey, ownerKey, usePullOptions, type OptionsContext } from "../st
 import { ComboField } from "./ComboField";
 import { Icon } from "./Icon";
 import { Picker } from "./Picker";
-import { isTeam } from "../lib/pulls";
 import { MultiPicker, type PickOption } from "./MultiPicker";
 import { PersonAvatar } from "./PersonAvatar";
 import { remoteMarkOf } from "./RemoteMark";
@@ -92,19 +91,26 @@ function PullDialog({ path, initial, from }: { path: string; initial?: PullTarge
   // Modèles nommés du dépôt : on peut en prendre un à la place de la description proposée.
   const [templates, setTemplates] = useState<{ name: string; body: string }[]>([]);
   const [templateName, setTemplateName] = useState<string | null>(null);
+  /** La description proposée part du modèle par défaut du dépôt. */
+  const [defaultTemplate, setDefaultTemplate] = useState(false);
   /** La description a été écrite à la main (pas seulement proposée ou tirée d'un modèle). */
   const bodyEdited = useRef(false);
-  const useTemplate = async (tpl: { name: string; body: string }) => {
+  /** Description proposée (commits de la branche, ou modèle par défaut du dépôt). */
+  const proposed = useRef("");
+  /** `null` : revenir à la description proposée. */
+  const useTemplate = async (tpl: { name: string; body: string } | null) => {
     if (bodyEdited.current && body.trim()) {
       const ok = await useDialogs.getState().choose({
         title: t("pr.templateReplaceTitle"),
-        body: t("pr.templateReplaceBody", { name: tpl.name }),
+        body: tpl ? t("pr.templateReplaceBody", { name: tpl.name }) : t("pr.templateBackBody"),
         choices: [{ id: "replace", label: t("pr.templateReplace"), danger: true }],
       });
       if (ok !== "replace") return;
     }
-    setBody(tpl.body);
-    setTemplateName(tpl.name);
+    // « Closes #n » reste : sinon l'issue de la branche ne serait plus fermée à la fusion.
+    const text = tpl?.body ?? proposed.current;
+    setBody(linkedRef.current ? withCloses(text, linkedRef.current.number) : text);
+    setTemplateName(tpl?.name ?? null);
     setTextTouched(true);
     bodyEdited.current = false;
   };
@@ -222,7 +228,7 @@ function PullDialog({ path, initial, from }: { path: string; initial?: PullTarge
   // Issue de la branche (`12-titre`), si elle est ouverte sur le dépôt cible : lue une fois par
   // dépôt cible, puis « Closes #12 » ajouté à la description proposée.
   const sourceBranch = source?.branch ?? null;
-  const issueNumber = sourceBranch ? issueOfBranch(sourceBranch) : null;
+  const issueNumber = sourceBranch ? issueOfBranch(sourceBranch, useApp.getState().settings.issueBranchPrefix ?? "") : null;
   const [linked, setLinked] = useState<{ number: number; title: string } | null>(null);
   const linkedRef = useRef(linked);
   linkedRef.current = linked;
@@ -256,9 +262,11 @@ function PullDialog({ path, initial, from }: { path: string; initial?: PullTarge
         if (!live) return;
         const text = draftText(d.commits, sourceBranch, d.template);
         setTitle(text.title);
+        proposed.current = text.body;
         setBody(linkedRef.current ? withCloses(text.body, linkedRef.current.number) : text.body);
         setTemplates(d.templates ?? []);
         setTemplateName(null);
+        setDefaultTemplate(!!d.template);
       },
       () => {},
     );
@@ -296,7 +304,7 @@ function PullDialog({ path, initial, from }: { path: string; initial?: PullTarge
         id: x.login.toLowerCase(),
         label: x.login,
         detail: isTeam(x.login) ? [t("pr.team"), x.name].filter(Boolean).join(" · ") : x.name && x.name !== x.login ? x.name : null,
-        icon: isTeam(x.login) ? <Icon name="user" size={16} /> : <PersonAvatar ctx={avatarCtx} person={x} size={18} />,
+        icon: isTeam(x.login) ? <Icon name="users" size={16} /> : <PersonAvatar ctx={avatarCtx} person={x} size={18} />,
       })),
     // `avatarCtx` est rendu par `ctxKey`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -384,7 +392,8 @@ function PullDialog({ path, initial, from }: { path: string; initial?: PullTarge
     ]);
   };
 
-  const submit = async () => {    if (!ready || !source || !tgt?.account || !src) return;
+  const submit = async () => {
+    if (!ready || !source || !tgt?.account || !src) return;
     setError(null);
     if (source.needsPush) {
       setBusy("push");
@@ -505,10 +514,14 @@ function PullDialog({ path, initial, from }: { path: string; initial?: PullTarge
                 <Picker
                   label={t("pr.template")}
                   disabled={!!busy}
-                  items={() => templates.map((tpl) => ({ label: tpl.name, checked: tpl.name === templateName, onClick: () => void useTemplate(tpl) }))}
+                  items={() => [
+                    { label: t(defaultTemplate ? "pr.templateDefault" : "pr.templateProposed"), checked: !templateName, onClick: () => void useTemplate(null) },
+                    "sep",
+                    ...templates.map((tpl) => ({ label: tpl.name, checked: tpl.name === templateName, onClick: () => void useTemplate(tpl) })),
+                  ]}
                 >
                   <Icon name="file" size={14} />
-                  <span className="picker-text">{templateName ?? t("pr.templateNone")}</span>
+                  <span className="picker-text">{templateName ?? t(defaultTemplate ? "pr.templateDefault" : "pr.templateProposed")}</span>
                 </Picker>
               </div>
             )}
@@ -700,7 +713,7 @@ function PullDialog({ path, initial, from }: { path: string; initial?: PullTarge
             <button ref={backRef} type="button" className="btn" onClick={cancel} disabled={!!busy}>
               {t("confirm.cancel")}
             </button>
-            <button type="submit" className="btn primary" disabled={!ready} aria-describedby={why ? "pull-why" : undefined} title={t("pr.submitKeys")}>
+            <button type="submit" className="btn primary" disabled={!ready} aria-describedby={why ? "pull-why" : undefined} aria-keyshortcuts="Control+Enter" title={t("pr.submitKeys")}>
               {busy === "push" ? t("pr.pushing") : busy === "create" ? t("pr.creating") : t(`pr.submit_${term}`)}
             </button>
           </div>

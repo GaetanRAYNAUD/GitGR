@@ -184,15 +184,21 @@ export const useRebaseView = create<RebaseViewState>((set) => ({
  *  `remote` : forge choisie ; `run` : exécution ouverte d'office, ses jobs et le journal). */
 interface CiViewState {
   open: Record<string, { branch: string | null; remote?: string; run?: number } | undefined>;
+  /** Exécution dont les jobs sont montrés en ce moment (marquée dans la barre latérale). */
+  current: Record<string, { remote: string; run: number } | undefined>;
   show(path: string, branch?: string | null, at?: { remote?: string; run?: number }): void;
+  setCurrent(path: string, at: { remote: string; run: number } | null): void;
   close(path: string): void;
 }
 
 export const useCiView = create<CiViewState>((set) => ({
   open: {},
+  current: {},
+  setCurrent: (path, at) =>
+    set((s) => (s.current[path]?.run === at?.run && s.current[path]?.remote === at?.remote ? s : { current: { ...s.current, [path]: at ?? undefined } })),
   show: (path, branch = null, at) => {
     closeCenterViews(path);
     set((s) => ({ open: { ...s.open, [path]: { branch, ...at } } }));
   },
-  close: (path) => set((s) => (s.open[path] === undefined ? s : { open: { ...s.open, [path]: undefined } })),
+  close: (path) => set((s) => (s.open[path] === undefined ? s : { open: { ...s.open, [path]: undefined }, current: { ...s.current, [path]: undefined } })),
 }));

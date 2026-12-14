@@ -163,7 +163,7 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged, onClose }: { ctx: P
     <div className="ci-detail">
       <div className="ci-detail-side">
         <div className="ci-detail-head">
-          <span className="ci-detail-title" title={`${runTitle(t, run)} · ${run.sha.slice(0, 7)}`}>
+          <span className="ci-detail-title" title={run.sha ? `${runTitle(t, run)} · ${run.sha.slice(0, 7)}` : runTitle(t, run)}>
             {runTitle(t, run)}
             {run.sha && <span className="mono muted"> · {run.sha.slice(0, 7)}</span>}
           </span>
@@ -187,7 +187,14 @@ export function CiRunDetail({ ctx, run, focusLog, onChanged, onClose }: { ctx: P
           stateLabel={jobState}
           action={
             failed.length > 0 && (
-              <button className="mini checks-retry" disabled={active} title={active ? t("ci.retryWhyRunning") : undefined} onClick={retryFailed}>
+              // Focalisable pendant l'exécution, la raison lue (comme « Relancer ce job »).
+              <button
+                className="mini checks-retry"
+                aria-disabled={active || undefined}
+                aria-description={active ? t("ci.retryWhyRunning") : undefined}
+                title={active ? t("ci.retryWhyRunning") : undefined}
+                onClick={() => !active && retryFailed()}
+              >
                 <Icon name="fetch" size={13} />
                 {t("ci.retryFailed", { count: failed.length })}
               </button>
@@ -341,7 +348,7 @@ export function CiJobPane({
   const copyLog = () => {
     if (!log || !("text" in log)) return;
     const text = plainLog(log.text);
-    void navigator.clipboard?.writeText(text).then(() => useApp.getState().notify(t("ci.log.copied")), () => useApp.getState().notify(t("ci.log.copyFailed")));
+    void navigator.clipboard?.writeText(text).then(() => useApp.getState().notify(t("ci.log.copied")), () => useApp.getState().notify(t("ci.log.copyFailed"), true));
   };
 
   const searchKey = (e: React.KeyboardEvent) => {
@@ -410,6 +417,8 @@ export function CiJobPane({
             <Icon name="alert" size={13} />
           </span>
         )}
+        {/* Les actions restent ensemble : elles ne passent pas à la ligne une à une. */}
+        <span className="ci-job-actions">
         <button
           className="mini"
           aria-disabled={jobActive || undefined}
@@ -426,6 +435,7 @@ export function CiJobPane({
         <button className="icon-btn" aria-label={t("ci.open", { provider: PROVIDER_NAMES[ctx.kind] })} title={t("ci.open", { provider: PROVIDER_NAMES[ctx.kind] })} disabled={!job.url} onClick={() => job.url && void api.openUrl(job.url)}>
           <Icon name="external" size={14} />
         </button>
+        </span>
       </div>
       <div
         ref={logRef}

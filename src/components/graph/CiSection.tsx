@@ -9,6 +9,7 @@ import type { TFunction } from "i18next";
 import { api } from "../../lib/api";
 import { errorMessage } from "../../lib/errors";
 import { sectionKey } from "../../lib/layout";
+import { PROVIDER_NAMES } from "../../lib/providers";
 import type { CiRun, RepoUi } from "../../lib/types";
 import { useApp } from "../../store/app";
 import { runTitle, useCiDispatch, useCiRuns } from "../../store/ciRuns";
@@ -34,7 +35,7 @@ function runMenu(t: TFunction, path: string, ctx: PullContext, r: CiRun): MenuIt
   return [
     { header: runName(t, r) },
     { label: t("ci.jobs"), onClick: () => useCiView.getState().show(path, null, { remote: ctx.remote, run: r.id }) },
-    { label: t("ci.open"), disabled: !r.url, onClick: () => r.url && void api.openUrl(r.url).catch(() => {}) },
+    { label: t("ci.open", { provider: PROVIDER_NAMES[ctx.kind] }), disabled: !r.url, onClick: () => r.url && void api.openUrl(r.url).catch(() => {}) },
     {
       label: t("ci.showCommit"),
       onClick: () =>
@@ -54,6 +55,7 @@ export function CiSection({ path, contexts, query, ui }: { path: string; context
   const ensure = useCiRuns((s) => s.ensure);
   const withAccount = contexts.filter((c) => c.account);
   const expanded = ui.collapsed.includes(OPEN_MARK);
+  const openedRun = useCiView((s) => s.current[path]);
   const open = query !== "" || expanded;
   const keys = withAccount.map(pullCtxKey).join("\n");
   const refs = useGraph((s) => s.graphs[path]?.refs);
@@ -111,6 +113,16 @@ export function CiSection({ path, contexts, query, ui }: { path: string; context
           <span className="section-name">{name}</span>
         </button>
         <AccountAlert path={path} contexts={withAccount} errors={groups.map((g) => g.entry?.error)} />
+        {/* Actualiser visible, comme dans la section des issues (pas seulement au clic droit). */}
+        <button
+          className={loading ? "icon-btn pulls-refresh running" : "icon-btn pulls-refresh"}
+          aria-label={t("ci.refresh")}
+          title={t("ci.refresh")}
+          disabled={loading}
+          onClick={() => withAccount.forEach((c) => void ensure(c, true))}
+        >
+          <Icon name="fetch" size={13} />
+        </button>
       </div>
       {open && (
         <ResizableBlock layoutKey={sectionKey(CI_SECTION)} label={t("layout.section", { name })} className="side-content">
@@ -134,10 +146,15 @@ export function CiSection({ path, contexts, query, ui }: { path: string; context
               <ul role="group" aria-label={multi ? `${name} · ${ctx.remote}` : name}>
                 {items.map((r) => {
                   const label = runName(t, r);
+                  // Exécution ouverte au centre : marquée, comme une issue ou une release ouverte.
+                  const sel = openedRun?.run === r.id && openedRun.remote === ctx.remote;
+                  // Le titre du commit distingue deux exécutions d'un même workflow.
+                  const text = r.title ? `${label} · ${r.title}` : label;
                   return (
                     <li key={r.id} role="none">
                       <button
-                        className="side-item ci-item"
+                        className={sel ? "side-item ci-item sel" : "side-item ci-item"}
+                        aria-selected={sel}
                         role="treeitem"
                         aria-level={2}
                         data-ti={`ci:${pullCtxKey(ctx)}:${r.id}`}
@@ -152,7 +169,7 @@ export function CiSection({ path, contexts, query, ui }: { path: string; context
                         <span className={`ci-dot ci-${r.state}`} aria-hidden="true">
                           <Icon name={CI_ICONS[r.state] ?? "commit"} size={12} />
                         </span>
-                        <span className="side-label">{label}</span>
+                        <span className="side-label">{text}</span>
                         {r.branch && <span className="side-meta mono ci-item-branch">{r.branch}</span>}
                       </button>
                     </li>

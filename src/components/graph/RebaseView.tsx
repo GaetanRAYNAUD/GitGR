@@ -287,6 +287,12 @@ export function RebaseView({ path, base, label, onto = false }: { path: string; 
                   <span className="rebase-action-label">{t(`rebase.actions.${r.action}`)}</span>
                   <Icon name="chevron" size={10} />
                 </button>
+                {/* « Modifier » : le rebase s'arrêtera sur ce commit (dit en clair, pas seulement par la couleur). */}
+                {r.action === "edit" && (
+                  <span className="rebase-stop" aria-hidden="true">
+                    {t("rebase.stopsHere")}
+                  </span>
+                )}
                 <span className="rebase-main">
                   {text ? (
                     <>
