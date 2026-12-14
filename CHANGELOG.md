@@ -7,6 +7,8 @@ site, qu'ouvre l'app.
 
 ## Non publié
 
+## [1.0.0] — 2026-12-14
+
 ### Nouveautés et améliorations
 
 - **Agents (serveur MCP)** : Claude Code, Cursor ou un autre agent fait commit, push, pull, checkout, PR / MR… par GitGR, avec le profil du dépôt (identité, signature, clé SSH, compte). À activer dans Réglages › Agents, qui donne la commande et la consigne à copier. Chaque dépôt est autorisé au premier appel (niveau d'accès propre à chaque dépôt), les actions destructives vous sont demandées avec un décompte avant le refus automatique, et chaque action s'affiche, s'annule et reste dans le journal « Activité des agents ».
