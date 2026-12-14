@@ -39,7 +39,9 @@ Par étape (cf. §7 du cadrage). Les limites connues de ce qui est fait sont not
 
 ### Étape 14 — limites utiles à reprendre
 
-Rien n'est encore choisi : la liste ci-dessous rassemble les limites connues jugées utiles (relevées dans FAIT.md le 14/12), numérotées pour choisir lesquelles faire (un numéro retiré n'est pas réattribué).
+Les limites connues jugées utiles (relevées dans FAIT.md le 14/12), numérotées ; un numéro retiré n'est pas réattribué. Décidé le 14/12 : tout est à faire, par lots (une PR et une revue de code par lot).
+
+**Gardés pour après, à passer d'abord par Impeccable** (`/impeccable shape` : nouvel écran ou gros changement d'interface, cf. CLAUDE.md) : **1** (section MCP du site), **2** (blame en marge du diff), **4** (couleur de voie des branches dans toute l'interface), **6** (liste des opérations annulables), **22** (profil du dépôt sur l'onglet). Un autre point dont la bonne forme ne se décide qu'avec Impeccable y est ajouté en cours de route.
 
 #### Site
 
