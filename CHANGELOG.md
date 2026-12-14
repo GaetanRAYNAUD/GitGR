@@ -9,6 +9,9 @@ site, qu'ouvre l'app.
 
 ### Nouveautés et améliorations
 
+- **Fichier non suivi** : on peut en indexer seulement quelques lignes, comme pour un fichier suivi.
+- **Stash** : avant de l'appliquer, GitGR prévient quand il entrera en conflit et dit avec quels fichiers ; un fichier du stash peut être restauré seul (clic droit, « Restaurer ce fichier depuis le stash »).
+- **Résolution de conflit** : Ctrl+Z défait un déplacement de lignes dans le résultat ; un fichier modifié d'un côté et supprimé de l'autre montre ce qui a changé avant qu'on accepte la suppression.
 - **Graphe** : Alt+Début ramène au commit extrait (HEAD), même loin dans l'historique ; aussi dans la palette, et réglable dans les raccourcis.
 - **Palette de commandes** : « co » donne les checkout, « ci » commiter (mots-clés et alias git) ; ce qui commence par la recherche passe d'abord ; les lettres trouvées sont soulignées, aussi dans le sélecteur rapide de dépôts.
 - **Actions destructives** : marquées en rouge dans la palette comme dans les menus, et dites aux lecteurs d'écran ; « Reset ici » l'est aussi.
@@ -57,6 +60,7 @@ site, qu'ouvre l'app.
 
 ### Corrections
 
+- **Auto-stash** : quand une opération échoue et que les modifications mises de côté ne peuvent pas revenir, le message le dit : elles restent dans la pile des stashes.
 - **Nouveau tag** : choisir la version suivante d'un clic puis cliquer à côté de la fenêtre ne la ferme plus en perdant ce choix.
 - **Préfixe des branches d'issue** : un préfixe qui donnerait des noms de branche invalides est refusé dans les réglages ; un préfixe sans « / » (`issue-`) relie bien la branche à son issue.
 - **Fenêtres ouvertes depuis un menu** (nouveau tag, bisect, PR / MR) : à la fermeture, le focus revient à ce qui avait ouvert le menu.

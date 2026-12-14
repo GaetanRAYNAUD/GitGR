@@ -45,7 +45,10 @@ export function WorkDiffView({ path, diff }: { path: string; diff: WorkDiff }) {
   const { file, area, data } = diff;
   // Espaces ignorés, fichier entier : le diff affiché n'est pas celui que git applique ; les
   // lignes choisies y sont retrouvées au moment d'agir (`applyLines`, `mapLines`).
-  const lineMode = area === "unstaged" || area === "staged";
+  // Non suivi : ses lignes s'indexent aussi (le fichier est alors ajouté avec elles seules) ;
+  // les abandonner, non (il suffit de modifier le fichier).
+  const lineMode = area === "unstaged" || area === "staged" || area === "untracked";
+  const canDiscardLines = area === "unstaged";
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const anchor = useRef<LineRef | null>(null);
   const count = selected.size;
@@ -153,10 +156,9 @@ export function WorkDiffView({ path, diff }: { path: string; diff: WorkDiff }) {
       const one = (rs: LineRef[], what: "lines" | "hunk"): MenuItem[] => {
         const n = rs.length;
         if (area === "staged") return [{ label: t(what === "hunk" ? "staging.unstageHunk" : "staging.unstageLines", { count: n }), disabled: busy, onClick: () => void w.applyLines(path, rs, "unstage") }];
-        return [
-          { label: t(what === "hunk" ? "staging.stageHunk" : "staging.stageLines", { count: n }), disabled: busy, onClick: () => void w.applyLines(path, rs, "stage") },
-          { label: t(what === "hunk" ? "staging.discardHunk" : "staging.discardLines", { count: n }), disabled: busy, danger: true, onClick: () => void discardLines(rs, what) },
-        ];
+        const stage: MenuItem = { label: t(what === "hunk" ? "staging.stageHunk" : "staging.stageLines", { count: n }), disabled: busy, onClick: () => void w.applyLines(path, rs, "stage") };
+        if (!canDiscardLines) return [stage];
+        return [stage, { label: t(what === "hunk" ? "staging.discardHunk" : "staging.discardLines", { count: n }), disabled: busy, danger: true, onClick: () => void discardLines(rs, what) }];
       };
       if (lines.length) items.push(...one(lines, "lines"));
       // Le bloc, sauf s'il se réduit aux lignes déjà proposées.
@@ -182,9 +184,11 @@ export function WorkDiffView({ path, diff }: { path: string; diff: WorkDiff }) {
             </button>
           ) : (
             <>
-              <button className="mini danger-text" tabIndex={-1} disabled={busy} title={`${t("staging.discardHunk")} (${t("keys.delete")})`} onClick={() => discardLines(lines, "hunk")}>
-                {t("staging.discardHunk")}
-              </button>
+              {canDiscardLines && (
+                <button className="mini danger-text" tabIndex={-1} disabled={busy} title={`${t("staging.discardHunk")} (${t("keys.delete")})`} onClick={() => discardLines(lines, "hunk")}>
+                  {t("staging.discardHunk")}
+                </button>
+              )}
               <button className="mini" tabIndex={-1} disabled={busy} title={`${t("staging.stageHunk")} (${enter})`} onClick={() => w.applyLines(path, lines, "stage")}>
                 {t("staging.stageHunk")}
               </button>
@@ -194,18 +198,12 @@ export function WorkDiffView({ path, diff }: { path: string; diff: WorkDiff }) {
       : undefined;
 
   const lineBar = () => {
-    if (area === "untracked")
-      return (
-        <div className="line-bar">
-          <span className="muted">{t("staging.untrackedHint")}</span>
-        </div>
-      );
     if (!lineMode) return null;
     return (
       <div className={count ? "line-bar on" : "line-bar"}>
         <span role="status">{count > 0 && t("staging.linesSelected", { count })}</span>
         {count === 0 ? (
-          <span className="muted line-hint">{t(area === "staged" ? "staging.linesHintStaged" : "staging.linesHint", { next: shortcut.label("diffHunkNext") })}</span>
+          <span className="muted line-hint">{t(area === "staged" ? "staging.linesHintStaged" : area === "untracked" ? "staging.linesHintUntracked" : "staging.linesHint", { next: shortcut.label("diffHunkNext") })}</span>
         ) : (
           <span className="line-bar-actions">
             <button className="mini" onClick={() => setSelected(new Set())} title={`${t("staging.clearSelection")} (${t("keys.escape")})`}>
@@ -217,9 +215,11 @@ export function WorkDiffView({ path, diff }: { path: string; diff: WorkDiff }) {
               </button>
             ) : (
               <>
-                <button className="mini danger-text" disabled={busy} title={t("keys.delete")} onClick={() => discardLines(picked(), "lines")}>
-                  {t("staging.discardLines", { count })}
-                </button>
+                {canDiscardLines && (
+                  <button className="mini danger-text" disabled={busy} title={t("keys.delete")} onClick={() => discardLines(picked(), "lines")}>
+                    {t("staging.discardLines", { count })}
+                  </button>
+                )}
                 <button className="mini primary" disabled={busy} title={enter} onClick={() => w.applyLines(path, picked(), "stage")}>
                   {t("staging.stageLines", { count })}
                 </button>

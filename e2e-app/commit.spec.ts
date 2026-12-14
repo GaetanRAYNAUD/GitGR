@@ -52,3 +52,25 @@ test("branche pas encore poussée : la pastille Push compte ses commits depuis o
     await app.close();
   }
 });
+
+test("fichier non suivi : une seule de ses lignes indexée, le reste à indexer", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  writeFileSync(join(mine, "neuf.txt"), "un\ndeux\ntrois\n");
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    const panel = page.getByRole("complementary", { name: "Modifications en cours" });
+    await panel.getByRole("listbox", { name: "Non indexés", exact: true }).getByText("neuf.txt").click();
+    const grid = page.getByRole("region", { name: "Diff de neuf.txt" }).getByRole("grid", { name: "Lignes du diff" });
+    await grid.focus();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Enter");
+    await expect(panel.getByRole("listbox", { name: "Indexés", exact: true })).toContainText("neuf.txt");
+    await expect.poll(() => git(mine, "show", ":neuf.txt")).toBe("deux");
+    expect(git(mine, "status", "--porcelain")).toContain("AM neuf.txt");
+  } finally {
+    await app.close();
+  }
+});

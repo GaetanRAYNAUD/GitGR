@@ -737,6 +737,12 @@ pub async fn conflict_sides(path: String, file: String) -> Result<worktree::Conf
     worktree::conflict_sides(Path::new(&path), &file)
 }
 
+/// Ce qu'un côté d'un conflit a changé depuis la base commune (`ours` ou `theirs`).
+#[tauri::command]
+pub async fn conflict_side_diff(path: String, file: String, side: String) -> Result<FileDiff, String> {
+    worktree::conflict_side_diff(Path::new(&path), &file, &side)
+}
+
 /// Résout un conflit en entier : `ours`, `theirs` ou `delete`.
 #[tauri::command]
 pub async fn resolve_conflict_with(path: String, file: String, choice: String) -> Result<(), String> {
@@ -930,6 +936,18 @@ pub async fn list_stashes(path: String) -> Result<Vec<branches::StashEntry>, Str
 #[tauri::command]
 pub async fn stash_apply(path: String, sha: String, drop: bool) -> Result<OpResult, String> {
     branches::stash_apply(Path::new(&path), &sha, drop)
+}
+
+/// Remet un fichier dans la version gardée par un stash (copie de travail seulement).
+#[tauri::command]
+pub async fn stash_restore_file(path: String, sha: String, file: String, untracked: bool) -> Result<(), String> {
+    branches::stash_restore_file(Path::new(&path), &sha, &file, untracked)
+}
+
+/// Fichiers qui entreraient en conflit à la réapplication du stash (le dernier sans `sha`).
+#[tauri::command]
+pub async fn stash_conflicts(path: String, sha: Option<String>) -> Result<Vec<String>, String> {
+    branches::stash_conflicts(Path::new(&path), sha.as_deref())
 }
 
 #[tauri::command]

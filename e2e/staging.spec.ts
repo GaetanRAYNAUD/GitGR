@@ -42,6 +42,21 @@ test("diff indexable au clavier : grille, Espace, Entrée, Échap en deux temps"
   await expect(staged(page)).toContainText("render.ts");
 });
 
+test("fichier non suivi : une ligne s'indexe seule, sans abandon de lignes", async ({ page }) => {
+  await unstaged(page).getByText("notes.txt").click();
+  const diff = page.getByRole("region", { name: "Diff de notes.txt" });
+  const grid = diff.getByRole("grid", { name: "Lignes du diff" });
+  await expect(diff).toContainText("Fichier non suivi");
+  await expect(diff.getByRole("button", { name: "Abandonner le bloc" })).toHaveCount(0);
+  await grid.focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByText("1 ligne sélectionnée")).toBeVisible();
+  await page.keyboard.press("Enter");
+  // Ajouté à l'index avec cette ligne, le reste reste à indexer.
+  await expect(staged(page)).toContainText("notes.txt");
+  await expect(unstaged(page)).toContainText("notes.txt");
+});
+
 test("ignorer les espaces : bascule mémorisée, le bloc s'indexe toujours", async ({ page }) => {
   await unstaged(page).getByText("render.ts").click();
   const diff = page.getByRole("region", { name: "Diff de src/graph/render.ts" });
@@ -321,6 +336,11 @@ test("résoudre un conflit en 3 panneaux : baguette, » puis «, lignes une à u
   await edit.press("Control+End");
   await edit.press("Alt+ArrowUp");
   await expect(edit).toHaveValue("deux là-bas\ndeux ici");
+  // Le déplacement se défait (Ctrl+Z) et se refait comme une saisie.
+  await edit.press("Control+z");
+  await expect(edit).toHaveValue("deux ici\ndeux là-bas");
+  await edit.press("Control+Shift+z");
+  await expect(edit).toHaveValue("deux là-bas\ndeux ici");
   // À la souris : la ligne glissée par son numéro, déposée au-dessus de la première.
   const grips = c2.locator(".mres-line .mres-grip");
   await grips.nth(1).dragTo(c2.locator(".mres-line").first(), { targetPosition: { x: 10, y: 2 } });
@@ -477,6 +497,9 @@ test("conflit binaire puis fichier supprimé d'un côté : réglés en gardant u
   const next = page.getByRole("region", { name: "Résolution du conflit de supprime.txt" });
   await expect(next).toContainText("supprimé de « Branche mergée »");
   await expect(next.getByRole("button", { name: "Supprimer le fichier" })).toHaveCount(0);
+  // Avant d'accepter la suppression : ce que l'autre côté a changé dans le fichier.
+  const kept = next.getByRole("region", { name: /^Ce que « .+ » a changé dans le fichier$/ });
+  await expect(kept.locator("tr.add")).toContainText("export const limite = 20;");
   await next.getByRole("button", { name: "Supprimer (comme Branche mergée)" }).click();
   await expect(next).toHaveCount(0);
   await expect(panel.getByRole("listbox", { name: "Conflits" })).toHaveCount(0);

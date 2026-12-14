@@ -170,7 +170,7 @@
     "stageSelHint": "Stage des {{count}} fichiers sélectionnés",
     "unstageSelHint": "Unstage des {{count}} fichiers sélectionnés",
     "linesHintStaged": "Clic ou Espace : choisir des lignes (Maj : plage) · Entrée : unstage · {{next}} : bloc suivant",
-    "untrackedHint": "Fichier non suivi : stagez-le en entier, puis unstagez les lignes à garder hors du commit."
+    "linesHintUntracked": "Fichier non suivi · Clic ou Espace : choisir des lignes (Maj : plage) · Entrée : stager le fichier avec elles seules · {{next}} : bloc suivant"
   },
   "commit": {
     "nothingStaged": "Stagez des fichiers pour commiter.",

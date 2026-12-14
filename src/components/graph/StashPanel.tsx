@@ -131,10 +131,20 @@ export function StashPanel({ path, entry }: { path: string; entry: StashEntry })
           onContextMenu={(e, f) =>
             openContextMenu(
               e,
-              fileMenu(t, path, f.path, {
-                change: f,
-                load: () => (f.untracked ? api.rangeDiff(path, EMPTY_TREE, changes.untracked!, f.path, f.oldPath) : api.rangeDiff(path, changes.base, changes.tip, f.path, f.oldPath)),
-              }),
+              [
+                // Le fichier seul, sans réappliquer le stash (pas un fichier que le stash supprime).
+                {
+                  label: t("stashes.restoreFile"),
+                  disabled: !!running || f.status === "D",
+                  title: f.status === "D" ? t("stashes.restoreDeleted") : busy,
+                  onClick: () => void ops.restoreFromStash(path, entry.sha, f.path, !!f.untracked),
+                },
+                "sep",
+                ...fileMenu(t, path, f.path, {
+                  change: f,
+                  load: () => (f.untracked ? api.rangeDiff(path, EMPTY_TREE, changes.untracked!, f.path, f.oldPath) : api.rangeDiff(path, changes.base, changes.tip, f.path, f.oldPath)),
+                }),
+              ],
             )
           }
           describe={(f) => (f.untracked ? t("stashes.untracked") : null)}

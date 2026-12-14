@@ -27,6 +27,12 @@ describe("errorMessage", () => {
     expect(errorMessage(t, "token_unreadable")).toMatch(/vide ou abîmé/);
   });
 
+  it("opération en échec : l'auto-stash resté dans la pile est dit après l'erreur", () => {
+    const msg = errorMessage(t, "autostash_kept:unresolved_conflicts");
+    expect(msg.startsWith(errorMessage(t, "unresolved_conflicts"))).toBe(true);
+    expect(msg).toMatch(/restent dans la pile des stashes/);
+  });
+
   it("affiche tel quel un code inconnu", () => {
     expect(errorMessage(t, "code_inconnu")).toBe("code_inconnu");
   });

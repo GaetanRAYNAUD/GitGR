@@ -3,7 +3,7 @@
 
 import { mockHistory, mockNewCommit } from "./mockHistory";
 type MockCommit = ReturnType<typeof mockHistory>["commits"][number];
-import { mockChangeCount, mockDiscardAll, mockRestore, mockSnapshot } from "./mockWorktree";
+import { mockChangeCount, mockDiscardAll, mockRestore, mockRestoreFile, mockSnapshot } from "./mockWorktree";
 import { AUTOSTASH_PREFIX, validBranchName, validRemoteName } from "./branchName";
 import type { AutoStash, BisectState, RebasePlan, RebaseStep, Worktree, FileChange, GitRef, OpResult, PullStrategy, ReflogEntry, RemoteInfo, ResetMode, StashChanges, StashEntry } from "./types";
 
@@ -78,6 +78,24 @@ export function mockStashApply(path: string, sha: string, drop: boolean): OpResu
   if (drop) list.splice(i, 1);
   touchRefs(path);
   return OK;
+}
+
+/** Conflits simulés : un stash dont le message contient « conflit » touche des fichiers
+ *  modifiés depuis. */
+export function mockStashConflicts(path: string, sha: string | null): string[] {
+  const list = stashes.get(path) ?? [];
+  const s = sha ? list.find((x) => x.sha === sha) : list[0];
+  if (!s) throw sha ? "stash_missing" : "no_stash";
+  return s.message.includes("conflit") ? s.files.map((f) => f.path) : [];
+}
+
+/** Un fichier du stash remis dans la copie de travail (ses modifications, non indexées). */
+export function mockStashRestoreFile(path: string, sha: string, file: string) {
+  const s = (stashes.get(path) ?? []).find((x) => x.sha === sha);
+  if (!s) throw "stash_missing";
+  const f = s.files.find((x) => x.path === file);
+  if (!f) throw "invalid_path";
+  mockRestoreFile(path, f);
 }
 
 export function mockStashRename(path: string, sha: string, message: string) {

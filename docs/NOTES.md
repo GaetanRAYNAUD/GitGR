@@ -57,13 +57,7 @@ Les limites connues jugées utiles (relevées dans FAIT.md le 14/12), numéroté
 
 #### Modifications, stash, conflits
 
-- **7.** Indexer une partie d'un fichier non suivi (aujourd'hui le fichier entier seulement).
-- **8.** Prévenir avant d'appliquer / pop un stash quand les modifications en cours peuvent entrer en conflit.
-- **9.** « Restaurer ce fichier depuis le stash ».
-- **10.** Après une opération en échec, dire aussi quand l'auto-stash n'a pas pu être réappliqué (aujourd'hui seule l'erreur de l'opération est affichée).
-- **11.** Auto-stash réglable par dépôt.
-- **12.** Ctrl+Z après un déplacement de ligne dans le résultat d'un conflit (seul « Réinitialiser » le défait).
-- **13.** Conflit pris en entier : voir le diff du côté modifié avant d'accepter une suppression.
+Fait (7 à 13), cf. FAIT.md.
 
 #### Branches, remotes, réseau
 

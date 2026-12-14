@@ -414,3 +414,11 @@ Compléments et retours d'utilisation, par thème.
 - [x] **Graphe** (3, 5) :
   - Alt+Début (réglable, `graphHead`) et la palette (« Aller au commit extrait (HEAD) ») sélectionnent HEAD, en chargeant les pages qu'il faut ; un dépôt sans commit ou un HEAD absent du graphe le disent.
   - Pagination en flux : mesurée le 14/12 et pas faite. Sur 150 000 commits, une page de 1 000 (`--all --date-order --skip`) prend 0,6 s sans commit-graph, quel que soit le `--skip`, et 0,08 à 0,13 s avec. Git écrit le commit-graph de lui-même (`gc`, `fetch.writeCommitGraph`). À reprendre seulement si un vrai dépôt se montre lent.
+- [x] **Modifications, stash, conflits** (7 à 13) :
+  - Lignes d'un fichier non suivi : indexables comme les autres (choix au clavier ou à la souris, bloc, menu). Le fichier est déclaré à git sans contenu (`add --intent-to-add`), puis le patch des lignes choisies est appliqué à l'index ; en cas d'échec il redevient non suivi. Ses lignes ne s'abandonnent pas.
+  - Avant d'appliquer ou de faire un pop d'un stash : fusion à blanc (`merge-tree --write-tree`, git 2.40 et plus) de l'index et du stash depuis son commit d'origine ; des fichiers en conflit sont cités et l'action demandée (« Appliquer quand même »). Git trop ancien : pas d'avertissement.
+  - « Restaurer ce fichier depuis le stash » au clic droit sur un fichier du stash : `git restore --source` (troisième parent pour un non suivi), copie de travail seulement, stash gardé. Demande avant d'écraser des modifications du fichier ; grisé pour un fichier que le stash supprime.
+  - Opération en échec avec l'auto-stash : si les modifications ne reviennent pas proprement, l'erreur le dit après celle de l'opération (`autostash_kept:`), elles restent dans la pile.
+  - Auto-stash réglable par dépôt : existait déjà (sous-menu « Auto-stash » de l'onglet et de la barre des groupes).
+  - Résultat d'un conflit : le déplacement de lignes (Alt+↑ / ↓) passe par la saisie du navigateur, Ctrl+Z le défait et Ctrl+Maj+Z le refait.
+  - Conflit pris en entier (modifié d'un côté, supprimé de l'autre) : le diff de ce que le côté modifié a changé depuis la base (`:1:` → `:2:` ou `:3:`) est affiché sous l'explication.
