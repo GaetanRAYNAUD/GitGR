@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDialogs, type ChoiceRequest, type InputRequest } from "../store/dialogs";
 import { trapTab } from "../lib/focusTrap";
+import { onRadioGroupKeyDown, radioTabIndex } from "../lib/radioKeys";
 import { useDismiss } from "../lib/useDismiss";
 import { useRestoreFocus } from "../lib/useRestoreFocus";
 import { Icon } from "./Icon";
@@ -116,7 +117,7 @@ function InputDialog({ request }: { request: InputRequest }) {
   const pickItems = request.picks?.items ?? [];
   const allPicked = pickItems.length > 0 && pickItems.every((i) => picked.has(i.id));
   const error = request.validate?.(value.trim()) ?? null;
-  const secondError = request.second?.validate?.(second.trim()) ?? null;
+  const secondError = request.second?.validate?.(second.trim(), value.trim()) ?? null;
   const needsValue = !request.optional && !request.noField;
   const empty = (needsValue && value.trim() === "") || (!!request.second && !request.second.optional && second.trim() === "") || (!!request.picks && picked.size === 0);
   const invalid = !!error || !!secondError;
@@ -188,17 +189,20 @@ function InputDialog({ request }: { request: InputRequest }) {
             <span className="muted" id={`${id}-suggest`}>
               {request.suggestions.label}
             </span>
-            <div className="segmented" role="group" aria-labelledby={`${id}-suggest`}>
-              {request.suggestions.items.map((s) => (
+            <div className="segmented" role="radiogroup" aria-labelledby={`${id}-suggest`} onKeyDown={onRadioGroupKeyDown}>
+              {request.suggestions.items.map((s, i, all) => (
                 <button
                   key={s.value}
                   type="button"
+                  role="radio"
                   className={value === s.value ? "seg on" : "seg"}
-                  aria-pressed={value === s.value}
+                  aria-checked={value === s.value}
+                  tabIndex={radioTabIndex(value === s.value, i === 0, all.some((o) => o.value === value))}
                   title={s.value}
                   onClick={() => {
                     setValue(s.value);
                     setTouched(true);
+                    setEdited(true);
                   }}
                 >
                   {s.label} <span className="mono">{s.value}</span>

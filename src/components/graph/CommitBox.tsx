@@ -3,7 +3,7 @@
 // l'identité du commit (nom et e-mail réels, juste au-dessus du bouton), bouton. Pendant un
 // merge / rebase arrêté sur des conflits : bandeau Continuer / Annuler.
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { api } from "../../lib/api";
 import { useTranslation } from "react-i18next";
 import type { Operation } from "../../lib/types";
@@ -12,6 +12,7 @@ import { useGraph } from "../../store/graph";
 import { useOps } from "../../store/ops";
 import { activeProfile, useProfiles } from "../../store/profiles";
 import { useWork } from "../../store/worktree";
+import { ShaText } from "../ShaText";
 import { Icon } from "../Icon";
 import { ProfilePill } from "../ProfilePill";
 import { DEFAULT_REPO_UI } from "./RefsSidebar";
@@ -28,21 +29,28 @@ function OperationBanner({ path, op, edit }: { path: string; op: Operation; edit
   const { t } = useTranslation();
   const running = useOps((s) => !!s.running[path]);
   const ops = useOps.getState();
+  const busy = running ? t("repo.busy") : undefined;
   // Compact (une ligne) : la place reste aux listes de fichiers ; l'explication en infobulle.
   // Rebase arrêté pour modifier un commit : l'explication est visible (pas de conflit à voir).
   return (
-    <div className={edit ? "op-banner op-edit" : "op-banner"} role="status" title={edit ? undefined : t(op === "merge" ? "op.mergeHint" : "op.continueHint")}>
-      <div className="op-title">
+    <div className="op-banner" title={edit ? undefined : t(op === "merge" ? "op.mergeHint" : "op.continueHint")}>
+      {/* Seul le texte est annoncé, pas les libellés des boutons. */}
+      <div className="op-title" role="status">
         <Icon name={edit ? "commit" : "alert"} size={15} />
-        {edit ? t("op.rebaseEdit", { sha: edit.slice(0, 7) }) : t(`op.${op}`)}
+        {edit ? <ShaText text={t("op.rebaseEdit", { sha: edit.slice(0, 7) })} /> : t(`op.${op}`)}
       </div>
-      {edit && <p className="op-hint">{t("op.editHint")}</p>}
+      {edit && (
+        <p className="op-hint" role="status">
+          {t("op.editHint")}
+        </p>
+      )}
       <div className="op-actions">
-        <button className="mini" disabled={running} onClick={() => ops.abortOperation(path)}>
+        {/* Pendant une commande : focalisables, la raison lue ; le focus reste au même bouton. */}
+        <button className="mini" aria-disabled={running || undefined} aria-description={busy} onClick={() => !running && ops.abortOperation(path)}>
           {t("op.abort")}
         </button>
         {op !== "merge" && (
-          <button className="mini primary" disabled={running} onClick={() => ops.continueOperation(path)}>
+          <button className="mini primary" aria-disabled={running || undefined} aria-description={busy} onClick={() => !running && ops.continueOperation(path)}>
             {t("op.continue")}
           </button>
         )}
@@ -55,6 +63,7 @@ function OperationBanner({ path, op, edit }: { path: string; op: Operation; edit
 export function CommitBox({ path, onStash }: { path: string; onStash?: () => void }) {
   const { t } = useTranslation();
   const shortcut = useShortcuts();
+  const countId = useId();
   const work = useWork((s) => s.repos[path]);
   const setDraft = useWork((s) => s.setDraft);
   const setAmend = useWork((s) => s.setAmend);
@@ -151,13 +160,13 @@ export function CommitBox({ path, onStash }: { path: string; onStash?: () => voi
       {operation && <OperationBanner path={path} op={operation} edit={rebaseEdit} />}
       <div className="commit-label">
         <label htmlFor={`summary-${path}`}>{t("commit.message")}</label>
-        <span id={`summary-count-${path}`} className={length > SUMMARY_LIMIT ? "commit-count over" : "commit-count"} title={t("commit.countHint", { limit: SUMMARY_LIMIT })}>
+        <span id={countId} className={length > SUMMARY_LIMIT ? "commit-count over" : "commit-count"} title={t("commit.countHint", { limit: SUMMARY_LIMIT })}>
           {length} / {SUMMARY_LIMIT}
         </span>
       </div>
       <input
         id={`summary-${path}`}
-        aria-describedby={`summary-count-${path}`}
+        aria-describedby={countId}
         className="commit-summary"
         value={draft.summary}
         placeholder={t("commit.summary")}
@@ -214,16 +223,16 @@ export function CommitBox({ path, onStash }: { path: string; onStash?: () => voi
         )}
         <ProfilePill path={path} className="commit-profile" />
       </div>
-      <p id={`commit-hint-${path}`} className="commit-hint">
+      <p id={`${countId}-hint`} className="commit-hint">
         {hint ?? t("commit.shortcutHint", { keys: shortcut.label("commit") })}
       </p>
       <div className="commit-actions">
         {/* Grisé mais focalisable : sa raison est lue avec lui. */}
         <button
           type="submit"
-          className="btn primary commit-btn"
+          className={rebaseEdit ? "btn commit-btn" : "btn primary commit-btn"}
           aria-disabled={!canCommit || undefined}
-          aria-describedby={`commit-hint-${path}`}
+          aria-describedby={`${countId}-hint`}
           aria-keyshortcuts={shortcut.aria("commit")}
           title={shortcut.label("commit")}
         >

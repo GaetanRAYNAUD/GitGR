@@ -11,6 +11,7 @@ import { Icon } from "../components/Icon";
 import { Check, Row, Segmented } from "../components/SettingRows";
 import { resolveLanguage } from "../i18n";
 import { api } from "../lib/api";
+import { validBranchName } from "../lib/branchName";
 import type { LanguageSetting, PullStrategy, SecretStorage, ThemeSetting } from "../lib/types";
 import { changelogUrl, releaseUrl, updateMode } from "../lib/updates";
 import { useApp } from "../store/app";
@@ -42,9 +43,9 @@ function EditorRow({ value, onChange }: { value: string; onChange: (v: string) =
   const { t } = useTranslation();
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
-  const save = (v: string) => v.trim() !== value.trim() && onChange(v);
+  const save = (v: string) => v.trim() !== value.trim() && onChange(v.trim());
   return (
-    <Row id="st-editor" htmlFor="st-editor-input" title={t("settings.editor")} help={t("settings.editorHint")}>
+    <Row id="st-editor" htmlFor="st-editor-input" title={t("settings.editor")} help={<CodeHint text={t("settings.editorHint")} />}>
       <div className="st-editor">
         <input
           id="st-editor-input"
@@ -67,6 +68,7 @@ function EditorRow({ value, onChange }: { value: string; onChange: (v: string) =
         <button
           type="button"
           className="btn sm"
+          aria-label={t("settings.editorPickLabel")}
           onClick={async () => {
             const file = await api.pickFile(t("settings.editorPick"));
             if (!file) return;
@@ -82,22 +84,35 @@ function EditorRow({ value, onChange }: { value: string; onChange: (v: string) =
   );
 }
 
+/** Aide qui cite des marques à taper (`{file}`, `feature/`…) : celles-ci en police à chasse fixe. */
+function CodeHint({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(\{file\}|\{line\}|code -r \{file\}|feature\/(?:12-[a-zé]+)?)/).map((p, i) => (i % 2 ? <code key={i}>{p}</code> : p))}
+    </>
+  );
+}
+
 /** Préfixe des branches créées pour une issue, enregistré en quittant le champ (ou Entrée). */
 function IssuePrefixRow({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
-  const save = (v: string) => v.trim() !== value && onChange(v.trim());
+  // Le préfixe suivi d'un mot doit donner un nom de branche valable (pas d'espace, de « .. »…).
+  const bad = (v: string) => v.trim() !== "" && !validBranchName(`${v.trim()}x`);
+  const invalid = bad(draft);
+  const save = (v: string) => !bad(v) && v.trim() !== value && onChange(v.trim());
   return (
-    <Row id="st-issue-prefix" htmlFor="st-issue-prefix-input" title={t("settings.issuePrefix")} help={t("settings.issuePrefixHint")}>
+    <Row id="st-issue-prefix" htmlFor="st-issue-prefix-input" title={t("settings.issuePrefix")} help={<CodeHint text={t("settings.issuePrefixHint")} />}>
       <input
         id="st-issue-prefix-input"
         className="pf-input mono st-short-input"
         value={draft}
-        placeholder="feature/"
+        placeholder={t("settings.issuePrefixPlaceholder")}
         spellCheck={false}
         autoComplete="off"
-        aria-describedby="st-issue-prefix-help"
+        aria-describedby={invalid ? "st-issue-prefix-help st-issue-prefix-error" : "st-issue-prefix-help"}
+        aria-invalid={invalid || undefined}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() => save(draft)}
         onKeyDown={(e) => {
@@ -108,6 +123,11 @@ function IssuePrefixRow({ value, onChange }: { value: string; onChange: (v: stri
           }
         }}
       />
+      {invalid && (
+        <p id="st-issue-prefix-error" className="input-error" role="alert">
+          {t("branch.invalid")}
+        </p>
+      )}
     </Row>
   );
 }

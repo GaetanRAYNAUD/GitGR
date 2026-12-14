@@ -58,16 +58,16 @@ test("bisect avec vos termes : avant / après le changement à la place de bon /
   await dialog.getByLabel("Avant le changement").fill("lent");
   await dialog.getByLabel("Après le changement").fill("rapide");
   await dialog.getByRole("button", { name: "Commencer" }).click();
-  await expect(banner(page)).toContainText("marquez un commit « lent »");
+  await expect(banner(page)).toContainText("marquez un commit plus ancien comme « lent »");
   await expect(graph(page).locator(".bisect-mark.bad")).toHaveText("rapide");
 
   await graph(page).getByRole("option").nth(12).click({ button: "right" });
   // Bisect commencé : les termes à la place de bon / mauvais, plus de « vos termes ».
   await expect(page.getByRole("menuitem", { name: "Bisect avec vos termes" })).toHaveCount(0);
   await page.getByRole("menuitem", { name: "Bisect : marquer comme « lent »" }).click();
-  await expect(banner(page).getByRole("button", { name: "lent", exact: true })).toBeVisible();
+  await expect(banner(page).getByRole("button", { name: "Lent", exact: true })).toBeVisible();
   for (let i = 0; i < 8 && !(await banner(page).textContent())?.includes("terminé"); i++) {
-    await banner(page).getByRole("button", { name: "lent", exact: true }).click();
+    await banner(page).getByRole("button", { name: "Lent", exact: true }).click();
     await expect(banner(page).getByRole("button", { name: /^(Arrêter|Terminer)$/ })).toBeEnabled();
   }
   await expect(banner(page)).toContainText("est le premier commit « rapide »");

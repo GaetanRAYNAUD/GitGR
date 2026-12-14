@@ -35,7 +35,7 @@ import { useRefreshHint, useViewRefresh } from "../../lib/viewRefresh";
 /** Branche pour une issue (nom proposé `12-titre-court`), depuis la branche courante. */
 export async function createIssueBranch(path: string, number: number, title: string) {
   const prefix = useApp.getState().settings.issueBranchPrefix ?? "";
-  const name = await api.issueBranchName(number, title, prefix).catch(() => `${prefix}issue-${number}`);
+  const name = await api.issueBranchName(number, title, prefix).catch(() => `${prefix}${number}`);
   const head = useGraph.getState().graphs[path]?.refs?.headBranch ?? "HEAD";
   await useOps.getState().newBranch(path, null, head, name);
 }
@@ -350,12 +350,13 @@ function IssueLinks({ path, ctx, number, onLeave }: { path: string; ctx: PullCon
     // `ctx` est rendu par sa clé.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pullCtxKey(ctx), ctx.account]);
+  const issuePrefix = useApp((s) => s.settings.issueBranchPrefix ?? "");
   const prefix = `${ctx.remote}/`;
-  const local = (refs ?? []).filter((r) => r.kind === "local" && issueOfBranch(r.short) === number);
+  const local = (refs ?? []).filter((r) => r.kind === "local" && issueOfBranch(r.short, issuePrefix) === number);
   const remote = (refs ?? []).filter(
-    (r) => r.kind === "remote" && r.short.startsWith(prefix) && issueOfBranch(r.short) === number && !local.some((l) => l.short === r.short.slice(prefix.length)),
+    (r) => r.kind === "remote" && r.short.startsWith(prefix) && issueOfBranch(r.short, issuePrefix) === number && !local.some((l) => l.short === r.short.slice(prefix.length)),
   );
-  const linked = (pulls ?? []).filter((p) => !p.fork && issueOfBranch(p.sourceBranch) === number);
+  const linked = (pulls ?? []).filter((p) => !p.fork && issueOfBranch(p.sourceBranch, issuePrefix) === number);
   if (!local.length && !remote.length && !linked.length) return null;
   const term = ctx.kind === "gitlab" ? "mr" : "pr";
   /** La vue s'en va : le graphe montre le commit de la branche. */

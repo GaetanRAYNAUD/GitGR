@@ -8,6 +8,7 @@ import { useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { comboOf, EDITABLE, filterShortcuts, keyLabel, keyParts, SHORTCUTS, shortcutConflict, shortcutKeys, ZONES, type Shortcut } from "../lib/shortcuts";
 import { useApp } from "../store/app";
+import { useDialogs } from "../store/dialogs";
 import { Icon } from "./Icon";
 
 export function Keys({ combo }: { combo: string }) {
@@ -32,9 +33,12 @@ export function ShortcutsList() {
   /** Raccourci dont on attend la nouvelle combinaison, et ce qui a été refusé. */
   const [editing, setEditing] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  /** Combinaison refusée car prise par un autre raccourci modifiable : Entrée les échange. */
+  const [swap, setSwap] = useState<{ combo: string; taken: string } | null>(null);
   /** Annonce après un changement (lecteurs d'écran). */
   const [said, setSaid] = useState("");
   const rowRefs = useRef(new Map<string, HTMLButtonElement | null>());
+  const search = useRef<HTMLInputElement>(null);
   const names = t("shortcuts.keyNames", { returnObjects: true }) as Record<string, string>;
   const label = (s: Shortcut) => t(`shortcuts.items.${s.id}`);
   const combo = (k: string) => keyParts(k).map((p) => keyLabel(p, names)).join("+");
@@ -51,6 +55,7 @@ export function ShortcutsList() {
   const stop = (id: string) => {
     setEditing(null);
     setProblem(null);
+    setSwap(null);
     requestAnimationFrame(() => rowRefs.current.get(id)?.focus());
   };
   const save = (id: string, keys: string[] | null) => {
@@ -67,13 +72,28 @@ export function ShortcutsList() {
       return;
     }
     e.preventDefault();
+    // Entrée après un refus : la combinaison passe ici, l'autre raccourci prend l'ancienne.
+    if (swap && e.key === "Enter" && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+      const mine = shortcutKeys(id, overrides)[0];
+      const next = { ...(overrides ?? {}), [id]: [swap.combo], [swap.taken]: mine ? [mine] : [] };
+      update({ shortcuts: next });
+      setSaid(t("shortcuts.swapped", { action: nameOf(id), combo: combo(swap.combo), other: nameOf(swap.taken), otherCombo: mine ? combo(mine) : "" }));
+      stop(id);
+      return;
+    }
     e.stopPropagation();
     if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) return stop(id);
     const c = comboOf(e.nativeEvent);
     if (!c) return;
     const why = shortcutConflict(id, c, overrides);
     if (why) {
-      setProblem("taken" in why ? t("shortcuts.taken", { combo: combo(c), action: nameOf(why.taken) }) : t(`shortcuts.${why.why}`, { combo: combo(c) }));
+      const canSwap = "taken" in why && EDITABLE.has(why.taken) && !!shortcutKeys(id, overrides)[0];
+      setSwap(canSwap ? { combo: c, taken: why.taken } : null);
+      setProblem(
+        "taken" in why
+          ? t(canSwap ? "shortcuts.takenSwap" : "shortcuts.taken", { combo: combo(c), action: nameOf(why.taken) })
+          : t(`shortcuts.${why.why}`, { combo: combo(c) }),
+      );
       return;
     }
     save(id, [c]);
@@ -86,6 +106,7 @@ export function ShortcutsList() {
       <label className="search shortcuts-search">
         <Icon name="search" size={14} />
         <input
+          ref={search}
           type="search"
           value={query}
           placeholder={t("shortcuts.search")}
@@ -106,9 +127,18 @@ export function ShortcutsList() {
         {anyChanged && (
           <button
             className="btn sm"
-            onClick={() => {
+            onClick={async () => {
+              const count = Object.values(overrides ?? {}).filter((v) => v.length).length;
+              const ok = await useDialogs.getState().choose({
+                title: t("shortcuts.resetAllTitle", { count }),
+                body: t("shortcuts.resetAllBody"),
+                choices: [{ id: "reset", label: t("shortcuts.resetAllConfirm"), danger: true }],
+              });
+              if (ok !== "reset") return;
               update({ shortcuts: {} });
               setSaid(t("shortcuts.allReset"));
+              // Le bouton s'en va : le focus revient à la recherche, pas au corps de la page.
+              search.current?.focus();
             }}
           >
             {t("shortcuts.resetAll")}
@@ -147,10 +177,23 @@ export function ShortcutsList() {
                             onBlur={() => {
                               setEditing(null);
                               setProblem(null);
+                              setSwap(null);
                             }}
                           >
                             {t("shortcuts.press")}
                           </button>
+                          <span className="shortcut-was">
+                            {/* La combinaison actuelle reste lisible pendant la saisie. */}
+                            {s.keys[0] && (
+                              <span className="muted">
+                                {t("shortcuts.was")} <Keys combo={s.keys[0]} />
+                              </span>
+                            )}
+                            {/* Pour la souris : Échap fait de même au clavier. */}
+                            <button type="button" className="icon-btn sm" aria-label={t("shortcuts.cancelCapture")} title={t("shortcuts.cancelCapture")} tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => stop(s.id)}>
+                              <Icon name="close" size={12} />
+                            </button>
+                          </span>
                           {problem && (
                             <span id={`${id}-problem`} className="shortcut-problem" role="alert">
                               {problem}

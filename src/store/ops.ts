@@ -378,6 +378,8 @@ export const useOps = create<OpsStore>((set, get) => {
         const x = v.trim();
         if (!x || /\s/.test(x) || x.startsWith("-")) return t("bisect.terms.invalid");
         if (reserved.includes(x)) return t("bisect.terms.reserved", { term: x });
+        // Les termes deviennent des libellés de boutons et de marques : courts.
+        if (x.length > 24) return t("bisect.terms.tooLong", { max: 24 });
         return null;
       };
       const answer = await useDialogs.getState().input({
@@ -388,7 +390,7 @@ export const useOps = create<OpsStore>((set, get) => {
         mono: true,
         submit: t("bisect.terms.submit"),
         validate: check([...BISECT_RESERVED, "bad", "new"]),
-        second: { label: t("bisect.terms.new"), initial: t("bisect.terms.newDefault"), validate: check([...BISECT_RESERVED, "good", "old"]) },
+        second: { label: t("bisect.terms.new"), initial: t("bisect.terms.newDefault"), validate: (v, first) => check([...BISECT_RESERVED, "good", "old"])(v) ?? (v.trim() === first.trim() ? t("errors.bisect_same_terms") : null) },
       });
       if (!answer) return false;
       const terms: [string, string] = [answer.value.trim(), (answer.second ?? "").trim()];

@@ -942,7 +942,7 @@ export function CommitGraph({ path, changes }: Props) {
                 {t("graph.wipMark")}{" "}
               </span>
             )}
-            {!isWip && !isStash && bisectMark(c.sha) && <span className={`bisect-mark ${bisectMark(c.sha)}`}>{markLabel(t, bisect?.terms ?? null, bisectMark(c.sha)!)}</span>}
+            {!isWip && !isStash && bisectMark(c.sha) && <span className={`bisect-mark ${bisectMark(c.sha)}${bisect?.terms ? " terms" : ""}`}>{markLabel(t, bisect?.terms ?? null, bisectMark(c.sha)!)}</span>}
             {!isWip && !isStash && ciMarks.has(c.sha) && (
               <span className={`ci-dot graph-ci ci-${ciMarks.get(c.sha)!.state}`} title={ciText(c.sha) ?? undefined}>
                 <Icon name={CI_ICONS[ciMarks.get(c.sha)!.state] ?? "commit"} size={12} />

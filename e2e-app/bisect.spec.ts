@@ -59,7 +59,7 @@ test("bisect avec vos termes : vrai git bisect --term-old / --term-new, puis l'a
     await dialog.getByLabel("Avant le changement").fill("casse");
     await dialog.getByLabel("Après le changement").fill("corrige");
     await dialog.getByRole("button", { name: "Commencer" }).click();
-    await expect(banner).toContainText("marquez un commit « corrige »");
+    await expect(banner).toContainText("marquez un commit comme « corrige »");
     expect(git(mine, "bisect", "terms", "--term-new")).toBe("corrige");
 
     await graph.getByRole("option", { name: /^c7/ }).click({ button: "right" });
@@ -69,7 +69,7 @@ test("bisect avec vos termes : vrai git bisect --term-old / --term-new, puis l'a
     // Un verdict à la main, puis l'automatique (code 0 : l'ancien terme).
     const fixed = git(mine, "show", "HEAD:v.txt").startsWith("corrige");
     const before = (await banner.textContent()) ?? "";
-    await banner.getByRole("button", { name: fixed ? "corrige" : "casse", exact: true }).click();
+    await banner.getByRole("button", { name: fixed ? "Corrige" : "Casse", exact: true }).click();
     await expect(banner).not.toHaveText(before);
     await banner.getByRole("button", { name: "Automatique…" }).click();
     const run = page.getByRole("dialog", { name: "Bisect automatique" });

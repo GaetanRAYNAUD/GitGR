@@ -86,14 +86,16 @@ test("barre d'état : ↑ ouvre ce qui part au push, lu en toutes lettres", asyn
   await expect(page.getByRole("region", { name: "Ce qui part au push" })).toBeVisible();
 });
 
-test("commande réseau qui dure : temps écoulé, Annuler l'arrête (aussi depuis la palette)", async ({ page }) => {
+test("commande réseau qui dure : temps écoulé, Arrêter l'arrête (aussi depuis la palette)", async ({ page }) => {
   await page.evaluate(() => ((window as unknown as { __mockNetworkDelay: number }).__mockNetworkDelay = 60_000));
   await page.keyboard.press("Control+Shift+F");
   // Rien les deux premières secondes (pas de clignotement), puis le temps écoulé.
   await expect(page.getByText(/^Fetch depuis \d+ s$/)).toBeVisible({ timeout: 5000 });
-  await page.getByRole("button", { name: "Arrêter le Fetch en cours" }).click();
+  await page.getByRole("button", { name: "Arrêter le fetch en cours" }).click();
   await expect(page.getByText("Commande arrêtée.")).toBeVisible();
   await expect(page.getByText(/^Fetch depuis/)).toHaveCount(0);
+  // La pastille partie, le focus passe au bouton de la commande (pas au corps de la page).
+  await expect(bar(page).getByRole("button", { name: "Fetch" })).toBeFocused();
   await expect(page.getByText("Fetch terminé.")).toHaveCount(0);
 
   // Depuis la palette, au clavier.

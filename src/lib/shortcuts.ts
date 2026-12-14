@@ -47,6 +47,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "stash", zone: "toolbar", keys: ["Ctrl+Shift+S"] },
   { id: "pop", zone: "toolbar", keys: ["Ctrl+Shift+P"] },
   { id: "recentBranches", zone: "toolbar", keys: ["Ctrl+Shift+O"] },
+  { id: "createPull", zone: "toolbar", keys: ["Ctrl+Shift+R"] },
 
   { id: "find", zone: "graph", keys: ["Ctrl+F"] },
   { id: "findNext", zone: "graph", keys: ["Enter", "Shift+Enter"] },
@@ -109,6 +110,7 @@ export const EDITABLE = new Set([
   "stash",
   "pop",
   "recentBranches",
+  "createPull",
   "find",
   "back",
   "sidebarFocus",

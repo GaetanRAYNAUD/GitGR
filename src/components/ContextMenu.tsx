@@ -11,6 +11,7 @@
 // aux éléments, ↑ sur le premier revient au champ, Entrée choisit le premier ; une lettre tapée
 // sur un élément revient au champ.
 
+import { setMenuOpener } from "../lib/menuOpener";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { create } from "zustand";
@@ -391,6 +392,7 @@ function Menu({ x, y, items, label, options }: { x: number; y: number; items: Me
   // sauf si l'action choisie l'a déjà mis ailleurs.
   const [opener] = useState(() => document.activeElement as HTMLElement | null);
   useEffect(() => {
+    if (opener && opener !== document.body) setMenuOpener(opener);
     const menu = ref.current;
     return () => {
       const now = document.activeElement;

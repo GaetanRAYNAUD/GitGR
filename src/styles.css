@@ -1167,7 +1167,15 @@ h2 {
 }
 
 .net-pill-cancel {
+  position: relative;
   font-size: 12px;
+}
+
+/* Cible de clic de 24 px, sans grandir la pastille. */
+.net-pill-cancel::after {
+  content: "";
+  position: absolute;
+  inset: -4px -6px;
 }
 
 .op-pill .ico {
@@ -4099,6 +4107,7 @@ body.resizing-y * {
 /* Valeurs proposées d'un clic sous le champ (version suivante d'un tag). */
 .input-dialog .input-suggest {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   margin-top: -4px;
@@ -4106,7 +4115,7 @@ body.resizing-y * {
 }
 
 .input-dialog .input-suggest .segmented {
-  flex: 1;
+  flex: 1 1 280px;
   min-width: 0;
 }
 
@@ -5731,6 +5740,12 @@ p.pf-account-keys.bad,
   font-size: 12px;
   line-height: 1.45;
   color: var(--muted);
+}
+
+/* Ce qui se tape tel quel (`{file}`, `feature/`) : en chasse fixe. */
+.st-row-help code {
+  font: 11.5px "JetBrains Mono", ui-monospace, monospace;
+  color: var(--text);
 }
 
 .st-row-control {
@@ -9104,6 +9119,12 @@ body.commit-dragging * {
   line-height: 16px;
   color: var(--text);
   background: var(--hover);
+  /* Terme choisi par l'utilisateur : coupé plutôt que d'élargir la ligne. */
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
 }
 
 .bisect-mark.good {
@@ -9119,7 +9140,17 @@ body.commit-dragging * {
   background: color-mix(in srgb, var(--accent) 24%, transparent);
 }
 
-/* Bandeau du bisect : même forme que celui de l'auto-stash, teinte de l'accent. */
+/* Termes choisis (« lent » / « rapide »…) : le changement cherché n'est pas forcément un bug,
+   donc pas de vert / rouge ; l'ancien état en neutre, le nouveau à l'accent. */
+.bisect-mark.terms.good {
+  background: var(--hover);
+}
+
+.bisect-mark.terms.bad,
+.bisect-mark.terms.firstBad {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
 /* Icône d'un worktree verrouillé / disparu, avant le nom. */
 .worktree-mark {
   flex: none;
@@ -9140,12 +9171,10 @@ body.commit-dragging * {
   color: var(--accent);
 }
 
+/* Bandeau du bisect : même forme que celui de l'auto-stash, teinte de l'accent. */
 /* Le texte français est long : les boutons passent à la ligne plutôt que de l'écraser. */
 .bisect-banner {
   flex-wrap: wrap;
-}
-
-.bisect-banner {
   border-bottom-color: color-mix(in srgb, var(--accent) 40%, var(--border));
   background: color-mix(in srgb, var(--accent) 10%, var(--panel));
 }
@@ -9164,10 +9193,21 @@ body.commit-dragging * {
   gap: 4px;
 }
 
+/* Libellé des marques, séparé du texte du bandeau : ce sont des liens vers des commits, pas
+   les boutons de verdict qui suivent. */
+.bisect-marks-label {
+  padding-left: 10px;
+  border-left: 1px solid var(--border-strong);
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
 .bisect-marks .bisect-mark {
   margin-right: 0;
   border: 0;
   font-family: inherit;
+  /* Cible de clic à la hauteur des boutons voisins. */
+  line-height: 22px;
   cursor: pointer;
 }
 
@@ -9188,6 +9228,7 @@ body.commit-dragging * {
   color: var(--muted);
   font: inherit;
   font-size: 11px;
+  line-height: 22px;
   cursor: pointer;
 }
 
@@ -9200,6 +9241,11 @@ body.commit-dragging * {
    bandeau, à la largeur du dépôt. */
 .bisect-run > span {
   flex: 0 1 auto;
+}
+
+/* Sortie dépliée ou vide : les boutons restent à droite, comme dans le bandeau du bisect. */
+.bisect-run > .mini:first-of-type {
+  margin-left: auto;
 }
 
 .bisect-banner .bisect-last {
@@ -9279,7 +9325,9 @@ body.commit-dragging * {
 }
 
 .shortcuts-table td.shortcuts-edit {
-  width: 1%;
+  /* Même largeur dans chaque tableau : « Modifier » et « Par défaut » ne décalent pas les
+     colonnes d'une zone à l'autre. */
+  width: 13em;
   padding-left: 14px;
   text-align: right;
   white-space: nowrap;
@@ -9287,6 +9335,29 @@ body.commit-dragging * {
 
 .shortcuts-edit .link + .link {
   margin-left: 10px;
+}
+
+/* Une quarantaine de « Modifier » : discrets, en couleur de lien au survol ou au focus. */
+.shortcuts-edit .link {
+  color: var(--muted);
+}
+
+.shortcuts-table tr:hover .shortcuts-edit .link,
+.shortcuts-edit .link:focus-visible {
+  color: var(--link);
+}
+
+.shortcuts-intro .btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* Pendant la saisie : la combinaison actuelle et de quoi annuler à la souris. */
+.shortcut-was {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
 }
 
 .shortcut-changed {
@@ -9514,6 +9585,17 @@ body.row-dragging * {
 
 .rebase-action .ico {
   color: var(--faint);
+}
+
+/* Commit à modifier : le rebase s'y arrêtera. */
+.rebase-stop {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--mod) 18%, transparent);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 18px;
 }
 
 /* Commit réuni : la cible, sous le sujet. */

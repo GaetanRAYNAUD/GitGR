@@ -9,6 +9,13 @@ site, qu'ouvre l'app.
 
 ### Nouveautés et améliorations
 
+- **Bouton PR / MR de la barre d'outils** : il mène à la PR / MR déjà ouverte depuis la branche (« #12 »), dit pourquoi il est grisé (aucun compte connecté) et a son raccourci, Ctrl+Maj+R.
+- **Raccourcis clavier** : une combinaison déjà prise par un autre raccourci s'échange d'un appui sur Entrée ; la combinaison actuelle reste visible pendant la saisie ; « Rétablir tous les raccourcis » demande confirmation.
+- **Bisect avec vos termes** : les deux termes sont vérifiés dans la fenêtre (différents, 24 caractères au plus) ; les marques ne sont plus vertes et rouges, le changement cherché n'étant pas forcément un bug ; le bandeau sépare les commits marqués des boutons de verdict.
+- **Branches récentes (Ctrl+Maj+O)** : sans branche extraite récemment, le menu propose les branches locales.
+- **Rebase interactif** : un commit à « Modifier » porte « s'arrête ici » ; à l'arrêt, « Continuer » est le seul bouton principal.
+- **Pastille d'une commande réseau** : « Annuler » devient « Arrêter », pour ne plus se confondre avec l'annulation de la barre d'outils.
+
 - **Indexer, retirer ou abandonner au clic droit dans le diff** : sur une ligne, sa ligne ou son bloc ; dans un texte sélectionné à la souris, les lignes qu'il couvre.
 - **Indexer par bloc ou par ligne avec « Ignorer les espaces » ou « Fichier entier »** : les boutons de bloc et la sélection de lignes restent là ; un bloc indexé emporte aussi ses changements d'espaces.
 - **Arborescence des fichiers** : chaque dossier montre ses compteurs par type de modification (+ ajoutés, ~ modifiés, → renommés, − supprimés) au lieu d'un seul total.
@@ -34,6 +41,10 @@ site, qu'ouvre l'app.
 - **Rebase interactif** : une plage qui contient des merges peut être rejouée ; les merges sont gardés avec la forme des branches, et les commits d'une branche fusionnée se réordonnent, se renomment, se réunissent ou se retirent dans leur branche. Une branche fusionnée plusieurs fois est prise en charge.
 
 ### Corrections
+
+- **Nouveau tag** : choisir la version suivante d'un clic puis cliquer à côté de la fenêtre ne la ferme plus en perdant ce choix.
+- **Préfixe des branches d'issue** : un préfixe qui donnerait des noms de branche invalides est refusé dans les réglages ; un préfixe sans « / » (`issue-`) relie bien la branche à son issue.
+- **Fenêtres ouvertes depuis un menu** (nouveau tag, bisect, PR / MR) : à la fermeture, le focus revient à ce qui avait ouvert le menu.
 
 - **Diff** : Ctrl+A sélectionne tout le code du diff, et seulement lui ; la copie (Ctrl+C, texte sélectionné à la souris) ne garde que le code, sans numéros de ligne ni « Ajout, ligne N : ».
 - **Diff** : côte à côte, une sélection qui commence sur l'en-tête d'un bloc se copie aussi.
