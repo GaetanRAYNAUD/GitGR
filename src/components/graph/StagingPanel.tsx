@@ -18,7 +18,7 @@ import { Icon } from "../Icon";
 import { ResizableBlock } from "../Splitter";
 import { CommitBox } from "./CommitBox";
 import { ChangeCounts, FileList, FileViewToggle } from "./FileList";
-import { lfsPatternFor, useLfs } from "../../store/lfs";
+import { lfsMatches, lfsPatternFor, useLfs } from "../../store/lfs";
 
 type ListKind = "conflicted" | "unstaged" | "staged";
 
@@ -90,11 +90,27 @@ export function StagingPanel({ path }: { path: string }) {
   /** « Suivre les fichiers *.ext avec LFS » : pas pour un motif déjà suivi, ni sans extension ;
    *  grisé avec sa raison si git-lfs manque. */
   const lfsInfo = useLfs((s) => s.info[path]);
+  const lfsLocks = useLfs((s) => s.locks[path]);
   const lfsItem = (f: StatusFile): MenuItem[] => {
     const pattern = lfsPatternFor(f.path);
-    if (!pattern || f.status === "D" || !lfsInfo || lfsInfo.patterns.includes(pattern)) return [];
+    if (f.status === "D" || !lfsInfo) return [];
     const why = !lfsInfo.installed ? t("lfs.trackMissing") : busy ? t("repo.busy") : null;
-    return ["sep", { label: t("lfs.track", { pattern }), title: why ?? t("lfs.trackHint"), disabled: !!why, onClick: () => void useLfs.getState().track(path, pattern) }];
+    const items: MenuItem[] = [];
+    if (pattern && !lfsInfo.patterns.includes(pattern)) {
+      items.push({ label: t("lfs.track", { pattern }), title: why ?? t("lfs.trackHint"), disabled: !!why, onClick: () => void useLfs.getState().track(path, pattern) });
+    } else if (pattern) {
+      items.push({ label: t("lfs.untrack", { pattern }), title: why ?? t("lfs.untrackHint"), disabled: !!why, onClick: () => void useLfs.getState().untrack(path, pattern) });
+    }
+    // Verrous : pour un fichier suivi par LFS déjà connu du dépôt.
+    if (f.status !== "?" && lfsMatches(lfsInfo.patterns, f.path)) {
+      // Lus sur le serveur au premier menu d'un fichier LFS ; le menu suivant en tient compte.
+      if (!lfsLocks && lfsInfo.installed) void useLfs.getState().loadLocks(path);
+      const lock = lfsLocks?.find((l) => l.path === f.path);
+      if (!lock) items.push({ label: t("lfs.lock"), title: why ?? t("lfs.lockHint"), disabled: !!why, onClick: () => void useLfs.getState().lock(path, f.path) });
+      else if (lock.mine) items.push({ label: t("lfs.unlock"), disabled: !!why, onClick: () => void useLfs.getState().unlock(path, f.path) });
+      else items.push({ label: t("lfs.forceUnlock"), title: t("lfs.lockedBy", { owner: lock.owner }), danger: true, disabled: !!why, onClick: () => void useLfs.getState().unlock(path, f.path) });
+    }
+    return items.length ? ["sep", ...items] : [];
   };
 
   /** Clic droit sur un fichier : ses actions dans cette liste, avant celles de tout fichier. */
@@ -212,6 +228,7 @@ export function StagingPanel({ path }: { path: string }) {
               className="stage-content"
             >
             <FileList
+              repo={path}
               files={files}
               view={view}
               label={t(`staging.${kind}`)}

@@ -6,7 +6,7 @@
 // Les remotes passent par des alias du ~/.ssh/config de test (`Host serveur-entreprise`…) :
 // la config ssh générée par GitGR doit donc bien inclure celle de l'utilisateur.
 
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, git, launchApp, test } from "./app";
@@ -125,5 +125,62 @@ test("deux remotes, deux serveurs SSH : chaque remote prend la clé de son profi
     await app.close();
     entreprise.stop();
     client.stop();
+  }
+});
+
+test("deux remotes sur le même serveur SSH, deux clés : chacun la sienne, fetch d'un seul remote", async ({ sandbox }) => {
+  const server = await startServer(sandbox, "serveur");
+  // Second serveur lancé seulement pour sa clé (celle du profil « Perso »).
+  const second = await startServer(sandbox, "perso");
+  writeFileSync(join(server.home, ".ssh", "config"), ["Host serveur", "  HostName 127.0.0.1", `  Port ${server.port}`].join("\n") + "\n");
+
+  const mine = sandbox.clone("mine");
+  const persoBare = join(sandbox.root, "perso.git");
+  git(sandbox.root, "init", "-q", "--bare", "-b", "main", persoBare);
+  git(mine, "remote", "add", "perso", persoBare);
+  git(mine, "push", "-q", "perso", "main");
+  useSsh(mine, "origin", `ssh://serveur${msys(sandbox.remote)}`);
+  useSsh(mine, "perso", `ssh://serveur${msys(persoBare)}`);
+  // Une branche de plus sur chaque remote, poussée sans ssh.
+  const other = sandbox.clone("other");
+  git(other, "push", "-q", "origin", "HEAD:refs/heads/chez-origin");
+  git(other, "push", "-q", persoBare, "HEAD:refs/heads/chez-perso");
+
+  const profile = (id: string, name: string, sshKey: string, rule: string, color: number) => ({ id, name, userName: "Camille", userEmail: `camille@${id}.fr`, sshKey, rules: [rule], color });
+  const app = await launchApp(
+    sandbox,
+    [mine],
+    {
+      profiles: [profile("travail", "Travail", server.key, "serveur", 0), profile("perso", "Perso", second.key, "aucun-hote-ici", 2)],
+      repoProfiles: { [sandbox.top(mine)]: { active: "travail", allowed: ["travail"] } },
+    },
+    { HOME: server.home },
+  );
+  const { page } = app;
+  try {
+    // Le remote perso prend le profil Perso : même hôte, autre clé.
+    await remote(page, "perso").click({ button: "right" });
+    await menu(page).getByRole("menuitemradio", { name: /^Perso ·/ }).click();
+    await expect(remote(page, "perso").locator(".section-profile")).toHaveText("Perso");
+
+    // Le serveur n'accepte que la clé de Travail : le fetch de perso présente bien l'autre.
+    await remote(page, "perso").click({ button: "right" });
+    await menu(page).getByRole("menuitem", { name: "Fetch de perso" }).click();
+    await expect(page.getByRole("alert")).toContainText("Authentification refusée", { timeout: 20_000 });
+    await page.getByRole("alert").getByRole("button", { name: "Fermer" }).click();
+    await remote(page, "origin").click({ button: "right" });
+    await menu(page).getByRole("menuitem", { name: "Fetch de origin" }).click();
+    await expect.poll(async () => [git(mine, "branch", "-r", "--list", "origin/chez-origin").trim(), await alerts(page)].join(" | "), { timeout: 20_000 }).toBe("origin/chez-origin | ");
+
+    // Il n'accepte plus que celle de Perso : le fetch de perso passe, et lui seul (rien de chez-origin ne bouge).
+    writeFileSync(join(sandbox.root, "serveur", "authorized_keys"), readFileSync(`${second.key}.pub`));
+    await remote(page, "perso").click({ button: "right" });
+    await menu(page).getByRole("menuitem", { name: "Fetch de perso" }).click();
+    await expect.poll(async () => [git(mine, "branch", "-r", "--list", "perso/chez-perso").trim(), await alerts(page)].join(" | "), { timeout: 20_000 }).toBe("perso/chez-perso | ");
+    await expect(page.getByRole("status").filter({ hasText: "perso récupéré." })).toBeVisible();
+  } finally {
+    await app.close();
+    server.stop();
+    second.stop();
   }
 });

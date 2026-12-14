@@ -58,7 +58,7 @@ import {
   mockStashRestoreFile,
   mockStashPush,
 } from "./mockBranches";
-import { mockAuthors, mockBlobPreview, mockLfsInfo, mockLfsPull, mockLfsTrack, mockCommit, mockDetails, mockDiff, mockHeadMessage, mockHistory, mockIgnoreWs } from "./mockHistory";
+import { mockAuthors, mockBlobPreview, mockLfsInfo, mockLfsLock, mockLfsLocks, mockLfsPull, mockLfsTrack, mockLfsUnlock, mockLfsUntrack, mockCommit, mockDetails, mockDiff, mockHeadMessage, mockHistory, mockIgnoreWs } from "./mockHistory";
 import { mockMarkNotificationRead, mockPollNotifications, mockSeenNotifications, mockSystemNotifications } from "./mockNotifications";
 import { mockListPulls, mockPullAct, mockPullActions, mockPullDetail, mockPullFileDiff, mockPullFiles, mockPullsPath } from "./mockPulls";
 import { mockAddConflict, mockConflictSideDiff, mockConflictSides, mockConflictVersions, mockResolveConflict, mockResolveConflictWith,
@@ -72,7 +72,17 @@ import { mockAddConflict, mockConflictSideDiff, mockConflictSides, mockConflictV
   mockStatus,
   mockWorkDiff,
 } from "./mockWorktree";
-import { mockSubmoduleLog, mockSubmoduleParent, mockSubmodules, mockUpdateSubmodules } from "./mockSubmodules";
+import {
+  mockAddSubmodule,
+  mockRemoveSubmodule,
+  mockSetSubmoduleBranch,
+  mockSetSubmoduleUrl,
+  mockSubmoduleBranch,
+  mockSubmoduleLog,
+  mockSubmoduleParent,
+  mockSubmodules,
+  mockUpdateSubmodules,
+} from "./mockSubmodules";
 import { joinPath, validFolderName } from "./clone";
 import { instance, withAccount } from "./providers";
 import { validRepoName } from "./publish";
@@ -159,6 +169,7 @@ import type { CiJob, CiLog,
   Author,
   BlobPreview,
   LfsInfo,
+  LfsLock,
   Submodule,
   SubmoduleLog,
   BlobSide,
@@ -264,10 +275,26 @@ export interface Api {
   lfsPull(path: string, files: string[], revs: string[]): Promise<void>;
   /** Suit `pattern` avec Git LFS (`.gitattributes` modifié et indexé). */
   lfsTrack(path: string, pattern: string): Promise<void>;
+  /** Ne suit plus `pattern` avec Git LFS (`.gitattributes` modifié et indexé). */
+  lfsUntrack(path: string, pattern: string): Promise<void>;
+  /** Verrous LFS du dépôt, lus sur le serveur. */
+  lfsLocks(path: string): Promise<LfsLock[]>;
+  lfsLock(path: string, file: string): Promise<void>;
+  /** `force` : retire le verrou de quelqu'un d'autre. */
+  lfsUnlock(path: string, file: string, force: boolean): Promise<void>;
   /** Submodules du dépôt (imbriqués compris) et leur état. */
   listSubmodules(path: string): Promise<Submodule[]>;
   /** `git submodule update --recursive` (`--init` si `init`) ; `paths` vide : tous. */
   updateSubmodules(path: string, paths: string[], init: boolean): Promise<void>;
+  /** Ajoute un submodule (clone) ; `branch` : branche suivie. Indexé, pas commité. */
+  addSubmodule(path: string, url: string, sub: string, branch: string | null): Promise<void>;
+  /** Retire un submodule (retrait indexé). */
+  removeSubmodule(path: string, sub: string): Promise<void>;
+  setSubmoduleUrl(path: string, sub: string, url: string): Promise<void>;
+  /** `null` : la branche par défaut du remote. */
+  setSubmoduleBranch(path: string, sub: string, branch: string | null): Promise<void>;
+  /** Branche suivie d'après `.gitmodules` (`null` : celle par défaut). */
+  submoduleBranch(path: string, sub: string): Promise<string | null>;
   /** Commits entre deux versions enregistrées du submodule `sub`. */
   submoduleLog(path: string, sub: string, from: string | null, to: string | null): Promise<SubmoduleLog>;
   /** Racine du dépôt dont celui-ci est un submodule ; null sinon. */
@@ -377,6 +404,8 @@ export interface Api {
   /** Supprime un tag sur `remote` (`origin` ou le premier si `null`) ; renvoie le remote. */
   deleteRemoteTag(path: string, name: string, remote: string | null): Promise<string>;
   fetch(path: string): Promise<void>;
+  /** Récupère un seul remote. */
+  fetchRemote(path: string, remote: string): Promise<void>;
   /** `noVerify` : commit de merge sans les hooks pre-merge-commit et commit-msg. */
   pull(path: string, strategy: PullStrategy, autoStash: boolean, noVerify?: boolean): Promise<OpResult>;
   /** Tire la branche `branch` du remote `remote` dans la branche courante. */
@@ -555,7 +584,7 @@ export interface Api {
   /** Clone `url` dans `parent/name` avec la clé SSH du profil `profile` (`null` : configuration
    *  ssh habituelle) ; renvoie la racine du nouveau dépôt. Un seul clone à la fois. */
   /** `submodules` : avec les submodules (`--recurse-submodules`). */
-  cloneRepo(url: string, parent: string, name: string, profile: string | null, submodules?: boolean): Promise<string>;
+  cloneRepo(url: string, parent: string, name: string, profile: string | null, submodules?: boolean, options?: { shallow?: boolean; singleBranch?: boolean }): Promise<string>;
   /** Arrête le clone en cours : il échoue avec `clone_cancelled`. */
   cancelClone(): Promise<void>;
   /** Arrête les commandes réseau en cours du dépôt (fetch, pull, push) : elles échouent avec
@@ -761,8 +790,17 @@ const tauriApi: Api = {
   lfsInfo: (path) => invoke("lfs_info", { path }),
   lfsPull: (path, files, revs) => invoke("lfs_pull", { path, files, revs }),
   lfsTrack: (path, pattern) => invoke("lfs_track", { path, pattern }),
+  lfsUntrack: (path, pattern) => invoke("lfs_untrack", { path, pattern }),
+  lfsLocks: (path) => invoke("lfs_locks", { path }),
+  lfsLock: (path, file) => invoke("lfs_lock", { path, file }),
+  lfsUnlock: (path, file, force) => invoke("lfs_unlock", { path, file, force }),
   listSubmodules: (path) => invoke("list_submodules", { path }),
   updateSubmodules: (path, paths, init) => invoke("update_submodules", { path, paths, init }),
+  addSubmodule: (path, url, sub, branch) => invoke("add_submodule", { path, url, sub, branch }),
+  removeSubmodule: (path, sub) => invoke("remove_submodule", { path, sub }),
+  setSubmoduleUrl: (path, sub, url) => invoke("set_submodule_url", { path, sub, url }),
+  setSubmoduleBranch: (path, sub, branch) => invoke("set_submodule_branch", { path, sub, branch }),
+  submoduleBranch: (path, sub) => invoke("submodule_branch", { path, sub }),
   submoduleLog: (path, sub, from, to) => invoke("submodule_log", { path, sub, from, to }),
   submoduleParent: (path) => invoke("submodule_parent", { path }),
   searchChanges: (path, text, regex, file) => invoke("search_changes", { path, text, regex, file }),
@@ -830,6 +868,7 @@ const tauriApi: Api = {
   pushTag: (path, name, remote) => invoke("push_tag", { path, name, remote }),
   deleteRemoteTag: (path, name, remote) => invoke("delete_remote_tag", { path, name, remote }),
   fetch: (path) => invoke("fetch", { path }),
+  fetchRemote: (path, remote) => invoke("fetch_remote", { path, remote }),
   pull: (path, strategy, autoStash, noVerify) => invoke("pull", { path, strategy, autoStash, noVerify: !!noVerify }),
   pullFrom: (path, remote, branch, strategy, autoStash, noVerify) => invoke("pull_from", { path, remote, branch, strategy, autoStash, noVerify: !!noVerify }),
   push: (path, force, remote) => invoke("push", { path, force, remote }),
@@ -925,7 +964,8 @@ const tauriApi: Api = {
   },
   accountKeys: (profile, account) => invoke("account_keys", { profile, account }),
   addAccountKey: (profile, account, kind) => invoke("add_account_key", { profile, account, kind }),
-  cloneRepo: (url, parent, name, profile, submodules) => invoke("clone_repo", { url, parent, name, profile, submodules: submodules ?? false }),
+  cloneRepo: (url, parent, name, profile, submodules, options) =>
+    invoke("clone_repo", { url, parent, name, profile, submodules: submodules ?? false, shallow: options?.shallow ?? false, singleBranch: options?.singleBranch ?? false }),
   cancelClone: () => invoke("cancel_clone"),
   cancelNetwork: (path) => invoke("cancel_network", { path }),
   async onCloneProgress(cb) {
@@ -1592,11 +1632,23 @@ const mockApi: Api = {
     mockLfsPull(path, files);
   },
   lfsTrack: async (path, pattern) => mockLfsTrack(path, pattern),
+  lfsUntrack: async (path, pattern) => mockLfsUntrack(path, pattern),
+  lfsLocks: async (path) => mockLfsLocks(path),
+  lfsLock: async (path, file) => mockLfsLock(path, file),
+  lfsUnlock: async (path, file, force) => mockLfsUnlock(path, file, force),
   listSubmodules: async (path) => mockSubmodules(path),
   async updateSubmodules(path, paths, init) {
     await mockDelay();
     mockUpdateSubmodules(path, paths, init);
   },
+  async addSubmodule(path, url, sub, branch) {
+    await mockDelay();
+    mockAddSubmodule(path, url, sub, branch);
+  },
+  removeSubmodule: async (path, sub) => mockRemoveSubmodule(path, sub),
+  setSubmoduleUrl: async (path, sub, url) => mockSetSubmoduleUrl(path, sub, url),
+  setSubmoduleBranch: async (path, sub, branch) => mockSetSubmoduleBranch(path, sub, branch),
+  submoduleBranch: async (path, sub) => mockSubmoduleBranch(path, sub),
   submoduleLog: async (path, sub, from, to) => mockSubmoduleLog(path, sub, from, to),
   submoduleParent: async (path) => mockSubmoduleParent(path),
   resetTo: async (path, sha, mode) => mockResetTo(path, sha, mode),
@@ -1775,6 +1827,9 @@ const mockApi: Api = {
   async fetch(path) {
     await mockNetwork(path);
     mockLastFetch.set(path, Math.floor(Date.now() / 1000));
+  },
+  async fetchRemote(path) {
+    await mockNetwork(path);
   },
   async pull(path, strategy, autoStash) {
     await mockNetwork(path);

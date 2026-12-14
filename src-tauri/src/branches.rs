@@ -564,6 +564,15 @@ pub fn fetch(path: &Path) -> Result<(), String> {
     run(Some(path), &["fetch", "-q", "--all", "--prune"]).map(|_| ()).map_err(|e| classify(&e))
 }
 
+/// Récupère un seul remote (`fetch --prune <remote>`), avec la clé de son profil.
+pub fn fetch_remote(path: &Path, remote: &str) -> Result<(), String> {
+    check_dir(path)?;
+    if !remotes(path).iter().any(|r| r == remote) {
+        return Err("remote_not_found".into());
+    }
+    run(Some(path), &["fetch", "-q", "--prune", remote]).map(|_| ()).map_err(|e| classify(&e))
+}
+
 /// Remote et branche distante suivies par `branch` (`branch.<b>.remote` / `.merge`).
 fn upstream_of(path: &Path, branch: &str) -> Option<(String, String)> {
     let remote = run(Some(path), &["config", "--get", &format!("branch.{branch}.remote")]).ok()?;

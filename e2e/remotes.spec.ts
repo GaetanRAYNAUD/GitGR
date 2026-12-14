@@ -83,6 +83,18 @@ test("tirer depuis un autre remote, depuis le menu du pull et le clic droit sur 
   await expect(status(page, "main pushée vers client.")).toBeVisible();
 });
 
+test("fetch d'un seul remote, et pull d'une autre branche distante dans la branche courante", async ({ page }) => {
+  await remote(page, "client").click({ button: "right" });
+  await menu(page).getByRole("menuitem", { name: "Fetch de client" }).click();
+  await expect(status(page, "client récupéré.")).toBeVisible();
+
+  // client/main n'est pas suivie par main (qui suit origin/main) : « Pull de client/main dans main ».
+  const group = remote(page, "client").locator("xpath=..").getByRole("group");
+  await group.getByRole("treeitem", { name: "main" }).click({ button: "right" });
+  await menu(page).getByRole("menuitem", { name: "Pull de client/main dans main" }).click();
+  await expect(status(page, "client/main pullée.")).toBeVisible();
+});
+
 test("ajouter, renommer, changer l'URL puis supprimer un remote", async ({ page }) => {
   await tab(page, "GitGR").click();
   await sidebar(page).getByRole("button", { name: "Ajouter un remote…" }).click();

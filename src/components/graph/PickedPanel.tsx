@@ -153,6 +153,7 @@ export function PickedPanel({ path }: { path: string }) {
             <p className="details-note muted">{t("details.noFiles")}</p>
           ) : (
             <FileList
+              repo={path}
               files={list}
               view={fileView}
               label={t("details.files", { count: list.length })}

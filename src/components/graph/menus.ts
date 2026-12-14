@@ -16,7 +16,7 @@ import { useGraphFind } from "../../store/graphFind";
 import { defaultRemote, useOps } from "../../store/ops";
 import { useBisect } from "../../store/bisect";
 import { verdictMenu } from "../../lib/bisectWords";
-import { goneBranches } from "../../lib/refs";
+import { goneBranches, splitRemoteBranch } from "../../lib/refs";
 import { useWorktrees } from "../../store/worktrees";
 import { useReleaseDialog } from "../ReleaseDialog";
 import { useProfiles } from "../../store/profiles";
@@ -319,6 +319,7 @@ export function refMenu(t: TFunction, path: string, r: GitRef, refs: RefsInfo | 
     // Branche locale qui suit celle-ci : le pull et la suppression des deux passent par elle.
     const local = (refs?.refs ?? []).find((x) => x.kind === "local" && x.upstream === r.short && !x.gone);
     const localCurrent = !!local && local.short === head;
+    const split = splitRemoteBranch((refs?.remotes ?? []).map((x) => x.name), r.short);
     return [
       header,
       ...(local
@@ -330,6 +331,11 @@ export function refMenu(t: TFunction, path: string, r: GitRef, refs: RefsInfo | 
             },
             "sep",
           ] as MenuItem[])
+        : []),
+      // Une autre branche distante que celle que suit la branche courante : la tirer dedans
+      // (stratégie de pull habituelle), sans changer son suivi.
+      ...(head && !localCurrent && split
+        ? ([{ label: t("menu.pullFromOther", { source: r.short, branch: head }), onClick: () => void ops.pullFrom(path, split.remote, split.local) }, "sep"] as MenuItem[])
         : []),
       ...integrateItems(t, path, r, refs),
       "sep",
@@ -497,7 +503,7 @@ export function remoteMenu(t: TFunction, path: string, remote: RemoteInfo, refs:
   const auto = remoteProfile(store.profiles, { active: binding?.active ?? null, allowed: [] }, remote).profile;
   const branch = refs?.headBranch;
   const set = (id: string | null | undefined) => () => void store.setRemoteProfile(path, remote.name, id);
-  const items: MenuItem[] = [];
+  const items: MenuItem[] = [{ label: t("remotes.fetch", { remote: remote.name }), onClick: () => void ops.fetchRemote(path, remote.name) }];
   if (branch) {
     items.push(
       { label: t("remotes.push", { branch, remote: remote.name }), onClick: () => ops.push(path, false, remote.name) },

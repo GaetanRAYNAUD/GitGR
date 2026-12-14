@@ -5,6 +5,8 @@
 // prend entière, Espace = l'action du double-clic (indexer / retirer), Suppr = annuler,
 // → / ← déplient ou replient un dossier, Maj+F10 = menu.
 
+import { lfsMatcher, useLfs } from "../../store/lfs";
+import { useSubmodules } from "../../store/submodules";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { fileTree, type FileNode } from "../../lib/fileTree";
@@ -106,6 +108,8 @@ interface Props<T extends ListFile> {
   onDelete?: (files: T[]) => void;
   /** Précision lue après le statut (« aussi en partie indexé »). */
   describe?: (f: T) => string | null;
+  /** Dépôt des fichiers : un fichier suivi par Git LFS ou un submodule y porte sa marque. */
+  repo?: string;
 }
 
 /** Fichiers d'un nœud de l'arborescence, dans l'ordre d'affichage. */
@@ -132,8 +136,15 @@ export function FileList<T extends ListFile>({
   onSpace,
   onDelete,
   describe,
+  repo,
 }: Props<T>) {
   const { t } = useTranslation();
+  // Nature d'un fichier : suivi par Git LFS (motifs du dépôt), ou submodule.
+  const lfsPatterns = useLfs((s) => (repo ? s.info[repo]?.patterns : undefined));
+  const subs = useSubmodules((s) => (repo ? s.lists[repo] : undefined));
+  const lfsLocks = useLfs((s) => (repo ? s.locks[repo] : undefined));
+  const isLfs = useMemo(() => (lfsPatterns?.length ? lfsMatcher(lfsPatterns) : null), [lfsPatterns]);
+  const kindOf = (file: string): "lfs" | "submodule" | null => (subs?.some((m) => m.path === file) ? "submodule" : isLfs?.(file) ? "lfs" : null);
   const listRef = useRef<HTMLUListElement>(null);
   /** Clé (`data-fi`) de l'élément qui porte l'arrêt de tabulation. */
   const [stop, setStop] = useState<string | null>(null);
@@ -257,7 +268,10 @@ export function FileList<T extends ListFile>({
     const inTree = depth !== undefined;
     const picked = !!selected?.has(f.path) && selected.size > 1;
     const status = t(`details.status.${f.status === "?" ? "N" : f.status}`, { defaultValue: f.status });
-    const description = [status, f.oldPath ? t("fileHistory.renamedFrom", { path: f.oldPath }) : slash > 0 && f.path.slice(0, slash), describe?.(f)].filter(Boolean).join(", ");
+    const kind = kindOf(f.path);
+    const lock = kind === "lfs" ? lfsLocks?.find((l) => l.path === f.path) : undefined;
+    const lockText = lock && (lock.mine ? t("lfs.lockedByMe") : t("lfs.lockedBy", { owner: lock.owner }));
+    const description = [status, kind && t(`files.kind.${kind}`), lockText, f.oldPath ? t("fileHistory.renamedFrom", { path: f.oldPath }) : slash > 0 && f.path.slice(0, slash), describe?.(f)].filter(Boolean).join(", ");
     return (
       <li key={f.path} className="file-item" role="none">
         <button
@@ -278,6 +292,16 @@ export function FileList<T extends ListFile>({
         >
           <StatusBadge status={f.status} />
           <span className="file-name">{f.path.slice(slash + 1)}</span>
+          {kind && (
+            <span className="kind-tag file-kind" aria-hidden="true">
+              {kind === "lfs" ? "LFS" : t("files.kind.submoduleShort")}
+            </span>
+          )}
+          {lock && (
+            <span className={`file-lock${lock.mine ? "" : " theirs"}`} aria-hidden="true" title={lockText || undefined}>
+              <Icon name="lock" size={12} />
+            </span>
+          )}
           {!inTree && slash > 0 && <span className="file-dir">{f.path.slice(0, slash)}</span>}
         </button>
         {actions && <span className="file-actions">{actions(f)}</span>}

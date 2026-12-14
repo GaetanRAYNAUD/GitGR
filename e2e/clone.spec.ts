@@ -81,6 +81,21 @@ test("cloner par URL : nom tiré de l'URL, dépôt ouvert dans un onglet", async
   expect(settings.cloneDir).toBe("C:/Users/demo");
 });
 
+test("cloner par URL : historique récent seulement, une seule branche", async ({ page }) => {
+  await openClone(page);
+  const d = dialog(page);
+  const shallow = d.getByRole("checkbox", { name: "Historique récent seulement" });
+  const single = d.getByRole("checkbox", { name: "Une seule branche" });
+  await expect(shallow).not.toBeChecked();
+  await expect(single).not.toBeChecked();
+  await expect(shallow).toHaveAccessibleDescription(/--depth=1/);
+  await shallow.check();
+  await single.check();
+  await d.getByRole("textbox", { name: "URL du dépôt" }).fill("https://github.com/octo/gros-depot.git");
+  await d.getByRole("button", { name: "Cloner" }).click();
+  await expect(tab(page, "gros-depot")).toHaveAttribute("aria-selected", "true");
+});
+
 test("cloner par URL : erreur affichée, la fenêtre reste ouverte", async ({ page }) => {
   await openClone(page);
   const d = dialog(page);

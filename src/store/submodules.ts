@@ -35,8 +35,27 @@ interface SubmodulesState {
   open(path: string, sub: string, sha?: string): Promise<void>;
   /** Revient à l'onglet du dépôt parent (ou le rouvre). */
   openParent(path: string): boolean;
+  /** Demande une URL et un dossier, puis ajoute le submodule (indexé, pas commité). */
+  add(path: string): Promise<boolean>;
+  /** Retire le submodule, après confirmation. */
+  remove(path: string, sub: Submodule): Promise<boolean>;
+  setUrl(path: string, sub: Submodule): Promise<boolean>;
+  setBranch(path: string, sub: Submodule): Promise<boolean>;
   /** Montre l'onglet de `path` (ou le rouvre) : un maillon du fil d'Ariane. */
   show(path: string): void;
+}
+
+/** Fin d'un ajout / retrait / changement : liste et copie de travail relues, puis message. */
+async function finish(path: string, out: { ok: boolean; error?: unknown }, done: string): Promise<boolean> {
+  const { useWork } = await import("./worktree");
+  await Promise.all([useSubmodules.getState().load(path), useWork.getState().refresh(path)]);
+  if (!out.ok) {
+    if (out.error === "cancelled") useApp.getState().notify(t("repo.netCancelled"));
+    else useApp.setState({ error: errorCode(out.error) });
+    return false;
+  }
+  useApp.getState().notify(done);
+  return true;
 }
 
 /** Dossier d'un submodule : la racine du dépôt + son chemin. */
@@ -169,6 +188,81 @@ export const useSubmodules = create<SubmodulesState>((set, get) => ({
     set((s) => ({ stale: { ...s.stale, [path]: (s.stale[path] ?? []).filter((p) => paths.length > 0 && !paths.includes(p)) } }));
     useApp.getState().notify(paths.length === 1 ? t("submodules.updatedOne", { name: paths[0] }) : t("submodules.updated"));
     return true;
+  },
+
+  async add(path) {
+    const { useDialogs } = await import("./dialogs");
+    const taken = new Set((get().lists[path] ?? []).map((s) => s.path));
+    const answer = await useDialogs.getState().input({
+      title: t("submodules.addTitle"),
+      label: t("submodules.url"),
+      mono: true,
+      initial: "",
+      submit: t("submodules.add"),
+      second: {
+        label: t("submodules.folder"),
+        initial: "",
+        placeholder: "libs/nom",
+        validate: (v) => {
+          const clean = v.trim().replace(/^\/+|\/+$/g, "");
+          if (!clean || clean.split("/").includes("..")) return t("submodules.folderInvalid");
+          return taken.has(clean) ? t("submodules.folderTaken") : null;
+        },
+      },
+      validate: (v) => (v.trim() && !v.trim().startsWith("-") ? null : t("submodules.urlInvalid")),
+    });
+    if (!answer) return false;
+    const sub = (answer.second ?? "").trim().replace(/^\/+|\/+$/g, "");
+    const out = await useOps.getState().quiet(path, "submodules", () => api.addSubmodule(path, answer.value.trim(), sub, null));
+    return finish(path, out, t("submodules.added", { name: sub }));
+  },
+
+  async remove(path, sub) {
+    const { useDialogs } = await import("./dialogs");
+    const risky = sub.dirty || (sub.ahead ?? 0) > 0;
+    const ok = await useDialogs.getState().choose({
+      title: t("submodules.removeTitle", { name: sub.path }),
+      body: t(risky ? "submodules.removeBodyRisky" : "submodules.removeBody", { name: sub.path }),
+      choices: [{ id: "remove", label: t("submodules.remove"), danger: true }],
+    });
+    if (ok !== "remove") return false;
+    const out = await useOps.getState().quiet(path, "submodules", () => api.removeSubmodule(path, sub.path));
+    return finish(path, out, t("submodules.removed", { name: sub.path }));
+  },
+
+  async setUrl(path, sub) {
+    const { useDialogs } = await import("./dialogs");
+    const answer = await useDialogs.getState().input({
+      title: t("submodules.urlTitle", { name: sub.path }),
+      label: t("submodules.url"),
+      mono: true,
+      initial: sub.url ?? "",
+      submit: t("submodules.change"),
+      validate: (v) => (v.trim() && !v.trim().startsWith("-") ? null : t("submodules.urlInvalid")),
+    });
+    if (!answer || answer.value.trim() === sub.url) return false;
+    const out = await useOps.getState().quiet(path, "submodules", () => api.setSubmoduleUrl(path, sub.path, answer.value.trim()));
+    return finish(path, out, t("submodules.urlChanged", { name: sub.path }));
+  },
+
+  async setBranch(path, sub) {
+    const { useDialogs } = await import("./dialogs");
+    const current = await api.submoduleBranch(path, sub.path).catch(() => null);
+    const answer = await useDialogs.getState().input({
+      title: t("submodules.branchTitle", { name: sub.path }),
+      subtitle: t("submodules.branchHint"),
+      label: t("submodules.branch"),
+      mono: true,
+      optional: true,
+      initial: current ?? "",
+      submit: t("submodules.change"),
+      validate: (v) => (/^-|\s/.test(v.trim()) ? t("submodules.branchInvalid") : null),
+    });
+    if (!answer) return false;
+    const branch = answer.value.trim() || null;
+    if (branch === current) return false;
+    const out = await useOps.getState().quiet(path, "submodules", () => api.setSubmoduleBranch(path, sub.path, branch));
+    return finish(path, out, branch ? t("submodules.branchChanged", { name: sub.path, branch }) : t("submodules.branchDefault", { name: sub.path }));
   },
 
   async open(path, sub, sha) {

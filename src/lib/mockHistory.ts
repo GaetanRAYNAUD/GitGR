@@ -2,7 +2,7 @@
 // Déterministe : un même chemin de dépôt donne toujours le même historique.
 
 import { SUB_FROM, SUB_TO } from "./mockSubmodules";
-import type { Author, BlobPreview, BlobSide, Commit, CommitDetails, FileChange, FileDiff, GitRef, LfsInfo, RefsInfo, RemoteInfo } from "./types";
+import type { Author, BlobPreview, BlobSide, Commit, CommitDetails, FileChange, FileDiff, GitRef, LfsInfo, LfsLock, RefsInfo, RemoteInfo } from "./types";
 import { hunkItems } from "./wordDiff";
 
 /** Petit générateur pseudo-aléatoire déterministe (mulberry32). */
@@ -229,6 +229,34 @@ export function mockLfsTrack(path: string, pattern: string) {
   const info = mockLfsInfo(path);
   if (!info.installed) throw "lfs_missing";
   if (!info.patterns.includes(pattern)) lfsPatterns.set(path, [...info.patterns, pattern]);
+}
+
+export function mockLfsUntrack(path: string, pattern: string) {
+  const info = mockLfsInfo(path);
+  if (!info.installed) throw "lfs_missing";
+  lfsPatterns.set(path, info.patterns.filter((p) => p !== pattern));
+}
+
+/** Verrous LFS simulés : `art/fond.psd` verrouillé par quelqu'un d'autre dans GitGR. */
+const lfsLocks = new Map<string, LfsLock[]>();
+export function mockLfsLocks(path: string): LfsLock[] {
+  if (!mockLfsInfo(path).installed) throw "lfs_missing";
+  if (!lfsLocks.has(path)) lfsLocks.set(path, path.endsWith("GitGR") ? [{ id: "1", path: "art/fond.psd", owner: "camille", mine: false }] : []);
+  return lfsLocks.get(path)!;
+}
+
+export function mockLfsLock(path: string, file: string) {
+  const locks = mockLfsLocks(path);
+  if (locks.some((l) => l.path === file)) throw "lfs_lock_exists";
+  lfsLocks.set(path, [...locks, { id: String(locks.length + 2), path: file, owner: "moi", mine: true }]);
+}
+
+export function mockLfsUnlock(path: string, file: string, force: boolean) {
+  const locks = mockLfsLocks(path);
+  const lock = locks.find((l) => l.path === file);
+  if (!lock) throw "lfs_not_locked";
+  if (!lock.mine && !force) throw "lfs_lock_theirs";
+  lfsLocks.set(path, locks.filter((l) => l !== lock));
 }
 
 export function mockDiff(sha: string, file: string): FileDiff {

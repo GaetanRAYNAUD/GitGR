@@ -242,6 +242,7 @@ export function RangeView({ path, direction }: { path: string; direction: RangeD
               <p className="muted pull-pad">{t("prv.loading")}</p>
             ) : (
               <FileList
+                repo={path}
                 files={files}
                 view={fileView}
                 label={filesLabel}

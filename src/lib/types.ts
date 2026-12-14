@@ -815,6 +815,14 @@ export interface BlobPreview {
   lfs?: { oid: string; downloaded: boolean } | null;
 }
 
+/** Verrou Git LFS posé sur le serveur ; `mine` : par le compte de ce dépôt. */
+export interface LfsLock {
+  id: string;
+  path: string;
+  owner: string;
+  mine: boolean;
+}
+
 /** Git LFS dans un dépôt (src-tauri/src/lfs.rs). */
 export interface LfsInfo {
   /** `git lfs` répond. */

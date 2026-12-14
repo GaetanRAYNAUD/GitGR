@@ -339,6 +339,113 @@ pub fn log(path: &Path, sub: &str, from: Option<&str>, to: Option<&str>) -> Resu
     Ok(res)
 }
 
+/// Nom de branche passé à `-b` : pas d'option, ni d'espace ou de fin de ligne.
+fn check_branch(branch: &str) -> Result<(), String> {
+    if branch.is_empty() || branch.starts_with('-') || branch.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("invalid_branch_name".into());
+    }
+    Ok(())
+}
+
+/// Ajoute le submodule `url` dans `sub` (`git submodule add`, commande réseau : clone) ;
+/// `branch` : branche suivie (`-b`). `.gitmodules` et le lien sont indexés, pas commités.
+pub fn add(path: &Path, url: &str, sub: &str, branch: Option<&str>) -> Result<(), String> {
+    add_env(path, url, sub, branch, &[])
+}
+
+fn add_env(path: &Path, url: &str, sub: &str, branch: Option<&str>, env: &[(&str, &str)]) -> Result<(), String> {
+    check_dir(path)?;
+    crate::remotes::check_url(url)?;
+    let sub = sub.trim().trim_matches('/');
+    check_paths(&[sub.to_string()])?;
+    if sub.is_empty() {
+        return Err("invalid_path".into());
+    }
+    let mut args = vec!["submodule", "add", "-q"];
+    if let Some(b) = branch.map(str::trim).filter(|b| !b.is_empty()) {
+        check_branch(b)?;
+        args.extend(["-b", b]);
+    }
+    args.extend(["--", url, sub]);
+    run_env(Some(path), &args, env).map(|_| ()).map_err(|e| {
+        if e.contains("already exists in the index") || e.contains("already exists and is not a valid git repo") {
+            "submodule_exists".into()
+        } else {
+            crate::branches::classify(&e)
+        }
+    })
+}
+
+/// Retire le submodule `sub` (de premier niveau) : `deinit`, `git rm`, puis son dépôt rangé
+/// dans `.git/modules` (sinon un nouvel ajout au même nom réutiliserait l'ancien). Retrait
+/// indexé, pas commité.
+pub fn remove(path: &Path, sub: &str) -> Result<(), String> {
+    check_dir(path)?;
+    check_paths(&[sub.to_string()])?;
+    let name = run(Some(path), &["config", "-f", ".gitmodules", "--get-regexp", r"^submodule\..*\.path$"])
+        .unwrap_or_default()
+        .lines()
+        .find_map(|l| {
+            let (key, value) = l.split_once(' ')?;
+            (value == sub).then(|| key.strip_prefix("submodule.")?.strip_suffix(".path").map(str::to_string)).flatten()
+        })
+        .ok_or("submodule_not_found")?;
+    run(Some(path), &["submodule", "deinit", "-q", "-f", "--", sub])?;
+    run(Some(path), &["rm", "-q", "-f", "--", sub])?;
+    let git_dir = run(Some(path), &["rev-parse", "--absolute-git-dir"])?;
+    let modules = Path::new(&git_dir).join("modules");
+    let dir = modules.join(&name);
+    // Le nom vient de `.gitmodules` : on ne supprime que sous `.git/modules`.
+    if !name.split(['/', '\\']).any(|c| c == ".." || c.is_empty()) && dir.starts_with(&modules) && dir.is_dir() {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    Ok(())
+}
+
+/// Change l'URL du submodule `sub` (`git submodule set-url`, qui la recopie dans sa config) ;
+/// `.gitmodules` indexé.
+pub fn set_url(path: &Path, sub: &str, url: &str) -> Result<(), String> {
+    check_dir(path)?;
+    check_paths(&[sub.to_string()])?;
+    crate::remotes::check_url(url)?;
+    run(Some(path), &["submodule", "set-url", "--", sub, url])?;
+    run(Some(path), &["add", "--", ".gitmodules"]).map(|_| ())
+}
+
+/// Branche suivie par le submodule `sub` (`None` : celle par défaut du remote) ; `.gitmodules`
+/// indexé.
+pub fn set_branch(path: &Path, sub: &str, branch: Option<&str>) -> Result<(), String> {
+    check_dir(path)?;
+    check_paths(&[sub.to_string()])?;
+    match branch.map(str::trim).filter(|b| !b.is_empty()) {
+        Some(b) => {
+            check_branch(b)?;
+            run(Some(path), &["submodule", "set-branch", "-b", b, "--", sub])?;
+        }
+        None => {
+            run(Some(path), &["submodule", "set-branch", "--default", "--", sub])?;
+        }
+    }
+    run(Some(path), &["add", "--", ".gitmodules"]).map(|_| ())
+}
+
+/// Branche suivie du submodule `sub` d'après `.gitmodules` (`None` : celle par défaut).
+pub fn branch_of(path: &Path, sub: &str) -> Option<String> {
+    let out = run(Some(path), &["config", "-f", ".gitmodules", "--get-regexp", r"^submodule\..*\.(path|branch)$"]).ok()?;
+    let mut paths: HashMap<String, String> = HashMap::new();
+    let mut branches: HashMap<String, String> = HashMap::new();
+    for l in out.lines() {
+        let Some((key, value)) = l.split_once(' ') else { continue };
+        if let Some(name) = key.strip_prefix("submodule.").and_then(|k| k.strip_suffix(".path")) {
+            paths.insert(name.to_string(), value.to_string());
+        } else if let Some(name) = key.strip_prefix("submodule.").and_then(|k| k.strip_suffix(".branch")) {
+            branches.insert(name.to_string(), value.to_string());
+        }
+    }
+    let name = paths.iter().find(|(_, p)| p.as_str() == sub)?.0;
+    branches.get(name).cloned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -348,6 +455,33 @@ mod tests {
 
     fn sha(dir: &Path) -> String {
         run(Some(dir), &["rev-parse", "HEAD"]).unwrap()
+    }
+
+    #[test]
+    fn add_change_and_remove_a_submodule() {
+        let (root, sub, top, _clone) = setup();
+        let url = sub.to_string_lossy().to_string();
+        add_env(&top, &url, "vendor/autre/", Some("main"), &FILE_OK).unwrap();
+        assert!(top.join("vendor/autre/a.txt").is_file());
+        assert_eq!(branch_of(&top, "vendor/autre").as_deref(), Some("main"));
+        assert_eq!(add_env(&top, &url, "vendor/autre", None, &FILE_OK).unwrap_err(), "submodule_exists");
+        assert_eq!(add_env(&top, &url, "../x", None, &FILE_OK).unwrap_err(), "invalid_path");
+        assert_eq!(add_env(&top, &url, "x", Some("-b"), &FILE_OK).unwrap_err(), "invalid_branch_name");
+        // Branche et URL changées : dans `.gitmodules`, indexé.
+        set_branch(&top, "vendor/autre", Some("dev")).unwrap();
+        assert_eq!(branch_of(&top, "vendor/autre").as_deref(), Some("dev"));
+        set_branch(&top, "vendor/autre", None).unwrap();
+        assert_eq!(branch_of(&top, "vendor/autre"), None);
+        set_url(&top, "vendor/autre", "https://exemple.fr/autre.git").unwrap();
+        let staged = run(Some(&top), &["show", ":.gitmodules"]).unwrap();
+        assert!(staged.contains("url = https://exemple.fr/autre.git"), "{staged}");
+        // Retrait : plus de dossier, plus de dépôt rangé, et un nouvel ajout au même endroit passe.
+        remove(&top, "vendor/autre").unwrap();
+        assert!(!top.join("vendor/autre").exists());
+        assert!(!top.join(".git/modules/vendor/autre").exists());
+        assert_eq!(remove(&top, "absent").unwrap_err(), "submodule_not_found");
+        add_env(&top, &url, "vendor/autre", None, &FILE_OK).unwrap();
+        drop(root);
     }
 
     /// Dépôt `top` avec le submodule `libs/sub` (dépôt `sub`, deux commits), puis un clone

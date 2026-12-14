@@ -61,13 +61,7 @@ Fait (7 à 13), cf. FAIT.md.
 
 #### Branches, remotes, réseau
 
-- **14.** Fetch d'un seul remote.
-- **15.** « Tirer depuis » une autre branche que celle du même nom.
-- **16.** Deux remotes du même hôte avec deux clés SSH différentes (le premier l'emporte ; il faudrait un alias d'hôte).
-- **17.** Clone superficiel ou d'une seule branche.
-- **18.** Marque submodule / LFS dans les listes de fichiers.
-- **19.** Git LFS : verrous (`git lfs lock`) et « Ne plus suivre ».
-- **20.** Submodules : en ajouter, en retirer, changer leur adresse ou leur branche suivie.
+Fait (14 à 20), cf. FAIT.md.
 
 #### Profils et secrets
 

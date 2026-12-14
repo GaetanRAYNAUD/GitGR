@@ -46,7 +46,19 @@ test("clic droit sur un fichier : le suivre avec Git LFS", async ({ page }) => {
   await unstaged.getByText("notes.txt").click({ button: "right" });
   await menu.getByRole("menuitem", { name: "Suivre les fichiers *.txt avec Git LFS" }).click();
   await expect(page.getByText("Les fichiers *.txt sont maintenant suivis avec Git LFS.")).toBeVisible();
-  // Motif déjà suivi : plus proposé.
+  // Motif déjà suivi : plus proposé, mais « Ne plus suivre » l'est.
   await unstaged.getByText("notes.txt").click({ button: "right" });
-  await expect(menu.getByRole("menuitem", { name: /Git LFS/ })).toHaveCount(0);
+  await expect(menu.getByRole("menuitem", { name: /^Suivre les fichiers/ })).toHaveCount(0);
+  await expect(unstaged.locator(".file-row", { hasText: "notes.txt" }).locator(".file-kind")).toHaveText("LFS");
+  await menu.getByRole("menuitem", { name: "Ne plus suivre les fichiers *.txt avec Git LFS" }).click();
+  await expect(page.getByText("Les fichiers *.txt ne sont plus suivis avec Git LFS.")).toBeVisible();
+  await expect(unstaged.locator(".file-row", { hasText: "notes.txt" }).locator(".file-kind")).toHaveCount(0);
+});
+
+test("fichiers LFS marqués dans les listes", async ({ page }) => {
+  await openNextRepo(page, "GitGR");
+  await graph(page).getByRole("option").first().click();
+  const row = details(page).locator(".file-row", { hasText: "maquette.psd" });
+  await expect(row.locator(".file-kind")).toHaveText("LFS");
+  await expect(row).toHaveAccessibleDescription(/suivi par Git LFS/);
 });

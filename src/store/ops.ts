@@ -123,6 +123,8 @@ interface OpsStore {
   replay(path: string, dir: "undo" | "redo"): Promise<boolean>;
   /** `silent` (fetch automatique) : ni erreur ni message, et rien si une commande tourne déjà. */
   fetch(path: string, silent?: boolean): Promise<boolean>;
+  /** Récupère un seul remote. */
+  fetchRemote(path: string, remote: string): Promise<boolean>;
   /** Lance `fn` comme une opération du dépôt (indicateur « en cours », relecture après), sans
    *  message : le résultat est rendu à l'appelant (actions de groupe). */
   quiet<T>(path: string, op: OpName, fn: () => Promise<T>): Promise<Outcome<T>>;
@@ -883,6 +885,13 @@ export const useOps = create<OpsStore>((set, get) => {
       if (silent) return out.ok;
       if (!out.ok) return fail(out.error, isNet(out.error) ? netActions(out.error, () => get().fetch(path)) : undefined);
       notify(t("notice.fetched"));
+      return true;
+    },
+
+    async fetchRemote(path, remote) {
+      const out = await exec(path, "fetch", () => api.fetchRemote(path, remote));
+      if (!out.ok) return fail(out.error, isNet(out.error) ? netActions(out.error, () => get().fetchRemote(path, remote)) : undefined);
+      notify(t("notice.fetchedRemote", { remote }));
       return true;
     },
 

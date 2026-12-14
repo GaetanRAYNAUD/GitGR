@@ -203,6 +203,110 @@ pub fn track(path: &Path, pattern: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Ne suit plus `pattern` avec LFS (`git lfs untrack`) et indexe le `.gitattributes` modifié.
+/// Les fichiers déjà commités restent des pointeurs jusqu'à leur prochain ajout.
+pub fn untrack(path: &Path, pattern: &str) -> Result<(), String> {
+    check_dir(path)?;
+    let pattern = pattern.trim();
+    if pattern.is_empty() || pattern.starts_with('-') || pattern.contains(['\n', '\r', '"']) {
+        return Err("invalid_pattern".into());
+    }
+    if !installed() {
+        return Err("lfs_missing".into());
+    }
+    run(Some(path), &["lfs", "untrack", "--", pattern])?;
+    run(Some(path), &["add", "--", ".gitattributes"])?;
+    Ok(())
+}
+
+/// Un verrou LFS posé sur le serveur.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LfsLock {
+    pub id: String,
+    pub path: String,
+    pub owner: String,
+    /// Posé par le compte de ce dépôt (`git lfs locks --verify`).
+    pub mine: bool,
+}
+
+#[derive(serde::Deserialize)]
+struct RawLock {
+    id: String,
+    path: String,
+    #[serde(default)]
+    owner: Option<RawOwner>,
+}
+
+#[derive(serde::Deserialize)]
+struct RawOwner {
+    #[serde(default)]
+    name: String,
+}
+
+#[derive(serde::Deserialize, Default)]
+struct VerifiedLocks {
+    #[serde(default)]
+    ours: Vec<RawLock>,
+    #[serde(default)]
+    theirs: Vec<RawLock>,
+}
+
+fn parse_locks(json: &str) -> Vec<LfsLock> {
+    let v: VerifiedLocks = serde_json::from_str(json.trim()).unwrap_or_default();
+    let conv = |l: RawLock, mine: bool| LfsLock { id: l.id, path: l.path, owner: l.owner.map(|o| o.name).unwrap_or_default(), mine };
+    v.ours.into_iter().map(|l| conv(l, true)).chain(v.theirs.into_iter().map(|l| conv(l, false))).collect()
+}
+
+/// Verrous LFS du dépôt, lus sur le serveur (commande réseau).
+pub fn locks(path: &Path) -> Result<Vec<LfsLock>, String> {
+    check_dir(path)?;
+    if !installed() {
+        return Err("lfs_missing".into());
+    }
+    let out = run(Some(path), &["lfs", "locks", "--verify", "--json"]).map_err(|e| crate::branches::classify(&e))?;
+    Ok(parse_locks(&out))
+}
+
+/// Erreur d'une commande de verrou : les cas connus en code, le reste comme les autres
+/// commandes réseau.
+fn lock_error(e: String) -> String {
+    let lower = e.to_lowercase();
+    if lower.contains("already created lock") || lower.contains("lock exists") {
+        "lfs_lock_exists".into()
+    } else if lower.contains("is locked by") || lower.contains("owned by") {
+        "lfs_lock_theirs".into()
+    } else if lower.contains("unable to get lock id") || lower.contains("not locked") {
+        "lfs_not_locked".into()
+    } else {
+        crate::branches::classify(&e)
+    }
+}
+
+/// Verrouille `file` sur le serveur (`git lfs lock`) : les autres ne peuvent plus le pousser.
+pub fn lock(path: &Path, file: &str) -> Result<(), String> {
+    check_dir(path)?;
+    crate::worktree::check_relative(file)?;
+    if !installed() {
+        return Err("lfs_missing".into());
+    }
+    run(Some(path), &["lfs", "lock", "--", file]).map(|_| ()).map_err(lock_error)
+}
+
+/// Retire le verrou de `file` ; `force` : même posé par quelqu'un d'autre (droits requis).
+pub fn unlock(path: &Path, file: &str, force: bool) -> Result<(), String> {
+    check_dir(path)?;
+    crate::worktree::check_relative(file)?;
+    if !installed() {
+        return Err("lfs_missing".into());
+    }
+    let mut args = vec!["lfs", "unlock"];
+    if force {
+        args.push("--force");
+    }
+    args.extend(["--", file]);
+    run(Some(path), &args).map(|_| ()).map_err(lock_error)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -224,6 +328,33 @@ mod tests {
         assert!(parse_pointer(PTR.replace("size 8\n", "").as_bytes()).is_none());
         assert!(parse_pointer(format!("{PTR}{}", "x".repeat(2000)).as_bytes()).is_none());
         assert!(is_pointer_line("oid sha256:abc") && !is_pointer_line("fn main() {}"));
+    }
+
+    #[test]
+    fn reads_verified_locks() {
+        let json = r#"{"ours":[{"id":"1","path":"a.psd","owner":{"name":"moi"},"locked_at":"2026-01-01T00:00:00Z"}],"theirs":[{"id":"2","path":"b/c.psd","owner":{"name":"elle"}}]}"#;
+        let locks = parse_locks(json);
+        assert_eq!(locks.len(), 2);
+        assert_eq!((locks[0].path.as_str(), locks[0].owner.as_str(), locks[0].mine), ("a.psd", "moi", true));
+        assert_eq!((locks[1].path.as_str(), locks[1].mine), ("b/c.psd", false));
+        assert!(parse_locks("").is_empty());
+        assert_eq!(lock_error("Lock exists".into()), "lfs_lock_exists");
+        assert_eq!(lock_error("error: a.psd is locked by elle".into()), "lfs_lock_theirs");
+        assert_eq!(lock_error("Unable to get lock id: x".into()), "lfs_not_locked");
+    }
+
+    #[test]
+    fn untrack_removes_the_pattern() {
+        if !installed() {
+            return;
+        }
+        let repo = temp_repo();
+        let p = repo.path();
+        track(p, "*.psd").unwrap();
+        assert_eq!(info(p).unwrap().patterns, ["*.psd"]);
+        untrack(p, "*.psd").unwrap();
+        assert!(info(p).unwrap().patterns.is_empty());
+        assert_eq!(untrack(p, "-x").unwrap_err(), "invalid_pattern");
     }
 
     #[test]

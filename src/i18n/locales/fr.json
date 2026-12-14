@@ -172,6 +172,13 @@
     "noOther": "Aucun autre dépôt récent.",
     "openOther": "Ouvrir un dépôt… ({{keys}})"
   },
+  "files": {
+    "kind": {
+      "lfs": "suivi par Git LFS",
+      "submodule": "submodule",
+      "submoduleShort": "Submodule"
+    }
+  },
   "clone": {
     "restricted": {
       "oauth_one": "Les dépôts de l’organisation {{orgs}} n’apparaissent pas : elle n’a pas approuvé l’application GitGR. Demandez l’accès sur GitHub (Settings → Applications → GitGR → Grant / Request), ou connectez le compte par un token personnel.",
@@ -226,6 +233,10 @@
     "repoCount_other": "{{count}} dépôts",
     "treeKeys": "↑ ↓ dépôt · ← → replier, déplier un propriétaire · Début, Fin",
     "submodules": "Avec les submodules",
+    "shallow": "Historique récent seulement",
+    "shallowHint": "Le dernier commit de chaque branche, pour un gros dépôt (--depth=1) ; l’historique complet se récupère plus tard (git fetch --unshallow)",
+    "singleBranch": "Une seule branche",
+    "singleBranchHint": "La branche par défaut seulement (--single-branch)",
     "submodulesHint": "Clone aussi les submodules du dépôt (--recurse-submodules)"
   },
   "publish": {
@@ -704,7 +715,8 @@
       "tabs": "Onglets"
     },
     "submodulesUpdate": "Submodules : tout initialiser et mettre à jour",
-    "submoduleOpen": "Ouvrir le submodule {{name}}"
+    "submoduleOpen": "Ouvrir le submodule {{name}}",
+    "submoduleAdd": "Ajouter un submodule…"
   },
   "groups": {
     "undo": "Annuler",
@@ -2100,6 +2112,7 @@
     "revealFile": "Montrer dans le dossier",
     "copyPath": "Copier le chemin",
     "copyAbsolutePath": "Copier le chemin complet",
+    "pullFromOther": "Pull de {{source}} dans {{branch}}",
     "pullInto": "Pull dans {{branch}}",
     "upstream": "Branche suivie",
     "upstreamOf": "Branche suivie : {{upstream}}",
@@ -2156,6 +2169,7 @@
     "abortBody": "Le dépôt revient à l’état d’avant l’opération ; les résolutions de conflits en cours sont perdues."
   },
   "notice": {
+    "fetchedRemote": "{{remote}} récupéré.",
     "cherryPickedAway_one": "{{count}} commit cherry-pické sur {{branch}}, sans quitter la branche courante.",
     "cherryPickedAway_other": "{{count}} commits cherry-pickés sur {{branch}}, sans quitter la branche courante.",
     "cherryPickedNothing": "Déjà sur {{branch}} : rien à ajouter.",
@@ -2187,6 +2201,7 @@
     "later": "Plus tard"
   },
   "remotes": {
+    "fetch": "Fetch de {{remote}}",
     "push": "Pousser {{branch}} vers {{remote}}",
     "pull": "Tirer {{branch}} depuis {{remote}}",
     "auto": "Profil automatique ({{name}})",
@@ -2408,6 +2423,11 @@
     "icon_bad_name": "Icône introuvable.",
     "icons_unavailable": "Le dossier des icônes de GitGR est indisponible.",
     "lfs_missing": "Git LFS n’est pas installé sur cette machine.",
+    "lfs_lock_exists": "Ce fichier est déjà verrouillé.",
+    "lfs_not_locked": "Ce fichier n’est pas verrouillé.",
+    "lfs_lock_theirs": "Ce verrou appartient à quelqu’un d’autre.",
+    "submodule_exists": "Un submodule ou un fichier occupe déjà ce dossier.",
+    "submodule_not_found": "Ce submodule n’existe pas dans .gitmodules.",
     "invalid_pattern": "Ce motif n’est pas valide.",
     "submodule_dirty": "Le submodule a des modifications en cours : commitez-les ou mettez-les de côté dans le submodule d’abord.",
     "conflict_submodule": "Submodule en conflit : gardez le commit d’un des deux côtés.",
@@ -3057,7 +3077,20 @@
     "install": "Installer Git LFS",
     "storedShort": "Téléchargé",
     "downloaded": "Fichier téléchargé.",
-    "downloadSize": "Télécharger ({{size}})"
+    "downloadSize": "Télécharger ({{size}})",
+    "untrack": "Ne plus suivre les fichiers {{pattern}} avec Git LFS",
+    "untrackHint": "Retire le motif de .gitattributes ; les fichiers déjà commités restent dans LFS jusqu’à leur prochain ajout.",
+    "untracked": "Les fichiers {{pattern}} ne sont plus suivis avec Git LFS.",
+    "lock": "Verrouiller le fichier (Git LFS)",
+    "lockHint": "Personne d’autre ne pourra pousser ce fichier tant que le verrou est posé.",
+    "unlock": "Retirer mon verrou",
+    "forceUnlock": "Forcer le retrait du verrou",
+    "forceTitle": "Retirer le verrou de quelqu’un d’autre ?",
+    "forceBody": "« {{file}} » est verrouillé par {{owner}}. Retirer son verrou peut lui faire perdre son travail s’il modifie ce fichier.",
+    "locked": "« {{file}} » est verrouillé.",
+    "unlocked": "Verrou de « {{file}} » retiré.",
+    "lockedByMe": "verrouillé par vous",
+    "lockedBy": "verrouillé par {{owner}}"
   },
   "submodules": {
     "section": "Submodules",
@@ -3122,7 +3155,33 @@
     "sideAhead_other": "{{count}} commits dans « {{side}} » absents de « {{other}} ».",
     "sidesDiverge": "« {{ours}} » et « {{theirs}} » ont chacun des commits que l’autre n’a pas.",
     "commitsHelp": "Entrée ou double-clic : ouvrir le commit dans l’onglet du submodule.",
-    "copySha": "Copier le SHA"
+    "copySha": "Copier le SHA",
+    "addMenu": "Ajouter un submodule…",
+    "addTitle": "Ajouter un submodule",
+    "url": "URL du dépôt",
+    "folder": "Dossier dans ce dépôt",
+    "folderInvalid": "Donnez un dossier à l’intérieur du dépôt.",
+    "folderTaken": "Un submodule occupe déjà ce dossier.",
+    "urlInvalid": "Saisissez l’URL du dépôt.",
+    "add": "Ajouter",
+    "added": "Submodule « {{name}} » ajouté. Il reste à le commiter.",
+    "removeMenu": "Retirer le submodule…",
+    "removeTitle": "Retirer le submodule « {{name}} » ?",
+    "removeBody": "Son dossier est supprimé de la copie de travail ; le retrait est indexé, il reste à le commiter.",
+    "removeBodyRisky": "« {{name}} » a des modifications ou des commits que le dépôt n’a pas enregistrés : ils seront perdus s’ils ne sont poussés nulle part. Le retrait est indexé, il reste à le commiter.",
+    "remove": "Retirer",
+    "removed": "Submodule « {{name}} » retiré. Il reste à le commiter.",
+    "changeUrl": "Changer l’URL…",
+    "urlTitle": "URL du submodule « {{name}} »",
+    "change": "Changer",
+    "urlChanged": "URL de « {{name}} » changée (.gitmodules indexé).",
+    "changeBranch": "Changer la branche suivie…",
+    "branchTitle": "Branche suivie par « {{name}} »",
+    "branchHint": "Utilisée par git submodule update --remote ; vide : la branche par défaut du remote.",
+    "branch": "Branche",
+    "branchInvalid": "Nom de branche invalide.",
+    "branchChanged": "« {{name}} » suit maintenant la branche {{branch}} (.gitmodules indexé).",
+    "branchDefault": "« {{name}} » suit maintenant la branche par défaut (.gitmodules indexé)."
   },
   "agents": {
     "title": "Agents",

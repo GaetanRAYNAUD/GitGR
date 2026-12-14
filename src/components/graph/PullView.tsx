@@ -1004,6 +1004,7 @@ function Files({ path, ctx, d, want, onFinish }: { path: string; ctx: PullContex
           <p className="details-note muted">{t("prv.noFiles")}</p>
         ) : (
           <FileList
+            repo={path}
             files={files}
             view={fileView}
             label={t("details.files", { count: files.length })}

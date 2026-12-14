@@ -434,6 +434,75 @@ fn host_keys(table: &Table, repo: &str, remotes: &[Remote], repo_profile_key: Op
         .collect()
 }
 
+/// Remote dont l'hôte ssh est déjà pris par un remote précédent avec une autre clé (deux
+/// comptes sur le même hôte) : un hôte à lui, `alias`, qui mène au même serveur avec sa clé,
+/// et son URL réécrite le temps de la commande (`url.<to>.insteadOf=<from>`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HostAlias {
+    pub alias: String,
+    pub host: String,
+    pub key: String,
+    /// URL du remote, telle que git la lit.
+    pub from: String,
+    /// La même, avec l'hôte remplacé par l'alias.
+    pub to: String,
+    /// Où mène l'hôte d'après la config ssh de l'utilisateur (`HostName`, `Port`, rebond…) :
+    /// un bloc `Host` de l'alias ne passe pas par ceux de l'hôte. Vide : `HostName <host>`.
+    pub target: Vec<(String, String)>,
+}
+
+/// Ce que ssh fait de `host` d'après la config de l'utilisateur (`ssh -G`) : vrai nom, port,
+/// rebond. Vide si ssh ne répond pas.
+fn ssh_effective(host: &str) -> Vec<(String, String)> {
+    let program = crate::git::git_for_windows_tool("ssh").filter(|p| p.is_file()).map(PathBuf::into_os_string).unwrap_or_else(|| "ssh".into());
+    let out = crate::git::quiet_command(program).args(["-G", "--", host]).output();
+    let Some(out) = out.ok().filter(|o| o.status.success()) else { return Vec::new() };
+    parse_effective(&String::from_utf8_lossy(&out.stdout))
+}
+
+fn parse_effective(text: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    for (key, name) in [("hostname", "HostName"), ("port", "Port"), ("proxyjump", "ProxyJump"), ("proxycommand", "ProxyCommand")] {
+        let value = text.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix(' ')).map(str::trim);
+        if let Some(v) = value.filter(|v| !v.is_empty() && *v != "none" && !v.contains(['\n', '\r'])) {
+            found.push((name.to_string(), v.to_string()));
+        }
+    }
+    found
+}
+
+fn host_aliases(table: &Table, repo: &str, remotes: &[Remote], repo_profile_key: Option<&str>) -> Vec<HostAlias> {
+    // Clé du premier remote de chaque hôte (celle du bloc `Host`, cf. `host_keys`).
+    let mut first: Vec<(String, Option<&str>)> = Vec::new();
+    // URL des remotes qui gardent l'hôte : une réécriture de la même URL les détournerait aussi.
+    let mut kept: Vec<&str> = Vec::new();
+    let mut out: Vec<HostAlias> = Vec::new();
+    for remote in remotes {
+        let key = remote_key(table, repo, remote, repo_profile_key);
+        for raw in [&remote.url, &remote.push_url].into_iter().flatten() {
+            let Some(url) = parse_url(raw).filter(|u| u.ssh && plain_host(&u.raw_host)) else { continue };
+            let Some((_, owner)) = first.iter().find(|(h, _)| *h == url.raw_host) else {
+                first.push((url.raw_host.clone(), key));
+                kept.push(raw);
+                continue;
+            };
+            let Some(key) = key.filter(|k| !k.contains(['"', '\n', '\r'])) else {
+                kept.push(raw);
+                continue;
+            };
+            if *owner == Some(key) || kept.contains(&raw.as_str()) || out.iter().any(|a| a.from == *raw) {
+                kept.push(raw);
+                continue;
+            }
+            let name: String = remote.name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' }).collect();
+            let alias = format!("gitgr-{name}.{}", url.raw_host);
+            let to = raw.replacen(&url.raw_host, &alias, 1);
+            out.push(HostAlias { alias, host: url.raw_host.clone(), key: key.to_string(), from: raw.clone(), to, target: Vec::new() });
+        }
+    }
+    out
+}
+
 // ---------------------------------------------------------------------------
 // Configuration ssh générée
 // ---------------------------------------------------------------------------
@@ -447,12 +516,22 @@ fn key_path(key: &str) -> String {
 /// l'utilisateur **et** celle du système : elles sont incluses à la suite (`Include config` :
 /// relatif à `~/.ssh`, tel que ssh le résout ; un fichier absent est ignoré). Les valeurs
 /// posées ici passent d'abord ; `Match all` sort du dernier bloc `Host`.
-fn config_text(hosts: &[(String, String)]) -> String {
+fn config_text(hosts: &[(String, String)], aliases: &[HostAlias]) -> String {
     let mut text = String::from("# Genere par GitGR : cle SSH de chaque remote du depot (profil du remote).\n# Ne pas modifier : reecrit a chaque commande reseau.\n");
+    // `%` introduit un jeton (`%h`, `%u`…) dans IdentityFile.
+    let path = |key: &str| key_path(key).replace('%', "%%");
     for (host, key) in hosts {
-        // `%` introduit un jeton (`%h`, `%u`…) dans IdentityFile.
-        let path = key_path(key).replace('%', "%%");
-        text.push_str(&format!("Host {host}\n  IdentityFile \"{path}\"\n  IdentitiesOnly yes\n"));
+        text.push_str(&format!("Host {host}\n  IdentityFile \"{}\"\n  IdentitiesOnly yes\n", path(key)));
+    }
+    for a in aliases {
+        text.push_str(&format!("Host {}\n", a.alias));
+        if a.target.is_empty() {
+            text.push_str(&format!("  HostName {}\n", a.host));
+        }
+        for (k, v) in &a.target {
+            text.push_str(&format!("  {k} {v}\n"));
+        }
+        text.push_str(&format!("  IdentityFile \"{}\"\n  IdentitiesOnly yes\n", path(&a.key)));
     }
     text.push_str("Match all\n  Include config\n  Include /etc/ssh/ssh_config\n");
     text
@@ -512,6 +591,8 @@ pub struct SshSetup {
     pub command: String,
     /// Clés dont ssh peut demander la phrase de passe (askpass), chemins développés.
     pub keys: Vec<String>,
+    /// URL réécrites vers un alias d'hôte (`(to, from)` : `url.<to>.insteadOf=<from>`).
+    pub rewrites: Vec<(String, String)>,
 }
 
 /// Réglage ssh d'une commande réseau lancée dans `cwd` ; `repo_profile_key` : clé du profil du
@@ -524,8 +605,14 @@ pub fn ssh_setup(cwd: &Path, repo_profile_key: Option<&str>) -> Option<SshSetup>
         return None;
     }
     let remotes = list(cwd);
-    let hosts = host_keys(&TABLE.read().unwrap(), &repo_key(cwd), &remotes, fallback);
-    setup_for_hosts(&hosts)
+    let table = TABLE.read().unwrap();
+    let hosts = host_keys(&table, &repo_key(cwd), &remotes, fallback);
+    let mut aliases = host_aliases(&table, &repo_key(cwd), &remotes, fallback);
+    drop(table);
+    for a in &mut aliases {
+        a.target = ssh_effective(&a.host);
+    }
+    setup_for_hosts(&hosts, &aliases)
 }
 
 /// Clé SSH du profil `id` (`None` : profil inconnu, ou sans clé).
@@ -540,26 +627,27 @@ pub fn profile_key(id: &str) -> Option<String> {
 pub fn ssh_setup_for_url(url: &str, key: Option<&str>) -> Option<SshSetup> {
     let key = key.map(str::trim).filter(|k| !k.is_empty() && !k.contains(['"', '\n', '\r']))?;
     let url = parse_url(url).filter(|u| u.ssh && plain_host(&u.raw_host))?;
-    setup_for_hosts(&[(url.raw_host, key.to_string())])
+    setup_for_hosts(&[(url.raw_host, key.to_string())], &[])
 }
 
 /// Config générée pour ces (hôte, clé), et la commande ssh qui la lit.
-fn setup_for_hosts(hosts: &[(String, String)]) -> Option<SshSetup> {
-    if hosts.is_empty() {
+fn setup_for_hosts(hosts: &[(String, String)], aliases: &[HostAlias]) -> Option<SshSetup> {
+    if hosts.is_empty() && aliases.is_empty() {
         return None;
     }
-    let file = write_config(&config_text(hosts))?;
+    let file = write_config(&config_text(hosts, aliases))?;
     // Interprétée par un shell (celui de Git pour Windows aussi) : chemin entre apostrophes,
     // avec des `/` (un `\` y serait un échappement).
     let path = file.to_string_lossy().replace('\\', "/").replace('\'', r"'\''");
     let mut keys: Vec<String> = Vec::new();
-    for (_, key) in hosts {
+    for key in hosts.iter().map(|(_, k)| k).chain(aliases.iter().map(|a| &a.key)) {
         let key = expand_home(key).to_string_lossy().to_string();
         if !keys.contains(&key) {
             keys.push(key);
         }
     }
-    Some(SshSetup { command: format!("ssh -F '{path}'"), keys })
+    let rewrites = aliases.iter().map(|a| (a.to.clone(), a.from.clone())).collect();
+    Some(SshSetup { command: format!("ssh -F '{path}'"), keys, rewrites })
 }
 
 // ---------------------------------------------------------------------------
@@ -885,9 +973,34 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn second_remote_of_a_host_with_another_key_gets_an_alias() {
+        let table = Table { profiles: vec![profile("perso", &[], Some("/k/perso"))], choices: HashMap::new(), ..Default::default() };
+        let choices = HashMap::from([("/r".to_string(), HashMap::from([("fork".to_string(), Some("perso".to_string()))]))]);
+        let table = Table { choices, ..table };
+        let remotes = [remote("fork", "git@github.com:moi/r.git"), remote("origin", "git@github.com:org/r.git"), remote("aussi", "git@github.com:org/autre.git")];
+        // Le premier garde l'hôte ; les autres, avec la clé du dépôt, passent par un alias.
+        let aliases = host_aliases(&table, "/r", &remotes, Some("/k/travail"));
+        assert_eq!(aliases.iter().map(|a| (a.alias.as_str(), a.to.as_str())).collect::<Vec<_>>(), [
+            ("gitgr-origin.github.com", "git@gitgr-origin.github.com:org/r.git"),
+            ("gitgr-aussi.github.com", "git@gitgr-aussi.github.com:org/autre.git"),
+        ]);
+        assert_eq!(aliases[0].key, "/k/travail");
+        let text = config_text(&host_keys(&table, "/r", &remotes, Some("/k/travail")), &aliases);
+        assert!(text.contains("Host gitgr-origin.github.com\n  HostName github.com\n  IdentityFile \"/k/travail\"\n  IdentitiesOnly yes\n"));
+        let mut via = aliases[0].clone();
+        via.target = parse_effective("user git\nhostname 127.0.0.1\nport 2222\nproxyjump none\n");
+        assert!(config_text(&[], &[via]).contains("Host gitgr-origin.github.com\n  HostName 127.0.0.1\n  Port 2222\n  IdentityFile"));
+        // Même URL qu'un remote qui garde l'hôte : pas de réécriture (elle le détournerait).
+        let same = [remote("fork", "git@github.com:org/r.git"), remote("origin", "git@github.com:org/r.git")];
+        assert!(host_aliases(&table, "/r", &same, Some("/k/travail")).is_empty());
+        // Même clé que le premier : pas d'alias.
+        assert!(host_aliases(&table, "/r", &remotes, Some("/k/perso")).is_empty());
+    }
+
+    #[test]
     fn config_has_one_block_per_host_then_the_usual_config() {
         let hosts = [("gitlab.entreprise.fr".to_string(), r"C:\Users\A B\.ssh\100%".to_string()), ("gitlab.client.fr".to_string(), "/k/client".to_string())];
-        let text = config_text(&hosts);
+        let text = config_text(&hosts, &[]);
         let lines: Vec<&str> = text.lines().filter(|l| !l.starts_with('#')).collect();
         assert_eq!(
             lines,
@@ -921,7 +1034,7 @@ pub(crate) mod tests {
         let key = dir.path().join("cle du profil");
         let hosts = [("gitlab.entreprise.fr".to_string(), key.to_string_lossy().to_string())];
         let file = dir.path().join("config");
-        std::fs::write(&file, config_text(&hosts)).unwrap();
+        std::fs::write(&file, config_text(&hosts, &[])).unwrap();
         // `-G` : ssh écrit la configuration qu'il appliquerait à cet hôte, sans se connecter.
         let effective = |host: &str| {
             let out = crate::git::quiet_command(&ssh).arg("-F").arg(&file).args(["-G", host]).output().unwrap();
