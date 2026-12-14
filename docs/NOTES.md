@@ -50,10 +50,10 @@ Les limites connues jugées utiles (relevées dans FAIT.md le 14/12), numéroté
 #### Graphe et historique
 
 - **2.** Blame en marge du diff (qui a écrit chaque ligne, à côté du diff d'un commit).
-- **3.** Saut vers HEAD au clavier dans le graphe.
 - **4.** Couleur de voie des branches (reprise dans la barre latérale, la palette…).
-- **5.** Pagination du graphe en flux (`git log` lu au fil de l'eau ou cache côté Rust) si c'est lent au-delà de 100 000 commits : aujourd'hui `--date-order` + `--skip` relit tout à chaque page.
 - **6.** Liste des opérations annulables (aujourd'hui seule la dernière est dite, en infobulle).
+
+3 et 5 faits, cf. FAIT.md.
 
 #### Modifications, stash, conflits
 

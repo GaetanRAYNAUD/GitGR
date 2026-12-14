@@ -337,6 +337,8 @@
     "detachedOnAfter": ", le commit de {{branch}}."
   },
   "graph": {
+    "noHead": "Aucun commit extrait (HEAD) : le dépôt n’a pas encore de commit.",
+    "headNotInGraph": "Le commit extrait (HEAD) n’est pas dans le graphe affiché.",
     "label": "Historique des commits",
     "refs": "Branche / tag",
     "graph": "Graphe",
@@ -602,6 +604,7 @@
       "details": "Aller aux détails du commit",
       "rowMenu": "Menu du commit",
       "back": "Revenir au commit d’avant (détails)",
+      "graphHead": "Aller au commit extrait (HEAD)",
       "parentRepo": "Revenir au dépôt parent (submodule)",
       "sidebarFocus": "Aller à la barre latérale",
       "sidebarCheckout": "Checkout de la branche",
@@ -630,6 +633,7 @@
   },
   "palette": {
     "keywords": {
+      "graphHead": "head extrait courant",
       "checkout": "co switch checkout basculer changer",
       "commit": "ci commit valider commiter",
       "pull": "pull tirer mettre à jour",
