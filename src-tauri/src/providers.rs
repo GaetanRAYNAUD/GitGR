@@ -301,12 +301,28 @@ pub(crate) fn send_api_in(api: &str, bucket: &str, token: Option<&str>, send: im
 }
 
 fn get_limited(kind: Kind, api: &str, path: &str, token: &str, limit: u64) -> Result<serde_json::Value, String> {
+    get_explained(kind, api, path, token, limit).map_err(|e| if e.starts_with("token_rejected:") { "token_invalid".into() } else { e })
+}
+
+/// Message d'un refus du provider (`{"message": …}`), sur une ligne et court ; à défaut, le code.
+fn refusal_message(status: u16, body: &str) -> String {
+    let message = serde_json::from_str::<serde_json::Value>(body).ok().and_then(|v| v["message"].as_str().map(str::to_string)).unwrap_or_default();
+    let message: String = message.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect();
+    if message.is_empty() { format!("HTTP {status}") } else { message }
+}
+
+/// Comme [`get_limited`], mais un 401 dit ce que le provider a répondu
+/// (`token_rejected:<message>`), pour la vérification d'un compte.
+fn get_explained(kind: Kind, api: &str, path: &str, token: &str, limit: u64) -> Result<serde_json::Value, String> {
     check_token(token)?;
     let request = headers(kind, agent().get(format!("{api}{path}")), token);
     let mut response = send_api(api, Some(token), || request.call())?;
     match response.status().as_u16() {
         200..=299 => {}
-        401 => return Err("token_invalid".into()),
+        401 => {
+            let body = response.body_mut().with_config().limit(DENIED_BODY_MAX).read_to_string().unwrap_or_default();
+            return Err(format!("token_rejected:{}", refusal_message(401, &body)));
+        }
         403 => return Err("token_forbidden".into()),
         // Redirection ou page absente : ce n'est pas l'API de ce provider à cette adresse.
         300..=399 | 404 => return Err("provider_not_found".into()),
@@ -316,9 +332,10 @@ fn get_limited(kind: Kind, api: &str, path: &str, token: &str, limit: u64) -> Re
     serde_json::from_str(&body).map_err(|_| "provider_unexpected".into())
 }
 
-/// Utilisateur du token : (login, nom affiché).
+/// Utilisateur du token : (login, nom affiché). Un refus garde le message du provider
+/// (`token_rejected:…`, cf. [`get_explained`]).
 fn fetch_user(kind: Kind, api: &str, token: &str) -> Result<(String, Option<String>), String> {
-    let user = get(kind, api, "/user", token)?;
+    let user = get_explained(kind, api, "/user", token, MAX_BODY)?;
     let text = |key: &str| user[key].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
     let login = text(match kind {
         Kind::GitHub => "login",
@@ -328,7 +345,8 @@ fn fetch_user(kind: Kind, api: &str, token: &str) -> Result<(String, Option<Stri
     Ok((login, text("name")))
 }
 
-/// Vérifie le token auprès de l'instance, sans rien enregistrer.
+/// Vérifie le token auprès de l'instance, sans rien enregistrer. Un refus : `token_rejected:<message
+/// du provider>`.
 fn verify(kind: Kind, input: &str, token: &str) -> Result<Account, String> {
     let instance = instance(kind, input)?;
     let (login, name) = fetch_user(kind, &instance.api, token.trim())?;
@@ -336,20 +354,26 @@ fn verify(kind: Kind, input: &str, token: &str) -> Result<Account, String> {
 }
 
 /// Connecte un compte : le token est vérifié (il donne le compte), puis rangé dans le trousseau.
+/// Un token refusé à la connexion reste `token_invalid` (on vient de le saisir).
 pub fn connect(kind: &str, url: &str, token: &str) -> Result<Account, String> {
-    let account = verify(Kind::parse(kind)?, url, token)?;
+    let account = verify(Kind::parse(kind)?, url, token).map_err(|e| if e.starts_with("token_rejected:") { "token_invalid".into() } else { e })?;
     crate::secrets::set_token(&account.id, token.trim())?;
     Ok(account)
 }
 
-/// Le token enregistré ouvre-t-il encore ce compte ? Renvoie le compte, nom à jour.
-/// `token_missing` : plus de token dans le trousseau ; `token_invalid` : refusé, ou devenu
-/// celui d'un autre compte.
+/// Le token enregistré ouvre-t-il encore ce compte ? Renvoie le compte, nom à jour. Chaque
+/// échec dit sa cause, pour qu'un compte qui « tombe » se diagnostique : `token_missing` (plus
+/// de token dans le trousseau), `token_unreadable` (token lu vide ou abîmé),
+/// `token_rejected:<message du provider>` (401), `token_other_account:<login>` (le token ouvre
+/// un autre compte).
 pub fn check(account: &Account) -> Result<Account, String> {
     let token = crate::secrets::token(&account.id).ok_or("token_missing")?;
+    if check_token(token.trim()).is_err() {
+        return Err("token_unreadable".into());
+    }
     let fresh = verify(Kind::parse(&account.kind)?, &account.url, &token)?;
     if fresh.id != account.id {
-        return Err("token_invalid".into());
+        return Err(format!("token_other_account:{}", fresh.login));
     }
     Ok(fresh)
 }
@@ -1010,7 +1034,7 @@ pub(crate) mod tests {
             let (url, _requests) = serve(vec![(status, body)]);
             verify(Kind::GitLab, &url, "glpat-xyz").unwrap_err()
         };
-        assert_eq!(answer(401, r#"{"message":"401 Unauthorized"}"#), "token_invalid");
+        assert_eq!(answer(401, r#"{"message":"401 Unauthorized"}"#), "token_rejected:401 Unauthorized");
         assert_eq!(answer(403, r#"{"message":"403 Forbidden"}"#), "token_forbidden");
         assert_eq!(answer(404, "<html>introuvable</html>"), "provider_not_found");
         // Redirection (page de connexion d'un autre site) : jamais suivie.
@@ -1190,14 +1214,24 @@ pub(crate) mod tests {
             return;
         }
         let user = r#"{"username":"camille","name":"Camille"}"#;
-        let (url, _requests) = serve(vec![(200, user), (200, r#"{"username":"camille","name":"Camille D."}"#), (401, "{}"), (200, r#"{"username":"autre"}"#)]);
+        let (url, _requests) = serve(vec![
+            (200, user),
+            (200, r#"{"username":"camille","name":"Camille D."}"#),
+            (401, r#"{"message": "Bad\n  credentials"}"#),
+            (401, "pas du JSON"),
+            (200, r#"{"username":"autre"}"#),
+        ]);
         let _cleanup = crate::secrets::tests::ForgetToken(format!("gitlab|{url}|camille"));
         let account = connect("gitlab", &url, "glpat-xyz").unwrap();
         assert_eq!(crate::secrets::token(&account.id).as_deref(), Some("glpat-xyz"));
-        // Nom à jour ; puis token révoqué ; puis token devenu celui d'un autre compte.
+        // Nom à jour ; puis token refusé, avec le message du provider (sur une ligne), ou le
+        // code à défaut ; puis token devenu celui d'un autre compte ; puis token abîmé.
         assert_eq!(check(&account).unwrap().name.as_deref(), Some("Camille D."));
-        assert_eq!(check(&account).unwrap_err(), "token_invalid");
-        assert_eq!(check(&account).unwrap_err(), "token_invalid");
+        assert_eq!(check(&account).unwrap_err(), "token_rejected:Bad credentials");
+        assert_eq!(check(&account).unwrap_err(), "token_rejected:HTTP 401");
+        assert_eq!(check(&account).unwrap_err(), "token_other_account:autre");
+        crate::secrets::set_token(&account.id, "glpat\u{7f}xyz").unwrap();
+        assert_eq!(check(&account).unwrap_err(), "token_unreadable");
         crate::secrets::delete_token(&account.id).unwrap();
         assert_eq!(check(&account).unwrap_err(), "token_missing");
     }
