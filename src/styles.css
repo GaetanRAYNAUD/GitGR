@@ -2337,6 +2337,25 @@ h2 {
   white-space: nowrap;
 }
 
+/* Marque « LFS » / « Submodule » d'un fichier de liste : plus petite que dans un diff. */
+.file-kind {
+  flex: none;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 15px;
+}
+
+/* Verrou LFS : discret quand il est à soi, en couleur d'alerte quand il est à quelqu'un d'autre. */
+.file-lock {
+  flex: none;
+  display: inline-flex;
+  color: var(--muted);
+}
+
+.file-lock.theirs {
+  color: var(--mod);
+}
+
 .file-dir {
   flex: 0 4 auto;
   min-width: 0;

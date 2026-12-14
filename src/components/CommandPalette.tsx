@@ -263,6 +263,7 @@ export function buildCommands(t: TFunction): Command[] {
       list.push(cmd("submodulesUpdate", t("palette.submodulesUpdate"), r, () => void subs.update(path, [], { confirm: true }), late ? busy : t("submodules.allUpToDate")));
       for (const s of subList.filter((x) => x.head)) list.push(cmd(`submoduleOpen:${s.path}`, t("palette.submoduleOpen", { name: s.path }), r, () => void subs.open(path, s.path)));
     }
+    list.push(cmd("submoduleAdd", t("palette.submoduleAdd"), r, () => void subs.add(path), busy));
     if (subs.parents[path]) list.push(cmd("parentRepo", t("shortcuts.items.parentRepo"), r, () => subs.openParent(path)));
     if (running && isNetworkOp(running)) list.push(cmd("cancelNetwork", t("repo.netCancelOp", { op: t(`repo.${running}`) }), r, () => void api.cancelNetwork(path)));
     // Fichier ouvert au milieu : les actions de son clic droit, comme sur son titre.

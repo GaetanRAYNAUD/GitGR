@@ -327,6 +327,7 @@ export function SearchView({ path }: { path: string }) {
                   shown.data.length > 1 && (
                     <div className="search-files">
                       <FileList
+                        repo={path}
                         files={shown.data}
                         view={fileView}
                         label={filesLabel}

@@ -120,11 +120,22 @@ fn classify(e: String) -> String {
 /// lit. `on_progress` reçoit l'avancement.
 #[cfg(test)]
 pub fn clone(url: &str, parent: &str, name: &str, profile: Option<&str>, on_progress: impl FnMut(Progress) + Send) -> Result<String, String> {
-    clone_with(url, parent, name, profile, false, on_progress)
+    clone_with(url, parent, name, profile, CloneOptions::default(), on_progress)
 }
 
-/// Comme [`clone`] ; `submodules` : avec les submodules (`--recurse-submodules`).
-pub fn clone_with(url: &str, parent: &str, name: &str, profile: Option<&str>, submodules: bool, mut on_progress: impl FnMut(Progress) + Send) -> Result<String, String> {
+/// Options d'un clone.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct CloneOptions {
+    /// Avec les submodules (`--recurse-submodules`).
+    pub submodules: bool,
+    /// Historique récent seulement : le dernier commit de chaque branche (`--depth=1`).
+    pub shallow: bool,
+    /// La branche par défaut seulement (`--single-branch`).
+    pub single_branch: bool,
+}
+
+/// Comme [`clone`], avec ses options.
+pub fn clone_with(url: &str, parent: &str, name: &str, profile: Option<&str>, options: CloneOptions, mut on_progress: impl FnMut(Progress) + Send) -> Result<String, String> {
     let url = url.trim();
     crate::remotes::check_url(url)?;
     let parent = PathBuf::from(parent.trim());
@@ -160,8 +171,19 @@ pub fn clone_with(url: &str, parent: &str, name: &str, profile: Option<&str>, su
     let dest_str = dest.to_string_lossy().to_string();
     let mut args: Vec<&str> = credential.iter().map(String::as_str).collect();
     args.extend(["clone", "--progress"]);
-    if submodules {
+    if options.submodules {
         args.push("--recurse-submodules");
+    }
+    if options.shallow {
+        // `--depth` implique `--single-branch` : toutes les branches restent, sauf si demandé.
+        // `--no-local` : sur un chemin local, git ignorerait `--depth` (copie directe des objets).
+        args.extend(["--depth=1", "--no-local"]);
+        if !options.single_branch {
+            args.push("--no-single-branch");
+        }
+    }
+    if options.single_branch {
+        args.push("--single-branch");
     }
     args.extend(["--", url, dest_str.as_str()]);
     let result = git::run_streaming(&args, &env, &cancel, is_noise, |line| {
@@ -237,6 +259,26 @@ mod tests {
         std::fs::create_dir(parent.path().join("vide")).unwrap();
         clone(&url, &parent.path().to_string_lossy(), "vide", None, |_| {}).unwrap();
         assert!(parent.path().join("vide/a.txt").is_file());
+    }
+
+    #[test]
+    fn light_clones_keep_one_branch_or_one_commit() {
+        let _serial = serial();
+        let (src, parent) = source();
+        run(Some(src.path()), &["branch", "autre"]).unwrap();
+        std::fs::write(src.path().join("a.txt"), "b").unwrap();
+        run(Some(src.path()), &["commit", "-qam", "deux"]).unwrap();
+        let dir = parent.path().to_string_lossy().to_string();
+        // `--depth` n'agit qu'à travers un protocole : `file://`.
+        let url = format!("file:///{}", src.path().to_string_lossy().replace('\\', "/").trim_start_matches('/'));
+        let only = |shallow, single_branch| CloneOptions { shallow, single_branch, ..Default::default() };
+        clone_with(&url, &dir, "une", None, only(false, true), |_| {}).unwrap();
+        let une = parent.path().join("une");
+        assert!(!run(Some(&une), &["branch", "-r"]).unwrap().contains("origin/autre"));
+        clone_with(&url, &dir, "courte", None, only(true, false), |_| {}).unwrap();
+        let courte = parent.path().join("courte");
+        assert_eq!(run(Some(&courte), &["rev-list", "--count", "HEAD"]).unwrap(), "1");
+        assert!(run(Some(&courte), &["branch", "-r"]).unwrap().contains("origin/autre"));
     }
 
     #[test]

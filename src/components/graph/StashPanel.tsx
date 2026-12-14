@@ -123,6 +123,7 @@ export function StashPanel({ path, entry }: { path: string; entry: StashEntry })
       {changes && files.length === 0 && <p className="details-note muted">{t("stashes.noFiles")}</p>}
       {changes && files.length > 0 && (
         <FileList
+          repo={path}
           files={files}
           view={fileView}
           label={t("details.files", { count: files.length })}

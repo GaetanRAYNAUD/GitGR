@@ -172,6 +172,13 @@
     "noOther": "No other recent repository.",
     "openOther": "Open a repository… ({{keys}})"
   },
+  "files": {
+    "kind": {
+      "lfs": "tracked by Git LFS",
+      "submodule": "submodule",
+      "submoduleShort": "Submodule"
+    }
+  },
   "clone": {
     "restricted": {
       "oauth_one": "Repositories of the {{orgs}} organization are missing: it has not approved the GitGR application. Request access on GitHub (Settings → Applications → GitGR → Grant / Request), or connect the account with a personal token.",
@@ -226,6 +233,10 @@
     "repoCount_other": "{{count}} repositories",
     "treeKeys": "↑ ↓ repository · ← → collapse, expand an owner · Home, End",
     "submodules": "With submodules",
+    "shallow": "Recent history only",
+    "shallowHint": "The last commit of each branch, for a large repository (--depth=1); the full history can be fetched later (git fetch --unshallow)",
+    "singleBranch": "Single branch",
+    "singleBranchHint": "The default branch only (--single-branch)",
     "submodulesHint": "Also clones the repository's submodules (--recurse-submodules)"
   },
   "publish": {
@@ -704,7 +715,8 @@
       "tabs": "Tabs"
     },
     "submodulesUpdate": "Submodules: initialize and update all",
-    "submoduleOpen": "Open submodule {{name}}"
+    "submoduleOpen": "Open submodule {{name}}",
+    "submoduleAdd": "Add submodule…"
   },
   "groups": {
     "undo": "Undo",
@@ -2100,6 +2112,7 @@
     "revealFile": "Show in folder",
     "copyPath": "Copy path",
     "copyAbsolutePath": "Copy full path",
+    "pullFromOther": "Pull {{source}} into {{branch}}",
     "pullInto": "Pull into {{branch}}",
     "upstream": "Upstream",
     "upstreamOf": "Upstream: {{upstream}}",
@@ -2156,6 +2169,7 @@
     "abortBody": "The repository goes back to its state before the operation; conflict resolutions in progress are lost."
   },
   "notice": {
+    "fetchedRemote": "{{remote}} fetched.",
     "cherryPickedAway_one": "{{count}} commit cherry-picked onto {{branch}}, without leaving the current branch.",
     "cherryPickedAway_other": "{{count}} commits cherry-picked onto {{branch}}, without leaving the current branch.",
     "cherryPickedNothing": "Already on {{branch}}: nothing to add.",
@@ -2187,6 +2201,7 @@
     "later": "Later"
   },
   "remotes": {
+    "fetch": "Fetch {{remote}}",
     "push": "Push {{branch}} to {{remote}}",
     "pull": "Pull {{branch}} from {{remote}}",
     "auto": "Automatic profile ({{name}})",
@@ -2408,6 +2423,11 @@
     "icon_bad_name": "Icon not found.",
     "icons_unavailable": "GitGR’s icon folder is unavailable.",
     "lfs_missing": "Git LFS is not installed on this machine.",
+    "lfs_lock_exists": "This file is already locked.",
+    "lfs_not_locked": "This file is not locked.",
+    "lfs_lock_theirs": "This lock belongs to someone else.",
+    "submodule_exists": "A submodule or a file already uses this folder.",
+    "submodule_not_found": "This submodule is not in .gitmodules.",
     "invalid_pattern": "This pattern is not valid.",
     "submodule_dirty": "The submodule has uncommitted changes: commit or stash them inside the submodule first.",
     "conflict_submodule": "Submodule in conflict: keep the commit of one side.",
@@ -3057,7 +3077,20 @@
     "install": "Install Git LFS",
     "storedShort": "Downloaded",
     "downloaded": "File downloaded.",
-    "downloadSize": "Download ({{size}})"
+    "downloadSize": "Download ({{size}})",
+    "untrack": "Stop tracking {{pattern}} files with Git LFS",
+    "untrackHint": "Removes the pattern from .gitattributes; files already committed stay in LFS until they are added again.",
+    "untracked": "{{pattern}} files are no longer tracked with Git LFS.",
+    "lock": "Lock file (Git LFS)",
+    "lockHint": "Nobody else can push this file while the lock is held.",
+    "unlock": "Remove my lock",
+    "forceUnlock": "Force remove the lock",
+    "forceTitle": "Remove someone else’s lock?",
+    "forceBody": "“{{file}}” is locked by {{owner}}. Removing their lock may make them lose work if they are editing this file.",
+    "locked": "“{{file}}” is locked.",
+    "unlocked": "Lock on “{{file}}” removed.",
+    "lockedByMe": "locked by you",
+    "lockedBy": "locked by {{owner}}"
   },
   "submodules": {
     "section": "Submodules",
@@ -3122,7 +3155,33 @@
     "sideAhead_other": "{{count}} commits in “{{side}}” missing from “{{other}}”.",
     "sidesDiverge": "“{{ours}}” and “{{theirs}}” each have commits the other lacks.",
     "commitsHelp": "Enter or double-click: open the commit in the submodule’s tab.",
-    "copySha": "Copy SHA"
+    "copySha": "Copy SHA",
+    "addMenu": "Add submodule…",
+    "addTitle": "Add a submodule",
+    "url": "Repository URL",
+    "folder": "Folder in this repository",
+    "folderInvalid": "Give a folder inside the repository.",
+    "folderTaken": "A submodule already uses this folder.",
+    "urlInvalid": "Enter the repository URL.",
+    "add": "Add",
+    "added": "Submodule “{{name}}” added. It still needs to be committed.",
+    "removeMenu": "Remove submodule…",
+    "removeTitle": "Remove submodule “{{name}}”?",
+    "removeBody": "Its folder is deleted from the working copy; the removal is staged and still needs to be committed.",
+    "removeBodyRisky": "“{{name}}” has changes or commits the repository has not recorded: they will be lost if they are not pushed anywhere. The removal is staged and still needs to be committed.",
+    "remove": "Remove",
+    "removed": "Submodule “{{name}}” removed. It still needs to be committed.",
+    "changeUrl": "Change URL…",
+    "urlTitle": "URL of submodule “{{name}}”",
+    "change": "Change",
+    "urlChanged": "URL of “{{name}}” changed (.gitmodules staged).",
+    "changeBranch": "Change tracked branch…",
+    "branchTitle": "Branch tracked by “{{name}}”",
+    "branchHint": "Used by git submodule update --remote; empty: the remote’s default branch.",
+    "branch": "Branch",
+    "branchInvalid": "Invalid branch name.",
+    "branchChanged": "“{{name}}” now tracks branch {{branch}} (.gitmodules staged).",
+    "branchDefault": "“{{name}}” now tracks the default branch (.gitmodules staged)."
   },
   "agents": {
     "title": "Agents",

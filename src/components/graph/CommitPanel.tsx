@@ -277,6 +277,7 @@ function Details({ path, d }: { path: string; d: CommitDetails }) {
         <p className="details-note muted">{t("details.noFiles")}</p>
       ) : (
         <FileList
+          repo={path}
           files={d.files}
           view={fileView}
           label={t("details.files", { count: d.files.length })}

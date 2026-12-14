@@ -9,6 +9,12 @@ site, qu'ouvre l'app.
 
 ### Nouveautés et améliorations
 
+- **Remotes** : « Fetch de … » récupère un seul remote ; une autre branche distante se tire dans la branche courante (« Pull de client/main dans main »).
+- **Deux comptes sur le même hôte SSH** : deux remotes de github.com avec des profils différents présentent chacun leur clé.
+- **Clone léger** : « Historique récent seulement » et « Une seule branche » pour les gros dépôts.
+- **Listes de fichiers** : les fichiers suivis par Git LFS et les submodules portent leur marque.
+- **Git LFS** : ne plus suivre un type de fichier ; verrouiller un fichier et retirer un verrou depuis le clic droit.
+- **Submodules** : en ajouter, en retirer, changer leur URL ou leur branche suivie.
 - **Fichier non suivi** : on peut en indexer seulement quelques lignes, comme pour un fichier suivi.
 - **Stash** : avant de l'appliquer, GitGR prévient quand il entrera en conflit et dit avec quels fichiers ; un fichier du stash peut être restauré seul (clic droit, « Restaurer ce fichier depuis le stash »).
 - **Résolution de conflit** : Ctrl+Z défait un déplacement de lignes dans le résultat ; un fichier modifié d'un côté et supprimé de l'autre montre ce qui a changé avant qu'on accepte la suppression.

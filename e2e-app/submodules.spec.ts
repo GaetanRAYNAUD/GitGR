@@ -166,3 +166,57 @@ test("onglet d'un submodule en HEAD détachée sur le commit de main : « Passer
     await app.close();
   }
 });
+
+test("submodule : ajouté, branche et URL changées, puis retiré", async ({ sandbox }) => {
+  const libRemote = join(sandbox.root, "lib.git");
+  git(sandbox.root, "init", "-q", "--bare", "-b", "main", libRemote);
+  const libWork = join(sandbox.root, "lib-work");
+  git(sandbox.root, "clone", "-q", libRemote, libWork);
+  sandbox.write(libWork, "lib.txt", "1\n");
+  git(libWork, "add", "lib.txt");
+  git(libWork, ...ID, "commit", "-q", "-m", "lib");
+  git(libWork, "push", "-q", "origin", "HEAD:main");
+  const mine = sandbox.clone("mine");
+
+  const app = await launchApp(sandbox, [mine], {}, FILE_OK);
+  try {
+    const { page } = app;
+    const dialog = page.getByRole("dialog");
+    // Pas encore de submodule : par la palette.
+    await expect(page.locator(".branch-chip-label")).toHaveText("main");
+    await page.keyboard.press("Control+p");
+    const palette = page.getByRole("dialog", { name: "Palette de commandes" });
+    await palette.getByRole("combobox").fill("ajouter un submodule");
+    await expect(palette.getByRole("option").first()).toContainText("Ajouter un submodule…");
+    await palette.getByRole("combobox").press("Enter");
+    await dialog.getByRole("textbox", { name: "URL du dépôt" }).fill(libRemote);
+    await dialog.getByRole("textbox", { name: "Dossier dans ce dépôt" }).fill("libs/lib");
+    await dialog.getByRole("button", { name: "Ajouter" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Submodule « libs/lib » ajouté." })).toBeVisible({ timeout: 20_000 });
+    expect(git(mine, "diff", "--cached", "--name-only")).toBe(".gitmodules\nlibs/lib");
+
+    const item = page.getByRole("navigation", { name: "Branches et tags" }).getByRole("group", { name: "Submodules" }).getByRole("treeitem", { name: "libs/lib" });
+    await item.click({ button: "right" });
+    await page.getByRole("menu").getByRole("menuitem", { name: "Changer la branche suivie…" }).click();
+    await dialog.getByRole("textbox", { name: "Branche" }).fill("main");
+    await dialog.getByRole("button", { name: "Changer" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "suit maintenant la branche main" })).toBeVisible();
+    expect(git(mine, "show", ":.gitmodules")).toContain("branch = main");
+
+    await item.click({ button: "right" });
+    await page.getByRole("menu").getByRole("menuitem", { name: "Changer l’URL…" }).click();
+    await dialog.getByRole("textbox", { name: "URL du dépôt" }).fill("https://exemple.fr/lib.git");
+    await dialog.getByRole("button", { name: "Changer" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "URL de « libs/lib » changée" })).toBeVisible();
+    expect(git(mine, "show", ":.gitmodules")).toContain("url = https://exemple.fr/lib.git");
+
+    await item.click({ button: "right" });
+    await page.getByRole("menu").getByRole("menuitem", { name: "Retirer le submodule…" }).click();
+    await page.getByRole("alertdialog", { name: "Retirer le submodule « libs/lib » ?" }).getByRole("button", { name: "Retirer" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Submodule « libs/lib » retiré." })).toBeVisible();
+    await expect(item).toHaveCount(0);
+    expect(git(mine, "ls-files", "--stage", "libs/lib")).toBe("");
+  } finally {
+    await app.close();
+  }
+});

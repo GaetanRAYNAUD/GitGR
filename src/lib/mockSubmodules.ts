@@ -35,6 +35,38 @@ export function mockUpdateSubmodules(path: string, paths: string[], init: boolea
   lists.set(path, l);
 }
 
+const branches = new Map<string, string>();
+
+export function mockAddSubmodule(path: string, url: string, sub: string, branch: string | null) {
+  const clean = sub.trim().replace(/^\/+|\/+$/g, "");
+  if (!url.trim() || url.startsWith("-")) throw "invalid_remote_url";
+  if (!clean || clean.split("/").includes("..")) throw "invalid_path";
+  const l = mockSubmodules(path);
+  if (l.some((s) => s.path === clean)) throw "submodule_exists";
+  const sha = "add0000000000000000000000000000000000004";
+  l.push({ path: clean, name: clean, url, recorded: sha, head: sha, state: "ok", dirty: false, ahead: null, behind: null, depth: 0, parent: null });
+  lists.set(path, l);
+  if (branch) branches.set(`${path}|${clean}`, branch);
+}
+
+export function mockRemoveSubmodule(path: string, sub: string) {
+  const l = mockSubmodules(path);
+  if (!l.some((s) => s.path === sub)) throw "submodule_not_found";
+  lists.set(path, l.filter((s) => s.path !== sub && !s.path.startsWith(`${sub}/`)));
+}
+
+export function mockSetSubmoduleUrl(path: string, sub: string, url: string) {
+  if (!url.trim() || url.startsWith("-")) throw "invalid_remote_url";
+  lists.set(path, mockSubmodules(path).map((s) => (s.path === sub ? { ...s, url } : s)));
+}
+
+export function mockSetSubmoduleBranch(path: string, sub: string, branch: string | null) {
+  if (branch) branches.set(`${path}|${sub}`, branch);
+  else branches.delete(`${path}|${sub}`);
+}
+
+export const mockSubmoduleBranch = (path: string, sub: string) => branches.get(`${path}|${sub}`) ?? null;
+
 export function mockSubmoduleLog(path: string, sub: string, from: string | null, to: string | null): SubmoduleLog {
   const s = mockSubmodules(path).find((x) => x.path === sub);
   if (!s?.head || !from || !to) return { added: [], removed: [], unavailable: !s?.head, truncated: false };

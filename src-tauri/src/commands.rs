@@ -399,6 +399,60 @@ pub async fn lfs_track(path: String, pattern: String) -> Result<(), String> {
     blocking(move || crate::lfs::track(Path::new(&path), &pattern)).await
 }
 
+/// Ne suit plus un motif avec Git LFS (`git lfs untrack`), `.gitattributes` indexé.
+#[tauri::command]
+pub async fn lfs_untrack(path: String, pattern: String) -> Result<(), String> {
+    blocking(move || crate::lfs::untrack(Path::new(&path), &pattern)).await
+}
+
+/// Verrous LFS du dépôt, lus sur le serveur.
+#[tauri::command]
+pub async fn lfs_locks(path: String) -> Result<Vec<crate::lfs::LfsLock>, String> {
+    blocking(move || crate::lfs::locks(Path::new(&path))).await
+}
+
+/// Verrouille un fichier LFS sur le serveur.
+#[tauri::command]
+pub async fn lfs_lock(path: String, file: String) -> Result<(), String> {
+    blocking(move || crate::lfs::lock(Path::new(&path), &file)).await
+}
+
+/// Retire le verrou d'un fichier LFS (`force` : celui de quelqu'un d'autre).
+#[tauri::command]
+pub async fn lfs_unlock(path: String, file: String, force: bool) -> Result<(), String> {
+    blocking(move || crate::lfs::unlock(Path::new(&path), &file, force)).await
+}
+
+/// Ajoute un submodule (`branch` : branche suivie).
+#[tauri::command]
+pub async fn add_submodule(path: String, url: String, sub: String, branch: Option<String>) -> Result<(), String> {
+    blocking(move || crate::submodule::add(Path::new(&path), &url, &sub, branch.as_deref())).await
+}
+
+/// Retire un submodule (retrait indexé).
+#[tauri::command]
+pub async fn remove_submodule(path: String, sub: String) -> Result<(), String> {
+    blocking(move || crate::submodule::remove(Path::new(&path), &sub)).await
+}
+
+/// Change l'URL d'un submodule.
+#[tauri::command]
+pub async fn set_submodule_url(path: String, sub: String, url: String) -> Result<(), String> {
+    blocking(move || crate::submodule::set_url(Path::new(&path), &sub, &url)).await
+}
+
+/// Change la branche suivie d'un submodule (`None` : celle par défaut).
+#[tauri::command]
+pub async fn set_submodule_branch(path: String, sub: String, branch: Option<String>) -> Result<(), String> {
+    blocking(move || crate::submodule::set_branch(Path::new(&path), &sub, branch.as_deref())).await
+}
+
+/// Branche suivie d'un submodule d'après `.gitmodules`.
+#[tauri::command]
+pub async fn submodule_branch(path: String, sub: String) -> Result<Option<String>, String> {
+    blocking(move || Ok(crate::submodule::branch_of(Path::new(&path), &sub))).await
+}
+
 /// Submodules du dépôt, imbriqués compris, avec leur état.
 #[tauri::command]
 pub async fn list_submodules(path: String) -> Result<Vec<crate::submodule::Submodule>, String> {
@@ -841,6 +895,12 @@ pub async fn fetch(path: String) -> Result<(), String> {
     branches::fetch(Path::new(&path))
 }
 
+/// Récupère un seul remote.
+#[tauri::command]
+pub async fn fetch_remote(path: String, remote: String) -> Result<(), String> {
+    branches::fetch_remote(Path::new(&path), &remote)
+}
+
 #[tauri::command]
 pub async fn pull(path: String, strategy: String, auto_stash: bool, no_verify: Option<bool>) -> Result<OpResult, String> {
     branches::pull_with(Path::new(&path), &strategy, auto_stash, no_verify.unwrap_or(false))
@@ -1222,10 +1282,21 @@ pub async fn create_account_repo(account: String, repo: providers::NewRepo, stor
 /// l'événement `clone-progress` pendant le clone. Renvoie la racine du nouveau dépôt (à ouvrir
 /// avec `open_repo`). Le dossier parent est retenu par l'interface (`settings.cloneDir`).
 #[tauri::command]
-pub async fn clone_repo(url: String, parent: String, name: String, profile: Option<String>, submodules: Option<bool>, app: AppHandle) -> Result<String, String> {
+#[allow(clippy::too_many_arguments)]
+pub async fn clone_repo(
+    url: String,
+    parent: String,
+    name: String,
+    profile: Option<String>,
+    submodules: Option<bool>,
+    shallow: Option<bool>,
+    single_branch: Option<bool>,
+    app: AppHandle,
+) -> Result<String, String> {
+    let options = crate::clone::CloneOptions { submodules: submodules.unwrap_or(false), shallow: shallow.unwrap_or(false), single_branch: single_branch.unwrap_or(false) };
     // Un clone peut durer des minutes : sur un fil à part, pas sur ceux du runtime async.
     tauri::async_runtime::spawn_blocking(move || {
-        crate::clone::clone_with(&url, &parent, &name, profile.as_deref(), submodules.unwrap_or(false), |progress| {
+        crate::clone::clone_with(&url, &parent, &name, profile.as_deref(), options, |progress| {
             let _ = app.emit("clone-progress", progress);
         })
     })

@@ -118,3 +118,40 @@ test("HEAD détachée sur le commit d'une branche : « Passer sur main (même co
   await expect(page.locator(".branch-chip-label")).toHaveText("main");
   await expect(banner).toHaveCount(0);
 });
+
+test("ajouter un submodule, changer son URL et sa branche, puis le retirer", async ({ page }) => {
+  const section = sidebar(page).getByRole("group", { name: "Submodules" });
+  const header = sidebar(page).getByRole("treeitem", { name: "Submodules" });
+  const menu = page.getByRole("menu");
+  const dialog = page.getByRole("dialog");
+  await header.click({ button: "right" });
+  await menu.getByRole("menuitem", { name: "Ajouter un submodule…" }).click();
+  await dialog.getByRole("textbox", { name: "URL du dépôt" }).fill("https://github.com/exemple/outils.git");
+  await dialog.getByRole("textbox", { name: "Dossier dans ce dépôt" }).fill("libs/moteur");
+  await expect(dialog.getByText("Un submodule occupe déjà ce dossier.")).toBeVisible();
+  await dialog.getByRole("textbox", { name: "Dossier dans ce dépôt" }).fill("vendor/outils");
+  await dialog.getByRole("button", { name: "Ajouter" }).click();
+  await expect(page.getByText("Submodule « vendor/outils » ajouté. Il reste à le commiter.")).toBeVisible();
+  const item = section.getByRole("treeitem", { name: "vendor/outils" });
+  await expect(item).toBeVisible();
+
+  await item.click({ button: "right" });
+  await menu.getByRole("menuitem", { name: "Changer l’URL…" }).click();
+  await expect(dialog.getByRole("textbox", { name: "URL du dépôt" })).toHaveValue("https://github.com/exemple/outils.git");
+  await dialog.getByRole("textbox", { name: "URL du dépôt" }).fill("git@github.com:exemple/outils.git");
+  await dialog.getByRole("button", { name: "Changer" }).click();
+  await expect(page.getByText("URL de « vendor/outils » changée (.gitmodules indexé).")).toBeVisible();
+
+  await item.click({ button: "right" });
+  await menu.getByRole("menuitem", { name: "Changer la branche suivie…" }).click();
+  await dialog.getByRole("textbox", { name: "Branche" }).fill("stable");
+  await dialog.getByRole("button", { name: "Changer" }).click();
+  await expect(page.getByText("« vendor/outils » suit maintenant la branche stable (.gitmodules indexé).")).toBeVisible();
+
+  await item.click({ button: "right" });
+  await menu.getByRole("menuitem", { name: "Retirer le submodule…" }).click();
+  const confirm = page.getByRole("alertdialog", { name: "Retirer le submodule « vendor/outils » ?" });
+  await confirm.getByRole("button", { name: "Retirer" }).click();
+  await expect(page.getByText("Submodule « vendor/outils » retiré. Il reste à le commiter.")).toBeVisible();
+  await expect(item).toHaveCount(0);
+});

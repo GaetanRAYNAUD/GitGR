@@ -66,6 +66,9 @@ export function CloneDialog({ onClose }: { onClose(): void }) {
 
   /** `--recurse-submodules` : les submodules clonés et extraits avec le dépôt. */
   const [withSubmodules, setWithSubmodules] = useState(true);
+  // Clone léger : le dernier commit seulement, ou la branche par défaut seulement.
+  const [shallow, setShallow] = useState(false);
+  const [singleBranch, setSingleBranch] = useState(false);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<CloneProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -126,7 +129,7 @@ export function CloneDialog({ onClose }: { onClose(): void }) {
     const unsubscribe = await api.onCloneProgress(setProgress).catch(() => () => {});
     const target = parent.trim();
     try {
-      const path = await api.cloneRepo(cloneUrl, target, folder, profileId, withSubmodules);
+      const path = await api.cloneRepo(cloneUrl, target, folder, profileId, withSubmodules, { shallow, singleBranch });
       useApp.getState().updateSettings({ cloneDir: target });
       // Profil du dépôt : celui choisi ici (y compris « aucun »), avant l'ouverture qui
       // lancerait sinon la sélection automatique.
@@ -324,6 +327,20 @@ export function CloneDialog({ onClose }: { onClose(): void }) {
       </label>
       <p id="clone-submodules-hint" className="account-hint clone-check-hint">
         {t("clone.submodulesHint")}
+      </p>
+      <label className="menu-check">
+        <input type="checkbox" checked={shallow} disabled={busy} aria-describedby="clone-shallow-hint" onChange={(e) => setShallow(e.target.checked)} />
+        {t("clone.shallow")}
+      </label>
+      <p id="clone-shallow-hint" className="account-hint clone-check-hint">
+        {t("clone.shallowHint")}
+      </p>
+      <label className="menu-check">
+        <input type="checkbox" checked={singleBranch} disabled={busy} aria-describedby="clone-single-hint" onChange={(e) => setSingleBranch(e.target.checked)} />
+        {t("clone.singleBranch")}
+      </label>
+      <p id="clone-single-hint" className="account-hint clone-check-hint">
+        {t("clone.singleBranchHint")}
       </p>
     </>
   );

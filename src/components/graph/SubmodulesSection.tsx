@@ -85,6 +85,14 @@ export function submoduleMenu(t: TFunction, path: string, s: Submodule): MenuIte
         },
       });
   }
+  // Réglages du submodule : seulement ceux de ce dépôt (un imbriqué se règle depuis le sien).
+  if (s.depth === 0)
+    items.push(
+      "sep",
+      { label: t("submodules.changeUrl"), disabled: busy, title: why, onClick: () => void store.setUrl(path, s) },
+      { label: t("submodules.changeBranch"), disabled: busy, title: why, onClick: () => void store.setBranch(path, s) },
+      { label: t("submodules.removeMenu"), danger: true, disabled: busy, title: why, onClick: () => void store.remove(path, s) },
+    );
   items.push("sep", { label: t("menu.copyPath"), onClick: () => copy(s.path) });
   if (s.recorded) items.push({ label: t("submodules.copyRecorded"), onClick: () => copy(s.recorded!) });
   if (s.head && s.head !== s.recorded) items.push({ label: t("submodules.copyHead"), onClick: () => copy(s.head!) });
@@ -141,6 +149,7 @@ export function SubmodulesSection({ path, query, ui }: { path: string; query: st
             { label: t("sidebar.hideSection"), onClick: () => setUi(path, { ...ui, hidden: [...ui.hidden, SUBMODULES_SECTION] }) },
             "sep",
             updateAll,
+            { label: t("submodules.addMenu"), disabled: busy, title: busy ? t("repo.busy") : undefined, onClick: () => void useSubmodules.getState().add(path) },
           ])
         }
       >

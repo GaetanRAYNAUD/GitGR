@@ -16,6 +16,30 @@ async function cloneByUrl(page: Page, url: string, name: string) {
   await d.getByRole("textbox", { name: "Nom du dossier" }).fill(name);
 }
 
+test("cloner seulement l'historique récent d'une seule branche", async ({ sandbox }) => {
+  const seed = sandbox.clone("seed");
+  sandbox.commit(seed, "b.txt", "b\n", "deuxième");
+  git(seed, "push", "-q");
+  git(seed, "push", "-q", "origin", "HEAD:refs/heads/autre");
+  const parent = join(sandbox.root, "clones");
+  mkdirSync(parent);
+  const app = await launchApp(sandbox, [], { settings: { theme: "dark", language: "fr", autoFetchMinutes: 0, cloneDir: parent } });
+  const { page } = app;
+  try {
+    // `--depth` n'agit qu'à travers un protocole : URL file://.
+    await cloneByUrl(page, `file:///${sandbox.remote.replace(/\\/g, "/").replace(/^\/+/, "")}`, "leger");
+    await dialog(page).getByRole("checkbox", { name: "Historique récent seulement" }).check();
+    await dialog(page).getByRole("checkbox", { name: "Une seule branche" }).check();
+    await dialog(page).getByRole("button", { name: "Cloner" }).click();
+    await expect(page.getByRole("tab", { name: "leger" })).toHaveAttribute("aria-selected", "true", { timeout: 20_000 });
+    const dest = join(parent, "leger");
+    expect(git(dest, "rev-list", "--count", "HEAD")).toBe("1");
+    expect(git(dest, "branch", "-r")).not.toContain("origin/autre");
+  } finally {
+    await app.close();
+  }
+});
+
 test("cloner un dépôt local : il s'ouvre dans un onglet, le dossier est retenu", async ({ sandbox }) => {
   sandbox.clone("seed");
   const parent = join(sandbox.root, "clones");
