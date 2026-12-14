@@ -134,6 +134,7 @@ pub fn run() {
             // ~/.config/fr.gitgr.app/state.json sous Linux (ou `GITGR_CONFIG_DIR`, cf. plus haut).
             let dir = app.path().app_config_dir()?;
             remotes::set_config_dir(dir.join("ssh"));
+            secrets::set_index_file(dir.join("keyring-index.txt"));
             avatars::set_cache_dir(dir.join("avatars"));
             pulls::set_cache_dir(dir.join("pull-options"));
             notifications::set_seen_file(dir.join("notifications-seen.json"));

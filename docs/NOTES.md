@@ -65,11 +65,9 @@ Fait (14 à 20), cf. FAIT.md.
 
 #### Profils et secrets
 
-- **21.** Profil par défaut d'un groupe de dépôts.
 - **22.** Profil du dépôt montré sur l'onglet (deux dépôts homonymes de clients différents).
-- **23.** Phrase de passe fausse donnée à la demande : ne pas la garder en mémoire.
-- **24.** Clé qu'aucun profil ne cite : la retirer du trousseau au passage en mémoire.
-- **25.** Droits du token vérifiés à la connexion d'un compte.
+
+21, 23, 24 et 25 faits, cf. FAIT.md.
 
 #### Forges : PR / MR, issues, CI, releases
 

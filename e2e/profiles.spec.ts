@@ -396,6 +396,15 @@ test("compte provider : pas avant d'avoir complété le profil ; token perdu sig
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(page$(page).getByRole("heading", { name: "Profils" })).toBeVisible();
+
+  // Token sans un droit nécessaire : dit à la connexion et sur la ligne du compte.
+  await accounts.getByRole("button", { name: "Connecter un compte…" }).click();
+  await dialog.getByLabel("Token personnel").fill("as:limite-octo");
+  await dialog.getByRole("button", { name: "Connecter", exact: true }).click();
+  const limited = accounts.getByRole("listitem").filter({ hasText: "limite-octo" });
+  await expect(limited.getByRole("alert")).toContainText("Il manque au token le droit read:org");
+  await expect(page.getByRole("status").filter({ hasText: "Il manque au token le droit read:org" })).toBeVisible();
+  await expect(limited.getByRole("button", { name: "Reconnecter…" })).toBeVisible();
 });
 
 test("se connecter avec GitHub (OAuth) : code à saisir, puis compte connecté ; avatar du remote", async ({ page }) => {

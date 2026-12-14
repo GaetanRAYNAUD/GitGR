@@ -72,7 +72,11 @@ export async function changeSecretStorage(storage: SecretStorage): Promise<boole
 
 /** Libellés de la fenêtre qui demande une phrase de passe. */
 export function promptText(p: SecretPrompt) {
-  return { title: t("secrets.askPassphraseTitle"), subtitle: p.subject, label: t("secrets.askPassphraseLabel") };
+  return {
+    title: t(p.wrong ? "secrets.askPassphraseWrong" : "secrets.askPassphraseTitle"),
+    subtitle: p.subject,
+    label: t("secrets.askPassphraseLabel"),
+  };
 }
 
 /** Écoute les demandes du backend et les affiche l'une après l'autre, chacune une fois la

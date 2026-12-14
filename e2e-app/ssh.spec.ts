@@ -85,7 +85,7 @@ test("clé protégée : phrase de passe saisie dans l'app, puis fetch et push pa
     // (tests en parallèle), le push part avant que l'app voie le commit et n'envoie rien.
     await expect(page.getByText("local: c").first()).toBeVisible();
     await tool(page, "Push").click();
-    await expect.poll(() => git(sandbox.remote, "log", "-1", "--format=%s", "main"), { timeout: 20_000 }).toBe("local: c");
+    await expect.poll(async () => [git(sandbox.remote, "log", "-1", "--format=%s", "main"), ...(await page.getByRole("alert").allTextContents())].join(" | "), { timeout: 20_000 }).toBe("local: c");
 
     // Ménage : la phrase de passe quitte le trousseau de Windows.
     await page.locator(".status-profile").click();
@@ -126,8 +126,13 @@ test("secrets en mémoire : phrase de passe demandée au premier fetch, gardée,
     await tool(app.page, "Fetch").click();
     await expect(ask(app.page)).toBeVisible({ timeout: 20_000 });
     await expect(ask(app.page)).toContainText(server.key);
-    await ask(app.page).locator("input[type=password]").fill(PASSPHRASE);
+    // Une phrase fausse n'est pas gardée : redemandée aussitôt, le fetch continue avec la bonne.
+    await ask(app.page).locator("input[type=password]").fill("pas la bonne");
     await ask(app.page).getByRole("button", { name: "Continuer" }).click();
+    const again = app.page.getByRole("dialog", { name: "Phrase de passe incorrecte, réessayez" });
+    await expect(again).toBeVisible({ timeout: 20_000 });
+    await again.locator("input[type=password]").fill(PASSPHRASE);
+    await again.getByRole("button", { name: "Continuer" }).click();
     await fetched(app.page, "distant: m1");
 
     // Gardée en mémoire : le fetch suivant ne redemande rien.

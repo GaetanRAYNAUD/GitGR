@@ -77,6 +77,45 @@ fn token_name(account: &str) -> String {
 
 // --- Trousseau ---------------------------------------------------------------------
 
+/// Index des phrases de passe que GitGR a écrites dans le trousseau (noms d'entrée, une par
+/// ligne, jamais de secret) : le trousseau ne se parcourt pas, et une clé qu'aucun profil ne
+/// cite plus doit quand même le quitter au passage en mémoire. Pas de fichier : pas d'index.
+static INDEX_FILE: OnceLock<std::path::PathBuf> = OnceLock::new();
+static INDEX_LOCK: Mutex<()> = Mutex::new(());
+
+pub fn set_index_file(file: std::path::PathBuf) {
+    let _ = INDEX_FILE.set(file);
+}
+
+fn index_read() -> Vec<String> {
+    let Some(file) = INDEX_FILE.get() else { return Vec::new() };
+    std::fs::read_to_string(file).unwrap_or_default().lines().map(str::trim).filter(|l| l.starts_with("ssh-key:")).map(str::to_string).collect()
+}
+
+/// Ajoute (`true`) ou retire `name` de l'index. Seules les phrases de passe y entrent.
+fn index_update(name: &str, present: bool) {
+    let Some(file) = INDEX_FILE.get() else { return };
+    if !name.starts_with("ssh-key:") {
+        return;
+    }
+    let _guard = INDEX_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut names = index_read();
+    let had = names.iter().any(|n| n == name);
+    if had == present {
+        return;
+    }
+    if present {
+        names.push(name.to_string());
+    } else {
+        names.retain(|n| n != name);
+    }
+    let text: String = names.iter().map(|n| format!("{n}\n")).collect();
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(file, text);
+}
+
 fn keyring_entry(name: &str) -> Result<keyring::Entry, String> {
     keyring::Entry::new(SERVICE, name).map_err(|_| "keyring_unavailable".to_string())
 }
@@ -86,12 +125,17 @@ fn keyring_get(name: &str) -> Option<String> {
 }
 
 fn keyring_set(name: &str, value: &str) -> Result<(), String> {
-    keyring_entry(name)?.set_password(value).map_err(|_| "keyring_unavailable".to_string())
+    keyring_entry(name)?.set_password(value).map_err(|_| "keyring_unavailable".to_string())?;
+    index_update(name, true);
+    Ok(())
 }
 
 fn keyring_delete(name: &str) -> Result<(), String> {
     match keyring_entry(name)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Ok(()) | Err(keyring::Error::NoEntry) => {
+            index_update(name, false);
+            Ok(())
+        }
         Err(_) => Err("keyring_unavailable".into()),
     }
 }
@@ -187,8 +231,8 @@ pub fn known_names(profiles: &[crate::store::Profile]) -> Vec<String> {
 }
 
 /// Passe au rangement `to` en y déplaçant les secrets. Vers la mémoire : les entrées `known`
-/// du trousseau y sont lues puis retirées du trousseau (une clé qu'aucun profil ne cite y
-/// reste). Vers le trousseau : tout ce qui est en mémoire y est écrit, puis la mémoire est
+/// du trousseau et celles de l'index (clés qu'aucun profil ne cite plus) y sont lues puis
+/// retirées du trousseau. Vers le trousseau : tout ce qui est en mémoire y est écrit, puis la mémoire est
 /// vidée ; trousseau indisponible : `keyring_unavailable`, rien n'a changé.
 pub fn switch(to: Storage, known: &[String]) -> Result<(), String> {
     if storage() == Some(to) {
@@ -196,7 +240,13 @@ pub fn switch(to: Storage, known: &[String]) -> Result<(), String> {
     }
     match to {
         Storage::Memory => {
-            let found: Vec<(String, String)> = known.iter().filter_map(|n| keyring_get(n).map(|v| (n.clone(), v))).collect();
+            let mut names: Vec<String> = known.to_vec();
+            for n in index_read() {
+                if !names.contains(&n) {
+                    names.push(n);
+                }
+            }
+            let found: Vec<(String, String)> = names.iter().filter_map(|n| keyring_get(n).map(|v| (n.clone(), v))).collect();
             memory().extend(found.iter().cloned());
             for (name, _) in &found {
                 let _ = keyring_delete(name);
@@ -236,7 +286,12 @@ pub fn switch(to: Storage, known: &[String]) -> Result<(), String> {
 pub struct Prompt {
     pub id: u64,
     pub subject: String,
+    /// La réponse précédente n'ouvrait pas la clé : redemandée.
+    pub wrong: bool,
 }
+
+/// Essais pour une même demande : une phrase fausse est redemandée, jamais gardée.
+const PROMPT_ATTEMPTS: usize = 3;
 
 /// Ce que l'interface reçoit : une demande à afficher, ou à fermer (délai dépassé).
 pub enum PromptEvent<'a> {
@@ -306,7 +361,7 @@ pub fn answer_prompt(id: u64, value: Option<String>) -> bool {
 
 /// Le secret `name`, demandé à l'interface s'il manque — en mémoire seulement : dans le
 /// trousseau, un secret absent l'est volontairement.
-fn read_or_ask(name: &str, subject: &str) -> Option<String> {
+fn read_or_ask(name: &str, subject: &str, opens: impl Fn(&str) -> Option<bool>) -> Option<String> {
     if let Some(v) = read(name) {
         return Some(v);
     }
@@ -323,41 +378,48 @@ fn read_or_ask(name: &str, subject: &str) -> Option<String> {
     if declined().contains(name) {
         return None;
     }
-    let left = deadline.saturating_duration_since(std::time::Instant::now());
-    if left < MIN_PROMPT_TIME {
-        return None;
-    }
-    let prompt = Prompt { id: SEQ.fetch_add(1, Ordering::Relaxed), subject: subject.to_string() };
-    let (tx, rx) = std::sync::mpsc::channel();
-    WAITING.lock().unwrap_or_else(|e| e.into_inner()).insert(prompt.id, tx);
-    // `Some(réponse)` : l'utilisateur a répondu (`None` : refusé) ; `None` : pas de réponse
-    // (délai dépassé, interface absente).
-    let answer = if prompter(PromptEvent::Open(&prompt)) { rx.recv_timeout(left).ok() } else { None };
-    if WAITING.lock().unwrap_or_else(|e| e.into_inner()).remove(&prompt.id).is_some() {
-        // Délai dépassé : la fenêtre se ferme.
-        prompter(PromptEvent::Close(prompt.id));
-    }
-    match answer {
-        Some(Some(v)) if !v.is_empty() => {
-            if storage() == Some(Storage::Memory) {
-                memory().insert(name.to_string(), v.clone());
+    let mut wrong = false;
+    for _ in 0..PROMPT_ATTEMPTS {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left < MIN_PROMPT_TIME {
+            return None;
+        }
+        let prompt = Prompt { id: SEQ.fetch_add(1, Ordering::Relaxed), subject: subject.to_string(), wrong };
+        let (tx, rx) = std::sync::mpsc::channel();
+        WAITING.lock().unwrap_or_else(|e| e.into_inner()).insert(prompt.id, tx);
+        // `Some(réponse)` : l'utilisateur a répondu (`None` : refusé) ; `None` : pas de réponse
+        // (délai dépassé, interface absente).
+        let answer = if prompter(PromptEvent::Open(&prompt)) { rx.recv_timeout(left).ok() } else { None };
+        if WAITING.lock().unwrap_or_else(|e| e.into_inner()).remove(&prompt.id).is_some() {
+            // Délai dépassé : la fenêtre se ferme.
+            prompter(PromptEvent::Close(prompt.id));
+        }
+        match answer {
+            // Fausse : ni gardée ni donnée à ssh, redemandée.
+            Some(Some(v)) if !v.is_empty() && opens(&v) == Some(false) => wrong = true,
+            Some(Some(v)) if !v.is_empty() => {
+                if storage() == Some(Storage::Memory) {
+                    memory().insert(name.to_string(), v.clone());
+                }
+                return Some(v);
             }
-            Some(v)
+            // Refusé : plus redemandé (cf. `DECLINED`).
+            Some(None) => {
+                declined().insert(name.to_string());
+                return None;
+            }
+            // Validé vide (Entrée trop tôt) ou sans réponse (utilisateur absent) : redemandé au
+            // prochain usage.
+            _ => return None,
         }
-        // Refusé : plus redemandé (cf. `DECLINED`).
-        Some(None) => {
-            declined().insert(name.to_string());
-            None
-        }
-        // Validé vide (Entrée trop tôt) ou sans réponse (utilisateur absent) : redemandé au
-        // prochain usage.
-        _ => None,
     }
+    // Fausse à chaque essai : rien de gardé, redemandée au prochain usage.
+    None
 }
 
 /// Phrase de passe de la clé ; en mémoire, demandée à l'utilisateur si elle manque.
 pub fn passphrase_or_ask(key: &str) -> Option<String> {
-    read_or_ask(&account(key), key.trim())
+    read_or_ask(&account(key), key.trim(), |v| crate::profiles::passphrase_opens(key, v))
 }
 
 #[cfg(test)]
@@ -449,7 +511,15 @@ pub(crate) mod tests {
                     return false;
                 }
                 let (id, subject) = (p.id, p.subject.clone());
-                let value = if subject.contains("vide") { Some(String::new()) } else { (!subject.contains("refus")).then(|| format!("réponse:{subject}")) };
+                let value = if subject.contains("toujours-fausse") {
+                    Some("mauvaise".to_string())
+                } else if subject.contains("fausse") {
+                    Some(if p.wrong { "bon secret" } else { "mauvaise" }.to_string())
+                } else if subject.contains("vide") {
+                    Some(String::new())
+                } else {
+                    (!subject.contains("refus")).then(|| format!("réponse:{subject}"))
+                };
                 std::thread::spawn(move || answer_prompt(id, value));
             }
             true
@@ -499,6 +569,59 @@ pub(crate) mod tests {
         switch(Storage::Memory, &known).unwrap();
         assert!(memory().is_empty());
         assert_eq!(token(&account).as_deref(), Some("ghp"));
+    }
+
+    #[test]
+    fn keys_no_profile_cites_leave_the_keyring_too() {
+        let _keyring = keyring_lock();
+        let _reset = ResetStorage;
+        if !keyring_available(&_keyring) {
+            eprintln!("trousseau indisponible : test sauté");
+            return;
+        }
+        // Index propre aux tests (global : posé une fois pour le processus).
+        let file = std::env::temp_dir().join(format!("gitgr-tests-keyring-index-{}.txt", std::process::id()));
+        set_index_file(file.clone());
+        let orphan = format!("/gitgr-tests/orpheline-{}/id", std::process::id());
+        let _cleanup = Cleanup(vec![orphan.clone()]);
+        set_passphrase(&orphan, "oubliée").unwrap();
+        assert!(index_read().contains(&account(&orphan)));
+        // Aucun profil ne la cite : elle part quand même du trousseau, et reste utilisable.
+        switch(Storage::Memory, &[]).unwrap();
+        assert!(keyring_get(&account(&orphan)).is_none());
+        assert_eq!(passphrase(&orphan).as_deref(), Some("oubliée"));
+        assert!(!index_read().contains(&account(&orphan)));
+        let _ = std::fs::remove_file(file);
+    }
+
+    #[test]
+    fn wrong_passphrase_is_asked_again_and_never_kept() {
+        let _keyring = keyring_lock();
+        let _reset = ResetStorage;
+        test_prompter();
+        set_storage(Some(Storage::Memory));
+        let dir = tempfile::tempdir().unwrap();
+        let keygen = |name: &str| {
+            let p = dir.path().join(name).to_string_lossy().to_string();
+            let out = crate::git::quiet_command("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "bon secret", "-C", "c", "-f", &p]).output();
+            out.is_ok_and(|o| o.status.success()).then_some(p)
+        };
+        let Some(key) = keygen("fausse") else {
+            eprintln!("ssh-keygen introuvable : test sauté");
+            return;
+        };
+        // Fausse puis bonne : seule la bonne est donnée et gardée.
+        let before = ASKED.load(Ordering::SeqCst);
+        assert_eq!(passphrase_or_ask(&key).as_deref(), Some("bon secret"));
+        assert_eq!(ASKED.load(Ordering::SeqCst), before + 2);
+        assert_eq!(passphrase(&key).as_deref(), Some("bon secret"));
+        // Fausse à chaque essai : rien de gardé, ni refusé pour la suite.
+        let key = keygen("toujours-fausse").unwrap();
+        let before = ASKED.load(Ordering::SeqCst);
+        assert!(passphrase_or_ask(&key).is_none());
+        assert_eq!(ASKED.load(Ordering::SeqCst), before + PROMPT_ATTEMPTS);
+        assert!(passphrase(&key).is_none());
+        assert!(!declined().contains(&account(&key)));
     }
 
     #[test]

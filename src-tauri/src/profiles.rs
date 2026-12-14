@@ -111,18 +111,39 @@ pub fn set_passphrase(path: &str, passphrase: Option<&str>) -> Result<SshKeyInfo
             if !file.is_file() {
                 return Err("key_not_found".into());
             }
-            // Passée en argument le temps de la vérification (ssh-keygen ne la lit autrement que
-            // sur un terminal) : visible des seuls processus de l'utilisateur, un instant.
-            let out = ssh_keygen(&["-y", "-P", pass, "-f", &file.to_string_lossy()])?;
-            if !out.status.success() {
-                let err = text(&out.stderr);
-                let wrong = err.is_empty() || err.to_lowercase().contains("passphrase");
-                return Err(if wrong { "wrong_passphrase".into() } else { err });
-            }
+            check_passphrase(&file, pass)?;
             crate::secrets::set_passphrase(path, pass)?;
         }
     }
     key_info(path)
+}
+
+/// `pass` ouvre-t-elle la clé `file` ? `wrong_passphrase` sinon, autre erreur de ssh-keygen
+/// telle quelle.
+fn check_passphrase(file: &Path, pass: &str) -> Result<(), String> {
+    // Passée en argument le temps de la vérification (ssh-keygen ne la lit autrement que sur
+    // un terminal) : visible des seuls processus de l'utilisateur, un instant.
+    let out = ssh_keygen(&["-y", "-P", pass, "-f", &file.to_string_lossy()])?;
+    if !out.status.success() {
+        let err = text(&out.stderr);
+        let wrong = err.is_empty() || err.to_lowercase().contains("passphrase");
+        return Err(if wrong { "wrong_passphrase".into() } else { err });
+    }
+    Ok(())
+}
+
+/// Phrase donnée à la demande : `Some(false)` si elle n'ouvre pas la clé, `None` si on ne peut
+/// pas le savoir (fichier absent, ssh-keygen introuvable : gardée comme avant).
+pub fn passphrase_opens(path: &str, pass: &str) -> Option<bool> {
+    let file = expand_home(path.trim());
+    if !file.is_file() {
+        return None;
+    }
+    match check_passphrase(&file, pass) {
+        Ok(()) => Some(true),
+        Err(e) if e == "wrong_passphrase" => Some(false),
+        Err(_) => None,
+    }
 }
 
 /// Génère une clé ed25519 (et sa `.pub`), protégée par `passphrase` si elle est donnée (rangée

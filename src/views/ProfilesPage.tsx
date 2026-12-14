@@ -378,6 +378,9 @@ export function ProfilesPage() {
     syncAccounts(draft.id);
     setAccountReload((n) => n + 1);
     useApp.getState().notify(t("profiles.accountConnected", { login: account.login, instance: instanceLabel(account.url) }));
+    // Token sans les droits dont GitGR a besoin : dit tout de suite, pas seulement sur la ligne.
+    const missing = account.missingScopes ?? [];
+    if (missing.length) useApp.getState().notify(t("profiles.scopesMissing", { count: missing.length, scopes: missing.join(", ") }), true);
   };
 
   const disconnect = async (account: Account) => {
@@ -872,7 +875,8 @@ export function ProfilesPage() {
 }
 
 
-type AccountState = "checking" | "ok" | { error: string };
+/** `missing` : droits nécessaires que le token n'a pas. */
+type AccountState = "checking" | { ok: true; missing: string[] } | { error: string };
 
 /** Comptes du profil, avec l'état de leur token (vérifié auprès du provider à l'affichage). */
 function AccountList({
@@ -914,7 +918,7 @@ function AccountList({
       const settle = (state: AccountState) => alive.current && checked.current === round && setStates((s) => ({ ...s, [id]: state }));
       setStates((s) => ({ ...s, [id]: "checking" }));
       api.checkAccount(id).then(
-        () => settle("ok"),
+        (fresh) => settle({ ok: true, missing: fresh.missingScopes ?? [] }),
         (e) => settle({ error: errorCode(e) }),
       );
     }
@@ -925,7 +929,9 @@ function AccountList({
     <ul className="pf-accounts">
       {accounts.map((a) => {
         const state = states[a.id] ?? "checking";
-        const failed = typeof state === "object";
+        const failed = typeof state === "object" && "error" in state;
+        const ok = typeof state === "object" && "ok" in state;
+        const missing = ok ? state.missing : [];
         return (
           <li key={a.id} className={failed ? "bad" : undefined}>
             <div className="pf-account-row">
@@ -936,9 +942,9 @@ function AccountList({
                 {instanceLabel(a.url)}
               </span>
               <span className="pf-account-status" role={failed ? "alert" : "status"}>
-                {failed ? errorMessage(t, state.error) : state === "ok" ? t("profiles.accountOk") : t("profiles.accountChecking")}
+                {failed ? errorMessage(t, state.error) : ok ? t("profiles.accountOk") : t("profiles.accountChecking")}
               </span>
-              {failed && (
+              {(failed || missing.length > 0) && (
                 <button type="button" className="mini" onClick={() => onReconnect(a)}>
                   {t("profiles.accountReconnect")}
                 </button>
@@ -947,7 +953,12 @@ function AccountList({
                 {t("profiles.accountDisconnect")}
               </button>
             </div>
-            {state === "ok" && <AccountKeys profileId={profileId} account={a} keysChanged={keysChanged} reload={reload} />}
+            {missing.length > 0 && (
+              <p className="pf-account-keys bad" role="alert">
+                {t("profiles.scopesMissing", { count: missing.length, scopes: missing.join(", ") })}
+              </p>
+            )}
+            {ok && <AccountKeys profileId={profileId} account={a} keysChanged={keysChanged} reload={reload} />}
           </li>
         );
       })}

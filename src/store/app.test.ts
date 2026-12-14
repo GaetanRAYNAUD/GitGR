@@ -204,3 +204,24 @@ describe("chemins d'un dossier de dépôts", () => {
     expect(relativeTo("/home/x/p", "/ailleurs/api")).toBe("/ailleurs/api");
   });
 });
+
+describe("store : profil par défaut d'un groupe", () => {
+  it("pris par les dépôts du groupe sans profil, proposé à ceux qui en ont un autre", async () => {
+    const { useProfiles } = await import("./profiles");
+    const setActive = vi.fn(async () => true);
+    const profile = (id: string, name: string) => ({ id, name }) as never;
+    useProfiles.setState({ profiles: [profile("boulot", "Boulot"), profile("perso", "Perso")], repoProfiles: { [REPO_B]: { active: "perso", allowed: ["perso"] } } as never, setActive } as never);
+    const id = s().createGroup("Clients", [REPO_A, REPO_B, REPO_C]);
+    s().setGroupProfile(id, "boulot");
+    expect(s().groups.find((g) => g.id === id)?.profile).toBe("boulot");
+    // Sans profil : pris d'office ; avec un autre (perso) : seulement proposé.
+    expect(setActive.mock.calls).toEqual([
+      [REPO_A, "boulot"],
+      [REPO_C, "boulot"],
+    ]);
+    const notice = s().notice;
+    expect(notice?.text).toBe("Un dépôt de Clients a déjà un autre profil que « Boulot ».");
+    notice?.actions?.[0].onClick();
+    expect(setActive).toHaveBeenLastCalledWith(REPO_B, "boulot");
+  });
+});

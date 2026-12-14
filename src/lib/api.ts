@@ -1947,6 +1947,8 @@ const mockApi: Api = {
     if (!secret || /\s/.test(secret) || secret.startsWith("bad")) throw "token_invalid";
     const login = secret.startsWith("as:") ? secret.slice(3) : kind === "github" ? "octo-demo" : "camille.dupont";
     const account: Account = { id: `${kind}|${inst.url}|${login.toLowerCase()}`, kind, url: inst.url, login, name: kind === "github" ? "Octo Démo" : null };
+    // Un login `limite…` : token sans le droit d'accès aux organisations (ou à l'API de GitLab).
+    if (login.startsWith("limite")) account.missingScopes = [kind === "github" ? "read:org" : "api"];
     const s = mockLoad();
     if (!s.profiles?.some((p) => p.id === profile)) throw "no_profile";
     mockSave({ ...s, profiles: s.profiles.map((p) => (p.id === profile ? { ...p, accounts: withAccount(p.accounts, account) } : p)) });

@@ -48,6 +48,11 @@ pub struct Account {
     pub login: String,
     /// Nom affiché sur le provider, s'il est renseigné.
     pub name: Option<String>,
+    /// Droits que le token n'a pas et dont GitGR a besoin (`repo`, `read:org`, `api`), lus à la
+    /// connexion et à chaque vérification. Vide aussi quand la forge ne les dit pas (token
+    /// GitHub « fine-grained », token OAuth de GitLab).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub missing_scopes: Vec<String>,
 }
 
 pub fn account_id(kind: Kind, url: &str, login: &str) -> String {
@@ -314,6 +319,11 @@ fn refusal_message(status: u16, body: &str) -> String {
 /// Comme [`get_limited`], mais un 401 dit ce que le provider a répondu
 /// (`token_rejected:<message>`), pour la vérification d'un compte.
 fn get_explained(kind: Kind, api: &str, path: &str, token: &str, limit: u64) -> Result<serde_json::Value, String> {
+    get_with_header(kind, api, path, token, limit, None).map(|(v, _)| v)
+}
+
+/// Comme [`get_explained`], avec la valeur de l'en-tête `header` de la réponse.
+fn get_with_header(kind: Kind, api: &str, path: &str, token: &str, limit: u64, header: Option<&str>) -> Result<(serde_json::Value, Option<String>), String> {
     check_token(token)?;
     let request = headers(kind, agent().get(format!("{api}{path}")), token);
     let mut response = send_api(api, Some(token), || request.call())?;
@@ -328,29 +338,67 @@ fn get_explained(kind: Kind, api: &str, path: &str, token: &str, limit: u64) -> 
         300..=399 | 404 => return Err("provider_not_found".into()),
         _ => return Err("provider_error".into()),
     }
+    let value = header.and_then(|h| response.headers().get(h)).and_then(|v| v.to_str().ok()).map(str::to_string);
     let body = response.body_mut().with_config().limit(limit).read_to_string().map_err(|_| "provider_unexpected".to_string())?;
-    serde_json::from_str(&body).map_err(|_| "provider_unexpected".into())
+    serde_json::from_str(&body).map(|v| (v, value)).map_err(|_| "provider_unexpected".into())
 }
 
 /// Utilisateur du token : (login, nom affiché). Un refus garde le message du provider
 /// (`token_rejected:…`, cf. [`get_explained`]).
-fn fetch_user(kind: Kind, api: &str, token: &str) -> Result<(String, Option<String>), String> {
-    let user = get_explained(kind, api, "/user", token, MAX_BODY)?;
+fn fetch_user(kind: Kind, api: &str, token: &str) -> Result<(String, Option<String>, Option<String>), String> {
+    // GitHub dit les droits d'un token classique ou OAuth dans `X-OAuth-Scopes`.
+    let (user, scopes) = get_with_header(kind, api, "/user", token, MAX_BODY, Some("x-oauth-scopes"))?;
     let text = |key: &str| user[key].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
     let login = text(match kind {
         Kind::GitHub => "login",
         Kind::GitLab => "username",
     })
     .ok_or("provider_unexpected")?;
-    Ok((login, text("name")))
+    Ok((login, text("name"), scopes))
+}
+
+/// Droits nécessaires que le token n'a pas. GitHub : `repo` (dépôts privés, PR, CI) et
+/// `read:org` (dépôts des organisations), d'après `X-OAuth-Scopes` ; GitLab : `api`, d'après
+/// `/personal_access_tokens/self`. Les droits pour enregistrer des clés ne sont demandés qu'au
+/// moment de le faire. Sans réponse lisible : rien (on ne sait pas).
+fn missing_scopes(kind: Kind, api: &str, token: &str, github_header: Option<&str>) -> Option<Vec<String>> {
+    let granted: Vec<String> = match kind {
+        Kind::GitHub => match github_header {
+            Some(h) => h.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
+            None => return Some(Vec::new()),
+        },
+        // Une requête de plus : seulement à la connexion (`None` sinon : inchangés).
+        Kind::GitLab if api.is_empty() => return None,
+        Kind::GitLab => match get_explained(kind, api, "/personal_access_tokens/self", token, MAX_BODY) {
+            Ok(v) => match v["scopes"].as_array() {
+                Some(a) => a.iter().filter_map(|s| s.as_str().map(str::to_string)).collect(),
+                None => return Some(Vec::new()),
+            },
+            Err(_) => return Some(Vec::new()),
+        },
+    };
+    let has = |any: &[&str]| any.iter().any(|s| granted.iter().any(|g| g == s));
+    let needed: &[(&str, &[&str])] = match kind {
+        Kind::GitHub => &[("repo", &["repo"]), ("read:org", &["read:org", "write:org", "admin:org"])],
+        Kind::GitLab => &[("api", &["api"])],
+    };
+    Some(needed.iter().filter(|(_, any)| !has(any)).map(|(name, _)| name.to_string()).collect())
 }
 
 /// Vérifie le token auprès de l'instance, sans rien enregistrer. Un refus : `token_rejected:<message
 /// du provider>`.
 fn verify(kind: Kind, input: &str, token: &str) -> Result<Account, String> {
+    verify_with(kind, input, token, true)
+}
+
+/// `gitlab_scopes` : lire aussi les droits d'un token GitLab (une requête de plus ; sinon
+/// `missing_scopes` reste vide, à reprendre du compte connu).
+fn verify_with(kind: Kind, input: &str, token: &str, gitlab_scopes: bool) -> Result<Account, String> {
     let instance = instance(kind, input)?;
-    let (login, name) = fetch_user(kind, &instance.api, token.trim())?;
-    Ok(Account { id: account_id(kind, &instance.url, &login), kind: kind.as_str().into(), url: instance.url, login, name })
+    let (login, name, header) = fetch_user(kind, &instance.api, token.trim())?;
+    let api = if gitlab_scopes { instance.api.as_str() } else { "" };
+    let missing_scopes = missing_scopes(kind, api, token.trim(), header.as_deref()).unwrap_or_default();
+    Ok(Account { id: account_id(kind, &instance.url, &login), kind: kind.as_str().into(), url: instance.url, login, name, missing_scopes })
 }
 
 /// Connecte un compte : le token est vérifié (il donne le compte), puis rangé dans le trousseau.
@@ -371,9 +419,14 @@ pub fn check(account: &Account) -> Result<Account, String> {
     if check_token(token.trim()).is_err() {
         return Err("token_unreadable".into());
     }
-    let fresh = verify(Kind::parse(&account.kind)?, &account.url, &token)?;
+    let kind = Kind::parse(&account.kind)?;
+    let mut fresh = verify_with(kind, &account.url, &token, false)?;
     if fresh.id != account.id {
         return Err(format!("token_other_account:{}", fresh.login));
+    }
+    // GitLab : droits lus à la connexion seulement.
+    if kind == Kind::GitLab {
+        fresh.missing_scopes = account.missing_scopes.clone();
     }
     Ok(fresh)
 }
@@ -647,7 +700,7 @@ fn list_namespaces_with(kind: Kind, api: &str, token: &str) -> Result<Vec<Namesp
     let mut out = Vec::new();
     match kind {
         Kind::GitHub => {
-            let (login, _) = fetch_user(kind, api, token)?;
+            let (login, _, _) = fetch_user(kind, api, token)?;
             out.push(Namespace { id: String::new(), path: login, kind: "user".into() });
             let orgs = get(kind, api, &format!("/user/orgs?per_page={PER_PAGE}"), token)?;
             for o in orgs.as_array().ok_or("provider_unexpected")? {
@@ -1009,7 +1062,7 @@ pub(crate) mod tests {
     fn github_token_gives_the_account() {
         let (url, requests) = serve(vec![(200, r#"{"login":"Octo-Demo","name":"Octo Démo","id":1}"#)]);
         let account = verify(Kind::GitHub, &url, " ghp_abc123 ").unwrap();
-        assert_eq!(account, Account { id: format!("github|{url}|octo-demo"), kind: "github".into(), url: url.clone(), login: "Octo-Demo".into(), name: Some("Octo Démo".into()) });
+        assert_eq!(account, Account { id: format!("github|{url}|octo-demo"), kind: "github".into(), url: url.clone(), login: "Octo-Demo".into(), name: Some("Octo Démo".into()), ..Default::default() });
         let request = requests.recv().unwrap().to_lowercase();
         // GitHub Enterprise : API sous /api/v3 ; token en en-tête, jamais dans l'URL.
         assert!(request.starts_with("get /api/v3/user http/1.1"), "{request}");
@@ -1019,10 +1072,27 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn missing_token_scopes_are_reported() {
+        let ok = |scopes: &str| {
+            format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nX-OAuth-Scopes: {scopes}\r\nContent-Length: 13\r\nConnection: close\r\n\r\n{{\"login\":\"o\"}}")
+        };
+        let (url, _) = serve_raw(vec![ok("repo, admin:org"), ok("read:user"), "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 13\r\nConnection: close\r\n\r\n{\"login\":\"o\"}".into()]);
+        assert!(verify(Kind::GitHub, &url, "ghp_a").unwrap().missing_scopes.is_empty());
+        assert_eq!(verify(Kind::GitHub, &url, "ghp_b").unwrap().missing_scopes, ["repo", "read:org"]);
+        // Token « fine-grained » : pas d'en-tête, on ne sait pas.
+        assert!(verify(Kind::GitHub, &url, "github_pat_c").unwrap().missing_scopes.is_empty());
+        // GitLab : les droits du token lui-même.
+        let (url, requests) = serve(vec![(200, r#"{"username":"camille"}"#), (200, r#"{"scopes":["read_api","read_user"]}"#)]);
+        assert_eq!(verify(Kind::GitLab, &url, "glpat").unwrap().missing_scopes, ["api"]);
+        requests.recv().unwrap();
+        assert!(requests.recv().unwrap().to_lowercase().starts_with("get /api/v4/personal_access_tokens/self "));
+    }
+
+    #[test]
     fn gitlab_token_gives_the_account() {
         let (url, requests) = serve(vec![(200, r#"{"id":7,"username":"camille","name":""}"#)]);
         let account = verify(Kind::GitLab, &format!("{url}/"), "glpat-xyz").unwrap();
-        assert_eq!(account, Account { id: format!("gitlab|{url}|camille"), kind: "gitlab".into(), url: url.clone(), login: "camille".into(), name: None });
+        assert_eq!(account, Account { id: format!("gitlab|{url}|camille"), kind: "gitlab".into(), url: url.clone(), login: "camille".into(), name: None, ..Default::default() });
         let request = requests.recv().unwrap().to_lowercase();
         assert!(request.starts_with("get /api/v4/user http/1.1"), "{request}");
         assert!(request.contains("authorization: bearer glpat-xyz\r\n"), "{request}");
@@ -1216,6 +1286,7 @@ pub(crate) mod tests {
         let user = r#"{"username":"camille","name":"Camille"}"#;
         let (url, _requests) = serve(vec![
             (200, user),
+            (200, r#"{"scopes":["api"]}"#),
             (200, r#"{"username":"camille","name":"Camille D."}"#),
             (401, r#"{"message": "Bad\n  credentials"}"#),
             (401, "pas du JSON"),

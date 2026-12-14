@@ -9,6 +9,10 @@ site, qu'ouvre l'app.
 
 ### Nouveautés et améliorations
 
+- **Profil par défaut d'un groupe** : ses dépôts sans profil le prennent aussitôt ; pour ceux qui en ont un autre, GitGR propose de l'utiliser.
+- **Phrase de passe demandée** : une phrase fausse est redemandée au lieu d'être gardée en mémoire.
+- **Secrets en mémoire** : en passant au rangement en mémoire, les phrases de passe des clés qu'aucun profil n'utilise quittent aussi le trousseau.
+- **Comptes GitHub / GitLab** : un token sans un droit nécessaire (repo, read:org, api) est signalé dès la connexion.
 - **Remotes** : « Fetch de … » récupère un seul remote ; une autre branche distante se tire dans la branche courante (« Pull de client/main dans main »).
 - **Deux comptes sur le même hôte SSH** : deux remotes de github.com avec des profils différents présentent chacun leur clé.
 - **Clone léger** : « Historique récent seulement » et « Une seule branche » pour les gros dépôts.

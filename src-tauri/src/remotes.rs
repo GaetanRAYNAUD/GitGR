@@ -881,6 +881,7 @@ pub(crate) mod tests {
             url: url.into(),
             login: login.into(),
             name: None,
+            ..Default::default()
         };
         let with_accounts = |mut p: KeyProfile, accounts: Vec<crate::providers::Account>| {
             p.accounts = accounts;
