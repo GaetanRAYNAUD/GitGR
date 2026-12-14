@@ -246,10 +246,9 @@ pub(crate) fn with_autostash(
         return Err("local_changes_conflict".into());
     }
     match op() {
-        Err(e) => {
-            pop_stash(path);
-            Err(e)
-        }
+        // Échec : les modifications reviennent ; si elles ne le peuvent pas, elles restent dans
+        // la pile et l'erreur le dit (`autostash_kept:` suivi de l'erreur de l'opération).
+        Err(e) => Err(if pop_stash(path) { e } else { format!("autostash_kept:{e}") }),
         // L'opération attend la résolution de ses conflits (ou la modification d'un commit) :
         // le stash attendra aussi.
         Ok(r) if r.conflicts || r.stopped => Ok(OpResult { stashed: true, stash_kept: true, ..r }),
@@ -911,6 +910,54 @@ pub fn stash_apply(path: &Path, sha: &str, drop: bool) -> Result<OpResult, Strin
     Ok(OpResult { stash_kept: true, ..Default::default() })
 }
 
+/// Fichiers qui entreraient en conflit si le stash `sha` (le dernier si `None`) était
+/// réappliqué maintenant : fusion à blanc (`merge-tree`, git 2.40 et plus) de l'index actuel
+/// et du stash depuis le commit d'où il part. Vide quand ça passe, ou quand git ne sait pas
+/// faire ce calcul (trop ancien) : la réapplication dira alors elle-même ce qui coince.
+pub fn stash_conflicts(path: &Path, sha: Option<&str>) -> Result<Vec<String>, String> {
+    check_dir(path)?;
+    let sha = match sha {
+        Some(s) => {
+            check_sha(s)?;
+            s.to_string()
+        }
+        None => run(Some(path), &["rev-parse", "--verify", "-q", "refs/stash"]).map_err(|_| "no_stash".to_string())?,
+    };
+    if has_conflicts(path) {
+        return Ok(vec![]);
+    }
+    // Ce que `stash apply` fusionne : l'index (les modifications non indexées qui gêneraient
+    // sont refusées par git avant toute fusion).
+    let Ok(ours) = run(Some(path), &["write-tree"]) else { return Ok(vec![]) };
+    let base = format!("--merge-base={sha}^1");
+    // Code 0 : pas de conflit. Code 1 : l'arbre puis les fichiers en conflit, sur la sortie
+    // (sans message d'erreur : `run` renvoie alors la sortie). Autre erreur : git ancien.
+    match run(Some(path), &["merge-tree", "--write-tree", "--name-only", "--no-messages", &base, &ours, &sha]) {
+        Ok(_) => Ok(vec![]),
+        Err(out) => {
+            let mut lines = out.lines();
+            if lines.next().is_some_and(|tree| check_sha(tree.trim()).is_ok()) {
+                let mut files: Vec<String> = lines.map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect();
+                files.dedup();
+                Ok(files)
+            } else {
+                Ok(vec![])
+            }
+        }
+    }
+}
+
+/// Remet dans la copie de travail la version d'un fichier gardée par le stash `sha` (son
+/// troisième parent pour un fichier non suivi), sans toucher à l'index ni au reste du stash.
+pub fn stash_restore_file(path: &Path, sha: &str, file: &str, untracked: bool) -> Result<(), String> {
+    check_dir(path)?;
+    check_sha(sha)?;
+    crate::worktree::check_relative(file)?;
+    stash_ref(path, sha)?;
+    let source = if untracked { format!("{sha}^3") } else { sha.to_string() };
+    run(Some(path), &["--literal-pathspecs", "restore", "--source", &source, "--worktree", "--", file]).map(|_| ())
+}
+
 /// Nouvelle branche `name` sur le commit d'où part le stash, extraite, avec le stash réappliqué
 /// (et retiré de la pile s'il passe sans conflit) : `git stash branch`.
 pub fn stash_branch(path: &Path, sha: &str, name: &str) -> Result<(), String> {
@@ -1526,6 +1573,27 @@ mod tests {
     }
 
     #[test]
+    fn failed_operation_says_when_the_autostash_stays() {
+        let repo = temp_repo();
+        let p = repo.path();
+        commit_file(p, "a.txt", "base\n");
+        std::fs::write(p.join("a.txt"), "local\n").unwrap();
+        // L'opération refuse d'abord (modifications locales), puis échoue après avoir changé
+        // le fichier : les modifications mises de côté ne peuvent plus revenir.
+        let calls = std::cell::Cell::new(0);
+        let op = || {
+            calls.set(calls.get() + 1);
+            if calls.get() == 1 {
+                return Err("local_changes_conflict".to_string());
+            }
+            commit_file(p, "a.txt", "autre\n");
+            Err("boom".to_string())
+        };
+        assert_eq!(with_autostash(p, true, "main", op).unwrap_err(), "autostash_kept:boom");
+        assert!(stash_list(p).contains(&format!("{AUTOSTASH_PREFIX}main")));
+    }
+
+    #[test]
     fn checkout_on_a_clean_tree_does_not_stash() {
         let repo = temp_repo();
         let p = repo.path();
@@ -2088,9 +2156,31 @@ mod tests {
         assert_eq!(stash_pop(p).unwrap(), OpResult::default());
         assert_eq!((stash_count(p), read(p, "a.txt").as_str()), (0, "b\n"));
 
-        // Conflit : le stash est gardé.
+        // Un fichier remis depuis le stash, sans le réappliquer.
         git(p, &["stash", "push", "-q"]);
+        let top = git(p, &["rev-parse", "refs/stash"]);
+        std::fs::write(p.join("b.txt"), "local\n").unwrap();
+        git(p, &["stash", "push", "-q", "-u"]);
+        let with_untracked = git(p, &["rev-parse", "refs/stash"]);
+        stash_restore_file(p, &top, "a.txt", false).unwrap();
+        assert_eq!(read(p, "a.txt"), "b\n");
+        stash_restore_file(p, &with_untracked, "b.txt", true).unwrap();
+        assert_eq!(read(p, "b.txt"), "local\n");
+        assert_eq!(stash_count(p), 2);
+        assert_eq!(stash_restore_file(p, &top, "../x", false).unwrap_err(), "invalid_path");
+        git(p, &["stash", "drop", "-q"]);
+        std::fs::remove_file(p.join("b.txt")).unwrap();
+        git(p, &["checkout", "-q", "--", "a.txt"]);
+        git(p, &["stash", "pop", "-q"]);
+
+        // Conflit : annoncé avant, puis le stash est gardé.
+        git(p, &["stash", "push", "-q"]);
+        assert!(stash_conflicts(p, None).unwrap().is_empty());
         commit_file(p, "a.txt", "c\n");
+        commit_file(p, "z.txt", "z\n");
+        let top = git(p, &["rev-parse", "refs/stash"]);
+        assert_eq!(stash_conflicts(p, None).unwrap(), ["a.txt"]);
+        assert_eq!(stash_conflicts(p, Some(&top)).unwrap(), ["a.txt"]);
         assert_eq!(stash_pop(p).unwrap(), OpResult { stash_kept: true, ..Default::default() });
         assert_eq!(stash_count(p), 1);
     }

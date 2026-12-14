@@ -125,3 +125,39 @@ test("raccourcis de la barre d'outils : Ctrl+Maj+S stashe, Ctrl+Maj+P réappliqu
     await app.close();
   }
 });
+
+test("stash : un fichier restauré seul, puis le conflit annoncé avant de l'appliquer", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  sandbox.commit(mine, "a.txt", "a\n", "ajout de a.txt");
+  sandbox.commit(mine, "b.txt", "b\n", "ajout de b.txt");
+  sandbox.write(mine, "a.txt", "a du stash\n");
+  sandbox.write(mine, "b.txt", "b du stash\n");
+  git(mine, "stash", "push", "-q", "-m", "deux fichiers");
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    const stashes = page.getByRole("navigation", { name: "Branches et tags" }).getByRole("group", { name: "Stashes" });
+    await stashes.getByRole("treeitem", { name: /deux fichiers/ }).click();
+    const details = page.getByRole("complementary", { name: /^Stash « / });
+    await details.locator(".file-row", { hasText: "a.txt" }).click({ button: "right" });
+    await page.getByRole("menu").getByRole("menuitem", { name: "Restaurer ce fichier depuis le stash" }).click();
+    await expect(page.getByText("a.txt remis dans sa version du stash.")).toBeVisible();
+    expect(readFileSync(join(mine, "a.txt"), "utf8")).toBe("a du stash\n");
+    expect(readFileSync(join(mine, "b.txt"), "utf8")).toBe("b\n");
+    expect(git(mine, "stash", "list")).toContain("deux fichiers");
+
+    // b.txt change dans un commit : appliquer le stash l'arrêterait sur un conflit, c'est dit avant.
+    git(mine, "checkout", "-q", "--", "a.txt");
+    sandbox.commit(mine, "b.txt", "b commité\n", "b change");
+    await stashes.getByRole("treeitem", { name: /deux fichiers/ }).click({ button: "right" });
+    await page.getByRole("menu").getByRole("menuitem", { name: "Appliquer (le garder)" }).click();
+    const warn = page.getByRole("alertdialog", { name: "Le stash entrera en conflit" });
+    await expect(warn).toContainText("b.txt");
+    await page.keyboard.press("Escape");
+    await expect(warn).toHaveCount(0);
+    expect(readFileSync(join(mine, "b.txt"), "utf8")).toBe("b commité\n");
+  } finally {
+    await app.close();
+  }
+});

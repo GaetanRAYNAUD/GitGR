@@ -1443,6 +1443,7 @@
       "failed": "Couldn't copy: clipboard unavailable."
     },
     "whole": {
+      "changesOf": "What “{{side}}” changed in the file",
       "binary": "Binary file in conflict: keep one of the two versions, or delete the file.",
       "deletedOurs": "Deleted in “{{ours}}”, changed in “{{theirs}}”: keep the changed version or confirm the deletion.",
       "deletedTheirs": "Changed in “{{ours}}”, deleted in “{{theirs}}”: keep the changed version or confirm the deletion.",
@@ -1777,6 +1778,15 @@
     "blameStaged": "No annotations on the staged version: open the working version."
   },
   "stashes": {
+    "restoreFile": "Restore this file from the stash",
+    "restoreTitle": "Replace your changes?",
+    "restoreBody": "{{file}} has uncommitted changes: they will be replaced by the stash version, and this cannot be undone.",
+    "restored": "{{file}} restored to its stash version.",
+    "restoreDeleted": "The stash deletes this file: nothing to restore.",
+    "conflictTitle": "The stash will conflict",
+    "conflictBody_one": "The stash also changes {{files}}, modified since: applying it will stop on a conflict to resolve (the stash is then kept).",
+    "conflictBody_other": "The stash also changes {{count}} files modified since ({{files}}): applying it will stop on conflicts to resolve (the stash is then kept).",
+    "conflictApply": "Apply anyway",
     "panelTitle": "Stash",
     "rename": "Rename",
     "renameMenu": "Rename…",
@@ -1950,7 +1960,7 @@
     "stageSelHint": "Stage the {{count}} selected files",
     "unstageSelHint": "Unstage the {{count}} selected files",
     "linesHintStaged": "Click or Space: pick lines (Shift: range) · Enter: unstage · {{next}}: next hunk",
-    "untrackedHint": "Untracked file: stage it whole, then unstage the lines to keep out of the commit."
+    "linesHintUntracked": "Untracked file · Click or Space: pick lines (Shift: range) · Enter: stage the file with these lines only · {{next}}: next hunk"
   },
   "commit": {
     "message": "Commit message",
@@ -2213,6 +2223,7 @@
     "accountNone": "No {{provider}} account connected for this profile"
   },
   "errors": {
+    "autostash_kept": "{{detail}} Your changes set aside before the operation could not be reapplied cleanly: they stay in the stash list (auto-stash), to apply when possible.",
     "ci_dispatch_refused": "GitHub / GitLab refuses to start the run.",
     "bisect_invalid_terms": "Terms refused by Git: two different words, without spaces, no reserved names (“start”, “run”…), and not “good” and “bad” swapped.",
     "bisect_same_terms": "The two terms must be different.",

@@ -54,12 +54,14 @@ import {
   mockStashDrop,
   mockStashRename,
   mockStashPop,
+  mockStashConflicts,
+  mockStashRestoreFile,
   mockStashPush,
 } from "./mockBranches";
 import { mockAuthors, mockBlobPreview, mockLfsInfo, mockLfsPull, mockLfsTrack, mockCommit, mockDetails, mockDiff, mockHeadMessage, mockHistory, mockIgnoreWs } from "./mockHistory";
 import { mockMarkNotificationRead, mockPollNotifications, mockSeenNotifications, mockSystemNotifications } from "./mockNotifications";
 import { mockListPulls, mockPullAct, mockPullActions, mockPullDetail, mockPullFileDiff, mockPullFiles, mockPullsPath } from "./mockPulls";
-import { mockAddConflict, mockConflictSides, mockConflictVersions, mockResolveConflict, mockResolveConflictWith,
+import { mockAddConflict, mockConflictSideDiff, mockConflictSides, mockConflictVersions, mockResolveConflict, mockResolveConflictWith,
   mockChangeCount,
   mockCommitIndex,
   mockDiscard,
@@ -295,6 +297,8 @@ export interface Api {
   resolveConflict(path: string, file: string, content: string): Promise<void>;
   /** Versions d'un fichier en conflit binaire ou supprimé d'un côté. */
   conflictSides(path: string, file: string): Promise<ConflictSides>;
+  /** Ce qu'un côté d'un conflit a changé depuis la base commune. */
+  conflictSideDiff(path: string, file: string, side: "ours" | "theirs"): Promise<FileDiff>;
   /** Résout un conflit en entier : garder notre version, l'autre, ou supprimer le fichier. */
   resolveConflictWith(path: string, file: string, choice: "ours" | "theirs" | "delete"): Promise<void>;
   unstageFiles(path: string, files: string[]): Promise<void>;
@@ -408,6 +412,10 @@ export interface Api {
   /** Réapplique un stash ; `drop` : le retire aussi de la pile (sauf conflit). */
   stashApply(path: string, sha: string, drop: boolean): Promise<OpResult>;
   stashDrop(path: string, sha: string): Promise<void>;
+  /** Fichiers qui entreraient en conflit à la réapplication du stash (le dernier si `null`). */
+  stashConflicts(path: string, sha: string | null): Promise<string[]>;
+  /** Remet un fichier dans la version gardée par le stash (copie de travail seulement). */
+  stashRestoreFile(path: string, sha: string, file: string, untracked: boolean): Promise<void>;
   /** Nouveau message ; le stash passe en haut de la pile. */
   stashRename(path: string, sha: string, message: string): Promise<void>;
   /** Fichiers d'un stash ; diff de chacun avec `rangeDiff` (non suivis : depuis l'arbre vide). */
@@ -772,6 +780,7 @@ const tauriApi: Api = {
   commitIdentity: (path) => invoke("commit_identity", { path }),
   resolveConflict: (path, file, content) => invoke("resolve_conflict", { path, file, content }),
   conflictSides: (path, file) => invoke("conflict_sides", { path, file }),
+  conflictSideDiff: (path, file, side) => invoke("conflict_side_diff", { path, file, side }),
   resolveConflictWith: (path, file, choice) => invoke("resolve_conflict_with", { path, file, choice }),
   unstageFiles: (path, files) => invoke("unstage_files", { path, files }),
   stageAll: (path) => invoke("stage_all", { path }),
@@ -839,6 +848,8 @@ const tauriApi: Api = {
   listStashes: (path) => invoke("list_stashes", { path }),
   stashApply: (path, sha, drop) => invoke("stash_apply", { path, sha, drop }),
   stashDrop: (path, sha) => invoke("stash_drop", { path, sha }),
+  stashConflicts: (path, sha) => invoke("stash_conflicts", { path, sha }),
+  stashRestoreFile: (path, sha, file, untracked) => invoke("stash_restore_file", { path, sha, file, untracked }),
   stashRename: (path, sha, message) => invoke("stash_rename", { path, sha, message }),
   stashChanges: (path, sha) => invoke("stash_changes", { path, sha }),
   stashBranch: (path, sha, name) => invoke("stash_branch", { path, sha, name }),
@@ -1618,6 +1629,10 @@ const mockApi: Api = {
     await mockDelay();
     return mockConflictSides(path, file);
   },
+  async conflictSideDiff(path, file, side) {
+    await mockDelay();
+    return mockConflictSideDiff(path, file, side);
+  },
   async resolveConflictWith(path, file, choice) {
     await mockDelay();
     mockResolveConflictWith(path, file, choice);
@@ -1800,6 +1815,8 @@ const mockApi: Api = {
   listStashes: async (path) => mockListStashes(path),
   stashApply: async (path, sha, drop) => mockStashApply(path, sha, drop),
   stashDrop: async (path, sha) => mockStashDrop(path, sha),
+  stashConflicts: async (path, sha) => mockStashConflicts(path, sha),
+  stashRestoreFile: async (path, sha, file) => mockStashRestoreFile(path, sha, file),
   stashRename: async (path, sha, message) => mockStashRename(path, sha, message),
   stashChanges: async (path, sha) => mockStashChanges(path, sha),
   async stashBranch(path, sha, name) {

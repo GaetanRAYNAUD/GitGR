@@ -18,7 +18,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as KeyEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { api, errorCode } from "../../lib/api";
-import type { ConflictSides } from "../../lib/types";
+import type { ConflictSides, FileDiff } from "../../lib/types";
 import { BinaryPreview } from "./BinaryPreview";
 import { SubmoduleDiff } from "./SubmoduleDiff";
 import { useSubmodules } from "../../store/submodules";
@@ -51,7 +51,7 @@ import { type MenuItem, openContextMenu, openMenuBelow, useContextMenu } from ".
 import { useBlameMargin } from "./BlameMargin";
 import { useWork } from "../../store/worktree";
 import { Icon } from "../Icon";
-import { AnnotateToggle, useEscape } from "./DiffBody";
+import { AnnotateToggle, DiffBody, useEscape } from "./DiffBody";
 import { BackButton } from "./DiffView";
 import { pressed, useShortcuts } from "../../lib/useShortcut";
 
@@ -682,7 +682,10 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
                   const el = e.currentTarget;
                   const moved = moveLines(el.value, el.selectionStart, el.selectionEnd, e.key === "ArrowUp" ? -1 : 1);
                   if (!moved) return;
-                  set(n, (x) => ({ ...x, result: moved.text.split("\n"), edited: true, picks: [] }));
+                  // Par la saisie du navigateur (texte remplacé d'un bloc) : le déplacement entre
+                  // dans l'historique du champ, Ctrl+Z le défait ; `onChange` met l'état à jour.
+                  el.setSelectionRange(0, el.value.length);
+                  if (!document.execCommand("insertText", false, moved.text)) set(n, (x) => ({ ...x, result: moved.text.split("\n"), edited: true, picks: [] }));
                   requestAnimationFrame(() => el.setSelectionRange(moved.start, moved.end));
                 }}
               />
@@ -894,6 +897,7 @@ function WholeConflict({
       : sides.theirs === null && sides.ours !== null
         ? t("conflict.whole.deletedTheirs", { ours, theirs })
         : t("conflict.whole.binary");
+  const kept: "ours" | "theirs" | null = sides.ours === null && sides.theirs !== null && sides.base !== null ? "theirs" : sides.theirs === null && sides.ours !== null && sides.base !== null ? "ours" : null;
   const keepLabel = (side: "ours" | "theirs") => {
     const name = side === "ours" ? ours : theirs;
     return (side === "ours" ? sides.ours : sides.theirs) === null ? t("conflict.whole.takeDeletion", { side: name }) : t("conflict.whole.keep", { side: name });
@@ -907,6 +911,8 @@ function WholeConflict({
           <span>{errorMessage(t, saveError)}</span>
         </p>
       )}
+      {/* Modifié d'un côté, supprimé de l'autre : ce que la suppression ferait perdre. */}
+      {!binary && kept && <KeptSideDiff path={path} file={file} side={kept} name={kept === "ours" ? ours : theirs} />}
       {binary && (
         <BinaryPreview
           sides={{ path, old: sides.ours === null ? null : { rev: ":2", file }, new: sides.theirs === null ? null : { rev: ":3", file } }}
@@ -931,6 +937,36 @@ function WholeConflict({
         {busy ? t("conflict.saving") : ""}
       </p>
     </div>
+  );
+}
+
+/** Ce que le côté qui a gardé le fichier y a changé depuis la base, en lecture. */
+function KeptSideDiff({ path, file, side, name }: { path: string; file: string; side: "ours" | "theirs"; name: string }) {
+  const { t } = useTranslation();
+  const [state, setState] = useState<{ data?: FileDiff; error?: string }>({});
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setState({});
+    api.conflictSideDiff(path, file, side).then(
+      (data) => live && setState({ data }),
+      (e) => live && setState({ error: errorCode(e) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [path, file, side, reload]);
+  return (
+    <section className="whole-conflict-diff" aria-label={t("conflict.whole.changesOf", { side: name })}>
+      <h3 className="section-h-label">{t("conflict.whole.changesOf", { side: name })}</h3>
+      {!state.data && !state.error ? (
+        <p className="muted" role="status">
+          {t("diff.loading")}
+        </p>
+      ) : (
+        <DiffBody data={state.data} error={state.error} onRetry={() => setReload((n) => n + 1)} />
+      )}
+    </section>
   );
 }
 

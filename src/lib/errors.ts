@@ -5,7 +5,7 @@ import i18n from "../i18n";
  *  tout autre texte (message brut de git) est affiché tel quel — jamais utilisé comme clé i18n,
  *  car `.` et `:` y sont des séparateurs. */
 /** Codes suivis d'une autre erreur (`code:erreur`), traduite dans le message. */
-const WITH_DETAIL = new Set(["review_comments_published", "token_rejected", "token_other_account"]);
+const WITH_DETAIL = new Set(["review_comments_published", "token_rejected", "token_other_account", "autostash_kept"]);
 
 export function errorMessage(t: TFunction, error: string): string {
   const key = `errors.${error}`;

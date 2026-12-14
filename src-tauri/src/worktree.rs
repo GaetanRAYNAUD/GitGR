@@ -453,6 +453,9 @@ pub fn stage_lines(
     unstage: bool,
 ) -> Result<(), String> {
     check_dir(path)?;
+    if !unstage && is_untracked(path, file)? {
+        return stage_untracked_lines(path, file, lines, expected);
+    }
     let area = if unstage { "staged" } else { "unstaged" };
     let raw = current_diff(path, area, file, old_file, expected)?;
     let selected: HashSet<LineRef> = lines.iter().copied().collect();
@@ -463,6 +466,34 @@ pub fn stage_lines(
     }
     args.push("-");
     run_input(Some(path), &args, &patch).map(|_| ())
+}
+
+/// Fichier que git ne suit pas (ni ignoré, ni dans l'index).
+fn is_untracked(path: &Path, file: &str) -> Result<bool, String> {
+    check_relative(file)?;
+    let out = run_raw(Some(path), &["--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--", file])?;
+    Ok(!out.is_empty())
+}
+
+/// Lignes choisies d'un fichier non suivi : déclaré à git sans contenu (`add -N`), son diff
+/// est alors celui que l'interface a affiché (tout ajouté, mêmes lignes) et s'indexe comme
+/// celui d'un fichier suivi. En cas d'échec, le fichier redevient non suivi.
+fn stage_untracked_lines(path: &Path, file: &str, lines: &[LineRef], expected: &str) -> Result<(), String> {
+    let shown = untracked_diff(path, file)?;
+    if shown.fingerprint != expected || shown.binary || shown.truncated {
+        return Err("diff_changed".into());
+    }
+    let selected: HashSet<LineRef> = lines.iter().copied().collect();
+    run(Some(path), &["--literal-pathspecs", "add", "--intent-to-add", "--", file])?;
+    let staged = (|| {
+        let raw = run_raw(Some(path), &diff_args("unstaged", file, None)?)?;
+        let patch = build_patch(&raw, &selected, false).ok_or("diff_changed")?;
+        run_input(Some(path), &["apply", "--cached", "--recount", "--whitespace=nowarn", "-"], &patch).map(|_| ())
+    })();
+    if staged.is_err() {
+        let _ = run(Some(path), &["--literal-pathspecs", "rm", "--cached", "--quiet", "--", file]);
+    }
+    staged
 }
 
 /// Lignes désignées comme dans un diff (`('+', 12)` : ligne 12 du nouveau fichier, ajoutée ;
@@ -819,6 +850,25 @@ pub fn conflict_sides(path: &Path, file: &str) -> Result<ConflictSides, String> 
     Ok(sides)
 }
 
+/// Ce qu'un côté d'un conflit a changé depuis la base commune (`ours` : étape 2, `theirs` :
+/// étape 3), par exemple avant d'accepter la suppression du fichier par l'autre côté.
+/// `not_conflicted` si ce côté ou la base n'a pas de version du fichier.
+pub fn conflict_side_diff(path: &Path, file: &str, side: &str) -> Result<FileDiff, String> {
+    let sides = conflict_sides(path, file)?;
+    let (stage, there) = match side {
+        "ours" => (2, sides.ours.is_some()),
+        "theirs" => (3, sides.theirs.is_some()),
+        _ => return Err("invalid_side".into()),
+    };
+    if !there || sides.base.is_none() || sides.submodule.is_some() {
+        return Err("not_conflicted".into());
+    }
+    let base = format!(":1:{file}");
+    let version = format!(":{stage}:{file}");
+    let out = run_raw(Some(path), &["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--unified=3", &base, &version])?;
+    Ok(parse_diff(&out))
+}
+
 /// Résout un conflit en entier : garder notre version (`ours`), l'autre (`theirs`), ou
 /// supprimer le fichier (`delete`). Une version absente de ce côté (fichier supprimé) revient
 /// à le supprimer.
@@ -1094,6 +1144,12 @@ mod tests {
         crate::git::tests::commit_file(p, "c.txt", "deux\n");
         assert!(run(Some(p), &["merge", "-q", "autre"]).is_err());
         assert_eq!(conflict_versions(p, "c.txt").unwrap_err(), "conflict_deleted");
+        // Avant d'accepter la suppression : ce que notre côté a changé dans le fichier.
+        let d = conflict_side_diff(p, "c.txt", "ours").unwrap();
+        let lines: Vec<_> = d.hunks[0].lines.iter().map(|l| (l.kind.clone(), l.text.clone())).collect();
+        assert_eq!(lines, [("-".to_string(), "un".to_string()), ("+".to_string(), "deux".to_string())]);
+        assert_eq!(conflict_side_diff(p, "c.txt", "theirs").unwrap_err(), "not_conflicted");
+        assert_eq!(conflict_side_diff(p, "c.txt", "x").unwrap_err(), "invalid_side");
     }
 
     #[test]
@@ -1261,6 +1317,34 @@ mod tests {
         let all: Vec<_> = changed(&d, 0).iter().map(|c| (0, c.0)).collect();
         stage_lines(p, "nouveau.txt", None, &sel(&all), &d.fingerprint, true).unwrap();
         assert!(status(p).unwrap().staged.is_empty());
+    }
+
+    #[test]
+    fn lines_of_an_untracked_file_can_be_staged() {
+        let repo = temp_repo();
+        let p = repo.path();
+        commit_file(p, "base.txt", "x\n");
+        write(p, "n.txt", "un\ndeux\ntrois");
+        let d = file_diff(p, "n.txt", None, "untracked", false, false).unwrap();
+        // Seulement « deux » : le fichier est ajouté avec cette ligne, le reste non indexé.
+        stage_lines(p, "n.txt", None, &sel(&[(0, 1)]), &d.fingerprint, false).unwrap();
+        assert_eq!(staged(p, "n.txt"), "deux\n");
+        let st = status(p).unwrap();
+        assert_eq!(st.staged, vec![file("n.txt", None, 'A')]);
+        assert_eq!(st.unstaged, vec![file("n.txt", None, 'M')]);
+
+        // Diff périmé (fichier changé depuis) : refusé, le fichier reste non suivi.
+        write(p, "m.txt", "a\nb\n");
+        let d = file_diff(p, "m.txt", None, "untracked", false, false).unwrap();
+        write(p, "m.txt", "a\nb\nc\n");
+        assert_eq!(stage_lines(p, "m.txt", None, &sel(&[(0, 0)]), &d.fingerprint, false).unwrap_err(), "diff_changed");
+        assert!(status(p).unwrap().unstaged.iter().any(|f| f.path == "m.txt" && f.status == "?"));
+
+        // Tout choisi : le fichier entier est indexé (dernière ligne sans saut de ligne comprise).
+        let d = file_diff(p, "m.txt", None, "untracked", false, false).unwrap();
+        let all: Vec<_> = changed(&d, 0).iter().map(|c| (0, c.0)).collect();
+        stage_lines(p, "m.txt", None, &sel(&all), &d.fingerprint, false).unwrap();
+        assert_eq!(staged(p, "m.txt"), "a\nb\nc\n");
     }
 
     #[test]

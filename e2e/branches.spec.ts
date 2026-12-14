@@ -373,6 +373,32 @@ test.describe("dépôt avec des modifications", () => {
     await expect(tool(page, "Pop")).toBeDisabled();
   });
 
+  test("stash : un fichier restauré seul, conflit annoncé avant le pop", async ({ page }) => {
+    const panel = page.getByRole("complementary", { name: "Modifications en cours" });
+    const stashes = sidebar(page).getByRole("group", { name: "Stashes" });
+    await tool(page, "Stash").click();
+    await expect(panel).toBeHidden();
+    await stashes.getByRole("treeitem").first().click();
+    const details = page.getByRole("complementary", { name: /^Stash « / });
+    await details.locator(".file-row", { hasText: "notes.txt" }).click({ button: "right" });
+    await menu(page).getByRole("menuitem", { name: "Restaurer ce fichier depuis le stash" }).click();
+    await expect(page.getByText("notes.txt remis dans sa version du stash.")).toBeVisible();
+    await expect(stashes.getByRole("treeitem")).toHaveCount(1);
+
+    // Stash qui touche des fichiers modifiés depuis (simulé par son nom) : demandé avant.
+    await stashes.getByRole("treeitem").first().click({ button: "right" });
+    await menu(page).getByRole("menuitem", { name: "Renommer…" }).click();
+    const rename = page.getByRole("dialog", { name: "Renommer le stash" });
+    await rename.getByRole("textbox").fill("conflit à venir");
+    await rename.getByRole("button", { name: "Renommer" }).click();
+    await tool(page, "Pop").click();
+    const warn = page.getByRole("alertdialog", { name: "Le stash entrera en conflit" });
+    await expect(warn).toContainText("render.ts");
+    await page.keyboard.press("Escape");
+    await expect(warn).toHaveCount(0);
+    await expect(stashes.getByRole("treeitem")).toHaveCount(1);
+  });
+
   test("section Stashes : toute la pile, appliquer sans retirer, supprimer après confirmation", async ({ page }) => {
     const panel = page.getByRole("complementary", { name: "Modifications en cours" });
     const stashes = sidebar(page).getByRole("group", { name: "Stashes" });

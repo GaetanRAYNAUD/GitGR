@@ -41,6 +41,8 @@ test("merge en conflit : image gardée de l'autre côté, fichier supprimé de l
 
     const next = page.getByRole("region", { name: "Résolution du conflit de d.txt" });
     await expect(next).toContainText("supprimé de « Branche fusionnée »");
+    // Ce que notre côté a changé, vu avant de choisir.
+    await expect(next.getByRole("region", { name: "Ce que « Notre branche » a changé dans le fichier" }).locator("tr.add")).toContainText("2");
     await next.getByRole("button", { name: "Garder : Notre branche" }).click();
     await expect(next).toHaveCount(0);
 

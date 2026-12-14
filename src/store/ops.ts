@@ -154,6 +154,8 @@ interface OpsStore {
   applyStash(path: string, sha: string, drop: boolean): Promise<boolean>;
   /** Supprime un stash, après confirmation. */
   dropStash(path: string, sha: string, label: string): Promise<boolean>;
+  /** Remet un fichier dans sa version du stash ; demande d'abord s'il a des modifications. */
+  restoreFromStash(path: string, sha: string, file: string, untracked: boolean): Promise<boolean>;
   /** Renomme un stash (nouveau message demandé). */
   renameStash(path: string, sha: string, label: string): Promise<boolean>;
   /** Nouvelle branche depuis un stash (`git stash branch`), nom demandé. */
@@ -188,6 +190,21 @@ function tagNameError(v: string): string | null {
 /** Message d'information (auto-stash gardé, conflits…), affiché par l'app. */
 function notify(text: string, sticky = false) {
   useApp.getState().notify(text, sticky);
+}
+
+/** Avant de réappliquer un stash (le dernier si `sha` est `null`) : s'il entrerait en conflit
+ *  avec l'état actuel, le dire et demander. Vrai pour continuer (aussi quand la vérification
+ *  échoue : la réapplication dira elle-même ce qui coince). */
+async function stashRiskOk(path: string, sha: string | null): Promise<boolean> {
+  const files = await api.stashConflicts(path, sha).catch(() => [] as string[]);
+  if (!files.length) return true;
+  const shown = files.slice(0, 5).join(", ") + (files.length > 5 ? ` (+${files.length - 5})` : "");
+  const ok = await useDialogs.getState().choose({
+    title: t("stashes.conflictTitle"),
+    body: t("stashes.conflictBody", { count: files.length, files: shown }),
+    choices: [{ id: "apply", label: t("stashes.conflictApply") }],
+  });
+  return ok === "apply";
 }
 
 /** Message d'une opération faite sans confirmation parce qu'elle s'annule : avec « Annuler ». */
@@ -1130,6 +1147,7 @@ export const useOps = create<OpsStore>((set, get) => {
     },
 
     async pop(path) {
+      if (!(await stashRiskOk(path, null))) return false;
       const out = await exec(path, "pop", () => api.stashPop(path));
       if (!out.ok) return fail(out.error);
       if (out.value.stashKept) notify(t("notice.popConflict"), true);
@@ -1139,6 +1157,7 @@ export const useOps = create<OpsStore>((set, get) => {
     },
 
     async applyStash(path, sha, drop) {
+      if (!(await stashRiskOk(path, sha))) return false;
       const out = await exec(path, "pop", () => api.stashApply(path, sha, drop));
       if (!out.ok) return fail(out.error);
       if (out.value.stashKept) notify(t("notice.popConflict"), true);
@@ -1190,6 +1209,23 @@ export const useOps = create<OpsStore>((set, get) => {
       if (ok !== "drop") return false;
       const out = await exec(path, "stash", () => api.stashDrop(path, sha));
       return out.ok || fail(out.error);
+    },
+
+    async restoreFromStash(path, sha, file, untracked) {
+      const st = useWork.getState().repos[path]?.status;
+      const dirty = !!st && [...st.staged, ...st.unstaged].some((f) => f.path === file);
+      if (dirty) {
+        const ok = await useDialogs.getState().choose({
+          title: t("stashes.restoreTitle"),
+          body: t("stashes.restoreBody", { file }),
+          choices: [{ id: "restore", label: t("stashes.restoreFile"), danger: true }],
+        });
+        if (ok !== "restore") return false;
+      }
+      const out = await exec(path, "stash", () => api.stashRestoreFile(path, sha, file, untracked));
+      if (!out.ok) return fail(out.error);
+      notify(t("stashes.restored", { file }));
+      return true;
     },
 
     async abortOperation(path) {

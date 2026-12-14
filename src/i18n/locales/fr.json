@@ -1443,6 +1443,7 @@
       "failed": "Copie impossible : presse-papiers indisponible."
     },
     "whole": {
+      "changesOf": "Ce que « {{side}} » a changé dans le fichier",
       "binary": "Fichier binaire en conflit : gardez une des deux versions, ou supprimez le fichier.",
       "deletedOurs": "Supprimé de « {{ours}} », modifié dans « {{theirs}} » : gardez la version modifiée ou confirmez la suppression.",
       "deletedTheirs": "Modifié dans « {{ours}} », supprimé de « {{theirs}} » : gardez la version modifiée ou confirmez la suppression.",
@@ -1777,6 +1778,15 @@
     "blameStaged": "Pas d’annotations sur la version indexée : ouvrez la version de travail."
   },
   "stashes": {
+    "restoreFile": "Restaurer ce fichier depuis le stash",
+    "restoreTitle": "Remplacer vos modifications ?",
+    "restoreBody": "{{file}} a des modifications en cours : elles seront remplacées par la version du stash, sans annulation possible.",
+    "restored": "{{file}} remis dans sa version du stash.",
+    "restoreDeleted": "Le stash supprime ce fichier : rien à restaurer.",
+    "conflictTitle": "Le stash entrera en conflit",
+    "conflictBody_one": "Le stash touche aussi {{files}}, modifié depuis : la réapplication s’arrêtera sur un conflit à résoudre (le stash est alors gardé).",
+    "conflictBody_other": "Le stash touche aussi {{count}} fichiers modifiés depuis ({{files}}) : la réapplication s’arrêtera sur des conflits à résoudre (le stash est alors gardé).",
+    "conflictApply": "Appliquer quand même",
     "panelTitle": "Stash",
     "rename": "Renommer",
     "renameMenu": "Renommer…",
@@ -1950,7 +1960,7 @@
     "stageSelHint": "Indexer les {{count}} fichiers sélectionnés",
     "unstageSelHint": "Retirer de l’index les {{count}} fichiers sélectionnés",
     "linesHintStaged": "Clic ou Espace : choisir des lignes (Maj : plage) · Entrée : retirer de l’index · {{next}} : bloc suivant",
-    "untrackedHint": "Fichier non suivi : indexez-le en entier, puis retirez les lignes à garder hors du commit."
+    "linesHintUntracked": "Fichier non suivi · Clic ou Espace : choisir des lignes (Maj : plage) · Entrée : indexer le fichier avec elles seules · {{next}} : bloc suivant"
   },
   "commit": {
     "message": "Message de commit",
@@ -2213,6 +2223,7 @@
     "accountNone": "Aucun compte {{provider}} connecté pour ce profil"
   },
   "errors": {
+    "autostash_kept": "{{detail}} Vos modifications mises de côté avant l’opération n’ont pas pu être réappliquées proprement : elles restent dans la pile des stashes (auto-stash), à réappliquer quand ce sera possible.",
     "ci_dispatch_refused": "GitHub / GitLab refuse de lancer l’exécution.",
     "bisect_invalid_terms": "Termes refusés par Git : deux mots différents, sans espace, ni noms réservés (« start », « run »…), ni « good » et « bad » inversés.",
     "bisect_same_terms": "Les deux termes doivent être différents.",

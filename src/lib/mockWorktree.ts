@@ -97,6 +97,14 @@ export function mockConflictSides(path: string, file: string): ConflictSides {
   return { base: 1000, ours: 1200, theirs: 1850 };
 }
 
+/** Ce qu'un côté a changé depuis la base (côté qui a gardé le fichier). */
+export function mockConflictSideDiff(path: string, file: string, side: "ours" | "theirs"): FileDiff {
+  const sides = mockConflictSides(path, file);
+  if (sides.submodule || sides[side] === null || sides.base === null) throw "not_conflicted";
+  const lines = [ctx(1, "export const seuil = 3;"), del(2, "export const limite = 10;"), add(2, "export const limite = 20;")];
+  return { binary: false, truncated: false, hunks: [{ header: "@@ -1,2 +1,2 @@", lines }], fingerprint: "mock" };
+}
+
 export function mockResolveConflictWith(path: string, file: string, choice: "ours" | "theirs" | "delete") {
   const sides = mockConflictSides(path, file);
   conflicts.get(path)?.delete(file);
@@ -159,6 +167,8 @@ function move(path: string, file: string, from: "staged" | "unstaged", lines: Li
     const status = from === "unstaged" && src.status === "?" ? "A" : to === "unstaged" && src.status === "A" ? "?" : src.status;
     const dst = (f[to] ??= { status, lines: [] });
     dst.lines = [...dst.lines, ...moved];
+    // Non suivi indexé en partie : ajouté à l'index, le reste devient une modification.
+    if (src.status === "?" && from === "unstaged" && src.lines.some((l) => l.kind !== " ")) src.status = "M";
   }
   prune(path);
 }
@@ -206,6 +216,16 @@ export function mockSnapshot(path: string): MockFile[] {
 /** Remplace la copie de travail (vide : tout est mis de côté). */
 export function mockRestore(path: string, snapshot: MockFile[]) {
   repos.set(path, structuredClone(snapshot));
+}
+
+/** Un fichier remis dans la copie de travail (version d'un stash) : ses modifications,
+ *  non indexées, remplacent celles du fichier ; le reste n'est pas touché. */
+export function mockRestoreFile(path: string, file: MockFile) {
+  const fs = files(path);
+  const at = fs.findIndex((f) => f.path === file.path);
+  const next: MockFile = { path: file.path, staged: at >= 0 ? fs[at].staged : undefined, unstaged: structuredClone(file.unstaged ?? file.staged) };
+  if (at >= 0) fs[at] = next;
+  else fs.push(next);
 }
 
 /** Tests : repart des copies de travail initiales. */
