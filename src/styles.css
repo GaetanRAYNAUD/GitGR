@@ -2842,7 +2842,7 @@ h2 {
   margin-left: auto;
   display: flex;
   gap: 6px;
-  font-family: "Inter Variable", Inter, system-ui, sans-serif;
+  font-family: "Inter Variable", Inter, "Segoe UI", system-ui, sans-serif;
 }
 
 .diff-table.selectable tr.add,
@@ -3165,7 +3165,8 @@ h2 {
   opacity: calc(0.1 + 0.6 * var(--age, 0));
 }
 
-.diff-note {
+/* Blame indisponible : une ligne sous l'en-tête du diff (pas une note de relecture). */
+.diff-blame-note {
   margin: 0;
   padding: 4px 12px;
   border-bottom: 1px solid var(--border);
@@ -6996,6 +6997,18 @@ p.pf-account-keys.bad,
   margin-top: 8px;
 }
 
+/* Réponse ouverte : le champ prend la largeur, ses boutons à droite (comme un nouveau fil),
+   « Résoudre le fil » dessous. */
+.pull-thread-actions.replying {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.pull-thread-actions.replying > .link {
+  align-self: flex-start;
+}
+
 /* Liens-boutons de la vue (Répondre, Résoudre, Modifier…) : une cible d'au moins 24 px. */
 .pull-view .link {
   min-height: 24px;
@@ -7897,7 +7910,7 @@ body.commit-dragging * {
   width: var(--blame-col);
   min-width: var(--blame-col);
   max-width: var(--blame-col);
-  font-family: "Inter Variable", Inter, system-ui, sans-serif;
+  font-family: "Inter Variable", Inter, "Segoe UI", system-ui, sans-serif;
   font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
@@ -8680,8 +8693,21 @@ body.commit-dragging * {
   cursor: grab;
 }
 
+.mres-line .mres-grip {
+  border-radius: 4px;
+}
+
+/* La poignée se voit dès qu'on survole la ligne, pas seulement le numéro. */
+.mres-line:hover .mres-grip {
+  background: var(--hover);
+}
+
 .mres-line .mres-grip:hover {
   color: var(--text);
+}
+
+.drag-source {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 /* Une ligne glissée (d'un côté, ou du résultat par son numéro) : pas de sélection de texte. */
@@ -8762,13 +8788,19 @@ body.commit-dragging * {
 /* Légende des couleurs des modifications, à droite de l'en-tête : les mêmes teintes que les
    rangées. Elle cède la place la première quand l'en-tête manque de largeur. */
 .conflict-legend {
-  display: inline-flex;
+  /* Ne fait jamais passer l'en-tête sur deux lignes : la légende prend la place qui reste,
+     et un élément qui n'y tient pas disparaît en entier (il passe à la ligne, masquée). */
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
-  gap: 10px;
-  flex: 0 1 auto;
+  gap: 0 10px;
+  flex: 1 1 0;
   min-width: 0;
+  max-height: 18px;
   overflow: hidden;
   font-size: 12px;
+  line-height: 18px;
   color: var(--muted);
 }
 
@@ -8794,7 +8826,7 @@ body.commit-dragging * {
 .conflict-legend-swatch {
   width: 10px;
   height: 10px;
-  border-radius: 2px;
+  border-radius: 4px;
   background: color-mix(in srgb, var(--m) 15%, transparent);
   border: 1px solid color-mix(in srgb, var(--m) 45%, transparent);
 }
@@ -9046,6 +9078,11 @@ body.commit-dragging * {
 }
 
 .bin-label {
+  /* Nom de branche d'un conflit : coupé avant d'écraser la réglette (entier en infobulle). */
+  max-width: 30%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 600;
   color: var(--text);
 }
@@ -10242,7 +10279,7 @@ body.row-dragging * {
   background: var(--panel2);
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
-  font-family: "Inter Variable", Inter, system-ui, sans-serif;
+  font-family: "Inter Variable", Inter, "Segoe UI", system-ui, sans-serif;
   white-space: normal;
 }
 
@@ -10255,12 +10292,28 @@ body.row-dragging * {
 
 .diff-thread {
   padding-left: 8px;
-  border-left: 2px solid var(--accent);
+  /* Neutre : le liseré d'accent est réservé au fil où l'on est (focus). */
+  border-left: 2px solid var(--border-strong);
+}
+
+.diff-thread:focus-within {
+  border-left-color: var(--accent);
 }
 
 .diff-thread.resolved {
-  border-left-color: var(--border-strong);
-  opacity: 0.8;
+  color: var(--muted);
+}
+
+.diff-thread-fold {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.diff-thread-when {
+  font-size: 11.5px;
 }
 
 .diff-thread-comment {

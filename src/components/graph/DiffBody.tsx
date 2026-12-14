@@ -828,6 +828,18 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
       }
       return;
     }
+    // Entrée sur une ligne qui porte des fils de relecture : le focus entre dans le premier
+    // (Échap y ramène à la ligne).
+    if (e.key === "Enter" && plain && notes?.size) {
+      const row = document.getElementById(cellId(activeRef.hunk, activeRef.line))?.closest("tr");
+      const note = row?.nextElementSibling?.classList.contains("diff-note") ? row.nextElementSibling : null;
+      const target = note?.querySelector<HTMLElement>("button, textarea, a[href]");
+      if (target) {
+        e.preventDefault();
+        target.focus();
+        return;
+      }
+    }
     if (e.key === "Enter" && plain && onKeyAction) {
       e.preventDefault();
       onKeyAction("apply", activeRef);
@@ -1010,7 +1022,18 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
   const noteRow = (key: string, nodes: ReactNode[], cols: number, item: string) =>
     nodes.length ? (
       <tr key={`note-${key}`} role="row" className="diff-note" data-item={item}>
-        <td colSpan={cols} role="gridcell">
+        <td
+          colSpan={cols}
+          role="gridcell"
+          onKeyDown={(e) => {
+            // Échap dans un fil (hors saisie, qui le gère elle-même) : retour à la ligne du diff.
+            if (e.key === "Escape" && !e.defaultPrevented) {
+              e.preventDefault();
+              e.stopPropagation();
+              tableRef.current?.focus({ preventScroll: true });
+            }
+          }}
+        >
           {nodes}
         </td>
       </tr>
@@ -1187,7 +1210,7 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
     );
   return (
     <>
-      {annotate && blame?.unavailable && <p className="muted diff-note">{blame.unavailable}</p>}
+      {annotate && blame?.unavailable && <p className="muted diff-blame-note">{blame.unavailable}</p>}
       {table}
       {data.truncated && (
         <p className="notice diff-truncated">

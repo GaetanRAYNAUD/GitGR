@@ -78,9 +78,14 @@ test("section Merge requests : filtres, étiquettes des branches, vue de suivi",
   // Réponse à un fil sur le code, puis résolution.
   await view(page).getByRole("button", { name: "Répondre" }).click();
   await view(page).getByRole("textbox", { name: "Répondre" }).fill("Pour rester lisible.");
-  // Échap pendant la saisie ne ferme pas la vue.
+  // Échap pendant la saisie ferme la réponse (pas la vue) en gardant son texte ; le focus
+  // revient au bouton, qui la rouvre.
   await view(page).getByRole("textbox", { name: "Répondre" }).press("Escape");
   await expect(view(page)).toBeVisible();
+  const resume = view(page).getByRole("button", { name: "Reprendre la réponse" });
+  await expect(resume).toBeFocused();
+  await resume.press("Enter");
+  await expect(view(page).getByRole("textbox", { name: "Répondre" })).toHaveValue("Pour rester lisible.");
   await view(page).locator(".pull-reply").getByRole("button", { name: "Répondre" }).click();
   await expect(view(page).locator(".pull-text").getByText("Pour rester lisible.")).toBeVisible();
   await view(page).getByRole("button", { name: "Résoudre le fil" }).click();

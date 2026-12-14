@@ -476,6 +476,38 @@ function ThreadCard({
   );
 }
 
+/** Fil de relecture sous sa ligne dans le diff. Résolu : replié sur une ligne, comme dans la
+ *  discussion, dépliable. */
+function DiffThread({ path, ctx, d, th }: { path: string; ctx: PullContext; d: PullDetail; th: PullThread }) {
+  const { t } = useTranslation();
+  const ago = useAgo();
+  const [folded, setFolded] = useState(th.resolved);
+  const lines = th.startLine && th.startLine !== th.line ? t("prv.lines", { from: th.startLine, to: th.line }) : null;
+  return (
+    <div className={th.resolved ? "diff-thread resolved" : "diff-thread"}>
+      {th.resolved ? (
+        <button className="link diff-thread-fold" aria-expanded={!folded} onClick={() => setFolded((f) => !f)}>
+          <Icon name="chevron" size={12} className={folded ? "chev closed" : "chev"} />
+          {[lines, t("prv.resolved"), t("prv.commentCount", { count: th.comments.length })].filter(Boolean).join(" · ")}
+        </button>
+      ) : (
+        lines && <span className="muted diff-thread-state">{lines}</span>
+      )}
+      {!folded && (
+        <>
+          {th.comments.map((c) => (
+            <div key={c.id} className="diff-thread-comment">
+              <strong>{c.author?.name ?? c.author?.login ?? t("prv.ghost")}</strong> <span className="muted diff-thread-when">{ago(c.at)}</span>
+              <Markdown text={c.body} className="pull-text" />
+            </div>
+          ))}
+          <ThreadActions path={path} ctx={ctx} d={d} th={th} />
+        </>
+      )}
+    </div>
+  );
+}
+
 /** Répondre à un fil et le résoudre / rouvrir : sous un fil de la discussion et dans le diff. */
 function ThreadActions({ path, ctx, d, th }: { path: string; ctx: PullContext; d: PullDetail; th: PullThread }) {
   const { t } = useTranslation();
@@ -489,17 +521,33 @@ function ThreadActions({ path, ctx, d, th }: { path: string; ctx: PullContext; d
     else drafts.delete(key);
     setReplyState(v);
   };
+  // Réponse fermée (Annuler, Échap, envoi) : le focus revient à « Répondre », pas au début de la page.
+  const replyBtn = useRef<HTMLButtonElement>(null);
+  const backFocus = useRef(false);
+  useEffect(() => {
+    if (reply === null && backFocus.current) {
+      backFocus.current = false;
+      replyBtn.current?.focus();
+    }
+  }, [reply]);
+  const closeReply = (keepDraft: boolean) => {
+    backFocus.current = true;
+    if (keepDraft) setReplyState(null);
+    else setReply(null);
+  };
   const sendReply = async () => {
     if (reply === null || !reply.trim() || busy) return;
-    if (await act(ctx, d.number, { type: "reply", thread: th.id, body: reply })) setReply(null);
+    if (await act(ctx, d.number, { type: "reply", thread: th.id, body: reply })) closeReply(false);
   };
   if (!th.replyable && !th.resolvable) return null;
+  const kept = reply === null && !!drafts.get(key);
   return (
-        <div className="pull-thread-actions">
+        <div className={reply === null ? "pull-thread-actions" : "pull-thread-actions replying"}>
           {reply === null ? (
             th.replyable && (
-              <button className="link" onClick={() => setReply("")}>
-                {t("prv.reply")}
+              // Échap a fermé la réponse en gardant son texte : « Répondre » le rouvre, et le dit.
+              <button ref={replyBtn} className="link" onClick={() => setReply(drafts.get(key) ?? "")}>
+                {kept ? t("prv.replyDraft") : t("prv.reply")}
               </button>
             )
           ) : (
@@ -510,13 +558,21 @@ function ThreadActions({ path, ctx, d, th }: { path: string; ctx: PullContext; d
                 autoFocus
                 value={reply}
                 onChange={(e) => setReply(e.target.value)}
-                onKeyDown={ctrlEnter(() => void sendReply())}
+                onKeyDown={(e) => {
+                  // Comme un nouveau fil : Échap ferme la réponse et garde le texte.
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    closeReply(true);
+                  } else ctrlEnter(() => void sendReply())(e);
+                }}
                 aria-label={t("prv.reply")}
                 title={t("prv.commentHint")}
                 disabled={!!busy}
               />
               <div className="pull-compose-actions">
-                <button className="btn" onClick={() => setReply(null)} disabled={!!busy}>
+                <span className="status-spacer" />
+                <button className="btn" onClick={() => closeReply(false)} disabled={!!busy}>
                   {t("confirm.cancel")}
                 </button>
                 <button className="btn primary" disabled={!!busy || !reply.trim()} onClick={() => void sendReply()}>
@@ -885,20 +941,7 @@ function Files({ path, ctx, d, want, onFinish }: { path: string; ctx: PullContex
         k,
         <div className="diff-threads">
           {(byLine.get(k) ?? []).map((th) => (
-            <div key={th.id} className={th.resolved ? "diff-thread resolved" : "diff-thread"}>
-              {(th.resolved || th.startLine) && (
-                <span className="muted diff-thread-state">
-                  {[th.startLine && th.startLine !== th.line ? t("prv.lines", { from: th.startLine, to: th.line }) : null, th.resolved ? t("prv.resolved") : null].filter(Boolean).join(" · ")}
-                </span>
-              )}
-              {th.comments.map((c) => (
-                <div key={c.id} className="diff-thread-comment">
-                  <strong>{c.author?.name ?? c.author?.login ?? t("prv.ghost")}</strong>
-                  <Markdown text={c.body} className="pull-text" />
-                </div>
-              ))}
-              <ThreadActions path={path} ctx={ctx} d={d} th={th} />
-            </div>
+            <DiffThread key={th.id} path={path} ctx={ctx} d={d} th={th} />
           ))}
           {(mine.get(k) ?? []).map((c) => (
             <div key={c.id} className="diff-thread draft">
@@ -1012,6 +1055,11 @@ function Files({ path, ctx, d, want, onFinish }: { path: string; ctx: PullContex
               {diff?.data && <DiffStats diff={diff.data} />}
               <DiffViewToggle />
             </header>
+            {head && (
+              <p className="muted reflog-hint" title={t("prv.diffKeys")}>
+                {t("prv.diffKeys")}
+              </p>
+            )}
             {actionError && (
               <p className="input-error pull-pad" role="alert">
                 {errorMessage(t, actionError)}

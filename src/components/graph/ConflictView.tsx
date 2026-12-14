@@ -154,6 +154,8 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
   const startDrag = (e: React.PointerEvent<HTMLElement>, only: number | null, drop: (n: number, at: number) => void) => {
     if (e.button !== 0) return;
     const view = viewRef.current;
+    // La ligne qu'on tient reste marquée pendant le glisser (le repère dit où elle tombera).
+    const source = e.currentTarget.closest<HTMLElement>(".mres-line, .mline") ?? e.currentTarget;
     const [x0, y0] = [e.clientX, e.clientY];
     let started = false;
     let target: { n: number; at: number } | null = null;
@@ -167,6 +169,7 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
       if (!started && Math.abs(m.clientX - x0) < 4 && Math.abs(m.clientY - y0) < 4) return;
       started = true;
       view?.classList.add("line-dragging");
+      source.classList.add("drag-source");
       target = over(m.clientX, m.clientY);
       const next = target;
       setLineDrop((d) => (d?.n === next?.n && d?.at === next?.at ? d : next));
@@ -177,6 +180,7 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
       window.removeEventListener("pointercancel", end);
       window.removeEventListener("keydown", key, true);
       view?.classList.remove("line-dragging");
+      source.classList.remove("drag-source");
       setLineDrop(null);
     };
     const up = () => {
@@ -376,19 +380,22 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
   const copyItems = (): MenuItem[] => {
     if (!data || !versions) return [];
     const put = (text: string, what: string) => {
-      const failed = () => useApp.getState().notify(t("conflict.copy.failed"));
+      const failed = () => useApp.getState().notify(t("conflict.copy.failed"), true);
       if (!navigator.clipboard) return failed();
       void navigator.clipboard.writeText(text).then(() => useApp.getState().notify(t("conflict.copy.done", { what })), failed);
     };
     const ours = oursName;
     const theirs = theirsName;
-    const result = t("conflict.copy.result");
+    // Des conflits pas réglés : le résultat copié y met la version commune, et le menu le dit.
+    const result = conflictsLeft ? t("conflict.copy.resultPartial", { count: conflictsLeft }) : t("conflict.copy.result");
     const base = t("conflict.copy.base");
+    // Le nom de la branche (ou du commit) de chaque côté, comme les en-têtes de colonne.
+    const named = (name: string, label: string) => (label && label !== name ? `${name} · ${label}` : name);
     return [
       { label: result, title: t("conflict.copy.resultHint"), onClick: () => put(composeMerged(data.chunks, states, data.eol, data.finalEol), result) },
       "sep",
-      { label: ours, title: oursLabel, onClick: () => put(versions.ours, ours) },
-      { label: theirs, title: theirsLabel, onClick: () => put(versions.theirs, theirs) },
+      { label: named(ours, oursLabel), onClick: () => put(versions.ours, ours) },
+      { label: named(theirs, theirsLabel), onClick: () => put(versions.theirs, theirs) },
       {
         label: base,
         disabled: versions.base === null,
@@ -601,6 +608,7 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
                   onClick={() => set(n, (x) => applySide(c, x, side))}
                   aria-label={t(s.applied.length ? "conflict.append" : "conflict.apply", { side: label })}
                   title={`${t(s.applied.length ? "conflict.append" : "conflict.apply", { side: label })} (${side === "ours" ? "Alt+←" : "Alt+→"})`}
+                  aria-keyshortcuts={side === "ours" ? "Alt+ArrowLeft" : "Alt+ArrowRight"}
                 >
                   {side === "ours" ? "»" : "«"}
                 </button>
@@ -758,12 +766,11 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
             {t("conflict.copy.button")}
           </button>
         )}
-        <span className="conflict-head-gap" />
         {/* Ce que disent les couleurs des modifications (bordure et fond de la rangée). */}
         {data && changes.length > 0 && (
           <span className="conflict-legend" role="list" aria-label={t("conflict.legend.label")}>
             {(["one", "both", "conflict"] as const).map((k) => (
-              <span key={k} role="listitem" className={`conflict-legend-item legend-${k}`} title={t(`conflict.legend.${k}Hint`)}>
+              <span key={k} role="listitem" className={`conflict-legend-item legend-${k}`} title={t(`conflict.legend.${k}Hint`)} aria-description={t(`conflict.legend.${k}Hint`)}>
                 <span className="conflict-legend-swatch" aria-hidden="true" />
                 {t(`conflict.legend.${k}`)}
               </span>

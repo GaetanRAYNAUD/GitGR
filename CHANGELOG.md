@@ -21,6 +21,9 @@ site, qu'ouvre l'app.
 - **CI** : les pastilles de CI d'un commit ouvrent ses jobs et son journal dans GitGR (clic droit : ouvrir sur la forge) et passent avant la signature ; l'exécution ouverte est marquée dans la barre latérale, qui montre aussi le titre du commit ; « Relancer les jobs en échec » dit pourquoi il est indisponible pendant l'exécution.
 - **Sections CI et Releases** : un bouton « Actualiser » visible, comme pour les issues ; « Ouvrir sur GitHub / GitLab » dans le menu d'une release.
 - **Listes à choisir au clavier** (branche cible…) : l'option active reste visible en parcourant une longue liste ; Début et Fin vont aux extrémités.
+- **Fils de relecture dans le diff** : Entrée sur une ligne commentée va à son fil, Échap ramène à la ligne ; Échap ferme une réponse en gardant son texte (« Reprendre la réponse ») ; chaque commentaire dit quand il a été écrit ; un fil résolu se replie sur une ligne ; l'aide des touches est affichée sous l'en-tête.
+- **Résolution de conflits** : le menu Copier nomme les branches et prévient quand le résultat a encore des conflits non réglés ; la légende des couleurs ne fait plus passer l'en-tête sur deux lignes ; la ligne qu'on glisse reste marquée, et sa poignée se voit au survol.
+- **Aperçu des images** : en Fondu et en Rideau, les dimensions des deux images restent affichées ; un long nom de branche est coupé au lieu d'écraser la réglette.
 
 - **Indexer, retirer ou abandonner au clic droit dans le diff** : sur une ligne, sa ligne ou son bloc ; dans un texte sélectionné à la souris, les lignes qu'il couvre.
 - **Indexer par bloc ou par ligne avec « Ignorer les espaces » ou « Fichier entier »** : les boutons de bloc et la sélection de lignes restent là ; un bloc indexé emporte aussi ses changements d'espaces.
