@@ -55,7 +55,7 @@ export function CiSection({ path, contexts, query, ui }: { path: string; context
   const ensure = useCiRuns((s) => s.ensure);
   const withAccount = contexts.filter((c) => c.account);
   const expanded = ui.collapsed.includes(OPEN_MARK);
-  const openedRun = useCiView((s) => s.open[path]);
+  const openedRun = useCiView((s) => s.current[path]);
   const open = query !== "" || expanded;
   const keys = withAccount.map(pullCtxKey).join("\n");
   const refs = useGraph((s) => s.graphs[path]?.refs);

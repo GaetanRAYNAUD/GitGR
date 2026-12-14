@@ -62,6 +62,12 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
   const contexts = usePullContexts(path);
   const [remote, setRemote] = useState<string | null>(initialRemote ?? null);
   const ctx: PullContext | undefined = contexts.find((c) => c.remote === remote) ?? contexts.find((c) => c.remote === "origin") ?? contexts[0];
+  // L'exécution montrée est marquée dans la barre latérale, même choisie ici.
+  const ctxRemote = ctx?.remote ?? null;
+  useEffect(() => {
+    useCiView.getState().setCurrent(path, opened !== null && ctxRemote ? { remote: ctxRemote, run: opened } : null);
+  }, [path, opened, ctxRemote]);
+  useEffect(() => () => useCiView.getState().setCurrent(path, null), [path]);
   const allRefs = useGraph((s) => s.graphs[path]?.refs?.refs);
   const locals = useMemo(() => (allRefs ?? []).filter((r) => r.kind === "local").map((r) => r.short), [allRefs]);
   const head = useGraph((s) => s.graphs[path]?.refs?.headBranch ?? null);

@@ -90,7 +90,8 @@ export function IssueView({ path, ctx, number }: { path: string; ctx: PullContex
   const me = accountLogin(ctx.account);
   const mine = !!me && !!d?.assignees.some((a) => a.login.toLowerCase() === me.toLowerCase());
 
-  const act = async (name: string, action: IssueAction) => {
+  /** `confirmed` : la fermeture a déjà été choisie dans une fenêtre (celle de la suppression). */
+  const act = async (name: string, action: IssueAction, confirmed = false): Promise<boolean | undefined> => {
     // Une action en cours : les boutons restent focalisables (aria-disabled), le clic est ignoré.
     if (busy) return;
     if (action.type === "delete") {
@@ -102,10 +103,10 @@ export function IssueView({ path, ctx, number }: { path: string; ctx: PullContex
         choices: [...(d?.state === "open" ? [{ id: "close", label: t("issues.close") }] : []), { id: "delete", label: t("issues.delete"), danger: true }],
       });
       if (prev?.isConnected) prev.focus();
-      if (choice === "close") return act("state", { type: "close" });
+      if (choice === "close") return act("state", { type: "close" }, true);
       if (choice !== "delete") return;
     }
-    if (action.type === "close" && !(await confirmClose(t, number, PROVIDER_NAMES[ctx.kind]))) return;
+    if (action.type === "close" && !confirmed && !(await confirmClose(t, number, PROVIDER_NAMES[ctx.kind]))) return;
     setBusy(name);
     setError(null);
     try {

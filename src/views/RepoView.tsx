@@ -611,8 +611,10 @@ function Tools({ path, changes }: { path: string; changes: number }) {
   const keysRef = useRef<(e: KeyboardEvent) => void>(() => {});
   keysRef.current = (e) => {
     const key = [...TOOL_IDS, "createPull"].find((k) => matches(e, k, useApp.getState().settings.shortcuts));
-    if (!key || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+    if (!key) return;
+    // Toujours retenu, même sous une fenêtre : Ctrl+Maj+R rechargerait sinon la page (WebView2).
     e.preventDefault();
+    if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
     const a = actions[key];
     if (running || a.why) {
       useApp.getState().notify(running ? t("repo.busy") : a.why!);

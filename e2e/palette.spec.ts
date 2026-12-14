@@ -114,7 +114,8 @@ test("palette : thème, branches récentes, commiter, revenir au graphe, fermer 
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 
   await run("branches récentes", "Branches récentes");
-  await expect(page.getByRole("menu")).toContainText("Branches récentes");
+  // Aucun checkout récent dans le dépôt simulé : le menu propose les branches locales.
+  await expect(page.getByRole("menu", { name: "Branches récentes" })).toContainText("Branches locales");
   await page.keyboard.press("Escape");
 
   // Commiter : rien à commiter dans le dépôt simulé, la raison est dite.
