@@ -965,7 +965,7 @@ export function CommitGraph({ path, changes }: Props) {
           </span>
         );
       case "date": {
-        const when = isWip ? null : commitDate(c.time * 1000, i18n.language, now);
+        const when = isWip ? null : commitDate(c.time * 1000, i18n.language, now, true);
         return (
           <span key={col} className="commit-date" title={isWip ? undefined : new Date(c.time * 1000).toLocaleString(i18n.language)}>
             {when && (when.key === "date" ? when.text : t(`time.${when.key}`, { count: when.count }))}
@@ -1062,7 +1062,7 @@ export function CommitGraph({ path, changes }: Props) {
   const rowLabel = (c: GraphLine, isWip: boolean, isStash: boolean) => {
     if (isWip) return t("graph.wip", { count: changes });
     if (isStash) return t("graph.rowStash", { message: c.subject });
-    const when = commitDate(c.time * 1000, i18n.language, now);
+    const when = commitDate(c.time * 1000, i18n.language, now, true);
     const refs = (chips.get(c.sha) ?? []).map((x) => (x.current ? t("graph.rowCurrent", { name: x.label }) : x.label));
     return [
       c.subject,

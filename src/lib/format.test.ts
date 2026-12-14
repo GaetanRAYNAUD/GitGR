@@ -70,6 +70,13 @@ describe("commitDate", () => {
     const older = commitDate(Date.UTC(2024, 2, 3), "fr", now);
     expect(older.key === "date" && older.text).toMatch(/2024/);
   });
+
+  it("avec l'heure si demandée", () => {
+    const d = commitDate(now - 30 * day, "fr", now, true);
+    expect(d.key === "date" && d.text).toMatch(/\d{2}:\d{2}/);
+    const plain = commitDate(now - 30 * day, "fr", now);
+    expect(plain.key === "date" && plain.text).not.toMatch(/:/);
+  });
 });
 
 describe("initials", () => {

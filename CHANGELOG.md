@@ -9,6 +9,7 @@ site, qu'ouvre l'app.
 
 ### Nouveautés et améliorations
 
+- **Graphe** : la colonne de date donne aussi l'heure du commit au-delà d'une semaine.
 - **Rebase interactif** : plusieurs commits se choisissent ensemble (Maj, Ctrl+clic) pour leur donner la même action ou les déplacer d'un bloc.
 - **Rebase interactif** : l'identité et la signature avec lesquelles les commits seront recréés sont dites avant de lancer.
 - **Rebase interactif** : grisé, avec la raison, pendant un merge ou un autre rebase en cours.
