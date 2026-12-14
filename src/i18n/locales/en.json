@@ -337,6 +337,8 @@
     "detachedOnAfter": ", the commit of {{branch}}."
   },
   "graph": {
+    "noHead": "No checked-out commit (HEAD): the repository has no commit yet.",
+    "headNotInGraph": "The checked-out commit (HEAD) is not in the graph shown.",
     "label": "Commit history",
     "refs": "Branch / tag",
     "graph": "Graph",
@@ -602,6 +604,7 @@
       "details": "Go to the commit details",
       "rowMenu": "Commit menu",
       "back": "Back to the previous commit (details)",
+      "graphHead": "Go to the checked-out commit (HEAD)",
       "parentRepo": "Back to the parent repository (submodule)",
       "sidebarFocus": "Go to the sidebar",
       "sidebarCheckout": "Check out the branch",
@@ -630,6 +633,7 @@
   },
   "palette": {
     "keywords": {
+      "graphHead": "head current checked out",
       "checkout": "co switch checkout",
       "commit": "ci commit",
       "pull": "pull update",

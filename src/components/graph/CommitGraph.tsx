@@ -27,7 +27,7 @@ import { remoteAccount, remoteInstance, remoteProvider } from "../../lib/provide
 import { useApp } from "../../store/app";
 import { type AuthorContext, useAuthorAvatars, useAvatarImages } from "../../store/avatars";
 import { useProfiles } from "../../store/profiles";
-import { useGraph, WIP } from "../../store/graph";
+import { goToHead, useGraph, WIP } from "../../store/graph";
 import { type MenuItem, openContextMenu, useContextMenu } from "../ContextMenu";
 import { Icon } from "../Icon";
 import { RemoteMark, remoteMarkOf, type RemoteMarkInfo } from "../RemoteMark";
@@ -806,6 +806,12 @@ export function CommitGraph({ path, changes }: Props) {
     if (e.key === "Enter" && !e.ctrlKey && !e.altKey && activeIndex >= 0) {
       e.preventDefault();
       focusPanel();
+      return;
+    }
+    // Alt+Début (réglable) : le commit extrait (HEAD), chargé au besoin. Avant Début seul.
+    if (pressed(e.nativeEvent, "graphHead")) {
+      e.preventDefault();
+      goToHead(t, path);
       return;
     }
     // Recherche en cours : F3 / Maj+F3 passent d'un résultat à l'autre ; Échap ferme la barre.

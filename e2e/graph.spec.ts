@@ -28,6 +28,21 @@ test("le graphe liste les commits avec leurs branches et le chargement se poursu
   await expect(graph(page).getByRole("option", { selected: true })).toContainText("chore: initialisation du dépôt");
 });
 
+test("Alt+Début ramène au commit extrait (HEAD), aussi depuis la palette", async ({ page }) => {
+  const rows = graph(page).getByRole("option");
+  await rows.nth(8).click();
+  await page.keyboard.press("End");
+  await expect(rows.first()).not.toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Alt+Home");
+  await expect(graph(page).getByRole("option", { selected: true })).toContainText("fix: correctif local pas encore poussé");
+
+  await rows.nth(5).click();
+  await page.keyboard.press("Control+p");
+  await page.getByRole("dialog", { name: "Palette de commandes" }).getByRole("combobox").fill("head");
+  await page.keyboard.press("Enter");
+  await expect(graph(page).getByRole("option", { selected: true })).toContainText("fix: correctif local pas encore poussé");
+});
+
 test("sélectionner un commit affiche ses détails, puis le diff d'un fichier", async ({ page }) => {
   await graph(page).getByRole("option").nth(1).click();
   await expect(panel(page).getByRole("heading", { name: "feat(graph): rendu canvas virtualisé" })).toBeVisible();

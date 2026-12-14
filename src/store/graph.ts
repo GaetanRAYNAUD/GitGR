@@ -5,7 +5,8 @@ import { useStashes } from "./stashes";
 import { create } from "zustand";
 import { api, errorCode } from "../lib/api";
 import { rangeShas } from "../lib/multiSelect";
-import { diffOpts } from "./app";
+import type { TFunction } from "i18next";
+import { diffOpts, useApp } from "./app";
 import type { Commit, CommitDetails, FileChange, FileDiff, RefsInfo } from "../lib/types";
 
 /** Taille d'une page d'historique. */
@@ -97,6 +98,20 @@ const generation: Record<string, number> = {};
 /** Page en cours de chargement, avec la génération qui l'a demandée : après un
  *  rechargement complet, elle ne bloque plus la demande de la page suivante. */
 const pending: Record<string, { gen: number; run: Promise<void> } | undefined> = {};
+
+/** Sélectionne le commit extrait (HEAD) dans le graphe, en chargeant les pages qu'il faut ; dit
+ *  pourquoi quand il n'y est pas (dépôt sans commit, HEAD hors des branches affichées). */
+export function goToHead(t: TFunction, path: string) {
+  const head = useGraph.getState().graphs[path]?.refs?.head;
+  if (!head) {
+    useApp.getState().notify(t("graph.noHead"));
+    return;
+  }
+  void useGraph
+    .getState()
+    .reveal(path, head)
+    .then((ok) => ok || useApp.getState().notify(t("graph.headNotInGraph")));
+}
 
 export const detailsKey = (path: string, sha: string) => `${path}\n${sha}`;
 

@@ -9,6 +9,7 @@ site, qu'ouvre l'app.
 
 ### Nouveautés et améliorations
 
+- **Graphe** : Alt+Début ramène au commit extrait (HEAD), même loin dans l'historique ; aussi dans la palette, et réglable dans les raccourcis.
 - **Palette de commandes** : « co » donne les checkout, « ci » commiter (mots-clés et alias git) ; ce qui commence par la recherche passe d'abord ; les lettres trouvées sont soulignées, aussi dans le sélecteur rapide de dépôts.
 - **Actions destructives** : marquées en rouge dans la palette comme dans les menus, et dites aux lecteurs d'écran ; « Reset ici » l'est aussi.
 - **Blame** : bloc suivant / précédent suit les touches choisies dans les raccourcis du diff.

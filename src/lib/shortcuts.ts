@@ -57,6 +57,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: "rowMenu", zone: "graph", keys: ["Shift+F10"] },
   { id: "back", zone: "graph", keys: ["Alt+ArrowLeft"] },
   { id: "parentRepo", zone: "graph", keys: ["Alt+ArrowUp"] },
+  { id: "graphHead", zone: "graph", keys: ["Alt+Home"] },
 
   { id: "sidebarFocus", zone: "sidebar", keys: ["Ctrl+Shift+E"] },
   { id: "sidebarCheckout", zone: "sidebar", keys: ["Shift+Enter"] },
@@ -113,6 +114,7 @@ export const EDITABLE = new Set([
   "createPull",
   "find",
   "back",
+  "graphHead",
   "sidebarFocus",
   "commit",
   "diffHunkNext",

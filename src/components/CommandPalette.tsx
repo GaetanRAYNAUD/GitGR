@@ -20,7 +20,7 @@ import { repoName, useApp } from "../store/app";
 import { useBisect } from "../store/bisect";
 import { useCiDispatch } from "../store/ciRuns";
 import { verdictPalette } from "../lib/bisectWords";
-import { useGraph, WIP } from "../store/graph";
+import { goToHead, useGraph, WIP } from "../store/graph";
 import { useGraphFind } from "../store/graphFind";
 import { useNotifications } from "../store/notifications";
 import { isNetworkOp, useOps } from "../store/ops";
@@ -196,6 +196,10 @@ export function buildCommands(t: TFunction): Command[] {
         }
         requestAnimationFrame(() => document.querySelector<HTMLElement>(".graph-scroll")?.focus());
       }),
+      cmd("graphHead", t("shortcuts.items.graphHead"), r, () => {
+        goToHead(t, path);
+        requestAnimationFrame(() => document.querySelector<HTMLElement>(".graph-scroll")?.focus());
+      }, refs && !refs.head ? t("graph.noHead") : null),
       cmd("commit", t("palette.commit"), r, () => {
         useGraph.getState().select(path, WIP);
         requestAnimationFrame(() => document.getElementById(`summary-${path}`)?.focus());

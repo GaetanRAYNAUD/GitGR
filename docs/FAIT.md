@@ -411,3 +411,6 @@ Compléments et retours d'utilisation, par thème.
   - Actions destructives : la palette reprend la marque `danger` des menus (en rouge sauf grisée, « Action destructive » lue), aussi dans les menus contextuels ; « Reset de … ici » est marqué. Revert ne l'est pas : il ajoute un commit sans rien perdre.
   - Blame : bloc suivant / précédent sur les touches réglées du diff (`diffHunkNext` / `diffHunkPrev`), citées dans l'aide. Les autres aides de listes citaient déjà les touches réglées ou des touches fixes.
   - Aperçu d'image : bascule « Taille réelle » (1:1, le cadre défile) ; petites images (96 px au plus) agrandies d'un facteur entier vers 256 px, pixels nets, dans les trois modes, facteur dit (« Agrandies ×8 »).
+- [x] **Graphe** (3, 5) :
+  - Alt+Début (réglable, `graphHead`) et la palette (« Aller au commit extrait (HEAD) ») sélectionnent HEAD, en chargeant les pages qu'il faut ; un dépôt sans commit ou un HEAD absent du graphe le disent.
+  - Pagination en flux : mesurée le 14/12 et pas faite. Sur 150 000 commits, une page de 1 000 (`--all --date-order --skip`) prend 0,6 s sans commit-graph, quel que soit le `--skip`, et 0,08 à 0,13 s avec. Git écrit le commit-graph de lui-même (`gc`, `fetch.writeCommitGraph`). À reprendre seulement si un vrai dépôt se montre lent.
