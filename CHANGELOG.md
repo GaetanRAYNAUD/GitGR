@@ -9,90 +9,42 @@ site, qu'ouvre l'app.
 
 ### Nouveautés et améliorations
 
-- **Onglets** : deux dépôts du même nom se distinguent par leur profil, affiché sur l'onglet.
-- **Annuler / Rétablir** : un clic droit montre toutes les opérations annulables, et en choisir une annule jusqu'à elle.
-- **Branches** : la couleur de chaque branche dans le graphe est reprise dans la barre latérale et la palette.
-- **Graphe** : la colonne de date donne aussi l'heure du commit au-delà d'une semaine.
-- **Rebase interactif** : plusieurs commits se choisissent ensemble (Maj, Ctrl+clic) pour leur donner la même action ou les déplacer d'un bloc.
-- **Rebase interactif** : l'identité et la signature avec lesquelles les commits seront recréés sont dites avant de lancer.
-- **Rebase interactif** : grisé, avec la raison, pendant un merge ou un autre rebase en cours.
-- **Bisect** : Alt+G, Alt+B et Alt+S marquent le commit à tester bon, mauvais ou passé.
-- **Agents** : un décompte montre quand une demande sans réponse sera refusée.
-- **PR / MR depuis un fork** : le dépôt d'origine est proposé d'office comme cible, et la vue d'une PR / MR d'un fork dit de quel dépôt vient la branche.
-- **Issues** : jalon choisi à la création et à la modification.
-- **Journal de CI** : mot trouvé surligné, Ctrl+J entre les jobs et le journal, étapes au clavier (↑ ↓ ← →), « Copier l'étape » ; ouverte depuis la barre latérale, la liste des jobs a le focus.
-- **Releases** : aperçu des notes en Markdown ; une release qui existe déjà pour le tag est signalée avant l'envoi, et « Pousser d'abord » est décochée si le tag est déjà sur le remote.
+- **Agents (serveur MCP)** : Claude Code, Cursor ou un autre agent fait commit, push, pull, checkout, PR / MR… par GitGR, avec le profil du dépôt (identité, signature, clé SSH, compte). À activer dans Réglages › Agents, qui donne la commande et la consigne à copier. Chaque dépôt est autorisé au premier appel (niveau d'accès propre à chaque dépôt), les actions destructives vous sont demandées avec un décompte avant le refus automatique, et chaque action s'affiche, s'annule et reste dans le journal « Activité des agents ».
+- **Submodules** : section dans la barre latérale avec l'état de chacun, mise à jour, ajout, retrait, changement d'URL ou de branche suivie ; diff « abc → def » avec les commits entre les deux ; submodule ouvert dans un onglet à côté de son parent (Alt+↑ pour revenir) ; conflit réglé en gardant un des commits ; clone avec les submodules.
+- **Git LFS** : les fichiers LFS s'affichent comme le fichier lui-même (taille, image), avec « Télécharger » ; suivre ou ne plus suivre un type de fichier, verrouiller un fichier, retirer un verrou ; un bandeau prévient quand Git LFS manque.
+- **Rebase interactif** : une plage avec des merges se rejoue en gardant la forme des branches ; plusieurs commits se choisissent ensemble pour la même action ou un déplacement en bloc ; l'identité et la signature des commits recréés sont dites avant de lancer.
+- **Accueil** : refait en lanceur, au clavier : on tape, Entrée, et le dépôt s'ouvre ; une ligne par dépôt avec son état. On y initialise aussi un nouveau dépôt, et un dossier glissé sur la fenêtre s'ouvre (tous les dépôts qu'il contient sont proposés).
+- **Signaler un bug, proposer une amélioration** : depuis la barre de titre, la palette ou Réglages › À propos ; l'issue s'écrit dans GitGR et part avec votre compte GitHub, ou s'ouvre déjà remplie dans le navigateur.
+- **Phrases de passe** : gardées au choix dans le trousseau du système ou seulement en mémoire (redemandées une fois par lancement) ; une phrase fausse est redemandée.
+- **Comptes GitHub / GitLab** : un compte qui ne se vérifie plus dit pourquoi (token refusé, vide, d'un autre compte), et un token sans un droit nécessaire est signalé dès la connexion.
+- **Profils** : le profil par défaut d'un groupe s'applique aussitôt à ses dépôts sans profil ; deux dépôts du même nom se distinguent par leur profil sur l'onglet.
+- **Remotes et réseau** : fetch d'un seul remote ; pull d'une autre branche distante dans la branche courante ; deux remotes du même hôte SSH présentent chacun leur clé ; clone léger (historique récent, une seule branche).
+- **PR / MR** : depuis un fork, le dépôt d'origine est la cible proposée ; le bouton de la barre d'outils mène à la PR / MR déjà ouverte (Ctrl+Maj+R) ; les modèles se choisissent et se défont sans perdre « Closes #12 ».
+- **Issues** : jalon choisi à la création et à la modification ; filtres de la barre latérale plus lisibles ; « Fermer l'issue » proposée avant de la supprimer.
+- **CI** : les pastilles d'un commit ouvrent ses jobs et son journal dans GitGR ; dans le journal, mot trouvé surligné, étapes au clavier et « Copier l'étape ».
+- **Releases** : aperçu des notes en Markdown ; une release déjà créée pour le tag est signalée, et le tag déjà sur le remote n'est pas repoussé.
 - **Notifications du système** : un clic ouvre la PR / MR ou l'issue annoncée.
-- **Profil par défaut d'un groupe** : ses dépôts sans profil le prennent aussitôt ; pour ceux qui en ont un autre, GitGR propose de l'utiliser.
-- **Phrase de passe demandée** : une phrase fausse est redemandée au lieu d'être gardée en mémoire.
-- **Secrets en mémoire** : en passant au rangement en mémoire, les phrases de passe des clés qu'aucun profil n'utilise quittent aussi le trousseau.
-- **Comptes GitHub / GitLab** : un token sans un droit nécessaire (repo, read:org, api) est signalé dès la connexion.
-- **Remotes** : « Fetch de … » récupère un seul remote ; une autre branche distante se tire dans la branche courante (« Pull de client/main dans main »).
-- **Deux comptes sur le même hôte SSH** : deux remotes de github.com avec des profils différents présentent chacun leur clé.
-- **Clone léger** : « Historique récent seulement » et « Une seule branche » pour les gros dépôts.
-- **Listes de fichiers** : les fichiers suivis par Git LFS et les submodules portent leur marque.
-- **Git LFS** : ne plus suivre un type de fichier ; verrouiller un fichier et retirer un verrou depuis le clic droit.
-- **Submodules** : en ajouter, en retirer, changer leur URL ou leur branche suivie.
-- **Fichier non suivi** : on peut en indexer seulement quelques lignes, comme pour un fichier suivi.
-- **Stash** : avant de l'appliquer, GitGR prévient quand il entrera en conflit et dit avec quels fichiers ; un fichier du stash peut être restauré seul (clic droit, « Restaurer ce fichier depuis le stash »).
-- **Résolution de conflit** : Ctrl+Z défait un déplacement de lignes dans le résultat ; un fichier modifié d'un côté et supprimé de l'autre montre ce qui a changé avant qu'on accepte la suppression.
-- **Graphe** : Alt+Début ramène au commit extrait (HEAD), même loin dans l'historique ; aussi dans la palette, et réglable dans les raccourcis.
-- **Palette de commandes** : « co » donne les checkout, « ci » commiter (mots-clés et alias git) ; ce qui commence par la recherche passe d'abord ; les lettres trouvées sont soulignées, aussi dans le sélecteur rapide de dépôts.
-- **Actions destructives** : marquées en rouge dans la palette comme dans les menus, et dites aux lecteurs d'écran ; « Reset ici » l'est aussi.
-- **Blame** : bloc suivant / précédent suit les touches choisies dans les raccourcis du diff.
-- **Aperçu d'image** : bouton « Taille réelle » (1:1) ; les petites images (icônes) sont agrandies, pixels nets, dans les trois modes.
-- **Bouton PR / MR de la barre d'outils** : il mène à la PR / MR déjà ouverte depuis la branche (« #12 »), dit pourquoi il est grisé (aucun compte connecté) et a son raccourci, Ctrl+Maj+R.
-- **Raccourcis clavier** : une combinaison déjà prise par un autre raccourci s'échange d'un appui sur Entrée ; la combinaison actuelle reste visible pendant la saisie ; « Rétablir tous les raccourcis » demande confirmation.
-- **Bisect avec vos termes** : les deux termes sont vérifiés dans la fenêtre (différents, 24 caractères au plus) ; les marques ne sont plus vertes et rouges, le changement cherché n'étant pas forcément un bug ; le bandeau sépare les commits marqués des boutons de verdict.
-- **Branches récentes (Ctrl+Maj+O)** : sans branche extraite récemment, le menu propose les branches locales.
-- **Rebase interactif** : un commit à « Modifier » porte « s'arrête ici » ; à l'arrêt, « Continuer » est le seul bouton principal.
-- **Pastille d'une commande réseau** : « Annuler » devient « Arrêter », pour ne plus se confondre avec l'annulation de la barre d'outils.
-- **Modèles de PR / MR et d'issue** : on peut revenir à la description proposée (ou à « Aucun ») après avoir choisi un modèle ; « Closes #12 » est gardé ; changer de modèle d'issue remplace ses étiquettes au lieu de les cumuler.
-- **Issues de la barre latérale** : « Fermées » devient une case, à côté des listes Étiquette et Jalon, sous le choix « Toutes / Les miennes / … » ; un entonnoir près du nom dit que la liste est filtrée ; les étiquettes du menu ont leur couleur.
-- **Supprimer une issue** : la fenêtre propose aussi « Fermer l'issue », comme son texte le conseille.
-- **CI** : les pastilles de CI d'un commit ouvrent ses jobs et son journal dans GitGR (clic droit : ouvrir sur la forge) et passent avant la signature ; l'exécution ouverte est marquée dans la barre latérale, qui montre aussi le titre du commit ; « Relancer les jobs en échec » dit pourquoi il est indisponible pendant l'exécution.
-- **Sections CI et Releases** : un bouton « Actualiser » visible, comme pour les issues ; « Ouvrir sur GitHub / GitLab » dans le menu d'une release.
-- **Listes à choisir au clavier** (branche cible…) : l'option active reste visible en parcourant une longue liste ; Début et Fin vont aux extrémités.
-- **Fils de relecture dans le diff** : Entrée sur une ligne commentée va à son fil, Échap ramène à la ligne ; Échap ferme une réponse en gardant son texte (« Reprendre la réponse ») ; chaque commentaire dit quand il a été écrit ; un fil résolu se replie sur une ligne ; l'aide des touches est affichée sous l'en-tête.
-- **Résolution de conflits** : le menu Copier nomme les branches et prévient quand le résultat a encore des conflits non réglés ; la légende des couleurs ne fait plus passer l'en-tête sur deux lignes ; la ligne qu'on glisse reste marquée, et sa poignée se voit au survol.
-- **Aperçu des images** : en Fondu et en Rideau, les dimensions des deux images restent affichées ; un long nom de branche est coupé au lieu d'écraser la réglette.
-
-- **Indexer, retirer ou abandonner au clic droit dans le diff** : sur une ligne, sa ligne ou son bloc ; dans un texte sélectionné à la souris, les lignes qu'il couvre.
-- **Indexer par bloc ou par ligne avec « Ignorer les espaces » ou « Fichier entier »** : les boutons de bloc et la sélection de lignes restent là ; un bloc indexé emporte aussi ses changements d'espaces.
-- **Arborescence des fichiers** : chaque dossier montre ses compteurs par type de modification (+ ajoutés, ~ modifiés, → renommés, − supprimés) au lieu d'un seul total.
-- **Comptes GitHub / GitLab** : quand un compte ne se vérifie plus, la page Profils dit pourquoi : token refusé par la forge (avec sa réponse), token vide ou abîmé dans le trousseau, ou token d'un autre compte.
-- **Activité des agents** : « Révéler » devient « Afficher », placé avant l'état pour que « fait » reste aligné ; le bandeau « … travaille dans ce dépôt » se ferme (jusqu'à la fermeture de GitGR).
-- **Signaler un bug, proposer une amélioration** : le type se choisit en premier, d'un clic ; changer de type après avoir écrit garde le texte si on le souhaite ; l'envoi attend un titre et une description remplie. Échap sur une question posée par-dessus une fenêtre ne ferme plus aussi la fenêtre.
-- **Agents** : la demande d'autorisation dit ce que l'agent veut faire et ce que son niveau d'accès permet, et propose « Jusqu'à la fermeture de GitGR » avant « Toujours » ; une action destructive est demandée au nom du dépôt, avec son verbe sur le bouton ; le journal et la pastille nomment les actions en mots ; « Couper l'accès » et le passage à « Tout, sans confirmation » s'annulent ; l'installation dans un agent se replie une fois servie.
-- **Submodules et Git LFS** : un submodule en conflit peut garder le commit extrait dans le submodule ; « Voir les commits entre les deux » marche depuis n'importe quel commit ; un submodule pas initialisé s'initialise d'un clic et le bandeau dit ce qu'il fera ; états et diff écrits en toutes lettres ; « Télécharger » d'un fichier LFS montre sa taille.
-- **Accueil** : refait en lanceur. La recherche a le focus en arrivant : on tape, ↓ ou Entrée, et le dépôt s'ouvre. Chaque dépôt tient sur une ligne avec son état aligné en colonnes (branche, ↑↓, fichiers en attente) ; la liste se parcourt aux flèches, Suppr retire un dépôt (avec « Annuler »).
-- **Initialiser un dépôt** : depuis l'accueil, choisir un dossier (créé s'il n'existe pas) et la branche initiale ; le nouveau dépôt s'ouvre dans un onglet.
-- **Glisser un dossier sur la fenêtre** : il s'ouvre comme par « Ouvrir » ; un dossier qui contient plusieurs dépôts les propose tous.
-- **Signaler un bug, proposer une amélioration** : par le bouton en forme d'insecte de la barre de titre, à côté des notifications, par la palette de commandes (Ctrl+P) ou par Réglages › À propos. L'issue s'écrit dans GitGR ; avec un compte GitHub connecté elle part de l'app (compte au choix s'il y en a plusieurs), sinon « Continuer dans le navigateur » ouvre la page de GitHub, déjà remplie. Le modèle d'un bug donne la version de GitGR, le système et la version de Git, rien de personnel, et tout le texte se relit avant l'envoi.
-- **Agents (serveur MCP)** : Claude Code, Cursor ou un autre agent peut faire commit, push, pull, checkout… par GitGR, avec le profil du dépôt (identité, signature, clé SSH, compte) et vos réglages. À activer dans Réglages › Agents, qui donne la commande à copier. Chaque dépôt est autorisé au premier appel, les actions destructives vous sont demandées, chaque action s'affiche, s'annule (Ctrl+Z) et reste dans le journal « Activité des agents ».
-- **Agents : consigne à copier** : Réglages › Agents donne une phrase à mettre dans le CLAUDE.md (ou AGENTS.md) pour que l'agent passe toujours par GitGR plutôt que par git dans un terminal ; le serveur MCP le lui demande aussi.
-- **Agents : la suite** : niveau d'accès propre à un dépôt (menu de l'onglet › Agents) ; un agent peut ouvrir une PR / MR, lire la CI, indexer quelques lignes d'un fichier et vous montrer un commit ou un diff dans GitGR ; il voit où en est son action, peut l'annuler, et plusieurs de ses actions avancent en même temps.
-- **Phrases de passe** : celles des clés SSH sont gardées au choix dans le trousseau du système ou seulement dans la mémoire de GitGR (jamais écrites sur le disque, redemandées une fois par lancement, au premier usage). La question est posée à la première phrase de passe saisie ; modifiable dans Réglages › Sécurité. Les tokens des comptes GitHub / GitLab restent dans le trousseau.
-- **Vocabulaire Git** : en français, l'interface dit push, pull, fetch, stage / unstage et merge au lieu de pousser, tirer, récupérer, indexer / retirer et fusionner. Pour revenir au français : Réglages › Apparence › « Vocabulaire Git en anglais ».
-- **Groupes** : « Ajouter au groupe » › « Nouveau groupe » ouvre directement le nom du groupe en édition.
-- **Raccourcis clavier** : ceux du graphe, de la barre latérale, du commit, du diff et de la résolution de conflits se changent aussi (Réglages › Raccourcis clavier) ; les infobulles et les aides montrent la combinaison choisie.
-- **Notes de version** : les liens « Notes de version » et « Nouveautés » ouvrent la page des notes sur le site de GitGR, à la version concernée.
-- **Submodules** : section « Submodules » dans la barre latérale avec l'état de chacun, bandeau pour mettre à jour ceux qui ne le sont pas, diff « abc → def » avec la liste des commits entre les deux, submodule ouvert dans un onglet juste après son parent, avec sa couleur et son profil (fil d'Ariane des dépôts parents, Alt+↑ pour revenir), Entrée sur un commit de la liste pour l'y retrouver, conflit sur un submodule réglé en gardant le commit d'un des côtés, clone avec les submodules.
-- **HEAD détachée** : sur le commit d'une branche (cas habituel d'un submodule), un bandeau propose « Passer sur main (même commit) » ; la pastille de branche dit sur quel commit HEAD est détachée.
-- **Git LFS** : les fichiers rangés avec Git LFS s'affichent comme le fichier lui-même (taille, image) au lieu de leur pointeur, avec « Télécharger » quand ils ne sont pas encore là ; clic droit sur un fichier : « Suivre les fichiers *.ext avec Git LFS » ; un bandeau prévient quand le dépôt utilise Git LFS et qu'il n'est pas installé.
-- **Rebase interactif** : une plage qui contient des merges peut être rejouée ; les merges sont gardés avec la forme des branches, et les commits d'une branche fusionnée se réordonnent, se renomment, se réunissent ou se retirent dans leur branche. Une branche fusionnée plusieurs fois est prise en charge.
+- **Indexation** : quelques lignes d'un fichier non suivi s'indexent ; clic droit dans le diff pour indexer, retirer ou abandonner une ligne, un bloc ou la sélection ; les blocs restent indexables avec « Ignorer les espaces » ou « Fichier entier ».
+- **Stash** : GitGR prévient avant d'appliquer un stash qui entrera en conflit ; un fichier du stash se restaure seul.
+- **Résolution de conflits** : Ctrl+Z défait un déplacement de lignes ; un fichier supprimé d'un côté montre ce que l'autre côté a changé.
+- **Annuler / Rétablir** : un clic droit montre toutes les opérations annulables, et en choisir une annule jusqu'à elle.
+- **Graphe** : la date donne aussi l'heure au-delà d'une semaine ; Alt+Début ramène au commit extrait ; la couleur de chaque branche est reprise dans la barre latérale et la palette ; un bandeau propose de quitter une HEAD détachée pour la branche du même commit.
+- **Bisect** : Alt+G, Alt+B et Alt+S marquent le commit à tester ; avec vos termes, les marques ne sont plus vertes et rouges.
+- **Palette de commandes** : mots-clés et alias git (« co », « ci »), lettres trouvées soulignées, actions destructives en rouge.
+- **Raccourcis clavier** : tous ceux du graphe, du diff, du commit et des conflits se changent ; une combinaison déjà prise s'échange d'un appui sur Entrée.
+- **Vocabulaire Git** : en français, l'interface dit push, pull, fetch, stage et merge ; Réglages › Apparence pour revenir aux mots français.
+- **Aperçu d'image** : taille réelle (1:1), petites images agrandies sans flou, dimensions gardées en Fondu et en Rideau.
+- **Notes de version** : les liens ouvrent la page des notes sur le site, à la bonne version.
+- **Interface** : refonte de la plupart des écrans et des menus — tout se fait au clavier, les lecteurs d'écran disent l'état et les raisons des boutons grisés, les listes longues se parcourent sans perdre l'option active, les fils de relecture du diff et la résolution de conflits sont plus clairs.
 
 ### Corrections
 
-- **Auto-stash** : quand une opération échoue et que les modifications mises de côté ne peuvent pas revenir, le message le dit : elles restent dans la pile des stashes.
-- **Nouveau tag** : choisir la version suivante d'un clic puis cliquer à côté de la fenêtre ne la ferme plus en perdant ce choix.
-- **Préfixe des branches d'issue** : un préfixe qui donnerait des noms de branche invalides est refusé dans les réglages ; un préfixe sans « / » (`issue-`) relie bien la branche à son issue.
-- **Fenêtres ouvertes depuis un menu** (nouveau tag, bisect, PR / MR) : à la fermeture, le focus revient à ce qui avait ouvert le menu.
-- **Commentaires d'un compte supprimé** : ils sont signés « Compte supprimé » au lieu de « ? ».
-
-- **Diff** : Ctrl+A sélectionne tout le code du diff, et seulement lui ; la copie (Ctrl+C, texte sélectionné à la souris) ne garde que le code, sans numéros de ligne ni « Ajout, ligne N : ».
-- **Diff** : côte à côte, une sélection qui commence sur l'en-tête d'un bloc se copie aussi.
-- **Diff** : les boutons « Copier » copient le code du fichier ou du bloc ; le diff au format patch reste au clic droit sur le fichier (« Copier le diff »).
+- **Diff** : Ctrl+A et la copie ne prennent que le code (sans numéros de ligne), même depuis l'en-tête d'un bloc ; « Copier » copie le code, le patch reste au clic droit.
+- **Auto-stash** : quand les modifications mises de côté ne peuvent pas revenir après un échec, le message le dit : elles restent dans la pile des stashes.
+- **Nouveau tag** : cliquer à côté de la fenêtre ne la ferme plus en perdant la version choisie.
+- **Préfixe des branches d'issue** : un préfixe invalide est refusé, et un préfixe sans « / » relie bien la branche à son issue.
+- **Fenêtres ouvertes depuis un menu** : à la fermeture, le focus revient à ce qui avait ouvert le menu.
+- **Commentaires d'un compte supprimé** : signés « Compte supprimé » au lieu de « ? ».
 
 ## [0.5.3] — 2026-12-03
 
