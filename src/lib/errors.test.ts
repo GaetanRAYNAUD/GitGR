@@ -21,6 +21,12 @@ describe("errorMessage", () => {
     expect(errorMessage(t, "ci_dispatch_refused:Reference not found")).toBe("ci_dispatch_refused:Reference not found");
   });
 
+  it("vérification d'un compte : la cause du refus est dite", () => {
+    expect(errorMessage(t, "token_rejected:Bad credentials")).toBe("Token refusé par la forge (« Bad credentials ») : reconnectez le compte.");
+    expect(errorMessage(t, "token_other_account:camille")).toBe("Le token enregistré ouvre un autre compte (camille) : reconnectez le compte.");
+    expect(errorMessage(t, "token_unreadable")).toMatch(/vide ou abîmé/);
+  });
+
   it("affiche tel quel un code inconnu", () => {
     expect(errorMessage(t, "code_inconnu")).toBe("code_inconnu");
   });
