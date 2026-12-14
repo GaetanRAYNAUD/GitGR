@@ -13,9 +13,11 @@ import type { PullContext } from "../../store/pullList";
 import { Icon } from "../Icon";
 
 /** Erreurs qui disent que le token du compte ne vaut plus rien : à reconnecter. */
-const AUTH_ERRORS = new Set(["token_invalid", "token_missing"]);
+const AUTH_ERRORS = new Set(["token_invalid", "token_missing", "token_unreadable"]);
 
-export const isAuthError = (error: string | null | undefined) => !!error && AUTH_ERRORS.has(error);
+/** Aussi les refus détaillés de la vérification d'un compte (`token_rejected:…`, `token_other_account:…`). */
+export const isAuthError = (error: string | null | undefined) =>
+  !!error && (AUTH_ERRORS.has(error) || error.startsWith("token_rejected:") || error.startsWith("token_other_account:"));
 
 /** Ouvre « Profils et comptes » sur les comptes du profil qui sert pour ce remote (sinon la
  *  page telle quelle ; sans aucun profil, la création d'un profil). */

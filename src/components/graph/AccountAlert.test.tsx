@@ -31,6 +31,9 @@ describe("<AccountAlert />", () => {
   it("erreurs de token qui demandent de reconnecter le compte", () => {
     expect(isAuthError("token_invalid")).toBe(true);
     expect(isAuthError("token_missing")).toBe(true);
+    expect(isAuthError("token_unreadable")).toBe(true);
+    expect(isAuthError("token_rejected:Bad credentials")).toBe(true);
+    expect(isAuthError("token_other_account:camille")).toBe(true);
     expect(isAuthError("token_forbidden")).toBe(false);
     expect(isAuthError(undefined)).toBe(false);
   });
