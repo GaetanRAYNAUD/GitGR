@@ -577,6 +577,7 @@ export function pickedMenu(t: TFunction, path: string, ordered: { sha: string; p
 /** « Tout abandonner » : confirmation, avec « Stasher à la place » pour ne rien perdre. */
 export async function askDiscardAll(t: TFunction, path: string, total: number, branch: string | null) {
   const pick = await useDialogs.getState().choose({
+    repo: path,
     title: t("staging.discardAllTitle"),
     body: t("staging.discardAllBody", { count: total }),
     choices: [

@@ -137,6 +137,23 @@ describe("store : profils", () => {
     expect(useDialogs.getState().current).toBeNull();
   });
 
+  it("garde-fou demandé par un agent : affiché même si un autre onglet est ouvert", async () => {
+    await useApp.getState().openPath(REPO_A);
+    await useApp.getState().refreshSummary(REPO_A);
+    await s().save([profile("perso", ["github.com"]), profile("boulot", ["gitlab.exemple.fr"])]);
+    await s().setActive(REPO_A, "perso");
+    await useApp.getState().openPath(REPO_B);
+    const own = s().confirmIdentity(REPO_A);
+    expect(useDialogs.getState().current).toBeNull();
+    const agent = s().confirmIdentity(REPO_A, true);
+    expect(useDialogs.getState().current).not.toBeNull();
+    useDialogs.getState().answer(null);
+    expect(await agent).toBe(false);
+    useApp.getState().activate(REPO_A);
+    await answer(null);
+    expect(await own).toBe(false);
+  });
+
   it("garde-fou : pas de question si le profil du dépôt est celui d'un autre remote", async () => {
     // REPO_C : origin sur gitlab.exemple.fr, client sur gitlab.client.fr.
     await useApp.getState().openPath(REPO_C);

@@ -46,6 +46,7 @@ export function StagingPanel({ path }: { path: string }) {
 
   const askDiscard = async (files: StatusFile[]) => {
     const ok = await useDialogs.getState().choose({
+      repo: path,
       title: t("staging.discardTitle", { count: files.length }),
       body:
         files.length === 1
@@ -69,6 +70,7 @@ export function StagingPanel({ path }: { path: string }) {
       return staged === 0 ? undefined : staged === list.length ? t("staging.stashPickStaged") : t("staging.stashPickPartly");
     };
     const answer = await useDialogs.getState().input({
+      repo: path,
       title: start.length === 1 ? t("staging.stashFileTitle", { file: start[0].path }) : t("staging.stashFilesTitle"),
       label: t("staging.stashFileLabel"),
       initial: t("staging.stashMessage", { branch: branch ?? "HEAD" }),

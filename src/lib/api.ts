@@ -2480,7 +2480,8 @@ const mockApi: Api = {
   async pullDetail(kind, url, repo, number, account) {
     if (!account) throw "account_missing";
     await mockDelay();
-    return mockPullDetail(kind, url, repo, number);
+    const detail = mockPullDetail(kind, url, repo, number);
+    return { ...detail, checksList: detail.checksList.map((c) => (c.state === "manual" && c.job && mockPlayed.has(c.job) ? { ...c, state: "pending" as const } : c)) };
   },
   async pullAct(kind, url, repo, number, account, action) {
     if (!account) throw "account_missing";

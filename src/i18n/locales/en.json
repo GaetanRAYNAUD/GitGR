@@ -2467,7 +2467,8 @@
     "reword_pushed": "This commit is already on the server.",
     "reword_not_on_branch": "Message not changed: this commit is not on the current branch.",
     "reword_shallow": "Message not changed: this is the oldest commit of this shallow clone, its parents are missing. Fetch the full history first.",
-    "git_unexpected_output": "Git gave an unreadable answer: nothing was changed."
+    "git_unexpected_output": "Git gave an unreadable answer: nothing was changed.",
+    "reword_encoding": "Message not changed: a later commit on the branch has text that is not UTF-8, and recreating it would damage it."
   },
   "profiles": {
     "title": "Profiles",

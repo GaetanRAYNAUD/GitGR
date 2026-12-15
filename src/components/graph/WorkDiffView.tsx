@@ -108,6 +108,7 @@ export function WorkDiffView({ path, diff }: { path: string; diff: WorkDiff }) {
   /** Confirmation d'un abandon (irréversible), puis l'action. */
   const confirmDiscard = async (title: string, body: string, run: () => void) => {
     const ok = await useDialogs.getState().choose({
+      repo: path,
       title,
       body,
       choices: [{ id: "discard", label: t("staging.discard"), danger: true }],

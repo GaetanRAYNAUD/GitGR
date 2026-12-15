@@ -184,7 +184,7 @@ function ask(request: Omit<ChoiceRequest, "kind">, st: CallState): Promise<strin
 /** Garde-fou du profil (cf. `confirmIdentity`) : dans la file des demandes d'agents, pour ne
  *  jamais remplacer une fenêtre ouverte. */
 function confirmIdentity(root: string, st: CallState): Promise<boolean> {
-  return queued(st, false, () => useProfiles.getState().confirmIdentity(root));
+  return queued(st, false, () => useProfiles.getState().confirmIdentity(root, true));
 }
 
 /** Autorisations en cours de demande, par dépôt (plusieurs appels : une seule question), avec

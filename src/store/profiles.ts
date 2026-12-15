@@ -46,8 +46,9 @@ interface ProfilesStore {
   moveRemoteProfile(path: string, remote: string, next: string | null): Promise<boolean>;
   /** Dépôt sans profil choisi : prend celui que désignent les règles (hôte du remote, dossier). */
   autoSelect(path: string): Promise<void>;
-  /** Garde-fou : profil actif qui ne correspond pas au remote. `false` : l'utilisateur annule. */
-  confirmIdentity(path: string): Promise<boolean>;
+  /** Garde-fou : profil actif qui ne correspond pas au remote. `false` : l'utilisateur annule.
+   *  `agent` : demandé par un agent, affiché quel que soit l'onglet (sa demande a un délai). */
+  confirmIdentity(path: string, agent?: boolean): Promise<boolean>;
   /** Écrit l'identité du profil actif dans `.git/config`. */
   applyIdentity(path: string): Promise<void>;
   /** Connecte un compte GitHub / GitLab au profil (token vérifié par le backend, rangé dans le
@@ -174,7 +175,7 @@ export const useProfiles = create<ProfilesStore>((set, get) => {
       useApp.getState().notify(t("profiles.autoSelected", { profile: pick.name, repo }));
     },
 
-    async confirmIdentity(path) {
+    async confirmIdentity(path, agent) {
       const { profiles, home } = get();
       const active = activeProfile(path);
       const remote = remoteOf(path);
@@ -191,7 +192,7 @@ export const useProfiles = create<ProfilesStore>((set, get) => {
       const key =`${path}\n${active.id}`;
       if (acknowledged.has(key)) return true;
       const pick = await useDialogs.getState().choose({
-        repo: path,
+        repo: agent ? undefined : path,
         title: t("profiles.mismatchTitle"),
         body: t("profiles.mismatchBody", { active: active.name, host: remote && remoteLabel(remote), other: other.name }),
         choices: [

@@ -107,8 +107,9 @@ interface DialogStore {
   waiting: Pending[];
   /** Onglet affiché et onglets ouverts (tenus par store/app.ts). */
   shown: { active: string | null; tabs: string[] };
-  /** L'onglet affiché ou les onglets ouverts ont changé : montre ce qui attendait ce dépôt, et
-   *  annule les demandes des onglets fermés. */
+  /** L'onglet affiché ou les onglets ouverts ont changé : la demande affichée d'un autre dépôt
+   *  attend le sien, ce qui attendait ce dépôt s'affiche, et les demandes des onglets fermés sont
+   *  annulées. */
   show(active: string | null, tabs: string[]): void;
   /** Propose des choix ; renvoie l'identifiant choisi, `null` si annulé. */
   choose(request: Omit<ChoiceRequest, "kind">): Promise<string | null>;
@@ -150,8 +151,12 @@ export const useDialogs = create<DialogStore>((set, get) => {
     show(active, tabs) {
       const before = get().shown.tabs;
       const closed = (w: Pending) => !!w.request.repo && before.includes(w.request.repo) && !tabs.includes(w.request.repo);
-      const dropped = get().waiting.filter(closed);
-      set({ shown: { active, tabs }, waiting: get().waiting.filter((w) => !closed(w)) });
+      set({ shown: { active, tabs } });
+      const { current, waiting } = get();
+      const leaves = !!current && (closed(current) || away(current));
+      const all = leaves ? [current, ...waiting] : waiting;
+      const dropped = all.filter(closed);
+      if (leaves || dropped.length) set({ current: leaves ? null : current, waiting: all.filter((w) => !closed(w)) });
       for (const w of dropped) w.resolve(null);
       showNext();
     },

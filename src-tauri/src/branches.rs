@@ -1191,12 +1191,18 @@ pub fn reword(path: &Path, sha: &str, message: &str, allow_pushed: bool) -> Resu
         return Err("reword_pushed".into());
     }
     // Arbre, parents, auteur et message, séparés par %x1f ; un commit par enregistrement (NUL).
-    let format = "--format=%H%x1f%T%x1f%P%x1f%an%x1f%ae%x1f%ad%x1f%B";
-    let read = |args: &[&str]| run_raw(Some(path), &[&["log", "-z", "--no-show-signature", "--date=raw", format], args].concat());
-    let mut log = read(&["-1", &sha])?;
+    // Un texte qui n'est pas de l'UTF-8 (vieux commit en Latin-1 sans le dire) serait abîmé en le
+    // recréant : rien n'est changé. Le message remplacé, lui, n'est pas lu.
+    let read = |body: &str, args: &[&str]| {
+        let format = format!("--format=%H%x1f%T%x1f%P%x1f%an%x1f%ae%x1f%ad%x1f{body}");
+        let base = ["log", "-z", "--no-show-signature", "--encoding=UTF-8", "--date=raw", &format];
+        let out = crate::git::run_bytes(Some(path), &[&base, args].concat())?;
+        String::from_utf8(out).map_err(|_| "reword_encoding".to_string())
+    };
+    let mut log = read("", &["-1", &sha])?;
     if sha != head {
         log.push('\0');
-        log.push_str(&read(&["--reverse", "--topo-order", "--ancestry-path", &format!("{sha}..{head}")])?);
+        log.push_str(&read("%B", &["--reverse", "--topo-order", "--ancestry-path", &format!("{sha}..{head}")])?);
     }
     let sign = run(Some(path), &["config", "--type=bool", "--get", "commit.gpgsign"]).is_ok_and(|v| v == "true");
     let mut renamed = std::collections::HashMap::<String, String>::new();
@@ -1206,7 +1212,7 @@ pub fn reword(path: &Path, sha: &str, message: &str, allow_pushed: bool) -> Resu
             return Err("git_unexpected_output".into());
         };
         let old = old.trim();
-        let mut args = vec!["commit-tree", tree];
+        let mut args = vec!["-c", "i18n.commitEncoding=UTF-8", "commit-tree", tree];
         for p in parents.split_whitespace() {
             args.extend(["-p", renamed.get(p).map_or(p, String::as_str)]);
         }
@@ -1215,13 +1221,18 @@ pub fn reword(path: &Path, sha: &str, message: &str, allow_pushed: bool) -> Resu
         }
         args.extend(["-F", "-"]);
         let text = if old == sha { message } else { body };
-        let new = crate::git::run_input_env(
-            Some(path),
-            &args,
-            text,
-            &[("GIT_AUTHOR_NAME", name), ("GIT_AUTHOR_EMAIL", email), ("GIT_AUTHOR_DATE", &format!("@{date}"))],
-        )
-        .map_err(|e| classify(&e))?;
+        let date = format!("@{date}");
+        let create = || crate::git::run_input_env(Some(path), &args, text, &[("GIT_AUTHOR_NAME", name), ("GIT_AUTHOR_EMAIL", email), ("GIT_AUTHOR_DATE", &date)]);
+        let mut new = create();
+        // gpg-agent pas prêt : deux nouveaux essais au plus, comme `run_signing`.
+        for _ in 0..2 {
+            if !matches!(&new, Err(e) if crate::signing::is_transient_gpg_error(e)) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            new = create();
+        }
+        let new = new.map_err(|e| classify(&e))?;
         check_sha(&new)?;
         renamed.insert(old.to_string(), new);
     }
@@ -2108,6 +2119,28 @@ mod tests {
         let root = git(p, &["rev-list", "--max-parents=0", "HEAD"]).trim().to_string();
         let new = reword(p, &root, "racine", false).unwrap();
         assert_eq!(git(p, &["rev-list", "--max-parents=0", "HEAD"]).trim(), new);
+    }
+
+    #[test]
+    fn reword_never_damages_a_text_that_is_not_utf8() {
+        let repo = temp_repo();
+        let p = repo.path();
+        commit_file(p, "a.txt", "a\n");
+        let a = git(p, &["rev-parse", "HEAD"]).trim().to_string();
+        // Message en Latin-1 sans en-tête d'encodage, écrit tel quel dans l'objet.
+        let tree = git(p, &["rev-parse", "HEAD^{tree}"]).trim().to_string();
+        let mut raw = format!("tree {tree}\nparent {a}\nauthor A <a@b.c> 1600000000 +0000\ncommitter A <a@b.c> 1600000000 +0000\n\n").into_bytes();
+        raw.extend(b"\xe9t\xe9\n");
+        std::fs::write(p.join("objet"), raw).unwrap();
+        let old = git(p, &["hash-object", "-t", "commit", "-w", "objet"]).trim().to_string();
+        std::fs::remove_file(p.join("objet")).unwrap();
+        git(p, &["update-ref", "HEAD", &old]);
+        assert_eq!(reword(p, &a, "nouveau", false).unwrap_err(), "reword_encoding");
+        assert_eq!(git(p, &["rev-parse", "HEAD"]).trim(), old);
+        // Son propre message se remplace : rien à garder de l'ancien.
+        reword(p, &old, "été", false).unwrap();
+        assert_eq!(git(p, &["log", "-1", "--format=%s"]).trim(), "été");
+        reword(p, &a, "nouveau", false).unwrap();
     }
 
     #[test]

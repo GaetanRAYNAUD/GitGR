@@ -2467,7 +2467,8 @@
     "reword_pushed": "Ce commit est déjà sur le serveur.",
     "reword_not_on_branch": "Message non modifié : ce commit n’est pas sur la branche courante.",
     "reword_shallow": "Message non modifié : c’est le plus ancien commit de ce clone léger, ses parents manquent. Récupérez d’abord l’historique complet.",
-    "git_unexpected_output": "Réponse de Git illisible : rien n’a été changé."
+    "git_unexpected_output": "Réponse de Git illisible : rien n’a été changé.",
+    "reword_encoding": "Message non modifié : un commit plus récent de la branche a un texte qui n’est pas en UTF-8, le recréer l’abîmerait."
   },
   "profiles": {
     "title": "Profils",

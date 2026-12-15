@@ -42,6 +42,19 @@ describe("fenêtres et onglets", () => {
     expect(shown()).toBeNull();
   });
 
+  it("changer d'onglet sous une fenêtre : elle attend le sien, et y revient", async () => {
+    useApp.setState({ tabs: [REPO_A, REPO_B], active: REPO_A });
+    const answer = ask("A", REPO_A);
+    useApp.setState({ active: REPO_B });
+    expect(shown()).toBeNull();
+    expect(useApp.getState().notice?.text).toContain("GitGR");
+    useApp.setState({ active: REPO_A });
+    expect(shown()).toBe("A");
+    useApp.setState({ tabs: [REPO_B], active: REPO_B });
+    expect(shown()).toBeNull();
+    expect(await answer).toBeNull();
+  });
+
   it("onglet fermé : la demande est annulée", async () => {
     useApp.setState({ tabs: [REPO_A, REPO_B], active: REPO_B });
     const answer = ask("A", REPO_A);
