@@ -96,6 +96,8 @@ test("lancer un workflow : ceux de la branche sur le remote, lus dans le dépôt
   try {
     await page.keyboard.press("Control+p");
     await page.getByRole("combobox").fill("lancer un workflow");
+    // La commande n'est proposée qu'une fois les remotes du dépôt lus.
+    await expect(page.getByRole("option", { name: /^Lancer un workflow/ })).toBeVisible();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Lancer un workflow" });
     await expect(dialog.getByRole("button", { name: /^Workflow/ })).toContainText("Nouvelle version");
