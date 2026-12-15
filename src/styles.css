@@ -10124,6 +10124,18 @@ body.row-dragging * {
   font-weight: 600;
 }
 
+/* Cloche d'une exécution suivie (« Me prévenir à la fin »). */
+.ci-watched {
+  margin-left: 5px;
+  color: var(--muted);
+  vertical-align: -2px;
+}
+
+.ci-detail-head .icon-btn.on {
+  background: var(--hover);
+  color: var(--text);
+}
+
 .ci-branch,
 .ci-event {
   font-size: 11px;

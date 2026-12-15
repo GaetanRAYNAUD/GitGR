@@ -1533,6 +1533,13 @@ pub async fn ci_jobs(kind: String, url: String, account: Option<String>, repo: S
     blocking(move || crate::ci::jobs(k, &api, &token, &repo, run)).await
 }
 
+/// État d'une exécution (`run`) ou d'un job (`job`).
+#[tauri::command]
+pub async fn ci_state(kind: String, url: String, account: Option<String>, repo: String, run: Option<u64>, job: Option<u64>, store: StoreState<'_>) -> Result<crate::ci::CiStatus, String> {
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
+    blocking(move || crate::ci::state(k, &api, &token, &repo, job.or(run).unwrap_or(0), job.is_some())).await
+}
+
 /// Journal d'un job (la fin d'un très long journal).
 #[tauri::command]
 pub async fn ci_job_log(kind: String, url: String, account: Option<String>, repo: String, job: u64, store: StoreState<'_>) -> Result<crate::ci::CiLog, String> {

@@ -14,6 +14,7 @@ site, qu'ouvre l'app.
 - **Panneau de gauche d’un groupe** : les sections masquées ou repliées d’un dépôt s’appliquent aux autres dépôts de son groupe, depuis le clic droit sur une section ou sur le dépôt.
 - **Jobs manuels de GitLab** : « Lancer ce job » les démarre depuis les exécutions de CI et l’onglet Checks d’une MR ; ils ont leur propre groupe, « À lancer ».
 - **Agents et CI** : un agent relance une exécution ou un job, lance un job manuel de GitLab, un workflow ou un pipeline, et annule une exécution. Lancer et annuler vous sont demandés, sauf au niveau « Tout, sans confirmation ».
+- **Me prévenir à la fin** : une exécution ou un job de CI en cours se suit depuis son menu ou la cloche de son détail ; GitGR vous prévient quand c’est fini, même réduit, et le clic ouvre l’exécution. Un agent peut aussi attendre la fin (`ci_wait`).
 - **Badges de Pull et Push** : cliquer sur le badge lance le pull ou le push ; « Voir les commits… » s’affiche au survol du badge.
 
 ### Corrections

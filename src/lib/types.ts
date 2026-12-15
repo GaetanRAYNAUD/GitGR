@@ -608,6 +608,13 @@ export interface CiRun {
   updated: number;
 }
 
+/** Où en est une exécution ou un job ; `name` : le workflow (vide chez GitLab) ou le job. */
+export interface CiStatus {
+  state: CiRun["state"];
+  name: string;
+  url: string | null;
+}
+
 /** Étape d'un job de CI (GitHub ; GitLab les écrit en sections dans le journal). */
 export interface CiStep {
   number: number;

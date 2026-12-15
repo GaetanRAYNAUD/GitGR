@@ -18,7 +18,8 @@ import { pullSource } from "../lib/pulls";
 import type { AgentLevel, AgentLogEntry, DiffArea, LineRef, McpCall, OpResult, Person, PullStrategy, RefsInfo, StatusFile } from "../lib/types";
 import { remoteMarkOf } from "../components/RemoteMark";
 import { useApp } from "./app";
-import { runTitle, useCiDispatch } from "./ciRuns";
+import { isLive, runTitle, useCiDispatch } from "./ciRuns";
+import { waitCi } from "./ciWatch";
 import { useDialogs, type ChoiceRequest } from "./dialogs";
 import { useGraph } from "./graph";
 import { useOps, type AgentOp, type OpName } from "./ops";
@@ -798,7 +799,7 @@ async function write(tool: string, c: Ctx): Promise<[ToolResult, string | null]>
 }
 
 /** Exécute un outil de lecture. */
-async function read(tool: string, root: string, args: Args): Promise<ToolResult> {
+async function read(tool: string, root: string, args: Args, st: CallState): Promise<ToolResult> {
   if (tool === "profile") {
     const p = activeProfile(root);
     const identity = await api.commitIdentity(root).catch(() => null);
@@ -858,6 +859,8 @@ async function read(tool: string, root: string, args: Args): Promise<ToolResult>
       const jobs = await api.ciJobs(ctx.kind, ctx.url, ctx.account, ctx.repo, id);
       return ok({ jobs: jobs.map((j) => ({ id: j.id, name: j.name, stage: j.stage, state: j.state, url: j.url, steps: j.steps.map((st) => ({ name: st.name, state: st.state })) })) });
     }
+    case "ci_wait":
+      return ciWait(root, args, st);
     case "ci_log": {
       const id = Number(args.job);
       if (!Number.isSafeInteger(id) || id <= 0) return fail("invalid_argument");
@@ -870,6 +873,45 @@ async function read(tool: string, root: string, args: Args): Promise<ToolResult>
       return showInGitgr(root, args);
     default:
       return ok(await api.mcpRead(root, tool, args));
+  }
+}
+
+/** Attente par défaut et au plus (secondes) : la réponse part avant `CALL_TIMEOUT_MS`. */
+const WAIT_SECONDS = { default: 600, max: 780 };
+
+/** Attend la fin d'une exécution ou d'un job de CI, et dit ce qui a échoué. */
+async function ciWait(root: string, args: Args, st: CallState): Promise<ToolResult> {
+  const run = idOf(args, "run");
+  const job = idOf(args, "job");
+  const seconds = args.timeout == null ? WAIT_SECONDS.default : Number(args.timeout);
+  if ((args.run !== undefined && !run) || (args.job !== undefined && !job) || !(seconds >= 0)) return fail("invalid_argument");
+  if (!run === !job) return fail("run_or_job");
+  const ctx = await forge(root, str(args, "remote"));
+  const stop = new AbortController();
+  const abort = () => stop.abort();
+  st.stops.add(abort);
+  if (st.cancelled) abort();
+  // Accès coupé (ou agents désactivés) pendant l'attente : plus rien n'est lu ni rendu.
+  const allowed = () => !!settings().agentsEnabled && authorized(root);
+  const check = () => allowed() || abort();
+  const unsubscribe = [useApp.subscribe(check), useAgents.subscribe(check)];
+  try {
+    const status = await waitCi(ctx, run ? { run } : { job: job! }, {
+      signal: stop.signal,
+      // Marge sur la limite de l'appel : la demande d'autorisation a pu en prendre une part.
+      until: Math.min(Date.now() + Math.min(seconds, WAIT_SECONDS.max) * 1000, st.deadline - 30_000),
+      strict: true,
+      onTick: (s) => progress(st, `CI is still ${s.state}.`),
+    });
+    if (!status) return fail(allowed() ? "cancelled" : settings().agentsEnabled ? "repo_refused" : "disabled");
+    const ended = !isLive(status.state);
+    // L'état est connu : une lecture des jobs ratée ne le fait pas perdre.
+    const jobs = run && status.state === "failure" ? await api.ciJobs(ctx.kind, ctx.url, ctx.account, ctx.repo, run).catch(() => []) : [];
+    const failed = jobs.filter((j) => j.state === "failure").map((j) => ({ id: j.id, name: j.name }));
+    return ok({ ...(run ? { run } : { job }), ...(status.name ? { name: status.name } : {}), ended, state: status.state, url: status.url, ...(failed.length ? { failedJobs: failed } : {}) });
+  } finally {
+    for (const stop of unsubscribe) stop();
+    st.stops.delete(abort);
   }
 }
 
@@ -1036,7 +1078,7 @@ async function handleCall(call: McpCall, st: CallState): Promise<ToolResult> {
   if (st.cancelled) return finish(fail("cancelled"));
   if (kind === "read") {
     try {
-      return finish(await read(call.tool, root, args));
+      return finish(await read(call.tool, root, args, st));
     } catch (e) {
       return finish(fail(errorCode(e)));
     }

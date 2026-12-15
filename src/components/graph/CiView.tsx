@@ -19,6 +19,7 @@ import { useProfiles } from "../../store/profiles";
 import { onRadioGroupKeyDown, radioTabIndex } from "../../lib/radioKeys";
 import { useCiView } from "../../store/range";
 import { ciSignature, runTitle, useCiDispatch } from "../../store/ciRuns";
+import { isWatched, useCiWatch, watchItem, watchOf } from "../../store/ciWatch";
 import { useLivePoll } from "../../lib/activity";
 import { type MenuItem, openContextMenu, useContextMenu } from "../ContextMenu";
 import { Icon, type IconName } from "../Icon";
@@ -169,6 +170,7 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
     { label: t("ci.jobs"), onClick: () => showJobs(r) },
     { label: t("ci.open", { provider: ctx ? PROVIDER_NAMES[ctx.kind] : "" }), disabled: !r.url, onClick: () => open(r) },
     { label: t("ci.showCommit"), onClick: () => reveal(r) },
+    ...(ctx ? [watchItem(watchOf(path, ctx, r), r.state)] : []),
     {
       label: t("ci.retry"),
       disabled: r.state !== "failure" && r.state !== "canceled",
@@ -200,6 +202,8 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
     },
   });
 
+  const watches = useCiWatch((s) => s.watches);
+  const watched = (r: CiRun) => !!ctx && isWatched(watches, watchOf(path, ctx, r));
   const branchLabel = branch ?? t("ci.allBranches");
   return (
     <section ref={sectionRef} className="pull-view ci-view" aria-label={t("ci.label")}>
@@ -297,7 +301,7 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
                     role="option"
                     aria-selected={i === at}
                     aria-label={`${name(r)}, ${runState(r.state)}`}
-                    aria-description={[r.title, r.branch, r.sha.slice(0, 7), r.event && t(`ci.events.${r.event}`, { defaultValue: r.event }), when(r.created)].filter(Boolean).join(", ")}
+                    aria-description={[watched(r) && t("ci.watch.on"), r.title, r.branch, r.sha.slice(0, 7), r.event && t(`ci.events.${r.event}`, { defaultValue: r.event }), when(r.created)].filter(Boolean).join(", ")}
                     aria-current={r.id === opened || undefined}
                     className={["reflog-row ci-row", i === at && "on active", r.id === opened && "opened"].filter(Boolean).join(" ")}
                     onClick={() => {
@@ -315,6 +319,11 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
                     </span>
                     <span className="ci-name" title={name(r)}>
                       {name(r)}
+                      {watched(r) && (
+                        <span className="ci-watched" title={t("ci.watch.on")}>
+                          <Icon name="bell" size={12} />
+                        </span>
+                      )}
                     </span>
                     <span className={r.title ? "reflog-message" : "reflog-message faint"} title={r.title ?? ""}>
                       {r.title || "—"}
@@ -334,6 +343,7 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
               {openedRun && ctx && (
                 <CiRunDetail
                   key={openedRun.id}
+                  path={path}
                   ctx={ctx}
                   run={openedRun}
                   focusLog={focusLog}

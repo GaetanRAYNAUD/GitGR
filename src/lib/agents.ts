@@ -9,7 +9,7 @@ import type { AgentLevel } from "./types";
 export type ToolKind = "read" | "write" | "destructive";
 
 /** `show_in_gitgr` ne change rien au dépôt (il montre un commit ou un diff) : permis en lecture seule. */
-const READ = ["status", "log", "show_commit", "diff", "branches", "stashes", "tags", "remotes", "blame", "profile", "pulls", "ci_runs", "ci_jobs", "ci_log", "show_in_gitgr"];
+const READ = ["status", "log", "show_commit", "diff", "branches", "stashes", "tags", "remotes", "blame", "profile", "pulls", "ci_runs", "ci_jobs", "ci_wait", "ci_log", "show_in_gitgr"];
 const WRITE = [
   "stage",
   "unstage",

@@ -12,6 +12,7 @@ test("exécutions de CI : pipelines lus sur GitLab, échec relancé", async ({ s
   const requests: string[] = [];
   const launched: unknown[] = [];
   let played = false;
+  let deploy = "";
   const server = createServer((req, res) => {
     requests.push(`${req.method} ${req.url}`);
     const json = (status: number, value: unknown) => {
@@ -27,6 +28,9 @@ test("exécutions de CI : pipelines lus sur GitLab, échec relancé", async ({ s
       ]);
     if (req.url?.startsWith("/api/v4/projects/groupe%2Fprojet/pipelines/76/jobs"))
       return json(200, [{ id: 761, name: "deploy", stage: "deploy", status: played ? "running" : "manual", web_url: "http://gitlab/j/761" }]);
+    if (req.url === "/api/v4/projects/groupe%2Fprojet/jobs/761") return json(200, { id: 761, name: "deploy", status: deploy || "running", web_url: "http://gitlab/j/761" });
+    if (req.url === "/api/v4/projects/groupe%2Fprojet/pipelines/77") return json(200, { id: 77, status: "failed", web_url: "http://gitlab/p/77" });
+    if (req.url?.startsWith("/api/v4/projects/groupe%2Fprojet/pipelines/77/jobs")) return json(200, [{ id: 771, name: "test", stage: "test", status: "failed" }]);
     if (req.url === "/api/v4/projects/groupe%2Fprojet/jobs/761/play" && req.method === "POST") {
       played = true;
       return json(200, {});
@@ -85,12 +89,25 @@ test("exécutions de CI : pipelines lus sur GitLab, échec relancé", async ({ s
     expect(requests).toContain("POST /api/v4/projects/groupe%2Fprojet/jobs/761/play");
     await expect(view.getByRole("treeitem", { name: /deploy, En cours/ })).toBeVisible();
 
+    // Prévenu à la fin du job : relu toutes les 20 s.
+    await view.getByRole("treeitem", { name: /deploy, En cours/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Me prévenir à la fin" }).click();
+    await expect(page.getByText("deploy : GitGR vous préviendra à la fin.")).toBeVisible();
+    deploy = "success";
+    await expect(page.getByText("deploy : Réussi — mine · Pipeline #76 · main")).toBeVisible({ timeout: 30_000 });
+    deploy = "";
+
     // Les mêmes actions par un agent : relancer sans question, le reste confirmé.
     await client.request("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code", version: "1" }, capabilities: {} });
     const posts = (path: string) => requests.filter((r) => r === `POST /api/v4/projects/groupe%2Fprojet/${path}`).length;
     const confirm = page.getByRole("alertdialog", { name: "Claude Code demande une action sur la CI de mine" });
     expect((await client.call("ci_retry", { repo: mine, run: 77 })).error).toBeUndefined();
     expect(posts("pipelines/77/retry")).toBe(2);
+
+    // Attendre : un échec et ses jobs, une attente qui expire, un numéro inconnu.
+    expect(await client.call("ci_wait", { repo: mine, run: 77 })).toMatchObject({ ended: true, state: "failure", failedJobs: [{ id: 771, name: "test" }] });
+    expect(await client.call("ci_wait", { repo: mine, job: 761, timeout: 0 })).toMatchObject({ ended: false, state: "running", name: "deploy" });
+    expect((await client.call("ci_wait", { repo: mine, run: 12 })).error).toBeTruthy();
 
     played = false;
     const play = client.call("ci_play", { repo: mine, run: 76, job: 761 });

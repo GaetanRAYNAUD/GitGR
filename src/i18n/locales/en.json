@@ -1192,6 +1192,17 @@
       "commit": "Commit",
       "event": "Trigger",
       "started": "Started"
+    },
+    "watch": {
+      "start": "Notify me when it ends",
+      "startHint": "Notify me when it ends (GitGR has to stay open)",
+      "stop": "Stop notifying me",
+      "on": "GitGR will notify you when it ends",
+      "jobWhy": "The job is not running.",
+      "started": "{{name}}: GitGR will notify you when it ends.",
+      "stopped": "{{name}}: GitGR will no longer notify you.",
+      "failed": "{{name}}: no longer followed",
+      "show": "Show"
     }
   },
   "issues": {
@@ -3421,7 +3432,8 @@
       "ci_retry": "retry CI",
       "ci_play": "start a manual job",
       "ci_dispatch": "start a workflow / pipeline",
-      "ci_cancel": "cancel a CI run"
+      "ci_cancel": "cancel a CI run",
+      "ci_wait": "wait for CI to end"
     },
     "confirmTitleCi": "{{agent}} asks for an action on the CI of {{repo}}"
   },

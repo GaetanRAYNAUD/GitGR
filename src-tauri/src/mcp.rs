@@ -289,6 +289,18 @@ fn tools() -> Vec<Tool> {
             &["run"],
         ),
         (
+            "ci_wait",
+            Read,
+            "Wait for a CI run (`run`) or one job (`job`) to end, instead of polling `ci_jobs`. Returns its final state, and the failed jobs of a run. Still going after `timeout`: `ended` is false, call it again. After `ci_retry`, wait for the run: a retried job gets a new id.",
+            vec![
+                ("run", n("Run id (from `ci_runs`).")),
+                ("job", n("Job id (from `ci_jobs`).")),
+                ("timeout", n("Seconds to wait at most (default 600, at most 780).")),
+                ("remote", s("Remote (default: origin).")),
+            ],
+            &[],
+        ),
+        (
             "ci_log",
             Read,
             "Log of a CI job (truncated, see `offset`).",
@@ -1697,6 +1709,7 @@ mod tests {
         assert_eq!(kind("commit"), Some(Kind::Write));
         assert_eq!(kind("delete_branch"), Some(Kind::Destructive));
         // Mêmes catégories que `toolKind` (src/lib/agents.ts).
+        assert_eq!(kind("ci_wait"), Some(Kind::Read));
         assert_eq!(kind("ci_retry"), Some(Kind::Write));
         for tool in ["ci_play", "ci_dispatch", "ci_cancel"] {
             assert_eq!(kind(tool), Some(Kind::Destructive));

@@ -293,6 +293,43 @@ pub fn jobs(kind: Kind, api: &str, token: &str, repo: &str, run: u64) -> Result<
     })
 }
 
+/// Où en est une exécution ou un job ; `name` : le workflow (vide chez GitLab) ou le job.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CiStatus {
+    pub state: String,
+    pub name: String,
+    pub url: Option<String>,
+}
+
+/// État d'une exécution, ou d'un job (`job`) : une petite requête, pour attendre la fin.
+pub fn state(kind: Kind, api: &str, token: &str, repo: &str, id: u64, job: bool) -> Result<CiStatus, String> {
+    check_repo(repo)?;
+    check_id(id)?;
+    let what = match (kind, job) {
+        (Kind::GitHub, false) => "actions/runs",
+        (Kind::GitHub, true) => "actions/jobs",
+        (Kind::GitLab, false) => "pipelines",
+        (Kind::GitLab, true) => "jobs",
+    };
+    let r = request(kind, api, &format!("{}/{what}/{id}", project(kind, repo)), token, Method::Get)?;
+    if !(200..300).contains(&r.status) {
+        return Err(refused(r.status));
+    }
+    // Sans état : pas la réponse attendue. Le dire, plutôt qu'une fin qui n'a pas eu lieu.
+    let status = r.json["status"].as_str().ok_or("provider_unexpected")?;
+    let (state, url) = match kind {
+        Kind::GitHub => (gh_state(status, r.json["conclusion"].as_str()), &r.json["html_url"]),
+        Kind::GitLab => (gl_state(status), &r.json["web_url"]),
+    };
+    let named = job || matches!(kind, Kind::GitHub);
+    Ok(CiStatus {
+        state: state.into(),
+        name: r.json["name"].as_str().filter(|_| named).unwrap_or("").to_string(),
+        url: url.as_str().map(str::to_string),
+    })
+}
+
 /// Lit un corps de réponse en ne gardant que ses `LOG_KEEP` derniers octets (coupés au début
 /// d'une ligne).
 fn read_tail(mut reader: impl std::io::Read) -> CiLog {
@@ -737,6 +774,32 @@ build:
         assert_eq!(list[0].title.as_deref(), Some("Ajoute b"));
         assert_eq!((list[0].number, list[1].number), (Some(437), None));
         assert!(list[0].created > 0 && list[0].updated > list[0].created);
+    }
+
+    #[test]
+    fn reads_the_state_of_one_run_or_job() {
+        let (url, requests) = serve(vec![
+            (200, r#"{"id":11,"name":"CI","status":"in_progress","conclusion":null,"html_url":"https://g/r/11"}"#),
+            (200, r#"{"id":5,"name":"test","status":"completed","conclusion":"failure"}"#),
+            (200, r#"{"id":77,"name":"Nom du pipeline","status":"success","web_url":"https://gl/77"}"#),
+            (200, r#"{"id":8,"name":"deploy","status":"pending"}"#),
+            (404, "{}"),
+            (200, "{}"),
+        ]);
+        let first = |r: String| r.lines().next().unwrap_or("").to_string();
+        let run = state(Kind::GitHub, &url, "t", "o/r", 11, false).unwrap();
+        assert_eq!(run, CiStatus { state: "running".into(), name: "CI".into(), url: Some("https://g/r/11".into()) });
+        assert!(first(requests.recv().unwrap()).starts_with("GET /repos/o/r/actions/runs/11 "));
+        assert_eq!(state(Kind::GitHub, &url, "t", "o/r", 5, true).unwrap().state, "failure");
+        assert!(first(requests.recv().unwrap()).starts_with("GET /repos/o/r/actions/jobs/5 "));
+        let pipeline = state(Kind::GitLab, &url, "t", "g/p", 77, false).unwrap();
+        assert_eq!((pipeline.state.as_str(), pipeline.name.as_str()), ("success", ""));
+        assert!(first(requests.recv().unwrap()).starts_with("GET /projects/g%2Fp/pipelines/77 "));
+        assert_eq!(state(Kind::GitLab, &url, "t", "g/p", 8, true).unwrap().state, "pending");
+        assert!(first(requests.recv().unwrap()).starts_with("GET /projects/g%2Fp/jobs/8 "));
+        assert!(state(Kind::GitLab, &url, "t", "g/p", 9, false).is_err());
+        assert_eq!(state(Kind::GitLab, &url, "t", "g/p", 9, false), Err("provider_unexpected".to_string()));
+        assert!(state(Kind::GitLab, &url, "t", "g/p", 0, false).is_err());
     }
 
     #[test]

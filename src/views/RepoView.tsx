@@ -1301,7 +1301,7 @@ export function RepoView({ path }: { path: string }) {
           ) : openRelease ? (
             <ReleaseView key={`${openRelease.ctx.remote}|${openRelease.id}`} path={path} open={openRelease} />
           ) : openCi ? (
-            <CiView key={`${openCi.branch}|${openCi.remote}|${openCi.run}`} path={path} branch={openCi.branch} remote={openCi.remote} run={openCi.run} />
+            <CiView key={openCi.n} path={path} branch={openCi.branch} remote={openCi.remote} run={openCi.run} />
           ) : openRebase ? (
             <RebaseView key={`${openRebase.base}|${openRebase.onto}`} path={path} base={openRebase.base} label={openRebase.label} onto={openRebase.onto} />
           ) : openRange ? (

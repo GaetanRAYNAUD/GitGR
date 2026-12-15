@@ -158,6 +158,7 @@ import type { CiJob, CiLog,
   CreatedIssue,
   IssueTemplate,
   CiRun,
+  CiStatus,
   CommitSignature,
   RebasePlan,
   RebaseStep,
@@ -530,6 +531,8 @@ export interface Api {
   ciRetry(kind: ProviderKind, url: string, account: string | null, repo: string, id: number): Promise<void>;
   /** Jobs d'une exécution (dernière tentative), dans l'ordre d'exécution. */
   ciJobs(kind: ProviderKind, url: string, account: string | null, repo: string, run: number): Promise<CiJob[]>;
+  /** État d'une exécution, ou d'un job. */
+  ciState(kind: ProviderKind, url: string, account: string | null, repo: string, target: { run: number } | { job: number }): Promise<CiStatus>;
   /** Journal d'un job ; `ci_log_pending` tant qu'un job GitHub n'est pas fini. */
   ciJobLog(kind: ProviderKind, url: string, account: string | null, repo: string, job: number): Promise<CiLog>;
   ciRetryJob(kind: ProviderKind, url: string, account: string | null, repo: string, job: number): Promise<void>;
@@ -974,6 +977,7 @@ const tauriApi: Api = {
   ciRuns: (kind, url, account, repo, branch, sha) => invoke("ci_runs", { kind, url, account, repo, branch, sha: sha ?? null }),
   ciRetry: (kind, url, account, repo, id) => invoke("ci_retry", { kind, url, account, repo, id }),
   ciJobs: (kind, url, account, repo, run) => invoke("ci_jobs", { kind, url, account, repo, run }),
+  ciState: (kind, url, account, repo, target) => invoke("ci_state", { kind, url, account, repo, run: "run" in target ? target.run : null, job: "job" in target ? target.job : null }),
   ciJobLog: (kind, url, account, repo, job) => invoke("ci_job_log", { kind, url, account, repo, job }),
   ciRetryJob: (kind, url, account, repo, job) => invoke("ci_retry_job", { kind, url, account, repo, job }),
   ciPlayJob: (kind, url, account, repo, job) => invoke("ci_play_job", { kind, url, account, repo, job }),
@@ -2285,6 +2289,16 @@ const mockApi: Api = {
     await mockDelay();
     if (!account) throw "account_missing";
     return mockCiJobs(run, kind);
+  },
+  async ciState(kind, _url, account, _repo, target) {
+    await mockDelay();
+    if (!account) throw "account_missing";
+    // L'exécution 301 est en cours, les autres sont finies ; `__mockCiEnd` la termine.
+    const run = "run" in target ? target.run : Math.floor(target.job / 10);
+    const job = "job" in target ? mockCiJobs(run, kind).find((j) => j.id === target.job) : undefined;
+    const ended = (window as unknown as { __mockCiEnd?: CiStatus["state"] }).__mockCiEnd;
+    const state = run === 301 ? (mockCanceled.has(301) ? "canceled" : (ended ?? "running")) : run === 300 ? "failure" : "success";
+    return { state: job && run !== 301 ? job.state : state, name: job?.name ?? "CI", url: `https://ci.exemple/${run}` };
   },
   async ciJobLog(_kind, _url, account, _repo, job) {
     await mockDelay();

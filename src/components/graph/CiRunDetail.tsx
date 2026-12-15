@@ -26,6 +26,7 @@ import { CI_ICONS } from "./CiView";
 import { confirmAction, RetryNotice } from "./viewKit";
 import { CiGroups } from "./CiGroups";
 import { runTitle } from "../../store/ciRuns";
+import { isWatched, useCiWatch, watchItem, watchOf } from "../../store/ciWatch";
 
 /** Relecture d'une exécution en cours. */
 const POLL_MS = 10_000;
@@ -71,6 +72,7 @@ export function plainLog(text: string): string {
 }
 
 export function CiRunDetail({
+  path,
   ctx,
   run,
   focusLog,
@@ -78,6 +80,7 @@ export function CiRunDetail({
   onChanged,
   onClose,
 }: {
+  path: string;
   ctx: PullContext;
   run: CiRun;
   focusLog: number;
@@ -87,6 +90,7 @@ export function CiRunDetail({
   onClose?: () => void;
 }) {
   const { t } = useTranslation();
+  const watches = useCiWatch((s) => s.watches);
   const [jobs, setJobs] = useState<CiJob[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [jobId, setJobId] = useState<number | null>(null);
@@ -198,7 +202,10 @@ export function CiRunDetail({
     { header: j.name },
     { label: t(canPlay(ctx.kind, j) ? "ci.job.play" : "ci.job.retry"), disabled: isActiveState(j.state), title: isActiveState(j.state) ? t("ci.job.retryRunning") : undefined, onClick: () => retryJob(j) },
     { label: t("ci.open", { provider: PROVIDER_NAMES[ctx.kind] }), disabled: !j.url, onClick: () => j.url && void api.openUrl(j.url) },
+    watchItem(watchOf(path, ctx, run, j), j.state),
   ];
+  const watch = watchOf(path, ctx, run);
+  const watched = isWatched(watches, watch);
 
   if (error && !jobs) return <RetryNotice error={error} onRetry={() => setTick((n) => n + 1)} />;
   if (!jobs) return <p className="muted pull-pad">{t("details.loading")}</p>;
@@ -212,6 +219,17 @@ export function CiRunDetail({
             {runTitle(t, run)}
             {run.sha && <span className="mono muted"> · {run.sha.slice(0, 7)}</span>}
           </span>
+          {(watched || isActiveState(run.state)) && (
+            <button
+              className={watched ? "icon-btn sm on" : "icon-btn sm"}
+              aria-label={t("ci.watch.start")}
+              aria-pressed={watched}
+              title={t(watched ? "ci.watch.stop" : "ci.watch.startHint")}
+              onClick={() => useCiWatch.getState().toggle(watch)}
+            >
+              <Icon name="bell" size={13} />
+            </button>
+          )}
           {onClose && (
             <button className="icon-btn sm" aria-label={t("ci.closeDetail")} title={`${t("ci.closeDetail")} (${t("keys.escape")})`} onClick={onClose}>
               <Icon name="close" size={13} />
@@ -221,7 +239,7 @@ export function CiRunDetail({
         <CiGroups
           idPrefix={`ci-job-${run.id}`}
           label={t("ci.job.list")}
-          items={jobs.map((j) => ({ key: String(j.id), name: j.name, state: j.state, prefix: j.stage, meta: duration(j.started, j.finished, now) }))}
+          items={jobs.map((j) => ({ key: String(j.id), name: j.name, state: j.state, prefix: j.stage, meta: duration(j.started, j.finished, now), watched: isWatched(watches, watchOf(path, ctx, run, j)) ? t("ci.watch.on") : null }))}
           selected={jobId === null ? null : String(jobId)}
           onSelect={(k) => setJobId(Number(k))}
           onEnter={() => setToLog((n) => n + 1)}
