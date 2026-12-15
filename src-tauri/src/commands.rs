@@ -495,6 +495,12 @@ pub async fn squash(path: String, shas: Vec<String>, message: String, allow_push
     branches::squash(Path::new(&path), &shas, &message, allow_pushed, auto_stash)
 }
 
+/// Change le message d'un commit de la branche courante ; renvoie son nouveau SHA.
+#[tauri::command]
+pub async fn reword(path: String, sha: String, message: String, allow_pushed: bool) -> Result<String, String> {
+    blocking(move || branches::reword(Path::new(&path), &sha, &message, allow_pushed)).await
+}
+
 /// Annule les commits donnés (du plus récent au plus ancien) par de nouveaux commits.
 #[tauri::command]
 pub async fn revert(path: String, shas: Vec<String>, auto_stash: bool) -> Result<OpResult, String> {

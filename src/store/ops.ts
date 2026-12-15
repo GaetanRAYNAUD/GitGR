@@ -63,6 +63,9 @@ interface OpsStore {
   revert(path: string, shas: string[]): Promise<boolean>;
   /** Squash d'une suite contiguë de commits (`ordered` : du plus récent au plus ancien), message demandé. */
   squash(path: string, ordered: { sha: string; subject: string }[]): Promise<boolean>;
+  /** Change le message d'un commit de la branche courante ; confirmation s'il est déjà poussé.
+   *  Renvoie son nouveau SHA (`null` : rien de changé). */
+  reword(path: string, sha: string, message: string): Promise<string | null>;
   /** Branche distante (`origin/x`) : passe sur la locale du même nom, créée au besoin (elle suit
    *  alors la distante). Une locale qui existait déjà est ensuite mise à jour depuis la distante,
    *  comme le bouton Pull (même stratégie, auto-stash, arrêt sur les conflits). */
@@ -1162,6 +1165,27 @@ export const useOps = create<OpsStore>((set, get) => {
         await selectHead(path);
       }
       return true;
+    },
+
+    async reword(path, sha, message) {
+      const run = (allowPushed: boolean) => exec(path, ["operation", "reword"], () => api.reword(path, sha, message, allowPushed), { soft: true });
+      let out = await run(false);
+      if (!out.ok && out.error === "reword_pushed") {
+        const go = await useDialogs.getState().choose({
+          repo: path,
+          title: t("reword.pushedTitle"),
+          body: t("reword.pushedBody"),
+          choices: [{ id: "go", label: t("reword.pushedGo"), danger: true }],
+        });
+        if (go !== "go") return null;
+        out = await run(true);
+      }
+      if (!out.ok) {
+        fail(out.error);
+        return null;
+      }
+      notify(t("reword.done"));
+      return out.value;
     },
 
     async revert(path, shas) {

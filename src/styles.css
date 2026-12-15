@@ -2129,6 +2129,42 @@ h2 {
   border-bottom: 1px solid var(--border);
 }
 
+/* Titre du commit et « Modifier le message », sur sa première ligne. */
+.details-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.details-title .details-subject {
+  flex: 1;
+  min-width: 0;
+}
+
+.details-title .icon-btn {
+  flex: none;
+  margin: -2px -4px 0 0;
+}
+
+/* Message d'un commit en cours de modification, à la place du titre et de la description. */
+.reword-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.reword-form .commit-body {
+  height: 120px;
+}
+
+.reword-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* Titre du panneau : la graisse, pas la taille (Weight-Not-Size). */
 .details-subject {
   font-size: 13px;

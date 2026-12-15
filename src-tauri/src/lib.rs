@@ -303,6 +303,7 @@ pub fn run() {
             commands::cherry_pick,
             commands::revert,
             commands::squash,
+            commands::reword,
             commands::work_status,
             commands::work_diff,
             commands::stage_files,

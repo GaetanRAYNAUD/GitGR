@@ -1161,6 +1161,76 @@ pub fn squash(path: &Path, shas: &[String], message: &str, allow_pushed: bool, a
     })
 }
 
+/// Change le message d'un commit de la branche courante ; renvoie son nouveau SHA. Ni l'index
+/// ni la copie de travail ne bougent : le commit et ceux qui en descendent sont recréés avec le
+/// même arbre, le même auteur et la même forme (merges compris), puis HEAD avance d'un coup —
+/// pas de rebase, donc ni conflit ni auto-stash. Les hooks ne sont pas lancés. Sans
+/// `allow_pushed`, refusé si le commit est déjà sur une branche distante (`reword_pushed`).
+pub fn reword(path: &Path, sha: &str, message: &str, allow_pushed: bool) -> Result<String, String> {
+    check_dir(path)?;
+    check_sha(sha)?;
+    let message = message.trim();
+    if message.is_empty() {
+        return Err("empty_message".into());
+    }
+    if operation(path).is_some() {
+        return Err("operation_in_progress".into());
+    }
+    let sha = run(Some(path), &["rev-parse", "--verify", &format!("{sha}^{{commit}}")])?;
+    let head = run(Some(path), &["rev-parse", "HEAD"])?;
+    if run(Some(path), &["merge-base", "--is-ancestor", &sha, &head]).is_err() {
+        return Err("reword_not_on_branch".into());
+    }
+    // Clone léger : le plus ancien commit connu a des parents que git ne montre pas, le recréer
+    // couperait l'historique.
+    let shallow = run(Some(path), &["rev-parse", "--git-path", "shallow"])?;
+    if std::fs::read_to_string(path.join(shallow)).unwrap_or_default().lines().any(|l| l.trim() == sha) {
+        return Err("reword_shallow".into());
+    }
+    if !allow_pushed && !run(Some(path), &["branch", "-r", "--contains", &sha])?.is_empty() {
+        return Err("reword_pushed".into());
+    }
+    // Arbre, parents, auteur et message, séparés par %x1f ; un commit par enregistrement (NUL).
+    let format = "--format=%H%x1f%T%x1f%P%x1f%an%x1f%ae%x1f%ad%x1f%B";
+    let read = |args: &[&str]| run_raw(Some(path), &[&["log", "-z", "--no-show-signature", "--date=raw", format], args].concat());
+    let mut log = read(&["-1", &sha])?;
+    if sha != head {
+        log.push('\0');
+        log.push_str(&read(&["--reverse", "--topo-order", "--ancestry-path", &format!("{sha}..{head}")])?);
+    }
+    let sign = run(Some(path), &["config", "--type=bool", "--get", "commit.gpgsign"]).is_ok_and(|v| v == "true");
+    let mut renamed = std::collections::HashMap::<String, String>::new();
+    for entry in log.split('\0').filter(|e| !e.trim().is_empty()) {
+        let fields: Vec<&str> = entry.splitn(7, '\x1f').collect();
+        let [old, tree, parents, name, email, date, body] = fields[..] else {
+            return Err("git_unexpected_output".into());
+        };
+        let old = old.trim();
+        let mut args = vec!["commit-tree", tree];
+        for p in parents.split_whitespace() {
+            args.extend(["-p", renamed.get(p).map_or(p, String::as_str)]);
+        }
+        if sign {
+            args.push("-S");
+        }
+        args.extend(["-F", "-"]);
+        let text = if old == sha { message } else { body };
+        let new = crate::git::run_input_env(
+            Some(path),
+            &args,
+            text,
+            &[("GIT_AUTHOR_NAME", name), ("GIT_AUTHOR_EMAIL", email), ("GIT_AUTHOR_DATE", &format!("@{date}"))],
+        )
+        .map_err(|e| classify(&e))?;
+        check_sha(&new)?;
+        renamed.insert(old.to_string(), new);
+    }
+    let tip = renamed.get(&head).ok_or("git_unexpected_output")?;
+    let subject = message.lines().next().unwrap_or("");
+    run(Some(path), &["update-ref", "-m", &format!("reword: {subject}"), "HEAD", tip, &head]).map_err(|e| classify(&e))?;
+    renamed.remove(&sha).ok_or_else(|| "git_unexpected_output".into())
+}
+
 /// Cherry-pick de `shas` (du plus ancien au plus récent) sur la branche locale `branch` **sans
 /// la checkout** : chaque arbre est calculé par `git merge-tree --write-tree` (git 2.38 et plus),
 /// le commit créé par `commit-tree` (auteur et message d'origine), puis la branche avancée d'un
@@ -1994,6 +2064,61 @@ mod tests {
         assert!(main.iter().any(|e| e.sha == lost));
         assert_eq!(crate::history::reflog(p, "absente").unwrap_err(), "branch_not_found");
         assert_eq!(crate::history::reflog(p, "--all").unwrap_err(), "invalid_branch_name");
+    }
+
+    #[test]
+    fn reword_keeps_the_rest_of_the_branch() {
+        let repo = temp_repo();
+        let p = repo.path();
+        commit_file(p, "a.txt", "a\n");
+        let a = git(p, &["rev-parse", "HEAD"]).trim().to_string();
+        // Une branche mergée après le commit, et un auteur différent du committer.
+        git(p, &["checkout", "-q", "-b", "side"]);
+        commit_file(p, "b.txt", "b\n");
+        git(p, &["commit", "-q", "--amend", "--author=Zoé <zoe@exemple.fr>", "--date=2020-01-02T03:04:05+0200", "-m", "côté\n\ndétail\n\n# pas un commentaire"]);
+        git(p, &["checkout", "-q", "-"]);
+        commit_file(p, "c.txt", "c\n");
+        git(p, &["merge", "-q", "--no-ff", "-m", "merge de side", "side"]);
+        let tree = git(p, &["rev-parse", "HEAD^{tree}"]);
+        let shape = |p: &Path| git(p, &["log", "--topo-order", "--format=%an|%ae|%ad|%T|%b"]);
+        let before = shape(p);
+        // Une modification indexée et une autre non : ni touchées ni prises dans le commit.
+        std::fs::write(p.join("a.txt"), "indexé\n").unwrap();
+        git(p, &["add", "a.txt"]);
+        std::fs::write(p.join("a.txt"), "local\n").unwrap();
+        let status = git(p, &["status", "--porcelain"]);
+
+        assert_eq!(reword(p, &a, "  \n", false).unwrap_err(), "empty_message");
+        let new = reword(p, &a, "nouveau titre", false).unwrap();
+        assert_eq!(git(p, &["log", "-1", "--format=%B", &new]).trim(), "nouveau titre");
+        assert_eq!(shape(p), before);
+        assert_eq!(git(p, &["rev-parse", "HEAD^{tree}"]), tree);
+        assert_eq!(git(p, &["status", "--porcelain"]), status);
+        assert_eq!(read(p, "a.txt"), "local\n");
+        assert!(git(p, &["merge-base", "--is-ancestor", &new, "HEAD"]).is_empty());
+        assert_eq!(git(p, &["log", "-1", "--format=%s", "HEAD^2"]).trim(), "côté");
+        // L'ancien commit n'est plus sur la branche (side le garde).
+        assert_eq!(reword(p, &a, "x", false).unwrap_err(), "reword_not_on_branch");
+
+        // Le commit courant, puis le tout premier ; un message avec une description.
+        let head = git(p, &["rev-parse", "HEAD"]).trim().to_string();
+        let new = reword(p, &head, "merge\n\navec une description", false).unwrap();
+        assert_eq!(git(p, &["rev-parse", "HEAD"]).trim(), new);
+        assert_eq!(git(p, &["log", "-1", "--format=%b"]).trim(), "avec une description");
+        let root = git(p, &["rev-list", "--max-parents=0", "HEAD"]).trim().to_string();
+        let new = reword(p, &root, "racine", false).unwrap();
+        assert_eq!(git(p, &["rev-list", "--max-parents=0", "HEAD"]).trim(), new);
+    }
+
+    #[test]
+    fn reword_of_a_pushed_commit_needs_consent() {
+        let (_origin, a) = with_remote();
+        let p = a.path();
+        let head = git(p, &["rev-parse", "HEAD"]).trim().to_string();
+        assert_eq!(reword(p, &head, "autre", false).unwrap_err(), "reword_pushed");
+        assert_eq!(git(p, &["rev-parse", "HEAD"]).trim(), head);
+        reword(p, &head, "autre", true).unwrap();
+        assert_eq!(git(p, &["log", "-1", "--format=%s"]).trim(), "autre");
     }
 
     #[test]

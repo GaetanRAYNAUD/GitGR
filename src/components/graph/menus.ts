@@ -24,7 +24,8 @@ import { usePublishDialog } from "../../store/publish";
 import { usePullDialog } from "../../store/pulls";
 import { type MenuItem, useContextMenu } from "../ContextMenu";
 import { startCommitDrag } from "./commitDrag";
-import { squashable } from "../../lib/multiSelect";
+import { onHead, squashable } from "../../lib/multiSelect";
+import { startReword } from "../../store/reword";
 import { remoteMarkOf } from "../RemoteMark";
 import { useBranchColorPopover } from "../BranchColorPopover";
 import { customColors, DEFAULT_BRANCH_COLORS, exactRule, fixedColor, laneCss, ruleName, withoutExactColor } from "../../lib/branchColors";
@@ -629,6 +630,10 @@ export function commitMenu(t: TFunction, path: string, sha: string, refs: RefsIn
         onClick: () => openRebaseFrom(path, sha),
       };
     })(),
+    (() => {
+      const why = rewordWhy(t, path, sha, refs);
+      return { label: t("reword.menu"), title: why ?? t("reword.hint"), disabled: !!why, onClick: () => void startReword(path, sha) };
+    })(),
     { label: t("tag.newHere"), onClick: () => void ops.newTag(path, sha, sha.slice(0, 7)) },
     "sep",
     {
@@ -648,6 +653,14 @@ export function commitMenu(t: TFunction, path: string, sha: string, refs: RefsIn
     "sep",
     { label: t("menu.copySha"), onClick: () => copy(sha) },
   ];
+}
+
+/** Pourquoi le message d'un commit ne se modifie pas (`null` : il se modifie). */
+export function rewordWhy(t: TFunction, path: string, sha: string, refs: RefsInfo | null): string | null {
+  if (!refs?.headBranch) return t("errors.detached_head");
+  if (useWork.getState().repos[path]?.status?.operation) return t("menu.why.operation");
+  if (!onHead(useGraph.getState().graphs[path]?.commits ?? [], refs.head, sha)) return t("reword.notOnBranch", { branch: refs.headBranch });
+  return null;
 }
 
 /** Marques de bisect d'un commit (commencent le bisect au besoin). */

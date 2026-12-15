@@ -634,6 +634,59 @@ test("squash des deux derniers commits de main : un seul commit, avec le message
   await expect(rows.first()).toContainText("deux en un");
 });
 
+test("message d'un commit : modifié depuis le panneau, puis du menu (déjà pushé), brouillon gardé, annulé", async ({ page }) => {
+  const rows = graph(page).getByRole("option");
+  await rows.nth(0).click();
+  await panel(page).getByRole("button", { name: "Modifier le message…" }).click();
+  const form = panel(page).getByRole("form", { name: "Modifier le message du commit" });
+  const summary = form.getByRole("textbox", { name: /Message de commit/ });
+  await expect(summary).toBeFocused();
+  await expect(summary).toHaveValue("fix: correctif local pas encore poussé");
+  // Vide : rien ne part.
+  await summary.fill("");
+  await page.keyboard.press("Control+Enter");
+  await expect(form.getByRole("button", { name: "Enregistrer" })).toHaveAttribute("aria-disabled", "true");
+  await summary.fill("fix: titre corrigé");
+  // Un autre commit regardé entre-temps : le texte reste.
+  await rows.nth(2).click();
+  await expect(form).toHaveCount(0);
+  await rows.nth(0).click();
+  await expect(summary).toHaveValue("fix: titre corrigé");
+  await form.getByRole("textbox", { name: /Description/ }).fill("Nouvelle description.");
+  await page.keyboard.press("Control+Enter");
+  await expect(page.getByText("Message du commit modifié.")).toBeVisible();
+  await expect(rows.first()).toContainText("fix: titre corrigé");
+  await expect(panel(page).getByRole("heading", { name: "fix: titre corrigé" })).toBeFocused();
+  await expect(panel(page)).toContainText("Nouvelle description.");
+
+  // Échap : rien de changé, le titre reprend le focus.
+  await panel(page).getByRole("button", { name: "Modifier le message…" }).click();
+  await page.keyboard.press("Escape");
+  await expect(panel(page).getByRole("heading", { name: "fix: titre corrigé" })).toBeFocused();
+
+  // Le parent est déjà sur origin/main : confirmation.
+  const parent = (await panel(page).locator(".parents .link").first().innerText()).trim();
+  await graph(page).getByRole("option").filter({ has: page.locator(".commit-sha", { hasText: parent }) }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Modifier le message…" }).click();
+  await summary.fill("titre du parent");
+  await page.keyboard.press("Enter");
+  await page.getByRole("alertdialog", { name: "Modifier un commit déjà pushé ?" }).getByRole("button", { name: "Modifier quand même" }).click();
+  await expect(graph(page).getByRole("option", { name: /titre du parent/ })).toHaveAttribute("aria-selected", "true");
+  await expect(rows.first()).toContainText("fix: titre corrigé");
+});
+
+test("message d'un commit d'une autre branche : grisé, avec la raison", async ({ page }) => {
+  await sidebar(page).getByRole("treeitem", { name: /^graph-rendering/ }).first().click();
+  const row = graph(page).getByRole("option", { selected: true });
+  await expect(row).toBeVisible();
+  await expect(panel(page).getByRole("button", { name: "Copier le SHA" })).toBeVisible();
+  await expect(panel(page).getByRole("button", { name: "Modifier le message…" })).toHaveCount(0);
+  await row.click({ button: "right" });
+  const item = page.getByRole("menuitem", { name: "Modifier le message…" });
+  await expect(item).toBeDisabled();
+  await expect(item).toHaveAttribute("title", /n’est pas sur main/);
+});
+
 test("tout au clavier : focus au graphe, menu d'un commit (Maj+F10), détails (Entrée), retour (Ctrl+G)", async ({ page }) => {
   // À l'ouverture du dépôt, le focus est déjà sur le graphe.
   await expect(graph(page)).toBeFocused();

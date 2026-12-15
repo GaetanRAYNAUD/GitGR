@@ -2458,7 +2458,11 @@
     "invalid_pattern": "Ce motif n’est pas valide.",
     "submodule_dirty": "Le submodule a des modifications en cours : commitez-les ou mettez-les de côté dans le submodule d’abord.",
     "conflict_submodule": "Submodule en conflit : gardez le commit d’un des deux côtés.",
-    "already_a_repo": "Ce dossier est déjà un dépôt Git : ouvrez-le plutôt."
+    "already_a_repo": "Ce dossier est déjà un dépôt Git : ouvrez-le plutôt.",
+    "reword_pushed": "Ce commit est déjà sur le serveur.",
+    "reword_not_on_branch": "Message non modifié : ce commit n’est pas sur la branche courante.",
+    "reword_shallow": "Message non modifié : c’est le plus ancien commit de ce clone léger, ses parents manquent. Récupérez d’abord l’historique complet.",
+    "git_unexpected_output": "Réponse de Git illisible : rien n’a été changé."
   },
   "profiles": {
     "title": "Profils",
@@ -3077,7 +3081,8 @@
       "squash": "squash",
       "revert": "revert",
       "commit": "commit",
-      "amend": "amend"
+      "amend": "amend",
+      "reword": "modification de message"
     },
     "undoKeys": "Annuler ({{keys}})",
     "byAgent": "{{label}} de {{agent}}"
@@ -3453,5 +3458,17 @@
   "drop": {
     "over": "Déposez un dossier pour l’ouvrir",
     "hint": "Un dépôt s’ouvre dans un onglet ; un dossier de dépôts les propose tous."
+  },
+  "reword": {
+    "menu": "Modifier le message…",
+    "title": "Modifier le message du commit",
+    "hint": "Le commit et ceux qui le suivent sur la branche sont recréés ; les fichiers ne changent pas",
+    "notOnBranch": "Ce commit n’est pas sur {{branch}} : passez sur sa branche d’abord.",
+    "cancel": "Annuler",
+    "save": "Enregistrer",
+    "done": "Message du commit modifié.",
+    "pushedTitle": "Modifier un commit déjà poussé ?",
+    "pushedBody": "Ce commit est déjà sur une branche distante. Son message changé, il faudra forcer le push, ce qui réécrit l’historique pour tous ceux qui l’ont récupéré.",
+    "pushedGo": "Modifier quand même"
   }
 }

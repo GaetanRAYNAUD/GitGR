@@ -49,6 +49,7 @@ import {
   mockCherryPick,
   mockRevert,
   mockSquash,
+  mockReword,
   mockReflog,
   mockResetTo,
   mockStashDrop,
@@ -305,6 +306,9 @@ export interface Api {
   compareFiles(path: string, base: string, tip: string): Promise<FileChange[]>;
   /** Réunit une suite contiguë de commits (du plus récent au plus ancien) en un seul. */
   squash(path: string, shas: string[], message: string, allowPushed: boolean, autoStash: boolean): Promise<OpResult>;
+  /** Change le message d'un commit de la branche courante ; renvoie son nouveau SHA
+   *  (`reword_pushed` sans `allowPushed` s'il est déjà sur une branche distante). */
+  reword(path: string, sha: string, message: string, allowPushed: boolean): Promise<string>;
   /** Annule les commits donnés (du plus récent au plus ancien) par de nouveaux commits. */
   revert(path: string, shas: string[], autoStash: boolean): Promise<OpResult>;
   /** Cherry-pick des commits donnés, du plus ancien au plus récent, sur la branche courante. */
@@ -850,6 +854,7 @@ const tauriApi: Api = {
   cherryPick: (path, shas, autoStash) => invoke("cherry_pick", { path, shas, autoStash }),
   revert: (path, shas, autoStash) => invoke("revert", { path, shas, autoStash }),
   squash: (path, shas, message, allowPushed, autoStash) => invoke("squash", { path, shas, message, allowPushed, autoStash }),
+  reword: (path, sha, message, allowPushed) => invoke("reword", { path, sha, message, allowPushed }),
   workStatus: (path) => invoke("work_status", { path }),
   workDiff: (path, file, oldFile, area, opts) => invoke("work_diff", { path, file, oldFile, area, ignoreWs: !!opts?.ignoreWs, full: !!opts?.full }),
   stageFiles: (path, files) => invoke("stage_files", { path, files }),
@@ -1610,6 +1615,7 @@ const mockApi: Api = {
   cherryPick: async (path, shas, autoStash) => mockCherryPick(path, shas, autoStash),
   revert: async (path, shas, autoStash) => mockRevert(path, shas, autoStash),
   squash: async (path, shas, message, allowPushed) => mockSquash(path, shas, message, allowPushed),
+  reword: async (path, sha, message, allowPushed) => mockReword(path, sha, message, allowPushed),
   async searchChanges(path, text, regex, file) {
     await mockDelay();
     if (!text) throw "search_empty";

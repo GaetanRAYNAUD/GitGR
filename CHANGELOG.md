@@ -10,6 +10,7 @@ site, qu'ouvre l'app.
 ### Nouveautés et améliorations
 
 - **Menu d’une branche** : « Merge de main dedans » merge la branche courante dans celle qu’on a choisie (GitGR passe d’abord sur elle).
+- **Message d’un commit** : il se modifie depuis le menu du commit ou le crayon du panneau de détails, pour tout commit de la branche courante ; les fichiers modifiés ne sont pas touchés, et l’opération s’annule.
 - **Jobs manuels de GitLab** : « Lancer ce job » les démarre depuis les exécutions de CI et l’onglet Checks d’une MR ; ils ont leur propre groupe, « À lancer ».
 - **Badges de Pull et Push** : cliquer sur le badge lance le pull ou le push ; « Voir les commits… » s’affiche au survol du badge.
 

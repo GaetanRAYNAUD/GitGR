@@ -2458,7 +2458,11 @@
     "invalid_pattern": "This pattern is not valid.",
     "submodule_dirty": "The submodule has uncommitted changes: commit or stash them inside the submodule first.",
     "conflict_submodule": "Submodule in conflict: keep the commit of one side.",
-    "already_a_repo": "This folder is already a Git repository: open it instead."
+    "already_a_repo": "This folder is already a Git repository: open it instead.",
+    "reword_pushed": "This commit is already on the server.",
+    "reword_not_on_branch": "Message not changed: this commit is not on the current branch.",
+    "reword_shallow": "Message not changed: this is the oldest commit of this shallow clone, its parents are missing. Fetch the full history first.",
+    "git_unexpected_output": "Git gave an unreadable answer: nothing was changed."
   },
   "profiles": {
     "title": "Profiles",
@@ -3077,7 +3081,8 @@
       "squash": "squash",
       "revert": "revert",
       "commit": "commit",
-      "amend": "amend"
+      "amend": "amend",
+      "reword": "message edit"
     },
     "undoKeys": "Undo ({{keys}})",
     "byAgent": "{{agent}}'s {{label}}"
@@ -3453,5 +3458,17 @@
   "drop": {
     "over": "Drop a folder to open it",
     "hint": "A repository opens in a tab; a folder of repositories offers them all."
+  },
+  "reword": {
+    "menu": "Edit message…",
+    "title": "Edit commit message",
+    "hint": "This commit and the ones after it on the branch are recreated; no file changes",
+    "notOnBranch": "This commit is not on {{branch}}: check out its branch first.",
+    "cancel": "Cancel",
+    "save": "Save",
+    "done": "Commit message updated.",
+    "pushedTitle": "Edit a commit that was already pushed?",
+    "pushedBody": "This commit is already on a remote branch. Once its message is changed, you will have to force push, which rewrites history for everyone who fetched it.",
+    "pushedGo": "Edit anyway"
   }
 }

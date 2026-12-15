@@ -330,6 +330,41 @@ test("squash de deux commits au milieu de la branche : le suivant rejoué, un co
   }
 });
 
+test("message d'un commit au milieu de la branche : fichiers en cours intacts, puis annulé", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  sandbox.commit(mine, "p.txt", "p\n", "titre fautif");
+  sandbox.commit(mine, "q.txt", "q\n", "suite");
+  const head = git(mine, "rev-parse", "HEAD");
+  sandbox.write(mine, "p.txt", "indexé\n");
+  git(mine, "add", "p.txt");
+  sandbox.write(mine, "q.txt", "en cours\n");
+  const status = git(mine, "status", "--porcelain");
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    const graph = page.getByRole("listbox", { name: "Historique des commits" });
+    await graph.getByRole("option", { name: /titre fautif/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Modifier le message…" }).click();
+    const form = page.getByRole("form", { name: "Modifier le message du commit" });
+    await form.getByRole("textbox", { name: /Message de commit/ }).fill("titre juste");
+    await form.getByRole("textbox", { name: /Description/ }).fill("# une description");
+    await form.getByRole("button", { name: "Enregistrer" }).click();
+    await expect(page.getByText("Message du commit modifié.")).toBeVisible();
+    await expect(graph.getByRole("option", { name: /titre juste/ })).toHaveAttribute("aria-selected", "true");
+    expect(git(mine, "log", "--format=%s", "-n", "2").split("\n")).toEqual(["suite", "titre juste"]);
+    expect(git(mine, "log", "-1", "--format=%b", "HEAD~1")).toContain("# une description");
+    expect(git(mine, "status", "--porcelain")).toBe(status);
+
+    await graph.focus();
+    await page.keyboard.press("Control+z");
+    await expect.poll(() => git(mine, "rev-parse", "HEAD")).toBe(head);
+    expect(git(mine, "status", "--porcelain")).toBe(status);
+  } finally {
+    await app.close();
+  }
+});
+
 test("détails d'un commit : committer différent affiché, parent au clavier puis Alt+← pour revenir", async ({ sandbox }) => {
   const mine = sandbox.clone("mine");
   sandbox.commit(mine, "a.txt", "un\n", "premier");
