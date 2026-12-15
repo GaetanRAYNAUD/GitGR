@@ -15,6 +15,7 @@ import { outdated, subDir, useSubmodules } from "../../store/submodules";
 import { useWork } from "../../store/worktree";
 import { openContextMenu, type MenuItem } from "../ContextMenu";
 import { Icon } from "../Icon";
+import { sectionItems } from "./sidebarMenu";
 import { ResizableBlock } from "../Splitter";
 
 export const SUBMODULES_SECTION = "submodules";
@@ -146,7 +147,7 @@ export function SubmodulesSection({ path, query, ui }: { path: string; query: st
         onContextMenu={(e) =>
           openContextMenu(e, [
             { label: t(open ? "sidebar.collapse" : "sidebar.expand"), onClick: toggleOpen },
-            { label: t("sidebar.hideSection"), onClick: () => setUi(path, { ...ui, hidden: [...ui.hidden, SUBMODULES_SECTION] }) },
+            ...sectionItems(t, path, SUBMODULES_SECTION),
             "sep",
             updateAll,
             { label: t("submodules.addMenu"), disabled: busy, title: busy ? t("repo.busy") : undefined, onClick: () => void useSubmodules.getState().add(path) },

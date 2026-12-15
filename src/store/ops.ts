@@ -63,6 +63,9 @@ interface OpsStore {
   revert(path: string, shas: string[]): Promise<boolean>;
   /** Squash d'une suite contiguë de commits (`ordered` : du plus récent au plus ancien), message demandé. */
   squash(path: string, ordered: { sha: string; subject: string }[]): Promise<boolean>;
+  /** Change le message d'un commit de la branche courante ; confirmation s'il est déjà poussé.
+   *  Renvoie son nouveau SHA (`null` : rien de changé). */
+  reword(path: string, sha: string, message: string): Promise<string | null>;
   /** Branche distante (`origin/x`) : passe sur la locale du même nom, créée au besoin (elle suit
    *  alors la distante). Une locale qui existait déjà est ensuite mise à jour depuis la distante,
    *  comme le bouton Pull (même stratégie, auto-stash, arrêt sur les conflits). */
@@ -202,6 +205,7 @@ async function stashRiskOk(path: string, sha: string | null): Promise<boolean> {
   if (!files.length) return true;
   const shown = files.slice(0, 5).join(", ") + (files.length > 5 ? ` (+${files.length - 5})` : "");
   const ok = await useDialogs.getState().choose({
+    repo: path,
     title: t("stashes.conflictTitle"),
     body: t("stashes.conflictBody", { count: files.length, files: shown }),
     choices: [{ id: "apply", label: t("stashes.conflictApply") }],
@@ -402,6 +406,7 @@ export const useOps = create<OpsStore>((set, get) => {
         return null;
       };
       const answer = await useDialogs.getState().input({
+        repo: path,
         title: t("bisect.terms.title"),
         subtitle: t(verdict === "good" ? "bisect.terms.bodyOld" : "bisect.terms.bodyNew", { sha: sha.slice(0, 7) }),
         label: t("bisect.terms.old"),
@@ -419,6 +424,7 @@ export const useOps = create<OpsStore>((set, get) => {
 
     async bisectRun(path) {
       const answer = await useDialogs.getState().input({
+        repo: path,
         title: t("bisect.runTitle"),
         subtitle: bisectRunBody(i18n.t, useBisect.getState().states[path]?.terms ?? null),
         label: t("bisect.runCommand"),
@@ -446,6 +452,7 @@ export const useOps = create<OpsStore>((set, get) => {
         const failed = /^bisect_run_failed:([\s\S]*)$/.exec(out.error);
         if (!failed) return fail(out.error);
         await useDialogs.getState().choose({
+          repo: path,
           title: t("bisect.runFailedTitle"),
           body: t("bisect.runFailedBody", { command }),
           output: failed[1],
@@ -481,6 +488,7 @@ export const useOps = create<OpsStore>((set, get) => {
       // Un seul chemin, d'où qu'on vienne : le mode se choisit dans la fenêtre, expliqué
       // (mixed proposé) ; le bouton dit ce qui va se passer, rouge pour hard.
       const mode = await useDialogs.getState().choose({
+        repo: path,
         title,
         body: t("reset.intro", { branch, sha: sha.slice(0, 7) }),
         choices: [],
@@ -508,6 +516,7 @@ export const useOps = create<OpsStore>((set, get) => {
         (useGraph.getState().graphs[path]?.refs?.refs ?? []).filter((r) => r.kind === "local").map((r) => r.short),
       );
       const answer = await useDialogs.getState().input({
+        repo: path,
         title: t("branch.newTitle"),
         subtitle: t("branch.newFrom", { start: startLabel }),
         label: t("branch.name"),
@@ -531,6 +540,7 @@ export const useOps = create<OpsStore>((set, get) => {
       const existing = new Set((refs?.refs ?? []).filter((r) => r.kind === "tag").map((r) => r.short));
       const remote = defaultRemote(refs?.remotes.map((r) => r.name) ?? []);
       const answer = await useDialogs.getState().input({
+        repo: path,
         title: t("tag.newTitle"),
         subtitle: t("tag.newOn", { target: targetLabel }),
         label: t("tag.name"),
@@ -569,6 +579,7 @@ export const useOps = create<OpsStore>((set, get) => {
       const remotes = useGraph.getState().graphs[path]?.refs?.remotes.map((r) => r.name) ?? [];
       const remote = defaultRemote(remotes);
       const choice = await useDialogs.getState().choose({
+        repo: path,
         title: t("tag.deleteTitle", { tag: name }),
         body: remote ? t("tag.deleteBodyRemote", { remote }) : t("tag.deleteBody"),
         choices: [
@@ -592,6 +603,7 @@ export const useOps = create<OpsStore>((set, get) => {
 
     async renameBranch(path, branch) {
       const answer = await useDialogs.getState().input({
+        repo: path,
         title: t("branch.renameTitle", { branch }),
         label: t("branch.name"),
         mono: true,
@@ -611,6 +623,7 @@ export const useOps = create<OpsStore>((set, get) => {
       let out = await exec(path, ["branch", "deleteBranch"], () => api.deleteBranch(path, branch, false));
       if (!out.ok && out.error === "branch_not_merged") {
         const force = await dialogs.choose({
+          repo: path,
           title: t("branch.notMergedTitle", { branch }),
           body: t("branch.notMergedBody"),
           choices: [{ id: "force", label: t("branch.forceDelete"), danger: true }],
@@ -632,6 +645,7 @@ export const useOps = create<OpsStore>((set, get) => {
       }
       const dialogs = useDialogs.getState();
       const answer = await dialogs.input({
+        repo: path,
         title: t("branch.goneTitle"),
         subtitle: t("branch.goneBody"),
         label: "",
@@ -663,6 +677,7 @@ export const useOps = create<OpsStore>((set, get) => {
         let deleted = chosen.length - notMerged.length - failed.length;
         if (notMerged.length) {
           const force = await dialogs.choose({
+            repo: path,
             title: t("branch.goneNotMergedTitle", { count: notMerged.length }),
             body: t("branch.goneNotMergedBody", { branches: notMerged.join(", ") }),
             choices: [
@@ -692,6 +707,7 @@ export const useOps = create<OpsStore>((set, get) => {
 
     async deleteRemoteBranch(path, branch) {
       const ok = await useDialogs.getState().choose({
+        repo: path,
         title: t("branch.deleteRemoteTitle", { branch }),
         body: t("branch.deleteRemoteBody"),
         choices: [{ id: "delete", label: t("branch.deleteRemote"), danger: true }],
@@ -704,6 +720,7 @@ export const useOps = create<OpsStore>((set, get) => {
     async deleteBoth(path, branch, remoteBranch) {
       const dialogs = useDialogs.getState();
       const ok = await dialogs.choose({
+        repo: path,
         title: t("branch.deleteBothTitle", { branch, remote: remoteBranch }),
         body: t("branch.deleteBothBody"),
         choices: [{ id: "delete", label: t("branch.deleteBoth"), danger: true }],
@@ -712,6 +729,7 @@ export const useOps = create<OpsStore>((set, get) => {
       let out = await exec(path, ["branch", "deleteBranch"], () => api.deleteBranch(path, branch, false));
       if (!out.ok && out.error === "branch_not_merged") {
         const force = await dialogs.choose({
+          repo: path,
           title: t("branch.notMergedTitle", { branch }),
           body: t("branch.notMergedBody"),
           choices: [{ id: "force", label: t("branch.forceDelete"), danger: true }],
@@ -737,6 +755,7 @@ export const useOps = create<OpsStore>((set, get) => {
       const out = await exec(path, "push", () => api.pushBranch(path, branch, force, null));
       if (!out.ok && out.error === "push_rejected" && !force) {
         const pick = await useDialogs.getState().choose({
+          repo: path,
           title: t("push.rejectedTitle"),
           body: t("push.rejectedOtherBody", { branch }),
           choices: [{ id: "force", label: t("push.force"), danger: true }],
@@ -760,6 +779,7 @@ export const useOps = create<OpsStore>((set, get) => {
       const remote = new Set((refs?.refs ?? []).filter((r) => r.kind === "remote").map((r) => r.short));
       const current = refs?.refs.find((r) => r.kind === "local" && r.short === branch)?.upstream ?? "";
       const answer = await useDialogs.getState().input({
+        repo: path,
         title: t("upstream.title", { branch }),
         label: t("upstream.label"),
         mono: true,
@@ -789,6 +809,7 @@ export const useOps = create<OpsStore>((set, get) => {
       if (!label) return fail("detached_head");
       if (pushed) {
         const go = await useDialogs.getState().choose({
+          repo: path,
           title: t("rebase.pushedTitle"),
           body: t("rebase.pushedBody"),
           choices: [{ id: "go", label: t("rebase.pushedGo"), danger: true }],
@@ -901,6 +922,7 @@ export const useOps = create<OpsStore>((set, get) => {
       const out = await exec(path, ["pull", "pull"], () => api.pull(path, mode, autoStash(path), noVerify(path)));
       if (!out.ok && out.error === "not_fast_forward") {
         const pick = await useDialogs.getState().choose({
+          repo: path,
           title: t("pull.divergedTitle"),
           body: t("pull.divergedBody", { branch }),
           choices: [
@@ -923,6 +945,7 @@ export const useOps = create<OpsStore>((set, get) => {
       const out = await exec(path, ["pull", "pull"], () => api.pullFrom(path, remote, source, mode, autoStash(path), noVerify(path)));
       if (!out.ok && out.error === "not_fast_forward") {
         const pick = await useDialogs.getState().choose({
+          repo: path,
           title: t("pull.divergedTitle"),
           body: t("pull.divergedFromBody", { branch: current ?? "HEAD", source: `${remote}/${source}` }),
           choices: [
@@ -945,6 +968,7 @@ export const useOps = create<OpsStore>((set, get) => {
       const out = await exec(path, "push", () => api.push(path, force, remote ?? null));
       if (!out.ok && out.error === "push_rejected" && !force) {
         const pick = await useDialogs.getState().choose({
+          repo: path,
           title: t("push.rejectedTitle"),
           body: t("push.rejectedBody"),
           choices: [
@@ -1012,6 +1036,7 @@ export const useOps = create<OpsStore>((set, get) => {
     async addRemote(path) {
       const taken = new Set(remotesOf(path).map((r) => r.name));
       const answer = await useDialogs.getState().input({
+        repo: path,
         title: t("remotes.addTitle"),
         label: t("remotes.name"),
         mono: true,
@@ -1046,6 +1071,7 @@ export const useOps = create<OpsStore>((set, get) => {
     async renameRemote(path, remote) {
       const taken = new Set(remotesOf(path).map((r) => r.name));
       const answer = await useDialogs.getState().input({
+        repo: path,
         title: t("remotes.renameTitle", { remote }),
         label: t("remotes.name"),
         mono: true,
@@ -1065,6 +1091,7 @@ export const useOps = create<OpsStore>((set, get) => {
     async editRemoteUrl(path, remote) {
       const current = remotesOf(path).find((r) => r.name === remote)?.url ?? "";
       const answer = await useDialogs.getState().input({
+        repo: path,
         title: t("remotes.urlTitle", { remote }),
         label: t("remotes.url"),
         mono: true,
@@ -1078,6 +1105,7 @@ export const useOps = create<OpsStore>((set, get) => {
 
     async removeRemote(path, remote) {
       const ok = await useDialogs.getState().choose({
+        repo: path,
         title: t("remotes.removeTitle", { remote }),
         body: t("remotes.removeBody"),
         choices: [{ id: "remove", label: t("remotes.removeConfirm"), danger: true }],
@@ -1106,6 +1134,7 @@ export const useOps = create<OpsStore>((set, get) => {
     async squash(path, ordered) {
       const oldest = ordered[ordered.length - 1];
       const answer = await useDialogs.getState().input({
+        repo: path,
         title: t("squash.title", { count: ordered.length }),
         subtitle: t("squash.subtitle"),
         label: t("squash.message"),
@@ -1121,6 +1150,7 @@ export const useOps = create<OpsStore>((set, get) => {
       let out = await exec(path, ["operation", "squash"], () => api.squash(path, shas, message, false, autoStash(path)));
       if (!out.ok && out.error === "squash_pushed") {
         const go = await useDialogs.getState().choose({
+          repo: path,
           title: t("squash.pushedTitle"),
           body: t("squash.pushedBody"),
           choices: [{ id: "go", label: t("squash.pushedGo"), danger: true }],
@@ -1135,6 +1165,27 @@ export const useOps = create<OpsStore>((set, get) => {
         await selectHead(path);
       }
       return true;
+    },
+
+    async reword(path, sha, message) {
+      const run = (allowPushed: boolean) => exec(path, ["operation", "reword"], () => api.reword(path, sha, message, allowPushed), { soft: true });
+      let out = await run(false);
+      if (!out.ok && out.error === "reword_pushed") {
+        const go = await useDialogs.getState().choose({
+          repo: path,
+          title: t("reword.pushedTitle"),
+          body: t("reword.pushedBody"),
+          choices: [{ id: "go", label: t("reword.pushedGo"), danger: true }],
+        });
+        if (go !== "go") return null;
+        out = await run(true);
+      }
+      if (!out.ok) {
+        fail(out.error);
+        return null;
+      }
+      notify(t("reword.done"));
+      return out.value;
     },
 
     async revert(path, shas) {
@@ -1179,6 +1230,7 @@ export const useOps = create<OpsStore>((set, get) => {
         (useGraph.getState().graphs[path]?.refs?.refs ?? []).filter((r) => r.kind === "local").map((r) => r.short),
       );
       const answer = await useDialogs.getState().input({
+        repo: path,
         title: t("branch.newTitle"),
         subtitle: t("stashes.branchFrom", { name: label }),
         label: t("branch.name"),
@@ -1197,6 +1249,7 @@ export const useOps = create<OpsStore>((set, get) => {
 
     async renameStash(path, sha, label) {
       const answer = await useDialogs.getState().input({
+        repo: path,
         title: t("stashes.renameTitle"),
         subtitle: t("stashes.renameHint"),
         label: t("stashes.renameLabel"),
@@ -1211,6 +1264,7 @@ export const useOps = create<OpsStore>((set, get) => {
 
     async dropStash(path, sha, label) {
       const ok = await useDialogs.getState().choose({
+        repo: path,
         title: t("stashes.dropTitle"),
         body: t("stashes.dropBody", { name: label }),
         choices: [{ id: "drop", label: t("stashes.drop"), danger: true }],
@@ -1225,6 +1279,7 @@ export const useOps = create<OpsStore>((set, get) => {
       const dirty = !!st && [...st.staged, ...st.unstaged].some((f) => f.path === file);
       if (dirty) {
         const ok = await useDialogs.getState().choose({
+          repo: path,
           title: t("stashes.restoreTitle"),
           body: t("stashes.restoreBody", { file }),
           choices: [{ id: "restore", label: t("stashes.restoreFile"), danger: true }],
@@ -1239,6 +1294,7 @@ export const useOps = create<OpsStore>((set, get) => {
 
     async abortOperation(path) {
       const ok = await useDialogs.getState().choose({
+        repo: path,
         title: t("op.abortTitle"),
         body: t("op.abortBody"),
         choices: [{ id: "abort", label: t("op.abort"), danger: true }],

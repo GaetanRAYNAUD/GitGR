@@ -36,6 +36,16 @@ export const isActiveState = (s: string) => s === "running" || s === "pending";
 
 export const duration = (started: number, finished: number, now: number) => (started ? formatDuration(Math.max(0, (finished || now) - started)) : null);
 
+/** Job manuel de GitLab, à lancer : « Lancer ce job » à la place de « Relancer ce job ». */
+export const canPlay = (kind: PullContext["kind"], j: Pick<CiJob, "state">) => kind === "gitlab" && j.state === "manual";
+
+/** Relance un job, ou lance un job manuel ; le message à afficher. */
+export async function startJob(ctx: PullContext, j: CiJob, t: TFunction): Promise<string> {
+  const play = canPlay(ctx.kind, j);
+  await (play ? api.ciPlayJob : api.ciRetryJob)(ctx.kind, ctx.url, ctx.account, ctx.repo, j.id);
+  return t(play ? "ci.job.played" : "ci.job.retried", { name: j.name });
+}
+
 /** Choix d'office : le premier job en échec, sinon le premier en cours, sinon le premier. */
 function pickJob(jobs: CiJob[]): number | null {
   return (jobs.find((j) => j.state === "failure") ?? jobs.find((j) => isActiveState(j.state)) ?? jobs[0])?.id ?? null;
@@ -159,10 +169,9 @@ export function CiRunDetail({
   const pollSignature = `${run.state}|${(jobs ?? []).map((j) => `${j.id}:${j.state}`).join(",")}|${ctx.kind === "gitlab" && jobActive ? logSize : ""}`;
   useLivePoll(active, POLL_MS, pollSignature, () => setTick((n) => n + 1));
 
-  const act = async (what: () => Promise<void>, done: string) => {
+  const act = async (what: () => Promise<string>) => {
     try {
-      await what();
-      useApp.getState().notify(done);
+      useApp.getState().notify(await what());
       onChanged();
       setTick((n) => n + 1);
     } catch (e) {
@@ -172,20 +181,22 @@ export function CiRunDetail({
   const retryJob = (j: CiJob) => {
     if (isActiveState(j.state)) return;
     void act(async () => {
-      await api.ciRetryJob(ctx.kind, ctx.url, ctx.account, ctx.repo, j.id);
+      const done = await startJob(ctx, j, t);
       // En attente d'office, sans attendre la relecture.
       setJobs((list) => list && list.map((x) => (x.id === j.id ? { ...x, state: "pending", started: 0, finished: 0 } : x)));
-    }, t("ci.job.retried", { name: j.name }));
+      return done;
+    });
   };
   const failed = (jobs ?? []).filter((j) => j.state === "failure");
   const retryFailed = () =>
     void act(async () => {
       await api.ciRetry(ctx.kind, ctx.url, ctx.account, ctx.repo, run.id);
       setJobs((list) => list && list.map((x) => (x.state === "failure" ? { ...x, state: "pending", started: 0, finished: 0 } : x)));
-    }, t("ci.retried", { name: runTitle(t, run) }));
+      return t("ci.retried", { name: runTitle(t, run) });
+    });
   const jobMenu = (j: CiJob): MenuItem[] => [
     { header: j.name },
-    { label: t("ci.job.retry"), disabled: isActiveState(j.state), title: isActiveState(j.state) ? t("ci.job.retryRunning") : undefined, onClick: () => retryJob(j) },
+    { label: t(canPlay(ctx.kind, j) ? "ci.job.play" : "ci.job.retry"), disabled: isActiveState(j.state), title: isActiveState(j.state) ? t("ci.job.retryRunning") : undefined, onClick: () => retryJob(j) },
     { label: t("ci.open", { provider: PROVIDER_NAMES[ctx.kind] }), disabled: !j.url, onClick: () => j.url && void api.openUrl(j.url) },
   ];
 
@@ -255,7 +266,7 @@ export function CiRunDetail({
 }
 
 /** Un job : son état, ses étapes repliables et son journal (couleurs ANSI, recherche), avec
- *  « Relancer ce job », copier le journal et l'ouvrir sur la forge. Dans le détail d'une
+ *  « Relancer ce job » (« Lancer ce job » pour un job manuel de GitLab), copier le journal et l'ouvrir sur la forge. Dans le détail d'une
  *  exécution (écran CI) et dans l'onglet Checks d'une PR / MR. `tick` : relecture (le journal
  *  d'un job GitLab en cours est relu à chaque fois). `focusLog` : le journal prend le focus
  *  quand il change. */
@@ -480,8 +491,8 @@ export function CiJobPane({
           title={jobActive ? t("ci.job.retryRunning") : undefined}
           onClick={() => onRetry(job)}
         >
-          <Icon name="fetch" size={13} />
-          {t("ci.job.retry")}
+          <Icon name={canPlay(ctx.kind, job) ? "ci" : "fetch"} size={13} />
+          {t(canPlay(ctx.kind, job) ? "ci.job.play" : "ci.job.retry")}
         </button>
         <button className="icon-btn" aria-label={t("ci.log.copy")} title={t("ci.log.copy")} disabled={!log || !("text" in log)} onClick={copyLog}>
           <Icon name="copy" size={14} />

@@ -61,6 +61,7 @@ export const useWorktrees = create<WorktreesState>((set, get) => ({
     let answer;
     if (isBranch) {
       answer = await useDialogs.getState().input({
+        repo: path,
         title: t("worktrees.newTitle"),
         subtitle: t("worktrees.onBranch", { branch: from.branch }),
         label: t("worktrees.folder"),
@@ -72,6 +73,7 @@ export const useWorktrees = create<WorktreesState>((set, get) => ({
       });
     } else {
       answer = await useDialogs.getState().input({
+        repo: path,
         title: t("worktrees.newTitle"),
         subtitle: t("worktrees.fromStart", { start: from.startLabel }),
         label: t("branch.name"),
@@ -100,6 +102,7 @@ export const useWorktrees = create<WorktreesState>((set, get) => ({
   async remove(path, w) {
     const name = worktreeName(w);
     const sure = await useDialogs.getState().choose({
+      repo: path,
       title: t("worktrees.removeTitle", { name }),
       body: t("worktrees.removeBody", { dir: w.path }),
       choices: [{ id: "remove", label: t("worktrees.remove"), danger: true }],
@@ -110,6 +113,7 @@ export const useWorktrees = create<WorktreesState>((set, get) => ({
     } catch (e) {
       if (errorCode(e) !== "worktree_dirty") return fail(e);
       const force = await useDialogs.getState().choose({
+        repo: path,
         title: t("worktrees.dirtyTitle", { name }),
         body: t("worktrees.dirtyBody"),
         choices: [{ id: "force", label: t("worktrees.removeAnyway"), danger: true }],
@@ -133,6 +137,7 @@ export const useWorktrees = create<WorktreesState>((set, get) => ({
     let reason: string | null = null;
     if (w.locked === null) {
       const answer = await useDialogs.getState().input({
+        repo: path,
         title: t("worktrees.lockTitle", { name: worktreeName(w) }),
         subtitle: t("worktrees.lockBody"),
         label: t("worktrees.lockReason"),

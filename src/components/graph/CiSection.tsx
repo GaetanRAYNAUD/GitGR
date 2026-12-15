@@ -18,6 +18,7 @@ import { pullCtxKey, type PullContext } from "../../store/pullList";
 import { useCiView } from "../../store/range";
 import { openContextMenu, type MenuItem } from "../ContextMenu";
 import { Icon } from "../Icon";
+import { sectionItems } from "./sidebarMenu";
 import { AccountAlert } from "./AccountAlert";
 import { ResizableBlock } from "../Splitter";
 import { CI_ICONS } from "./CiView";
@@ -102,7 +103,7 @@ export function CiSection({ path, contexts, query, ui }: { path: string; context
               { label: t("ci.refresh"), onClick: () => withAccount.forEach((c) => void ensure(c, true)) },
               "sep",
               { label: t(open ? "sidebar.collapse" : "sidebar.expand"), onClick: toggleOpen },
-              { label: t("sidebar.hideSection"), onClick: () => setUi(path, { ...ui, hidden: [...ui.hidden, CI_SECTION] }) },
+              ...sectionItems(t, path, CI_SECTION),
             ])
           }
         >

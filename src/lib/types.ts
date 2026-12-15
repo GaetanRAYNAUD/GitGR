@@ -1117,7 +1117,8 @@ export interface PullThread {
 
 export interface PullCheck {
   name: string;
-  state: ChecksState;
+  /** `manual` : job GitLab qui attend d'être lancé. */
+  state: ChecksState | "manual";
   url: string | null;
   /** Exécution (GitHub Actions) / pipeline (GitLab) et job du check : son journal se lit dans
    *  GitGR. Absents : check d'une autre application. */

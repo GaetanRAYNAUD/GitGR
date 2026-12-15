@@ -258,3 +258,34 @@ test("groupes à l'accueil : menu du groupe, dépôt introuvable à retirer", as
   await page.keyboard.press("Enter");
   await expect(page.getByRole("treeitem", { name: /^Client Y, 1 dépôt/ })).toBeVisible();
 });
+
+test("panneau de gauche : sections masquées d'un dépôt appliquées à l'autre du groupe, puis annulé", async ({ page }) => {
+  await page.goto("/");
+  await groupFirstTwo(page);
+  const sidebar = page.getByRole("navigation", { name: "Branches et tags" });
+  const tags = sidebar.getByRole("treeitem", { name: /^Tags/ });
+  const bar = groupBar(page, "Groupe");
+  await tabs(page).getByRole("tab", { name: /^Groupe/ }).click();
+  await bar.getByRole("tab", { name: "GitGR" }).click();
+  await tags.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Masquer cette section" }).click();
+  await expect(tags).toHaveCount(0);
+
+  // Par dépôt : l'autre garde la sienne, jusqu'à ce qu'on l'applique.
+  await bar.getByRole("tab", { name: "api-backend" }).click();
+  await expect(tags).toBeVisible();
+  await bar.getByRole("tab", { name: "GitGR" }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Appliquer son panneau de gauche au groupe" }).click();
+  await expect(tags).toHaveCount(0);
+  await page.getByRole("button", { name: "Annuler", exact: true }).last().click();
+  await expect(tags).toBeVisible();
+
+  // Depuis le menu des sections aussi ; hors d'un groupe, l'entrée n'existe pas.
+  await page.getByRole("button", { name: "Sections affichées" }).click();
+  await page.getByRole("button", { name: "Appliquer aux autres dépôts du groupe" }).click();
+  await expect(page.getByText("Panneau de gauche appliqué à l’autre dépôt de « Groupe ».")).toBeVisible();
+  await tab(page, "dotfiles").click();
+  await page.getByRole("button", { name: "Sections affichées" }).click();
+  await expect(page.getByRole("dialog", { name: "Sections affichées" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Appliquer aux autres dépôts du groupe" })).toHaveCount(0);
+});

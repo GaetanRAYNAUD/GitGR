@@ -495,6 +495,12 @@ pub async fn squash(path: String, shas: Vec<String>, message: String, allow_push
     branches::squash(Path::new(&path), &shas, &message, allow_pushed, auto_stash)
 }
 
+/// Change le message d'un commit de la branche courante ; renvoie son nouveau SHA.
+#[tauri::command]
+pub async fn reword(path: String, sha: String, message: String, allow_pushed: bool) -> Result<String, String> {
+    blocking(move || branches::reword(Path::new(&path), &sha, &message, allow_pushed)).await
+}
+
 /// Annule les commits donnés (du plus récent au plus ancien) par de nouveaux commits.
 #[tauri::command]
 pub async fn revert(path: String, shas: Vec<String>, auto_stash: bool) -> Result<OpResult, String> {
@@ -1539,6 +1545,13 @@ pub async fn ci_job_log(kind: String, url: String, account: Option<String>, repo
 pub async fn ci_retry_job(kind: String, url: String, account: Option<String>, repo: String, job: u64, store: StoreState<'_>) -> Result<(), String> {
     let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
     blocking(move || crate::ci::retry_job(k, &api, &token, &repo, job)).await
+}
+
+/// Lance un job manuel de GitLab.
+#[tauri::command]
+pub async fn ci_play_job(kind: String, url: String, account: Option<String>, repo: String, job: u64, store: StoreState<'_>) -> Result<(), String> {
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
+    blocking(move || crate::ci::play_job(k, &api, &token, &repo, job)).await
 }
 
 /// Annule une exécution en cours.

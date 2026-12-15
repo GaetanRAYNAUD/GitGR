@@ -44,7 +44,8 @@ test("branche pas encore poussée : la pastille Push compte ses commits depuis o
     await expect(push).toBeVisible();
     await expect(push).toHaveAttribute("title", /2 commits depuis origin\/main/);
     // La liste de ce qui part au push : les deux commits de la branche.
-    await page.getByTitle("Voir les 2 commits qui partent au push").click();
+    await page.locator('[data-tool="push"] + .badge').hover();
+    await page.getByRole("button", { name: "Voir les 2 commits qui partent au push" }).click();
     const list = page.getByRole("listbox", { name: "2 commits" });
     await expect(list.getByRole("option", { name: "feat: b" })).toBeVisible();
     await expect(list.getByRole("option", { name: "feat: a" })).toBeVisible();

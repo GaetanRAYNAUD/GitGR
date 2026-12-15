@@ -16,6 +16,7 @@ import { closeCenterViews } from "../../store/range";
 import { useStashList } from "../../store/stashes";
 import { openContextMenu, type MenuItem } from "../ContextMenu";
 import { Icon } from "../Icon";
+import { sectionItems } from "./sidebarMenu";
 import { ResizableBlock } from "../Splitter";
 
 export const STASHES_SECTION = "stashes";
@@ -79,7 +80,7 @@ export function StashesSection({ path, query, ui }: { path: string; query: strin
         onContextMenu={(e) =>
           openContextMenu(e, [
             { label: t(open ? "sidebar.collapse" : "sidebar.expand"), onClick: toggleOpen },
-            { label: t("sidebar.hideSection"), onClick: () => setUi(path, { ...ui, hidden: [...ui.hidden, STASHES_SECTION] }) },
+            ...sectionItems(t, path, STASHES_SECTION),
           ])
         }
       >

@@ -160,7 +160,7 @@ export function mockDetails(path: string, sha: string): CommitDetails {
     committerEmail: c.email,
     commitTime: c.time,
     subject: c.subject,
-    body: c.parents.length > 1 ? "" : `Description détaillée du changement, liée à !12.\n\nAvec un second paragraphe, après ${c.parents[0]?.slice(0, 8) ?? "rien"}.`,
+    body: mockMessages.has(sha) ? mockMessages.get(sha)!.split("\n").slice(1).join("\n").trim() : c.parents.length > 1 ? "" : `Description détaillée du changement, liée à !12.\n\nAvec un second paragraphe, après ${c.parents[0]?.slice(0, 8) ?? "rien"}.`,
     files,
   };
 }
@@ -335,6 +335,9 @@ export function mockNewCommit(path: string, parents: string[], subject: string):
 
 /** Messages complets des commits simulés créés pendant la session. */
 const mockMessages = new Map<string, string>();
+
+/** Message complet d'un commit simulé (message modifié). */
+export const setMockMessage = (sha: string, message: string) => void mockMessages.set(sha, message);
 
 export function mockHeadMessage(path: string): string {
   const h = mockHistory(path);

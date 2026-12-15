@@ -1,7 +1,7 @@
 // Liste de jobs ou de checks rangés par état, commune à l'écran CI (jobs d'une exécution) et à
 // l'onglet Checks d'une PR / MR : un résumé (« 3 / 5 réussis · 1 en échec · 1 en cours ») avec sa
 // barre, puis les groupes dans l'ordre de ce qui demande de l'attention (en échec, en cours,
-// ignorés / annulés, réussis), les réussis et les ignorés repliés d'office.
+// à lancer, ignorés / annulés, réussis), les réussis et les ignorés repliés d'office.
 //
 // Clavier : un arbre à une tabulation — ↑ / ↓ entre les lignes visibles (en-têtes de groupe
 // compris), → déplie / ← replie un groupe (← sur un élément remonte à son groupe), Entrée sur un
@@ -12,13 +12,14 @@ import { useTranslation } from "react-i18next";
 import { Icon } from "../Icon";
 import { CI_ICONS } from "./CiView";
 
-export type StateGroup = "failure" | "pending" | "neutral" | "success";
-export const STATE_GROUPS: StateGroup[] = ["failure", "pending", "neutral", "success"];
+export type StateGroup = "failure" | "pending" | "manual" | "neutral" | "success";
+export const STATE_GROUPS: StateGroup[] = ["failure", "pending", "manual", "neutral", "success"];
 
 /** Groupe d'un état de job / check (états des exécutions de CI et des checks d'une PR / MR). */
 export function groupOf(state: string): StateGroup {
   if (state === "failure") return "failure";
   if (state === "running" || state === "pending") return "pending";
+  if (state === "manual") return "manual";
   if (state === "success") return "success";
   return "neutral";
 }

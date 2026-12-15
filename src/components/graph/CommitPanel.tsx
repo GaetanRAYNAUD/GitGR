@@ -1,6 +1,6 @@
 // Panneau de droite : détails du commit sélectionné et liste de ses fichiers.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { openContextMenu } from "../ContextMenu";
 import { useCiView } from "../../store/range";
@@ -23,8 +23,12 @@ import { Icon } from "../Icon";
 import { ResizableBlock } from "../Splitter";
 import { ChangeCounts, FileList, FileViewToggle } from "./FileList";
 import { PickedPanel } from "./PickedPanel";
+import { RewordForm } from "./RewordForm";
 import { StagingPanel } from "./StagingPanel";
 import { StashPanel } from "./StashPanel";
+import { onHead } from "../../lib/multiSelect";
+import { startReword, useReword } from "../../store/reword";
+import { useWork } from "../../store/worktree";
 import { useStashList } from "../../store/stashes";
 import { stashLabel } from "../../lib/stashes";
 import { pressed } from "../../lib/useShortcut";
@@ -190,6 +194,11 @@ function Details({ path, d }: { path: string; d: CommitDetails }) {
   const email = d.email.toLowerCase();
   const avatar = useAuthorAvatars(useAuthorContext(path), email ? [email] : [])[email];
   const subjectRef = useRef<HTMLHeadingElement>(null);
+  const editing = useReword((s) => !!s.drafts[detailsKey(path, d.sha)]);
+  const refs = useGraph((s) => s.graphs[path]?.refs ?? null);
+  const commits = useGraph((s) => s.graphs[path]?.commits);
+  const operation = useWork((s) => !!s.repos[path]?.status?.operation);
+  const canReword = useMemo(() => !!refs?.headBranch && !operation && onHead(commits ?? [], refs.head, d.sha), [refs, operation, commits, d.sha]);
   const date = (s: number) => new Date(s * 1000).toLocaleString(i18n.language, { dateStyle: "medium", timeStyle: "short" });
   const otherCommitter = d.committer !== d.author || d.committerEmail !== d.email;
   // Rebase, amend, cherry-pick : même personne, autre date (à la minute près, comme affichée).
@@ -201,21 +210,32 @@ function Details({ path, d }: { path: string; d: CommitDetails }) {
     if (panelNav.focus !== d.sha) return;
     panelNav.focus = null;
     subjectRef.current?.focus();
-  }, [d.sha]);
+  }, [d.sha, editing]);
 
   return (
     <>
       <ResizableBlock layoutKey={LAYOUT.details} label={t("layout.details")} className="details-top">
-        <div className="details-head">
-          <h2 className="details-subject" tabIndex={-1} ref={subjectRef}>
-            <CommitText path={path} sha={d.sha} text={d.subject} />
-          </h2>
-          {d.body && (
-            <p className="details-body">
-              <CommitText path={path} sha={d.sha} text={d.body} />
-            </p>
-          )}
-        </div>
+        {editing ? (
+          <RewordForm path={path} sha={d.sha} onClose={() => (panelNav.focus = d.sha)} />
+        ) : (
+          <div className="details-head">
+            <div className="details-title">
+              <h2 className="details-subject" tabIndex={-1} ref={subjectRef}>
+                <CommitText path={path} sha={d.sha} text={d.subject} />
+              </h2>
+              {canReword && (
+                <button type="button" className="icon-btn sm" aria-label={t("reword.menu")} title={t("reword.hint")} onClick={() => void startReword(path, d.sha)}>
+                  <Icon name="edit" size={14} />
+                </button>
+              )}
+            </div>
+            {d.body && (
+              <p className="details-body">
+                <CommitText path={path} sha={d.sha} text={d.body} />
+              </p>
+            )}
+          </div>
+        )}
 
         <div className="details-meta">
           <div className="person">

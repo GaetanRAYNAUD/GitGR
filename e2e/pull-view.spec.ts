@@ -133,6 +133,20 @@ test("section Merge requests : filtres, étiquettes des branches, vue de suivi",
   expect((await actions(page)).map((a) => a.action.type)).toEqual(["reply", "resolve", "retryFailed"]);
 });
 
+test("job manuel d'une MR : lancé de l'onglet Checks, il quitte « À lancer »", async ({ page }) => {
+  await seed(page);
+  await item(page, "!14").click();
+  await view(page).getByRole("tab", { name: /Checks/ }).click();
+  const tree = view(page).getByRole("tree", { name: "Checks" });
+  await expect(tree.getByRole("treeitem", { name: "À lancer (1)" })).toHaveAttribute("aria-expanded", "true");
+  await tree.getByRole("treeitem", { name: /^deploy, / }).click();
+  await view(page).getByRole("button", { name: "Lancer ce job" }).click();
+  await expect(tree.getByRole("treeitem", { name: "En cours (1)" })).toBeVisible();
+  await expect(tree.getByRole("treeitem", { name: /À lancer/ })).toHaveCount(0);
+  // Il reste celui affiché.
+  await expect(tree.getByRole("treeitem", { selected: true })).toHaveAttribute("aria-label", /^deploy, /);
+});
+
 test("relire puis fusionner après confirmation ; la MR quitte la liste", async ({ page }) => {
   await seed(page);
   await item(page, "!13").click();

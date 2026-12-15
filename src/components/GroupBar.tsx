@@ -13,6 +13,7 @@ import { repoColor, repoName, useApp } from "../store/app";
 import { groupKey } from "../lib/groups";
 import { useProfiles } from "../store/profiles";
 import { CloneDialog } from "./CloneDialog";
+import { applyToGroupItem } from "./graph/sidebarMenu";
 import { agentsSub, autoStashSub, locateRepo, removeFromGroupUndoable, renameRepoDialog } from "./groupMenus";
 import { TabColorPopover } from "./TabColorPopover";
 import { TabIconPopover } from "./TabIconPopover";
@@ -97,6 +98,7 @@ export function GroupBar() {
       { label: t("groups.moveRight"), keys: { label: t("groups.moveRightKeys"), aria: "Control+Shift+PageDown" }, disabled: i >= g.repos.length - 1, onClick: () => shift(p, 1) },
     ];
     const remove: MenuItem = { label: t("groups.removeRepo", { group: g.name }), onClick: () => removeFromGroupUndoable(t, p) };
+    const sections = applyToGroupItem(t, p);
     if (isMissing(p)) return [{ header: nameOf(p), plain: true }, { label: t("groups.locate"), title: t("groups.locateHint"), onClick: () => void locateRepo(t, p) }, remove, "sep", ...move];
     return [
       { header: nameOf(p), plain: true },
@@ -105,6 +107,7 @@ export function GroupBar() {
       { label: t("tabs.color"), onClick: () => setColoring(p) },
       { label: t("tabIcon.menu"), onClick: () => setIconing(p) },
       autoStashSub(t, p),
+      ...(sections ? [{ ...sections, label: t("sidebar.applyToGroupFrom") }] : []),
       ...[agentsSub(t, p)].filter((x): x is MenuItem => !!x),
       "sep",
       ...move,

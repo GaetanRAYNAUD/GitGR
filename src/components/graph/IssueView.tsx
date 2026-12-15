@@ -98,6 +98,7 @@ export function IssueView({ path, ctx, number }: { path: string; ctx: PullContex
       // Le texte conseille de fermer plutôt : le choix est proposé, pas seulement dit.
       const prev = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       const choice = await useDialogs.getState().choose({
+        repo: path,
         title: t("issues.deleteConfirmTitle", { number }),
         body: t("issues.deleteConfirmBody", { provider: PROVIDER_NAMES[ctx.kind] }),
         choices: [...(d?.state === "open" ? [{ id: "close", label: t("issues.close") }] : []), { id: "delete", label: t("issues.delete"), danger: true }],

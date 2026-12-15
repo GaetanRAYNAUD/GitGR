@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { errorMessage } from "../../lib/errors";
 import { commitDate } from "../../lib/format";
 import { Icon } from "../Icon";
+import { useApp } from "../../store/app";
 import { useDialogs } from "../../store/dialogs";
 
 /** Date d'un commit comme dans le graphe : relative sur les 7 derniers jours, sinon courte ;
@@ -78,10 +79,11 @@ export function useDraft(key: string): [string, (v: string) => void] {
   return [value, set];
 }
 
-/** Confirmation (fenêtre de l'app) ; le focus revient ensuite à l'élément qui l'avait. */
-export async function confirmAction(title: string, body: string, label: string, danger = false) {
+/** Confirmation (fenêtre de l'app) sur l'onglet de `repo`, d'office celui affiché ; le focus
+ *  revient ensuite à l'élément qui l'avait. */
+export async function confirmAction(title: string, body: string, label: string, danger = false, repo = useApp.getState().active ?? undefined) {
   const prev = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const ok = (await useDialogs.getState().choose({ title, body, choices: [{ id: "ok", label, danger }] })) === "ok";
+  const ok = (await useDialogs.getState().choose({ repo, title, body, choices: [{ id: "ok", label, danger }] })) === "ok";
   if (prev?.isConnected) prev.focus();
   return ok;
 }

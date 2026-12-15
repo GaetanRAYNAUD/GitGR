@@ -185,6 +185,15 @@ test.describe("dépôt propre", () => {
     await expect(page.getByRole("status").filter({ hasText: /^main est maintenant sur / })).toBeVisible();
   });
 
+  test("menu d'une autre branche : merge de la branche courante dans elle", async ({ page }) => {
+    await branch(page, "profils").click({ button: "right" });
+    const item = menu(page).getByRole("menuitem", { name: "Merge de main dedans" });
+    await expect(item).toHaveAttribute("title", "Passe d’abord sur feature/profils (avec l’auto-stash)");
+    await item.click();
+    await expect(page.getByRole("status").filter({ hasText: "main mergée dans feature/profils." })).toBeVisible();
+    await expect(current(page)).toHaveText("feature/profils");
+  });
+
   test("glisser un commit sur une branche : déplacer la branche, cherry-pick dessus", async ({ page }) => {
     const row = graph(page).getByRole("option").nth(3);
     const sha = (await row.getAttribute("id"))!.replace("commit-", "").slice(0, 7);

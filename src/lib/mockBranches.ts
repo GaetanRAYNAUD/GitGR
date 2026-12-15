@@ -1,7 +1,7 @@
 // Branches et réseau factices pour le backend simulé (navigateur, tests E2E) : modifient les
 // refs de l'historique simulé (mockHistory) comme le ferait git, en restant simples.
 
-import { mockHistory, mockNewCommit } from "./mockHistory";
+import { mockHistory, mockNewCommit, setMockMessage } from "./mockHistory";
 type MockCommit = ReturnType<typeof mockHistory>["commits"][number];
 import { mockChangeCount, mockDiscardAll, mockRestore, mockRestoreFile, mockSnapshot } from "./mockWorktree";
 import { AUTOSTASH_PREFIX, validBranchName, validRemoteName } from "./branchName";
@@ -368,6 +368,34 @@ export function mockSquash(path: string, shas: string[], message: string, allowP
   const refs = h.refs.refs.map((r) => (r === cur ? { ...r, target: head } : r));
   setRefs(path, refs, head, branch);
   return OK;
+}
+
+/** Message modifié (simulé) : le commit et ceux de la branche courante qui en descendent sont
+ *  recréés à la même place. */
+export function mockReword(path: string, sha: string, message: string, allowPushed: boolean): string {
+  const h = mockHistory(path);
+  if (!message.trim()) throw "empty_message";
+  const onHead = ancestors(path, h.refs.head);
+  if (!onHead.has(sha)) throw "reword_not_on_branch";
+  if (!allowPushed && h.refs.refs.some((r) => r.kind === "remote" && ancestors(path, r.target).has(sha))) throw "reword_pushed";
+  const renamed = new Map<string, string>();
+  const commits = [...h.commits];
+  // Du plus ancien au plus récent : les parents d'abord.
+  for (let i = commits.length - 1; i >= 0; i--) {
+    const c = commits[i];
+    if (c.sha !== sha && !(onHead.has(c.sha) && c.parents.some((p) => renamed.has(p)))) continue;
+    const next = { ...c, sha: mockNewCommit(path, [], ""), parents: c.parents.map((p) => renamed.get(p) ?? p), subject: c.sha === sha ? message.split("\n")[0] : c.subject };
+    renamed.set(c.sha, next.sha);
+    if (c.sha === sha) setMockMessage(next.sha, message);
+    commits[i] = next;
+  }
+  // Les anciens, encore tenus par une autre ref, restent dans l'historique.
+  const head = renamed.get(h.refs.head!)!;
+  const refs = h.refs.refs.map((r) => (r.kind === "local" && r.short === h.refs.headBranch ? { ...r, target: head } : r));
+  const kept = new Set(refs.flatMap((r) => [...ancestors(path, r.target)]));
+  h.commits = [...commits, ...h.commits.filter((c) => renamed.has(c.sha) && kept.has(c.sha))];
+  setRefs(path, refs, head, h.refs.headBranch);
+  return renamed.get(sha)!;
 }
 
 /** Revert simulé : un commit « Revert "…" » par commit choisi (du plus récent au plus ancien). */

@@ -19,7 +19,7 @@ import { FinishReview } from "./FinishReview";
 import i18n from "../../i18n";
 import { Picker } from "../Picker";
 import { CiGroups } from "./CiGroups";
-import { CiJobPane, isActiveState } from "./CiRunDetail";
+import { canPlay, CiJobPane, isActiveState, startJob } from "./CiRunDetail";
 import { useLivePoll } from "../../lib/activity";
 import type { PersonContext } from "../../store/avatars";
 import { useOps } from "../../store/ops";
@@ -719,7 +719,7 @@ function MergeBox({ path, ctx, d, term }: { path: string; ctx: PullContext; d: P
   // Merge automatique : il ne reste que des checks en cours (ou une relecture attendue chez GitHub).
   const waitable = m.blockers.length > 0 && m.blockers.every((b) => b === "checks_pending" || (ctx.kind === "github" && (b === "approvals" || b === "checks")));
 
-  const confirm = confirmAction;
+  const confirm = (title: string, body: string, label: string, danger = false) => confirmAction(title, body, label, danger, path);
 
   const merge = async (auto: boolean) => {
     const label = auto ? t("prv.autoMerge") : t(`prv.method.${chosen}`);
@@ -1148,6 +1148,11 @@ function Checks({ ctx, d }: { ctx: PullContext; d: PullDetail }) {
         key={chosen.key}
         ctx={ctx}
         check={chosen.c}
+        onPlayed={() => {
+          // Le job lancé quitte « À lancer » dans la liste, et reste celui affiché.
+          setSel(chosen.key);
+          void usePullList.getState().loadDetail(ctx, d.number);
+        }}
         focusLog={toLog > served.current ? toLog : 0}
         onLogFocused={() => (served.current = toLog)}
         onEscape={() => document.getElementById("check-tree")?.focus()}
@@ -1157,7 +1162,7 @@ function Checks({ ctx, d }: { ctx: PullContext; d: PullDetail }) {
 }
 
 /** Le check choisi : son job (étapes, journal) lu sur la forge, relu tant qu'il tourne. */
-function CheckPane({ ctx, check, focusLog, onLogFocused, onEscape }: { ctx: PullContext; check: PullCheck; focusLog: number; onLogFocused: () => void; onEscape: () => void }) {
+function CheckPane({ ctx, check, onPlayed, focusLog, onLogFocused, onEscape }: { ctx: PullContext; check: PullCheck; onPlayed: () => void; focusLog: number; onLogFocused: () => void; onEscape: () => void }) {
   const { t } = useTranslation();
   const [jobs, setJobs] = useState<CiJob[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1206,10 +1211,10 @@ function CheckPane({ ctx, check, focusLog, onLogFocused, onEscape }: { ctx: Pull
   const retry = async (j: CiJob) => {
     if (isActiveState(j.state)) return;
     try {
-      await api.ciRetryJob(ctx.kind, ctx.url, ctx.account, ctx.repo, j.id);
-      useApp.getState().notify(t("ci.job.retried", { name: j.name }));
+      useApp.getState().notify(await startJob(ctx, j, t));
       setJobs((list) => list && list.map((x) => (x.id === j.id ? { ...x, state: "pending", started: 0, finished: 0 } : x)));
       setTick((n) => n + 1);
+      if (canPlay(ctx.kind, j)) onPlayed();
     } catch (e) {
       useApp.setState({ error: errorCode(e) });
     }

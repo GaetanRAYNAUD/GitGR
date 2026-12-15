@@ -44,6 +44,18 @@ export function compareOf(ordered: Node[]): Comparison {
   return { kind: "sparse" };
 }
 
+/** `sha` est-il sur la branche courante (`head` ou un de ses ancêtres) ? D'après les commits
+ *  chargés : un commit affiché l'est toujours après ses descendants. */
+export function onHead(commits: Node[], head: string | null | undefined, sha: string): boolean {
+  if (!head) return false;
+  const reached = new Set([head]);
+  for (const c of commits) {
+    if (reached.has(sha) || c.sha === sha) break;
+    if (reached.has(c.sha)) for (const p of c.parents) reached.add(p);
+  }
+  return reached.has(sha);
+}
+
 /** Squash possible : au moins deux commits sans merge, chacun premier parent du précédent
  *  (`ordered` : dans l'ordre du graphe). Le reste (sur la branche courante…) est vérifié par git. */
 export function squashable(ordered: Node[]): boolean {

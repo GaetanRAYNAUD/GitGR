@@ -1081,7 +1081,9 @@
       "retry": "Relancer ce job",
       "stateChanged": "{{name}} : {{state}}",
       "retryRunning": "Le job est en cours.",
-      "retried": "{{name}} : job relancé."
+      "retried": "{{name}} : job relancé.",
+      "play": "Lancer ce job",
+      "played": "{{name}} : job lancé."
     },
     "log": {
       "whole": "Journal",
@@ -1896,7 +1898,12 @@
     "noMatch": "Aucune branche, aucun tag ni stash ne contient « {{query}} ».",
     "holdsCurrent": "Contient la branche courante, {{branch}}",
     "accountReconnect": "Reconnecter le compte {{provider}} du remote {{remote}}.",
-    "accountConnect": "Connecter un compte {{provider}}"
+    "accountConnect": "Connecter un compte {{provider}}",
+    "applyToGroup": "Appliquer aux autres dépôts du groupe",
+    "applyToGroupFrom": "Appliquer son panneau de gauche au groupe",
+    "applyToGroupHint": "Les mêmes sections masquées et repliées dans tous les dépôts de « {{group}} »",
+    "groupApplied_one": "Panneau de gauche appliqué à l’autre dépôt de « {{group}} ».",
+    "groupApplied_other": "Panneau de gauche appliqué aux {{count}} autres dépôts de « {{group}} »."
   },
   "staging": {
     "stashFile": "Mettre de côté (stash)…",
@@ -2175,7 +2182,8 @@
       "deleteBoth": "Supprimer ici et sur {{remote}}…",
       "deleteRemote": "Supprimer sur le serveur…",
       "deleteLocalOf": "Supprimer la locale {{branch}}…",
-      "deleteBothRemote": "Supprimer avec la locale {{branch}}…"
+      "deleteBothRemote": "Supprimer avec la locale {{branch}}…",
+      "mergeHead": "Merge de {{branch}} dedans"
     }
   },
   "op": {
@@ -2455,7 +2463,12 @@
     "invalid_pattern": "Ce motif n’est pas valide.",
     "submodule_dirty": "Le submodule a des modifications en cours : commitez-les ou mettez-les de côté dans le submodule d’abord.",
     "conflict_submodule": "Submodule en conflit : gardez le commit d’un des deux côtés.",
-    "already_a_repo": "Ce dossier est déjà un dépôt Git : ouvrez-le plutôt."
+    "already_a_repo": "Ce dossier est déjà un dépôt Git : ouvrez-le plutôt.",
+    "reword_pushed": "Ce commit est déjà sur le serveur.",
+    "reword_not_on_branch": "Message non modifié : ce commit n’est pas sur la branche courante.",
+    "reword_shallow": "Message non modifié : c’est le plus ancien commit de ce clone léger, ses parents manquent. Récupérez d’abord l’historique complet.",
+    "git_unexpected_output": "Réponse de Git illisible : rien n’a été changé.",
+    "reword_encoding": "Message non modifié : un commit plus récent de la branche a un texte qui n’est pas en UTF-8, le recréer l’abîmerait."
   },
   "profiles": {
     "title": "Profils",
@@ -2815,7 +2828,8 @@
       "success": "Checks réussis",
       "failure": "Checks en échec",
       "pending": "Checks en cours",
-      "neutral": "Checks ignorés ou annulés"
+      "neutral": "Checks ignorés ou annulés",
+      "manual": "À lancer à la main"
     },
     "tab": {
       "conversation": "Discussion",
@@ -2939,13 +2953,15 @@
     "checkGroup": {
       "failure": "{{count}} en échec",
       "pending": "{{count}} en cours",
-      "neutral": "{{count}} ignoré(s) ou annulé(s)"
+      "neutral": "{{count}} ignoré(s) ou annulé(s)",
+      "manual": "{{count}} à lancer"
     },
     "checkGroupTitle": {
       "failure": "En échec ({{count}})",
       "pending": "En cours ({{count}})",
       "neutral": "Ignorés ou annulés ({{count}})",
-      "success": "Réussis ({{count}})"
+      "success": "Réussis ({{count}})",
+      "manual": "À lancer ({{count}})"
     },
     "retryFailed": "Relancer les jobs en échec",
     "checkExternal": "Ce check vient d’une autre application que GitHub Actions ou GitLab CI : son détail se lit sur son site (Entrée ou « Ouvrir dans le navigateur »).",
@@ -3071,7 +3087,8 @@
       "squash": "squash",
       "revert": "revert",
       "commit": "commit",
-      "amend": "amend"
+      "amend": "amend",
+      "reword": "modification de message"
     },
     "undoKeys": "Annuler ({{keys}})",
     "byAgent": "{{label}} de {{agent}}"
@@ -3094,7 +3111,9 @@
     "fill": "Remplissez « {{label}} ».",
     "pickOne": "Cochez au moins un élément.",
     "autoRefuse": "Sans réponse : « {{button}} » dans {{time}}",
-    "autoRefuseSoon": "« {{button}} » automatique dans {{secs}} secondes"
+    "autoRefuseSoon": "« {{button}} » automatique dans {{secs}} secondes",
+    "waiting": "« {{repo}} » attend votre réponse",
+    "waitingShow": "Afficher"
   },
   "markdown": {
     "details": "Détails"
@@ -3445,5 +3464,17 @@
   "drop": {
     "over": "Déposez un dossier pour l’ouvrir",
     "hint": "Un dépôt s’ouvre dans un onglet ; un dossier de dépôts les propose tous."
+  },
+  "reword": {
+    "menu": "Modifier le message…",
+    "title": "Modifier le message du commit",
+    "hint": "Le commit et ceux qui le suivent sur la branche sont recréés ; les fichiers ne changent pas",
+    "notOnBranch": "Ce commit n’est pas sur {{branch}} : passez sur sa branche d’abord.",
+    "cancel": "Annuler",
+    "save": "Enregistrer",
+    "done": "Message du commit modifié.",
+    "pushedTitle": "Modifier un commit déjà poussé ?",
+    "pushedBody": "Ce commit est déjà sur une branche distante. Son message changé, il faudra forcer le push, ce qui réécrit l’historique pour tous ceux qui l’ont récupéré.",
+    "pushedGo": "Modifier quand même"
   }
 }

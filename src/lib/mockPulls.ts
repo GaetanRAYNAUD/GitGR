@@ -117,7 +117,10 @@ function seed(path: string, kind: ProviderKind, url: string, repo: string): Pull
       sourceRepo: "zoe/gitgr",
       headSha: mockHistory(path).commits[40]?.sha ?? null,
       checks: "failure",
-      checksList: [{ name: "lint", state: "failure", url: "https://ci.exemple.fr/3" }],
+      checksList: [
+        { name: "lint", state: "failure", url: "https://ci.exemple.fr/3" },
+        ...(kind === "gitlab" ? [{ name: "deploy", state: "manual" as const, url: "https://ci.exemple.fr/5", run: 299, job: 2992 }] : []),
+      ],
       retry: [303],
       merge: { canMerge: false, blockers: ["draft"], methods: ["merge"], deleteBranch: false, autoMerge: null },
       canUpdate: false,

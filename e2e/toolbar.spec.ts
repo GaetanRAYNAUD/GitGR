@@ -78,6 +78,40 @@ test("merge en cours : pastille dans la barre, actions grisées avec la raison, 
   await expect(page.getByRole("complementary", { name: "Modifications en cours" })).toBeVisible();
 });
 
+test("badge : le cliquer lance l'outil ; survolé ou aux flèches, « Voir le commit… »", async ({ page }) => {
+  const push = bar(page).getByRole("button", { name: /^Push/ });
+  const tip = bar(page).getByRole("button", { name: "Voir le commit qui part au push" });
+  // Aux flèches : après Push, la bulle se montre et s'active comme un bouton.
+  await push.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(tip).toBeFocused();
+  await expect(tip).toHaveCSS("opacity", "1");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("region", { name: "Ce qui part au push" })).toBeVisible();
+
+  await page.locator('[data-tool="push"] + .badge').click();
+  await expect(page.getByText("main pushée.")).toBeVisible();
+  await expect(page.locator('[data-tool="push"] + .badge')).toHaveCount(0);
+});
+
+test("les outils ne bougent pas quand une pastille apparaît à leur gauche", async ({ page }) => {
+  for (const width of [1400, 1170, 980]) {
+    await page.setViewportSize({ width, height: 760 });
+    const left = async () => (await bar(page).boundingBox())!.x;
+    const before = await left();
+    await page.evaluate(() => ((window as unknown as { __mockNetworkDelay: number }).__mockNetworkDelay = 60_000));
+    await page.keyboard.press("Control+Shift+F");
+    const stop = page.getByRole("button", { name: "Arrêter le fetch en cours" });
+    await expect(stop).toBeVisible({ timeout: 5000 });
+    expect(await left()).toBe(before);
+    // Rien ne passe sous les outils.
+    const box = (await stop.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(before);
+    await stop.click();
+    await expect(stop).toHaveCount(0);
+  }
+});
+
 test("barre d'état : ↑ ouvre ce qui part au push, lu en toutes lettres", async ({ page }) => {
   await page.goto("/");
   await openRepos(page, 2);

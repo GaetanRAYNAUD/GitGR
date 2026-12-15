@@ -9,6 +9,7 @@ const TOKEN = "glpat-test-ci-0123";
 
 test("exécutions de CI : pipelines lus sur GitLab, échec relancé", async ({ sandbox }) => {
   const requests: string[] = [];
+  let played = false;
   const server = createServer((req, res) => {
     requests.push(`${req.method} ${req.url}`);
     const json = (status: number, value: unknown) => {
@@ -22,6 +23,12 @@ test("exécutions de CI : pipelines lus sur GitLab, échec relancé", async ({ s
         { id: 77, status: "failed", ref: "main", sha: "a".repeat(40), source: "push", web_url: "http://gitlab/p/77", created_at: "2026-11-28T08:00:00Z", updated_at: "2026-11-28T08:01:00Z" },
         { id: 76, status: "success", ref: "main", sha: "b".repeat(40), source: "schedule", created_at: "2026-11-27T08:00:00Z" },
       ]);
+    if (req.url?.startsWith("/api/v4/projects/groupe%2Fprojet/pipelines/76/jobs"))
+      return json(200, [{ id: 761, name: "deploy", stage: "deploy", status: played ? "running" : "manual", web_url: "http://gitlab/j/761" }]);
+    if (req.url === "/api/v4/projects/groupe%2Fprojet/jobs/761/play" && req.method === "POST") {
+      played = true;
+      return json(200, {});
+    }
     if (req.url === "/api/v4/projects/groupe%2Fprojet/pipelines/77/retry" && req.method === "POST") return json(201, {});
     json(404, { message: "404 Not Found" });
   });
@@ -57,6 +64,13 @@ test("exécutions de CI : pipelines lus sur GitLab, échec relancé", async ({ s
     await page.getByRole("menuitem", { name: "Relancer les jobs en échec ou annulés" }).click();
     await expect(page.getByText("Pipeline #77 : jobs en échec relancés.")).toBeVisible();
     expect(requests).toContain("POST /api/v4/projects/groupe%2Fprojet/pipelines/77/retry");
+
+    // Job manuel d'un pipeline réussi : lancé depuis son détail.
+    await rows.nth(1).click();
+    await view.getByRole("button", { name: "Lancer ce job" }).click();
+    await expect(page.getByText("deploy : job lancé.")).toBeVisible();
+    expect(requests).toContain("POST /api/v4/projects/groupe%2Fprojet/jobs/761/play");
+    await expect(view.getByRole("treeitem", { name: /deploy, En cours/ })).toBeVisible();
   } finally {
     await app.close();
     server.close();
@@ -82,6 +96,8 @@ test("lancer un workflow : ceux de la branche sur le remote, lus dans le dépôt
   try {
     await page.keyboard.press("Control+p");
     await page.getByRole("combobox").fill("lancer un workflow");
+    // La commande n'est proposée qu'une fois les remotes du dépôt lus.
+    await expect(page.getByRole("option", { name: /^Lancer un workflow/ })).toBeVisible();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Lancer un workflow" });
     await expect(dialog.getByRole("button", { name: /^Workflow/ })).toContainText("Nouvelle version");

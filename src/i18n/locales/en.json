@@ -1081,7 +1081,9 @@
       "retry": "Re-run this job",
       "stateChanged": "{{name}}: {{state}}",
       "retryRunning": "The job is running.",
-      "retried": "{{name}}: job re-run."
+      "retried": "{{name}}: job re-run.",
+      "play": "Run this job",
+      "played": "{{name}}: job started."
     },
     "log": {
       "whole": "Log",
@@ -1896,7 +1898,12 @@
     "noMatch": "No branch, tag or stash contains “{{query}}”.",
     "holdsCurrent": "Holds the current branch, {{branch}}",
     "accountReconnect": "Reconnect the {{provider}} account of the {{remote}} remote.",
-    "accountConnect": "Connect a {{provider}} account"
+    "accountConnect": "Connect a {{provider}} account",
+    "applyToGroup": "Apply to the group’s other repositories",
+    "applyToGroupFrom": "Apply its left panel to the group",
+    "applyToGroupHint": "The same hidden and collapsed sections in every repository of “{{group}}”",
+    "groupApplied_one": "Left panel applied to the other repository of “{{group}}”.",
+    "groupApplied_other": "Left panel applied to the {{count}} other repositories of “{{group}}”."
   },
   "staging": {
     "stashFile": "Stash this file…",
@@ -2175,7 +2182,8 @@
       "deleteBoth": "Delete here and on {{remote}}…",
       "deleteRemote": "Delete on the server…",
       "deleteLocalOf": "Delete local {{branch}}…",
-      "deleteBothRemote": "Delete with local {{branch}}…"
+      "deleteBothRemote": "Delete with local {{branch}}…",
+      "mergeHead": "Merge {{branch}} into it"
     }
   },
   "op": {
@@ -2455,7 +2463,12 @@
     "invalid_pattern": "This pattern is not valid.",
     "submodule_dirty": "The submodule has uncommitted changes: commit or stash them inside the submodule first.",
     "conflict_submodule": "Submodule in conflict: keep the commit of one side.",
-    "already_a_repo": "This folder is already a Git repository: open it instead."
+    "already_a_repo": "This folder is already a Git repository: open it instead.",
+    "reword_pushed": "This commit is already on the server.",
+    "reword_not_on_branch": "Message not changed: this commit is not on the current branch.",
+    "reword_shallow": "Message not changed: this is the oldest commit of this shallow clone, its parents are missing. Fetch the full history first.",
+    "git_unexpected_output": "Git gave an unreadable answer: nothing was changed.",
+    "reword_encoding": "Message not changed: a later commit on the branch has text that is not UTF-8, and recreating it would damage it."
   },
   "profiles": {
     "title": "Profiles",
@@ -2815,7 +2828,8 @@
       "success": "Checks passed",
       "failure": "Checks failed",
       "pending": "Checks running",
-      "neutral": "Checks skipped or canceled"
+      "neutral": "Checks skipped or canceled",
+      "manual": "Waiting to be run manually"
     },
     "tab": {
       "conversation": "Conversation",
@@ -2939,13 +2953,15 @@
     "checkGroup": {
       "failure": "{{count}} failing",
       "pending": "{{count}} running",
-      "neutral": "{{count}} skipped or canceled"
+      "neutral": "{{count}} skipped or canceled",
+      "manual": "{{count}} to run"
     },
     "checkGroupTitle": {
       "failure": "Failing ({{count}})",
       "pending": "Running ({{count}})",
       "neutral": "Skipped or canceled ({{count}})",
-      "success": "Passed ({{count}})"
+      "success": "Passed ({{count}})",
+      "manual": "To run ({{count}})"
     },
     "retryFailed": "Re-run failed jobs",
     "checkExternal": "This check comes from another application than GitHub Actions or GitLab CI: read its detail on its site (Enter or “Open in browser”).",
@@ -3071,7 +3087,8 @@
       "squash": "squash",
       "revert": "revert",
       "commit": "commit",
-      "amend": "amend"
+      "amend": "amend",
+      "reword": "message edit"
     },
     "undoKeys": "Undo ({{keys}})",
     "byAgent": "{{agent}}'s {{label}}"
@@ -3094,7 +3111,9 @@
     "fill": "Fill in “{{label}}”.",
     "pickOne": "Tick at least one item.",
     "autoRefuse": "Without an answer: “{{button}}” in {{time}}",
-    "autoRefuseSoon": "Automatic “{{button}}” in {{secs}} seconds"
+    "autoRefuseSoon": "Automatic “{{button}}” in {{secs}} seconds",
+    "waiting": "“{{repo}}” is waiting for your answer",
+    "waitingShow": "Show"
   },
   "markdown": {
     "details": "Details"
@@ -3445,5 +3464,17 @@
   "drop": {
     "over": "Drop a folder to open it",
     "hint": "A repository opens in a tab; a folder of repositories offers them all."
+  },
+  "reword": {
+    "menu": "Edit message…",
+    "title": "Edit commit message",
+    "hint": "This commit and the ones after it on the branch are recreated; no file changes",
+    "notOnBranch": "This commit is not on {{branch}}: check out its branch first.",
+    "cancel": "Cancel",
+    "save": "Save",
+    "done": "Commit message updated.",
+    "pushedTitle": "Edit a commit that was already pushed?",
+    "pushedBody": "This commit is already on a remote branch. Once its message is changed, you will have to force push, which rewrites history for everyone who fetched it.",
+    "pushedGo": "Edit anyway"
   }
 }

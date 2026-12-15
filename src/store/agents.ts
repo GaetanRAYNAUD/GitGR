@@ -122,16 +122,18 @@ export function cancelCall(id: number) {
 let askQueue: Promise<unknown> = Promise.resolve();
 
 /** Attend que plus aucune fenêtre ne soit ouverte (une nouvelle remplacerait la sienne). */
-function dialogsFree(): Promise<void> {
-  if (!useDialogs.getState().current) return Promise.resolve();
-  return new Promise((resolve) => {
-    const stop = useDialogs.subscribe((s) => {
-      if (!s.current) {
-        stop();
-        resolve();
-      }
+async function dialogsFree(): Promise<void> {
+  // Relu après chaque attente : une demande qui attendait son onglet a pu prendre la place.
+  while (useDialogs.getState().current) {
+    await new Promise<void>((resolve) => {
+      const stop = useDialogs.subscribe((s) => {
+        if (!s.current) {
+          stop();
+          resolve();
+        }
+      });
     });
-  });
+  }
 }
 
 /** Fenêtre au premier plan : clignote dans la barre des tâches si elle n'a pas le focus. */
@@ -182,7 +184,7 @@ function ask(request: Omit<ChoiceRequest, "kind">, st: CallState): Promise<strin
 /** Garde-fou du profil (cf. `confirmIdentity`) : dans la file des demandes d'agents, pour ne
  *  jamais remplacer une fenêtre ouverte. */
 function confirmIdentity(root: string, st: CallState): Promise<boolean> {
-  return queued(st, false, () => useProfiles.getState().confirmIdentity(root));
+  return queued(st, false, () => useProfiles.getState().confirmIdentity(root, true));
 }
 
 /** Autorisations en cours de demande, par dépôt (plusieurs appels : une seule question), avec

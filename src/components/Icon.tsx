@@ -33,6 +33,7 @@ const PATHS = {
   back: "M19 12H5m6-6-6 6 6 6",
   arrow: "M5 12h14m-6-6 6 6-6 6",
   sliders: "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4",
+  edit: "M4 20h4L19.5 8.5l-4-4L4 16ZM13 7l4 4",
   trash: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
   inline: "M4 5h16v14H4zM8 9h8M8 12h8M8 15h5",
   split: "M4 5h16v14H4zM12 5v14M6.5 9h3M6.5 12h3M14.5 9h3M14.5 12h3",

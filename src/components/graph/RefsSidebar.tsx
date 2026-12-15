@@ -22,6 +22,7 @@ import { isHeader, type MenuItem, openContextMenu } from "../ContextMenu";
 import { Icon, type IconName } from "../Icon";
 import { ProfileAvatar } from "../ProfileAvatar";
 import { RemoteMark } from "../RemoteMark";
+import { applyToGroupItem, sectionItems } from "./sidebarMenu";
 import { checkoutRef, refMenu, remoteMenu, startBranchDrag } from "./menus";
 import { PULLS_SECTION, PullsSection, termOf } from "./PullsSection";
 import { STASHES_SECTION, StashesSection } from "./StashesSection";
@@ -95,6 +96,8 @@ export function RefsSidebar({ path }: { path: string }) {
   const hasStashes = (refs?.stashes ?? 0) > 0;
   const hasWorktrees = useWorktrees((s) => (s.lists[path]?.list.length ?? 0) > 1);
   const hasSubmodules = useSubmodules((s) => (s.lists[path]?.length ?? 0) > 0);
+  // Relu à chaque ouverture du menu des sections (le groupe peut avoir changé).
+  const groupItem = menuOpen ? applyToGroupItem(t, path) : null;
   const hiddenCount =
     sections.length -
     shown.length +
@@ -264,7 +267,7 @@ export function RefsSidebar({ path }: { path: string }) {
     const gone = kind === "local" ? goneBranches(refs).length : 0;
     return [
       { label: t(open ? "sidebar.collapse" : "sidebar.expand"), onClick: () => setUi(path, { ...ui, collapsed: toggle(ui.collapsed, key) }) },
-      { label: t("sidebar.hideSection"), onClick: () => setUi(path, { ...ui, hidden: [...ui.hidden, key] }) },
+      ...sectionItems(t, path, key),
       // Branches locales : nettoyer celles dont la branche distante a disparu.
       ...(kind === "local"
         ? (["sep", { label: t("branch.goneMenu", { count: gone }), danger: true, disabled: gone === 0, title: gone === 0 ? t("branch.goneNone") : undefined, onClick: () => void useOps.getState().deleteGoneBranches(path) }] as MenuItem[])
@@ -439,6 +442,18 @@ export function RefsSidebar({ path }: { path: string }) {
               </label>
             )}
             <div className="menu-hint">{t("sidebar.sectionsHint")}</div>
+            {groupItem && (
+              <button
+                className="link sections-group"
+                title={groupItem.title}
+                onClick={() => {
+                  groupItem.onClick();
+                  closeMenu();
+                }}
+              >
+                {groupItem.label}
+              </button>
+            )}
           </div>
         )}
       </div>

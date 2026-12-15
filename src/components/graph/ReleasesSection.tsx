@@ -17,6 +17,7 @@ import { pullCtxKey, type PullContext } from "../../store/pullList";
 import { latestRelease, useReleases } from "../../store/releases";
 import { openContextMenu, type MenuItem } from "../ContextMenu";
 import { Icon } from "../Icon";
+import { sectionItems } from "./sidebarMenu";
 import { AccountAlert } from "./AccountAlert";
 import { ResizableBlock } from "../Splitter";
 import { useCommitWhen } from "./viewKit";
@@ -94,7 +95,7 @@ export function ReleasesSection({ path, contexts, query, ui }: { path: string; c
               { label: t("releases.refresh"), onClick: () => withAccount.forEach((c) => void ensure(c, true)) },
               "sep",
               { label: t(open ? "sidebar.collapse" : "sidebar.expand"), onClick: toggleOpen },
-              { label: t("sidebar.hideSection"), onClick: () => setUi(path, { ...ui, hidden: [...ui.hidden, RELEASES_SECTION] }) },
+              ...sectionItems(t, path, RELEASES_SECTION),
             ])
           }
         >

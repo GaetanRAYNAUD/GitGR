@@ -19,6 +19,7 @@ import { type IssueFilter, LIST_LIMIT, listKey, useIssueDialog, useIssues } from
 import { pullCtxKey, type PullContext } from "../../store/pullList";
 import { openContextMenu, openMenuBelow, type MenuItem } from "../ContextMenu";
 import { Icon } from "../Icon";
+import { sectionItems } from "./sidebarMenu";
 import { PersonAvatar } from "../PersonAvatar";
 import { AccountAlert, openRemoteAccounts } from "./AccountAlert";
 import { copyIssueLink, createIssueBranch } from "./IssueView";
@@ -69,7 +70,7 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
     openContextMenu(e, [
       ...(withAccount.length ? [{ label: t("issues.new"), onClick: () => useIssueDialog.getState().show(path, withAccount[0]?.remote ?? null) }, "sep" as const] : []),
       { label: t(open ? "sidebar.collapse" : "sidebar.expand"), onClick: toggleOpen },
-      { label: t("sidebar.hideSection"), onClick: () => setUi(path, { ...ui, hidden: [...ui.hidden, ISSUES_SECTION] }) },
+      ...sectionItems(t, path, ISSUES_SECTION),
     ]);
   const filtered = closed || !!label || !!milestone;
   const head = (count: number | null) => (

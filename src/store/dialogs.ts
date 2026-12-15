@@ -23,7 +23,13 @@ export interface RadioOption {
   danger?: boolean;
 }
 
-export interface ChoiceRequest {
+/** Dépôt concerné par une demande : elle n'est affichée que sur son onglet. Si l'utilisateur est
+ *  passé sur un autre entre-temps (pull, merge d'une PR…), elle l'attend. */
+interface ForRepo {
+  repo?: string;
+}
+
+export interface ChoiceRequest extends ForRepo {
   kind: "choice";
   title: string;
   body: string;
@@ -41,7 +47,7 @@ export interface ChoiceRequest {
   cancelLabel?: string;
 }
 
-export interface InputRequest {
+export interface InputRequest extends ForRepo {
   kind: "input";
   title: string;
   /** Ligne d'explication sous le titre (point de départ d'une branche…). */
@@ -97,6 +103,14 @@ type Pending =
 
 interface DialogStore {
   current: Pending | null;
+  /** Demandes de dépôts ouverts dans un autre onglet, affichées en y revenant. */
+  waiting: Pending[];
+  /** Onglet affiché et onglets ouverts (tenus par store/app.ts). */
+  shown: { active: string | null; tabs: string[] };
+  /** L'onglet affiché ou les onglets ouverts ont changé : la demande affichée d'un autre dépôt
+   *  attend le sien, ce qui attendait ce dépôt s'affiche, et les demandes des onglets fermés sont
+   *  annulées. */
+  show(active: string | null, tabs: string[]): void;
   /** Propose des choix ; renvoie l'identifiant choisi, `null` si annulé. */
   choose(request: Omit<ChoiceRequest, "kind">): Promise<string | null>;
   /** Demande une valeur (nom de branche…) ; `null` si annulé. */
@@ -110,13 +124,42 @@ interface DialogStore {
 let seq = 0;
 
 export const useDialogs = create<DialogStore>((set, get) => {
+  /** Le dépôt de la demande est ouvert, mais dans un autre onglet. */
+  const away = ({ request }: Pending) => {
+    const { active, tabs } = get().shown;
+    return !!request.repo && request.repo !== active && tabs.includes(request.repo);
+  };
+  /** Affiche la plus ancienne demande en attente de l'onglet affiché, si la place est libre. */
+  const showNext = () => {
+    const { current, waiting } = get();
+    const first = current ? undefined : waiting.find((w) => !away(w));
+    if (first) set({ current: first, waiting: waiting.filter((w) => w !== first) });
+  };
   /** Une nouvelle demande remplace (et annule) celle affichée. */
   const replace = (next: Pending) => {
+    if (away(next)) {
+      set({ waiting: [...get().waiting, next] });
+      return;
+    }
     get().current?.resolve(null);
     set({ current: next });
   };
   return {
     current: null,
+    waiting: [],
+    shown: { active: null, tabs: [] },
+    show(active, tabs) {
+      const before = get().shown.tabs;
+      const closed = (w: Pending) => !!w.request.repo && before.includes(w.request.repo) && !tabs.includes(w.request.repo);
+      set({ shown: { active, tabs } });
+      const { current, waiting } = get();
+      const leaves = !!current && (closed(current) || away(current));
+      const all = leaves ? [current, ...waiting] : waiting;
+      const dropped = all.filter(closed);
+      if (leaves || dropped.length) set({ current: leaves ? null : current, waiting: all.filter((w) => !closed(w)) });
+      for (const w of dropped) w.resolve(null);
+      showNext();
+    },
     choose: (request) =>
       new Promise((resolve) => replace({ id: ++seq, request: { kind: "choice", ...request }, resolve })),
     input: (request) =>
@@ -126,6 +169,7 @@ export const useDialogs = create<DialogStore>((set, get) => {
       if (!cur) return;
       set({ current: null });
       (cur.resolve as (v: typeof value) => void)(value);
+      showNext();
     },
     expire(id, at) {
       const cur = get().current;

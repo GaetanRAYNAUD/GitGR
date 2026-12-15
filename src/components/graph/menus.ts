@@ -24,7 +24,8 @@ import { usePublishDialog } from "../../store/publish";
 import { usePullDialog } from "../../store/pulls";
 import { type MenuItem, useContextMenu } from "../ContextMenu";
 import { startCommitDrag } from "./commitDrag";
-import { squashable } from "../../lib/multiSelect";
+import { onHead, squashable } from "../../lib/multiSelect";
+import { startReword } from "../../store/reword";
 import { remoteMarkOf } from "../RemoteMark";
 import { useBranchColorPopover } from "../BranchColorPopover";
 import { customColors, DEFAULT_BRANCH_COLORS, exactRule, fixedColor, laneCss, ruleName, withoutExactColor } from "../../lib/branchColors";
@@ -162,15 +163,29 @@ function isMergeCommit(path: string, sha: string): boolean {
   return (useGraph.getState().graphs[path]?.commits.find((c) => c.sha === sha)?.parents.length ?? 0) > 1;
 }
 
-/** Merge de la branche dans la courante, rebase de la courante sur elle. */
+/** Merge de `source` dans la branche locale `target`, après y être passé si ce n'est pas la
+ *  courante (auto-stash) : un merge se fait toujours dans la branche extraite. */
+async function mergeInBranch(path: string, source: GitRef, target: string) {
+  const ops = useOps.getState();
+  const head = () => useGraph.getState().graphs[path]?.refs?.headBranch;
+  if (target !== head() && (!(await ops.checkout(path, target)) || target !== head())) return;
+  await ops.mergeInto(path, source);
+}
+
+/** Merge de la branche dans la courante et, pour une locale, de la courante dans elle ; rebase de
+ *  la courante sur elle. */
 function integrateItems(t: TFunction, path: string, r: GitRef, refs: RefsInfo | null): MenuItem[] {
   const ops = useOps.getState();
   const head = refs?.headBranch;
   const busy = !!useWork.getState().repos[path]?.status?.operation;
   const why = !head ? t("menu.why.detached") : busy ? t("menu.why.operation") : undefined;
   const label = head ?? "HEAD";
+  const own = refs?.refs.find((x) => x.kind === "local" && x.short === head);
   return [
     { label: t("menu.short.merge", { branch: label }), disabled: !!why, title: why, onClick: () => void ops.mergeInto(path, r) },
+    ...(r.kind === "local"
+      ? [{ label: t("menu.short.mergeHead", { branch: label }), disabled: !!why || !own, title: why ?? t("menu.why.checkoutFirst", { branch: r.short }), onClick: () => void (own && mergeInBranch(path, own, r.short)) }]
+      : []),
     { label: t("menu.short.rebase", { branch: label }), disabled: !!why, title: why, onClick: () => void ops.rebaseOnto(path, r) },
   ];
 }
@@ -408,10 +423,7 @@ export function branchDropMenu(t: TFunction, path: string, source: GitRef, targe
   const busy = !!useWork.getState().repos[path]?.status?.operation;
   const why = busy ? t("menu.why.operation") : undefined;
   const first = (branch: string) => (branch === head ? undefined : t("menu.why.checkoutFirst", { branch }));
-  const merge = async () => {
-    if (target.short !== head && !(await ops.checkout(path, target.short))) return;
-    await ops.mergeInto(path, source);
-  };
+  const merge = () => mergeInBranch(path, source, target.short);
   const rebase = async () => {
     if (source.short !== head && !(await ops.checkout(path, source.short))) return;
     await ops.rebaseOnto(path, target);
@@ -565,6 +577,7 @@ export function pickedMenu(t: TFunction, path: string, ordered: { sha: string; p
 /** « Tout abandonner » : confirmation, avec « Stasher à la place » pour ne rien perdre. */
 export async function askDiscardAll(t: TFunction, path: string, total: number, branch: string | null) {
   const pick = await useDialogs.getState().choose({
+    repo: path,
     title: t("staging.discardAllTitle"),
     body: t("staging.discardAllBody", { count: total }),
     choices: [
@@ -618,6 +631,10 @@ export function commitMenu(t: TFunction, path: string, sha: string, refs: RefsIn
         onClick: () => openRebaseFrom(path, sha),
       };
     })(),
+    (() => {
+      const why = rewordWhy(t, path, sha, refs);
+      return { label: t("reword.menu"), title: why ?? t("reword.hint"), disabled: !!why, onClick: () => void startReword(path, sha) };
+    })(),
     { label: t("tag.newHere"), onClick: () => void ops.newTag(path, sha, sha.slice(0, 7)) },
     "sep",
     {
@@ -637,6 +654,14 @@ export function commitMenu(t: TFunction, path: string, sha: string, refs: RefsIn
     "sep",
     { label: t("menu.copySha"), onClick: () => copy(sha) },
   ];
+}
+
+/** Pourquoi le message d'un commit ne se modifie pas (`null` : il se modifie). */
+export function rewordWhy(t: TFunction, path: string, sha: string, refs: RefsInfo | null): string | null {
+  if (!refs?.headBranch) return t("errors.detached_head");
+  if (useWork.getState().repos[path]?.status?.operation) return t("menu.why.operation");
+  if (!onHead(useGraph.getState().graphs[path]?.commits ?? [], refs.head, sha)) return t("reword.notOnBranch", { branch: refs.headBranch });
+  return null;
 }
 
 /** Marques de bisect d'un commit (commencent le bisect au besoin). */

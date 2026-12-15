@@ -297,6 +297,7 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
   const acceptSide = async (side: Side) => {
     if (touched) {
       const ok = await useDialogs.getState().choose({
+        repo: path,
         title: t("conflict.acceptTitle", { name: side === "ours" ? oursName : theirsName }),
         body: t("conflict.acceptBody", { file }),
         choices: [{ id: "accept", label: t("conflict.acceptConfirm"), danger: true }],
@@ -317,6 +318,7 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
   const leave = async (then: () => void) => {
     if (touched) {
       const ok = await useDialogs.getState().choose({
+        repo: path,
         title: t("conflict.leaveTitle"),
         body: t("conflict.leaveBody", { file }),
         choices: [{ id: "leave", label: t("conflict.leave"), danger: true }],
