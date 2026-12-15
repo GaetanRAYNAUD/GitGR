@@ -3252,7 +3252,7 @@
     },
     "levelHint": {
       "read": "The agent reads the status, history and diffs; any change is refused.",
-      "common": "Stage, commit, pull, push, switch branches… Destructive actions (reset --hard, deleting a branch, force push, rebase…) are asked to you.",
+      "common": "Stage, commit, pull, push, switch branches… Destructive actions (reset --hard, deleting a branch, force push, rebase…) and starting or canceling CI are asked to you.",
       "all": "Every action, destructive ones included, without asking you. Never --force: --force-with-lease only."
     },
     "notify": "Message after each agent action",
@@ -3304,7 +3304,13 @@
       "rebase": "rebase {{branch}} onto {{onto}}",
       "resetHard": "move {{branch}} to {{target}} and discard the changes (reset --hard)",
       "forcePush": "force push {{branch}} (--force-with-lease)",
-      "amendPushed": "amend the last commit, already pushed"
+      "amendPushed": "amend the last commit, already pushed",
+      "ciPlay": "start the manual job “{{job}}” ({{run}})",
+      "ciWorkflow": "the workflow “{{name}}”",
+      "ciPipeline": "a pipeline",
+      "ciDispatch": "start {{what}} on {{branch}}",
+      "ciDispatchWith": "start {{what}} on {{branch}}, with {{params}}",
+      "ciCancel": "cancel the CI run {{run}}"
     },
     "did": {
       "stage_one": "{{count}} file staged",
@@ -3339,7 +3345,11 @@
       "unstage_lines_one": "{{count}} line of {{path}} unstaged",
       "unstage_lines_other": "{{count}} lines of {{path}} unstaged",
       "create_pull": "{{ref}} opened: {{branch}} → {{target}}",
-      "pushUpstream": "pushed {{branch}}"
+      "pushUpstream": "pushed {{branch}}",
+      "ci_retry": "CI retried ({{what}})",
+      "ci_play": "job “{{job}}” started",
+      "ci_dispatch": "{{what}} started on {{branch}}",
+      "ci_cancel": "CI canceled: {{run}}"
     },
     "levelDefault": "Same as the general setting ({{level}})",
     "repoLevel": "Agents' access level in {{repo}}",
@@ -3359,7 +3369,10 @@
       "rebase": "Rebase",
       "reset": "Reset --hard",
       "push": "Force push",
-      "commit": "Amend commit"
+      "commit": "Amend commit",
+      "ci_play": "Start the job",
+      "ci_dispatch": "Start",
+      "ci_cancel": "Cancel the run"
     },
     "cutDone": "Agents' access to {{repo}} revoked",
     "levelAllSet": "Access level: everything, without confirmation. Destructive actions will no longer be asked.",
@@ -3404,8 +3417,13 @@
       "discard": "discard changes",
       "delete_branch": "delete a branch",
       "drop_stash": "drop a stash",
-      "rebase": "rebase"
-    }
+      "rebase": "rebase",
+      "ci_retry": "retry CI",
+      "ci_play": "start a manual job",
+      "ci_dispatch": "start a workflow / pipeline",
+      "ci_cancel": "cancel a CI run"
+    },
+    "confirmTitleCi": "{{agent}} asks for an action on the CI of {{repo}}"
   },
   "feedback": {
     "title": {

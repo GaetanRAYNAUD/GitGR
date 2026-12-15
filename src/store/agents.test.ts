@@ -248,5 +248,107 @@ describe("agents (serveur MCP)", () => {
       expect(runs).toHaveBeenCalledWith("github", "https://github.com", "github|https://github.com|octo", "demo/gitgr", "main", undefined);
       expect(Array.isArray(r.structuredContent?.runs)).toBe(true);
     });
+
+    const github = ["github", "https://github.com", "github|https://github.com|octo", "demo/gitgr"] as const;
+    const body = async () => {
+      await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
+      return useDialogs.getState().current!.request as { title: string; body: string };
+    };
+
+    it("ci_retry : une exécution ou un job, sans question ; refusé en lecture seule", async () => {
+      seed();
+      const retry = vi.spyOn(api, "ciRetry");
+      const retryJob = vi.spyOn(api, "ciRetryJob");
+      expect(error(await run("ci_retry", { run: 12 }))).toBeUndefined();
+      expect(retry).toHaveBeenCalledWith(...github, 12);
+      expect(error(await run("ci_retry", { job: 34 }))).toBeUndefined();
+      expect(retryJob).toHaveBeenCalledWith(...github, 34);
+      expect(error(await run("ci_retry"))).toBe("run_or_job");
+      expect(error(await run("ci_retry", { run: 12, job: 34 }))).toBe("run_or_job");
+      expect(error(await run("ci_retry", { run: "12" }))).toBe("invalid_argument");
+      useApp.setState((s) => ({ settings: { ...s.settings, agentsLevel: "read" } }));
+      expect(error(await run("ci_retry", { run: 12 }))).toBe("not_allowed");
+      expect(error(await run("ci_dispatch", { workflow: "release.yml" }))).toBe("not_allowed");
+    });
+
+    it("ci_dispatch : la liste des workflows sans nom, puis une confirmation avec les paramètres", async () => {
+      seed();
+      const dispatch = vi.spyOn(api, "ciDispatch");
+      const list = await run("ci_dispatch");
+      expect(error(list)).toBe("unknown_workflow");
+      expect(list.structuredContent?.available).toMatchObject([{ file: "release.yml" }]);
+      expect(error(await run("ci_dispatch", { workflow: "release.yml", variables: { A: "1" } }))).toBe("variables_gitlab_only");
+      expect(useDialogs.getState().current).toBeNull();
+
+      const refused = run("ci_dispatch", { workflow: "Nouvelle version", inputs: { level: "minor", dry: true } });
+      const asked = await body();
+      expect(asked.title).toContain("demande une action sur la CI de");
+      expect(asked.body).toContain("« Nouvelle version » sur main, avec level=minor, dry=true");
+      useDialogs.getState().answer(null);
+      expect(error(await refused)).toBe("refused_by_user");
+      expect(dispatch).not.toHaveBeenCalled();
+
+      const yes = run("ci_dispatch", { workflow: "release.yml", inputs: { level: "minor", dry: true } });
+      await answer("allow");
+      expect(error(await yes)).toBeUndefined();
+      expect(dispatch).toHaveBeenCalledWith(...github, "release.yml", "main", { level: "minor", dry: "true" }, {});
+
+      const no = run("ci_dispatch", { workflow: "release.yml", inputs: { FAIL: 1 } });
+      await answer("allow");
+      expect(error(await no)).toBe("ci_dispatch_refused");
+    });
+
+    it("ci_dispatch : lance ce qui a été confirmé, sur le remote que suit la branche", async () => {
+      seed();
+      const h = mockHistory(REPO_A);
+      const refs = h.refs;
+      h.refs = {
+        ...refs,
+        remotes: [...refs.remotes, { name: "amont", url: "git@github.com:equipe/GitGR.git", pushUrl: null }],
+        refs: refs.refs.map((r) => (r.kind === "local" && r.short === "main" ? { ...r, upstream: "amont/main" } : r)),
+      };
+      const dispatch = vi.spyOn(api, "ciDispatch");
+      const r = run("ci_dispatch", { workflow: "release.yml" });
+      expect((await body()).body).toContain("sur main");
+      // La branche courante change pendant que la question est affichée.
+      h.refs = { ...h.refs, headBranch: "feature/profils" };
+      useDialogs.getState().answer("allow");
+      expect(error(await r)).toBeUndefined();
+      expect(dispatch).toHaveBeenLastCalledWith("github", "https://github.com", github[2], "equipe/gitgr", "release.yml", "main", {}, {});
+
+      const named = run("ci_dispatch", { workflow: "release.yml", branch: "main" });
+      await answer("allow");
+      expect(error(await named)).toBeUndefined();
+      expect(dispatch.mock.lastCall?.[3]).toBe("equipe/gitgr");
+    });
+
+    it("ci_cancel : confirmé ; ci_play : réservé à GitLab, sans question pour rien", async () => {
+      seed();
+      const cancel = vi.spyOn(api, "ciCancel");
+      const r = run("ci_cancel", { run: 987 });
+      expect((await body()).body).toContain("annuler l’exécution de CI #987");
+      useDialogs.getState().answer("allow");
+      expect(error(await r)).toBeUndefined();
+      expect(cancel).toHaveBeenCalledWith(...github, 987);
+      expect(error(await run("ci_play", { run: 1, job: 2 }))).toBe("manual_jobs_gitlab_only");
+      expect(error(await run("ci_play", { job: 2 }))).toBe("missing_argument");
+    });
+
+    it("ci_play (GitLab) : seulement un job manuel, nommé dans la confirmation", async () => {
+      seed();
+      const h = mockHistory(REPO_A);
+      h.refs = { ...h.refs, remotes: [{ name: "origin", url: "git@gitlab.com:demo/GitGR.git", pushUrl: null }] };
+      const account = { id: "gitlab|https://gitlab.com|octo", kind: "gitlab" as const, url: "https://gitlab.com", login: "octo", name: null };
+      useProfiles.setState((s) => ({ profiles: s.profiles.map((p) => ({ ...p, accounts: [account] })) }));
+      const play = vi.spyOn(api, "ciPlayJob");
+      expect(error(await run("ci_play", { run: 299, job: 1 }))).toBe("unknown_job");
+      const r = run("ci_play", { run: 299, job: 2992 });
+      expect((await body()).body).toContain("lancer le job manuel « deploy »");
+      useDialogs.getState().answer("allow");
+      expect(error(await r)).toBeUndefined();
+      expect(play).toHaveBeenCalledWith("gitlab", "https://gitlab.com", account.id, "demo/gitgr", 2992);
+      expect(error(await run("ci_play", { run: 299, job: 2992 }))).toBe("job_not_manual");
+      expect(error(await run("ci_dispatch", { workflow: "x.yml" }))).toBe("workflow_github_only");
+    });
   });
 });

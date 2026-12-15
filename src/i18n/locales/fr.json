@@ -3252,7 +3252,7 @@
     },
     "levelHint": {
       "read": "L’agent lit l’état, l’historique et les diffs ; toute modification est refusée.",
-      "common": "Indexer, commiter, tirer, pousser, changer de branche… Les actions destructives (reset --hard, suppression de branche, push forcé, rebase…) vous sont demandées.",
+      "common": "Indexer, commiter, tirer, pousser, changer de branche… Les actions destructives (reset --hard, suppression de branche, push forcé, rebase…) et les lancements ou annulations de CI vous sont demandés.",
       "all": "Toutes les actions, destructives comprises, sans rien vous demander. Jamais de --force : --force-with-lease seulement."
     },
     "notify": "Message après chaque action d’un agent",
@@ -3304,7 +3304,13 @@
       "rebase": "rebaser {{branch}} sur {{onto}}",
       "resetHard": "ramener {{branch}} sur {{target}} en abandonnant les modifications (reset --hard)",
       "forcePush": "pousser {{branch}} en force (--force-with-lease)",
-      "amendPushed": "modifier le dernier commit, déjà poussé"
+      "amendPushed": "modifier le dernier commit, déjà poussé",
+      "ciPlay": "lancer le job manuel « {{job}} » ({{run}})",
+      "ciWorkflow": "le workflow « {{name}} »",
+      "ciPipeline": "un pipeline",
+      "ciDispatch": "lancer {{what}} sur {{branch}}",
+      "ciDispatchWith": "lancer {{what}} sur {{branch}}, avec {{params}}",
+      "ciCancel": "annuler l’exécution de CI {{run}}"
     },
     "did": {
       "stage_one": "{{count}} fichier indexé",
@@ -3339,7 +3345,11 @@
       "unstage_lines_one": "{{count}} ligne de {{path}} retirée de l’index",
       "unstage_lines_other": "{{count}} lignes de {{path}} retirées de l’index",
       "create_pull": "{{ref}} ouverte : {{branch}} → {{target}}",
-      "pushUpstream": "{{branch}} poussée"
+      "pushUpstream": "{{branch}} poussée",
+      "ci_retry": "CI relancée ({{what}})",
+      "ci_play": "job « {{job}} » lancé",
+      "ci_dispatch": "{{what}} lancé sur {{branch}}",
+      "ci_cancel": "CI annulée : {{run}}"
     },
     "levelDefault": "Comme le réglage général ({{level}})",
     "repoLevel": "Niveau d’accès des agents dans {{repo}}",
@@ -3359,7 +3369,10 @@
       "rebase": "Rebaser",
       "reset": "Reset --hard",
       "push": "Pousser en force",
-      "commit": "Modifier le commit"
+      "commit": "Modifier le commit",
+      "ci_play": "Lancer le job",
+      "ci_dispatch": "Lancer",
+      "ci_cancel": "Annuler l’exécution"
     },
     "cutDone": "Accès des agents à {{repo}} coupé",
     "levelAllSet": "Niveau d’accès : tout, sans confirmation. Les actions destructives ne vous seront plus demandées.",
@@ -3404,8 +3417,13 @@
       "discard": "abandonner des modifications",
       "delete_branch": "supprimer une branche",
       "drop_stash": "supprimer un stash",
-      "rebase": "rebaser"
-    }
+      "rebase": "rebaser",
+      "ci_retry": "relancer la CI",
+      "ci_play": "lancer un job manuel",
+      "ci_dispatch": "lancer un workflow / un pipeline",
+      "ci_cancel": "annuler une exécution de CI"
+    },
+    "confirmTitleCi": "{{agent}} demande une action sur la CI de {{repo}}"
   },
   "feedback": {
     "title": {

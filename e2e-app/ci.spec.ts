@@ -4,11 +4,13 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, git, launchApp, test } from "./app";
+import { McpClient } from "./mcp";
 
 const TOKEN = "glpat-test-ci-0123";
 
 test("exécutions de CI : pipelines lus sur GitLab, échec relancé", async ({ sandbox }) => {
   const requests: string[] = [];
+  const launched: unknown[] = [];
   let played = false;
   const server = createServer((req, res) => {
     requests.push(`${req.method} ${req.url}`);
@@ -30,6 +32,16 @@ test("exécutions de CI : pipelines lus sur GitLab, échec relancé", async ({ s
       return json(200, {});
     }
     if (req.url === "/api/v4/projects/groupe%2Fprojet/pipelines/77/retry" && req.method === "POST") return json(201, {});
+    if (req.url === "/api/v4/projects/groupe%2Fprojet/pipelines/77/cancel" && req.method === "POST") return json(200, {});
+    if (req.url === "/api/v4/projects/groupe%2Fprojet/pipeline" && req.method === "POST") {
+      let text = "";
+      req.on("data", (d) => (text += d));
+      req.on("end", () => {
+        launched.push(JSON.parse(text));
+        json(201, { id: 78 });
+      });
+      return;
+    }
     json(404, { message: "404 Not Found" });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -39,7 +51,8 @@ test("exécutions de CI : pipelines lus sur GitLab, échec relancé", async ({ s
   git(mine, "remote", "add", "gitlab", `${url}/groupe/projet.git`);
   git(mine, "remote", "remove", "origin");
   const boulot = { id: "boulot", name: "Boulot", userName: "Camille Boulot", userEmail: "camille@boulot.fr", sshKey: null, rules: [], color: 1 };
-  const app = await launchApp(sandbox, [mine], { profiles: [boulot], repoProfiles: { [sandbox.top(mine)]: { active: "boulot", allowed: ["boulot"] } } });
+  const app = await launchApp(sandbox, [mine], { profiles: [boulot], repoProfiles: { [sandbox.top(mine)]: { active: "boulot", allowed: ["boulot"] } }, settings: { agentsEnabled: true, agentRepos: [sandbox.top(mine)] } });
+  const client = new McpClient(sandbox);
   const { page } = app;
   try {
     await page.getByRole("button", { name: "Profils et comptes" }).click();
@@ -71,7 +84,34 @@ test("exécutions de CI : pipelines lus sur GitLab, échec relancé", async ({ s
     await expect(page.getByText("deploy : job lancé.")).toBeVisible();
     expect(requests).toContain("POST /api/v4/projects/groupe%2Fprojet/jobs/761/play");
     await expect(view.getByRole("treeitem", { name: /deploy, En cours/ })).toBeVisible();
+
+    // Les mêmes actions par un agent : relancer sans question, le reste confirmé.
+    await client.request("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code", version: "1" }, capabilities: {} });
+    const posts = (path: string) => requests.filter((r) => r === `POST /api/v4/projects/groupe%2Fprojet/${path}`).length;
+    const confirm = page.getByRole("alertdialog", { name: "Claude Code demande une action sur la CI de mine" });
+    expect((await client.call("ci_retry", { repo: mine, run: 77 })).error).toBeUndefined();
+    expect(posts("pipelines/77/retry")).toBe(2);
+
+    played = false;
+    const play = client.call("ci_play", { repo: mine, run: 76, job: 761 });
+    await expect(confirm).toContainText("lancer le job manuel « deploy » (Pipeline #76)");
+    await confirm.getByRole("button", { name: "Lancer le job" }).click();
+    expect((await play).error).toBeUndefined();
+    expect(posts("jobs/761/play")).toBe(2);
+
+    const refused = client.call("ci_cancel", { repo: mine, run: 77 });
+    await expect(confirm).toContainText("annuler l’exécution de CI Pipeline #77 (main)");
+    await confirm.getByRole("button", { name: "Refuser" }).click();
+    expect((await refused).error).toBe("refused_by_user");
+    expect(posts("pipelines/77/cancel")).toBe(0);
+
+    const dispatch = client.call("ci_dispatch", { repo: mine, branch: "main", variables: { CIBLE: "recette" } });
+    await expect(confirm).toContainText("lancer un pipeline sur main, avec CIBLE=recette");
+    await confirm.getByRole("button", { name: "Lancer", exact: true }).click();
+    expect((await dispatch).error).toBeUndefined();
+    expect(launched).toEqual([{ ref: "main", variables: [{ key: "CIBLE", value: "recette" }] }]);
   } finally {
+    client.close();
     await app.close();
     server.close();
   }

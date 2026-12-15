@@ -64,6 +64,20 @@ describe("outils des agents", () => {
     expect(toolKind("activity", {})).toBeNull();
   });
 
+  it("CI : relancer est courant ; lancer et annuler se confirment ; les paramètres restent hors du journal", () => {
+    expect(toolKind("ci_retry", {})).toBe("write");
+    for (const tool of ["ci_play", "ci_dispatch", "ci_cancel"]) expect(toolKind(tool, {})).toBe("destructive");
+    expect(summarize("ci_dispatch", { workflow: "release.yml", branch: "main", inputs: { token: "secret" }, variables: { KEY: "secret" } })).toBe("ci_dispatch release.yml main");
+    expect(summarize("ci_play", { run: 299, job: 2992 })).toBe("ci_play #299 job 2992");
+  });
+
+  it("le refus de la forge et les précisions sont dans le texte lu par l'agent", () => {
+    const r = fail("ci_dispatch_refused:Required input 'level' not provided");
+    expect(r.structuredContent?.error).toBe("ci_dispatch_refused");
+    expect(r.content[0].text).toContain("Required input 'level' not provided");
+    expect(fail("unknown_workflow", { available: ["release.yml"] }).content[0].text).toContain("release.yml");
+  });
+
   it("découpe un long texte par lignes, avec la suite", () => {
     const text = Array.from({ length: 1000 }, (_, i) => `ligne ${i}`).join("\n") + "\n";
     const first = pageText(text, 0, 100);

@@ -12,12 +12,13 @@
 import { create } from "zustand";
 import i18n from "../i18n";
 import { api, errorCode, inTauri } from "../lib/api";
-import { actionText, decide, fail, ok, pageText, safeRelative, str, strings, summarize, toolKind, type ToolResult } from "../lib/agents";
+import { actionText, asText, decide, fail, idOf, ok, pageText, record, safeRelative, str, strings, summarize, toolKind, type ToolResult } from "../lib/agents";
 import { validBranchName } from "../lib/branchName";
 import { pullSource } from "../lib/pulls";
 import type { AgentLevel, AgentLogEntry, DiffArea, LineRef, McpCall, OpResult, Person, PullStrategy, RefsInfo, StatusFile } from "../lib/types";
 import { remoteMarkOf } from "../components/RemoteMark";
 import { useApp } from "./app";
+import { runTitle, useCiDispatch } from "./ciRuns";
 import { useDialogs, type ChoiceRequest } from "./dialogs";
 import { useGraph } from "./graph";
 import { useOps, type AgentOp, type OpName } from "./ops";
@@ -251,18 +252,22 @@ async function authorize(agent: string, root: string, st: CallState, call: { too
   }
 }
 
+/** Lancements de CI : confirmés comme une action destructive (un déploiement, souvent), sans
+ *  en avoir le nom ni le bouton rouge. */
+const CI_STARTS = ["ci_play", "ci_dispatch"];
+
 /** Confirmation d'une action destructive : le dépôt dans le titre (la fenêtre s'ouvre devant
  *  n'importe quel onglet), l'action dans le texte, son verbe sur le bouton. */
 async function confirm(agent: string, root: string, tool: string, action: string, st: CallState): Promise<boolean> {
   progress(st, "Waiting for the user to confirm this action in GitGR.");
   const pick = await ask(
     {
-      title: t("agents.confirmTitle", { agent, repo: repoLabel(root) }),
+      title: t(tool.startsWith("ci_") ? "agents.confirmTitleCi" : "agents.confirmTitle", { agent, repo: repoLabel(root) }),
       body: `${t("agents.confirmAction", { action })} ${t("agents.confirmBody")}`,
       code: root,
       icon: "agent",
       cancelLabel: t("agents.refuse"),
-      choices: [{ id: "allow", label: t(`agents.verb.${tool}`, { defaultValue: t("agents.allow") }), danger: true }],
+      choices: [{ id: "allow", label: t(`agents.verb.${tool}`, { defaultValue: t("agents.allow") }), danger: !CI_STARTS.includes(tool) }],
     },
     st,
   );
@@ -271,18 +276,20 @@ async function confirm(agent: string, root: string, tool: string, action: string
 
 // --- Messages regroupés ---------------------------------------------------------------------
 
-const batches = new Map<string, { agent: string; items: string[]; timer: ReturnType<typeof setTimeout> }>();
+const batches = new Map<string, { agent: string; items: string[]; undoable: boolean; timer: ReturnType<typeof setTimeout> }>();
 
-/** Écriture réussie : ajoutée au message du lot en cours (« Claude Code : commit, push »). */
-function announce(root: string, agent: string, item: string) {
+/** Écriture réussie : ajoutée au message du lot en cours (« Claude Code : commit, push »).
+ *  `undoable` faux (CI) : pas d'« Annuler », qui viserait une action d'avant. */
+function announce(root: string, agent: string, item: string, undoable: boolean) {
   if (settings().agentsNotifyOff) return;
   const key = `${root}\n${agent}`;
-  const batch = batches.get(key) ?? { agent, items: [], timer: setTimeout(() => {}, 0) };
+  const batch = batches.get(key) ?? { agent, items: [], undoable: false, timer: setTimeout(() => {}, 0) };
   clearTimeout(batch.timer);
   batch.items.push(item);
+  batch.undoable ||= undoable;
   batch.timer = setTimeout(() => {
     batches.delete(key);
-    const undo = nextEntry(root, "undo");
+    const undo = batch.undoable ? nextEntry(root, "undo") : null;
     const actions = undo?.agent
       ? [{ label: t("agents.undo"), onClick: () => void useOps.getState().replay(root, "undo") }]
       : undefined;
@@ -356,6 +363,8 @@ interface Ctx {
   /** Branche courante (avant l'action). */
   current: string | null;
   st: CallState;
+  /** Action de CI déjà préparée pour la confirmation : c'est elle qui est lancée. */
+  ci: CiAction | null;
 }
 
 /** Opérations qui passent par le réseau : l'annulation de l'agent les arrête. */
@@ -414,6 +423,100 @@ async function people(ctx: PullContext): Promise<Person[]> {
   const cached = await api.cachedPullOptions(ctx.kind, ctx.url, ctx.repo).catch(() => null);
   if (cached && !cached.fromOwner) return cached.people;
   return (await api.refreshPullOptions(ctx.kind, ctx.url, ctx.repo, ctx.account)).people;
+}
+
+/** Appel refusé avec une réponse déjà écrite (précisions pour l'agent). */
+class Refusal {
+  constructor(readonly result: ToolResult) {}
+}
+
+const asResult = (e: unknown): ToolResult => (e instanceof Refusal ? e.result : fail(errorCode(e)));
+
+interface CiAction {
+  ctx: PullContext;
+  /** Ce qui va se passer, pour la confirmation. */
+  text: string;
+  go(): Promise<void>;
+  /** Réponse à l'agent, et valeurs du message d'après. */
+  data: Record<string, unknown>;
+  said: Record<string, unknown>;
+}
+
+/** Action sur la CI, vérifiée avant d'être demandée à l'utilisateur ou lancée. */
+async function ciAction(root: string, tool: string, args: Args): Promise<CiAction> {
+  if (tool === "ci_dispatch") return ciDispatch(root, args);
+  const run = idOf(args, "run");
+  const job = idOf(args, "job");
+  if ((args.run !== undefined && !run) || (args.job !== undefined && !job)) throw "invalid_argument";
+  if (tool === "ci_retry" ? !run === !job : !run || (tool === "ci_play" && !job)) throw tool === "ci_retry" ? "run_or_job" : "missing_argument";
+  const ctx = await forge(root, str(args, "remote"));
+  const on = [ctx.kind, ctx.url, ctx.account, ctx.repo] as const;
+  if (tool === "ci_retry") {
+    const what = run ? `#${run}` : `job ${job}`;
+    return { ctx, text: what, go: () => (run ? api.ciRetry(...on, run) : api.ciRetryJob(...on, job!)), data: { retried: run ? { run } : { job } }, said: { what } };
+  }
+  if (tool === "ci_play") {
+    if (ctx.kind !== "gitlab") throw "manual_jobs_gitlab_only";
+    const found = (await api.ciJobs(...on, run!)).find((j) => j.id === job);
+    if (!found) throw "unknown_job";
+    if (found.state !== "manual") throw "job_not_manual";
+    const said = { job: found.name, run: t("ci.pipeline", { id: run }) };
+    return { ctx, text: t("agents.do.ciPlay", said), go: () => api.ciPlayJob(...on, job!), data: { started: { run, job, name: found.name } }, said };
+  }
+  // Nom et branche si l'exécution est parmi les dernières : le numéro seul ne dit rien.
+  const known = (await api.ciRuns(...on, null).catch(() => [])).find((r) => r.id === run);
+  const name = known ? runTitle(i18n.t, known) : `#${run}`;
+  const said = { run: known?.branch ? `${name} (${known.branch})` : name };
+  return { ctx, text: t("agents.do.ciCancel", said), go: () => api.ciCancel(...on, run!), data: { canceled: run }, said };
+}
+
+/** Valeur montrée dans une confirmation : coupée, pour que ses boutons restent visibles. */
+const short = (v: string) => (v.length > 200 ? `${v.slice(0, 200)}…` : v);
+
+/** Workflow GitHub ou pipeline GitLab à lancer sur une branche, telle qu'elle est sur le remote. */
+async function ciDispatch(root: string, args: Args): Promise<CiAction> {
+  const inputs = record(args, "inputs");
+  const variables = record(args, "variables");
+  if (!inputs || !variables) throw "invalid_argument";
+  const refs = await api.repoRefs(root);
+  const source = refs.headBranch ? pullSource(refs, refs.headBranch) : null;
+  const asked = str(args, "branch");
+  const branch = asked ?? source?.remoteBranch;
+  if (!branch) throw "detached_head";
+  if (!validBranchName(branch)) throw "invalid_branch_name";
+  // Branche donnée : le remote que suit la locale du même nom, s'il y en a une.
+  const own = asked ? pullSource(refs, asked) : source;
+  const remote = str(args, "remote") ?? (own?.remoteBranch === branch ? own.remote : null);
+  const ctx = await forge(root, remote, refs);
+  const workflow = str(args, "workflow");
+  let file = "";
+  let what = t("agents.do.ciPipeline");
+  if (ctx.kind === "github") {
+    if (Object.keys(variables).length) throw "variables_gitlab_only";
+    const available = await api.ciDispatchWorkflows(root, ctx.remote, branch, ctx.kind);
+    const found = available.find((w) => w.file === workflow) ?? available.find((w) => w.name === workflow);
+    if (!found) throw new Refusal(fail("unknown_workflow", { branch, available }));
+    file = found.file;
+    what = t("agents.do.ciWorkflow", { name: found.name });
+  } else if (workflow) throw "workflow_github_only";
+  // GitHub ne prend que du texte ; GitLab, des valeurs typées.
+  const values = ctx.kind === "github" ? Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, asText(v)])) : inputs;
+  const vars = Object.fromEntries(Object.entries(variables).map(([k, v]) => [k, asText(v)]));
+  const params = [...Object.entries(values), ...Object.entries(vars)].map(([k, v]) => `${k}=${short(asText(v))}`).join(", ");
+  // Commits locaux que la forge ne verra pas.
+  const local = refs.refs.find((r) => r.kind === "local" && r.upstream === `${ctx.remote}/${branch}`);
+  const said = { what, branch, params };
+  return {
+    ctx,
+    text: t(params ? "agents.do.ciDispatchWith" : "agents.do.ciDispatch", said),
+    go: () => api.ciDispatch(ctx.kind, ctx.url, ctx.account, ctx.repo, file, branch, values, vars),
+    data: {
+      started: { ...(file ? { workflow: file } : {}), branch, remote: ctx.remote },
+      ...(local?.ahead ? { warning: `${local.ahead} local commit(s) of ${branch} are not pushed: the run does not include them.` } : {}),
+      next: "The run appears in `ci_runs` after a few seconds.",
+    },
+    said,
+  };
 }
 
 /** Ouvre une PR / MR pour une branche du dépôt, poussée d'abord si besoin. */
@@ -678,6 +781,17 @@ async function write(tool: string, c: Ctx): Promise<[ToolResult, string | null]>
       return stageLines(c);
     case "create_pull":
       return createPull(c);
+    case "ci_retry":
+    case "ci_play":
+    case "ci_dispatch":
+    case "ci_cancel": {
+      const action = c.ci ?? (await ciAction(root, tool, args));
+      if (c.st.cancelled) return failed("cancelled");
+      await action.go();
+      // Listes de CI de l'app relues, comme après un clic.
+      useCiDispatch.getState().launched(root, action.ctx);
+      return [ok(action.data), t(`agents.did.${tool}`, action.said)];
+    }
     default:
       return failed("unknown_tool");
   }
@@ -907,8 +1021,18 @@ async function handleCall(call: McpCall, st: CallState): Promise<ToolResult> {
   const verdict = decide(levelOf(root), kind);
   if (verdict === "deny") return finish(fail("not_allowed"));
   const current = (await api.repoRefs(root).catch(() => null))?.headBranch ?? null;
-  if (verdict === "confirm" && !(await confirm(call.client, root, call.tool, await describe(root, call.tool, args, current), st)))
-    return finish(fail(st.cancelled ? "cancelled" : "refused_by_user"));
+  let ci: CiAction | null = null;
+  if (verdict === "confirm") {
+    let action: string;
+    try {
+      // Gardée telle que confirmée : la branche courante peut changer avant la réponse.
+      if (call.tool.startsWith("ci_")) ci = await ciAction(root, call.tool, args);
+      action = ci ? ci.text : await describe(root, call.tool, args, current);
+    } catch (e) {
+      return finish(asResult(e));
+    }
+    if (!(await confirm(call.client, root, call.tool, action, st))) return finish(fail(st.cancelled ? "cancelled" : "refused_by_user"));
+  }
   if (st.cancelled) return finish(fail("cancelled"));
   if (kind === "read") {
     try {
@@ -925,11 +1049,11 @@ async function handleCall(call: McpCall, st: CallState): Promise<ToolResult> {
   let result: ToolResult;
   let message: string | null = null;
   try {
-    [result, message] = await write(call.tool, { root, args, current, st, op: { agent: call.client, tool: call.tool } });
+    [result, message] = await write(call.tool, { root, args, current, st, ci, op: { agent: call.client, tool: call.tool } });
   } catch (e) {
-    result = fail(errorCode(e));
+    result = asResult(e);
   }
-  if (message) announce(root, call.client, message);
+  if (message) announce(root, call.client, message, !call.tool.startsWith("ci_"));
   return finish(result);
 }
 
