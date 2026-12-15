@@ -158,6 +158,7 @@ test("badges ↑ / ↓ : ce qui part au push et ce qui arrive au pull, avec le d
   const app = await launchApp(sandbox, [mine]);
   try {
     const { page } = app;
+    await page.locator('[data-tool="pull"] + .badge').hover();
     await page.getByRole("button", { name: "Voir le commit qui arrive au pull" }).click();
     const pull = page.getByRole("region", { name: "Ce qui arrive au pull" });
     await expect(pull.locator(".pull-view-title")).toHaveText("1 commit à tirer de origin/main");
@@ -165,6 +166,7 @@ test("badges ↑ / ↓ : ce qui part au push et ce qui arrive au pull, avec le d
     await expect(pull.locator(".file-row")).toHaveText([/b\.txt/]);
     await page.keyboard.press("Escape");
 
+    await page.locator('[data-tool="push"] + .badge').hover();
     await page.getByRole("button", { name: "Voir le commit qui part au push" }).click();
     const push = page.getByRole("region", { name: "Ce qui part au push" });
     await expect(push.locator(".range-commit:not(.range-all)")).toContainText("local: c");
@@ -222,6 +224,15 @@ test("menu d'une autre branche : pull sans checkout, push, merge et rebase", asy
     await menu.getByRole("menuitem", { name: "Merge dans main" }).click();
     await expect(page.getByRole("status").filter({ hasText: "travail fusionnée dans main." })).toBeVisible();
     expect(git(mine, "rev-parse", "main")).toBe(git(mine, "rev-parse", "travail"));
+
+    // L'inverse : la courante (main, en avance) mergée dans travail, en y passant.
+    sandbox.commit(mine, "apres.txt", "x\n", "après le merge");
+    await expect(page.getByRole("option", { name: /après le merge/ })).toBeVisible();
+    await locals.getByRole("treeitem", { name: /^travail/ }).click({ button: "right" });
+    await menu.getByRole("menuitem", { name: "Merge de main dedans" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "main fusionnée dans travail." })).toBeVisible();
+    expect(git(mine, "branch", "--show-current")).toBe("travail");
+    expect(git(mine, "rev-parse", "travail")).toBe(git(mine, "rev-parse", "main"));
   } finally {
     await app.close();
   }

@@ -2175,7 +2175,8 @@
       "deleteBoth": "Supprimer ici et sur {{remote}}…",
       "deleteRemote": "Supprimer sur le serveur…",
       "deleteLocalOf": "Supprimer la locale {{branch}}…",
-      "deleteBothRemote": "Supprimer avec la locale {{branch}}…"
+      "deleteBothRemote": "Supprimer avec la locale {{branch}}…",
+      "mergeHead": "Merge de {{branch}} dedans"
     }
   },
   "op": {
