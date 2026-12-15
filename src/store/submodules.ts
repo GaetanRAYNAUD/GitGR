@@ -171,6 +171,7 @@ export const useSubmodules = create<SubmodulesState>((set, get) => ({
       const { useDialogs } = await import("./dialogs");
       const names = chosen.filter((s) => s.dirty || (s.ahead ?? 0) > 0).map((s) => s.path);
       const ok = await useDialogs.getState().choose({
+        repo: path,
         title: t("submodules.updateTitle"),
         body: t("submodules.updateBody", { names: names.join(", ") }),
         choices: [{ id: "update", label: t("submodules.updateAnyway"), danger: true }],
@@ -194,6 +195,7 @@ export const useSubmodules = create<SubmodulesState>((set, get) => ({
     const { useDialogs } = await import("./dialogs");
     const taken = new Set((get().lists[path] ?? []).map((s) => s.path));
     const answer = await useDialogs.getState().input({
+      repo: path,
       title: t("submodules.addTitle"),
       label: t("submodules.url"),
       mono: true,
@@ -221,6 +223,7 @@ export const useSubmodules = create<SubmodulesState>((set, get) => ({
     const { useDialogs } = await import("./dialogs");
     const risky = sub.dirty || (sub.ahead ?? 0) > 0;
     const ok = await useDialogs.getState().choose({
+      repo: path,
       title: t("submodules.removeTitle", { name: sub.path }),
       body: t(risky ? "submodules.removeBodyRisky" : "submodules.removeBody", { name: sub.path }),
       choices: [{ id: "remove", label: t("submodules.remove"), danger: true }],
@@ -233,6 +236,7 @@ export const useSubmodules = create<SubmodulesState>((set, get) => ({
   async setUrl(path, sub) {
     const { useDialogs } = await import("./dialogs");
     const answer = await useDialogs.getState().input({
+      repo: path,
       title: t("submodules.urlTitle", { name: sub.path }),
       label: t("submodules.url"),
       mono: true,
@@ -249,6 +253,7 @@ export const useSubmodules = create<SubmodulesState>((set, get) => ({
     const { useDialogs } = await import("./dialogs");
     const current = await api.submoduleBranch(path, sub.path).catch(() => null);
     const answer = await useDialogs.getState().input({
+      repo: path,
       title: t("submodules.branchTitle", { name: sub.path }),
       subtitle: t("submodules.branchHint"),
       label: t("submodules.branch"),

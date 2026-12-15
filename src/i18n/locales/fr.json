@@ -3094,7 +3094,9 @@
     "fill": "Remplissez « {{label}} ».",
     "pickOne": "Cochez au moins un élément.",
     "autoRefuse": "Sans réponse : « {{button}} » dans {{time}}",
-    "autoRefuseSoon": "« {{button}} » automatique dans {{secs}} secondes"
+    "autoRefuseSoon": "« {{button}} » automatique dans {{secs}} secondes",
+    "waiting": "« {{repo}} » attend votre réponse",
+    "waitingShow": "Afficher"
   },
   "markdown": {
     "details": "Détails"

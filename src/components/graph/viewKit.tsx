@@ -78,10 +78,10 @@ export function useDraft(key: string): [string, (v: string) => void] {
   return [value, set];
 }
 
-/** Confirmation (fenêtre de l'app) ; le focus revient ensuite à l'élément qui l'avait. */
-export async function confirmAction(title: string, body: string, label: string, danger = false) {
+/** Confirmation (fenêtre de l'app, sur l'onglet de `repo` s'il est donné) ; le focus revient ensuite à l'élément qui l'avait. */
+export async function confirmAction(title: string, body: string, label: string, danger = false, repo?: string) {
   const prev = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const ok = (await useDialogs.getState().choose({ title, body, choices: [{ id: "ok", label, danger }] })) === "ok";
+  const ok = (await useDialogs.getState().choose({ repo, title, body, choices: [{ id: "ok", label, danger }] })) === "ok";
   if (prev?.isConnected) prev.focus();
   return ok;
 }

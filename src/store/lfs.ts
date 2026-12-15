@@ -62,6 +62,7 @@ export const useLfs = create<LfsState>((set, get) => ({
     const force = !!lock && !lock.mine;
     if (force) {
       const ok = await useDialogs.getState().choose({
+        repo: path,
         title: i18n.t("lfs.forceTitle"),
         body: i18n.t("lfs.forceBody", { file, owner: lock.owner }),
         choices: [{ id: "force", label: i18n.t("lfs.forceUnlock"), danger: true }],

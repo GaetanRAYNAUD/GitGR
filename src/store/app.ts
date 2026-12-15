@@ -572,6 +572,21 @@ useApp.subscribe((s, prev) => {
   if (s.error !== prev.error && s.errorActions && s.errorActions === prev.errorActions) useApp.setState({ errorActions: null });
 });
 
+// Une demande (confirmation, saisie) ne s'affiche que sur l'onglet de son dépôt : les fenêtres
+// suivent l'onglet affiché, et un message dit quand un autre dépôt attend une réponse.
+useApp.subscribe((s, prev) => {
+  if (s.active !== prev.active || s.tabs !== prev.tabs) useDialogs.getState().show(s.active, s.tabs);
+});
+useDialogs.subscribe((s, prev) => {
+  if (s.waiting === prev.waiting) return;
+  const path = s.waiting.find((w) => !prev.waiting.includes(w))?.request.repo;
+  if (!path) return;
+  const entry = useApp.getState().repos.find((r) => r.path === path);
+  useApp.getState().notify(i18n.t("dialog.waiting", { repo: entry ? repoName(entry) : folderName(path) }), false, [
+    { label: i18n.t("dialog.waitingShow"), onClick: () => useApp.getState().activate(path) },
+  ]);
+});
+
 /** Groupes changés : remis dans l'état (onglets d'un groupe côte à côte) et enregistrés. */
 function saveGroups(set: (p: Partial<AppStore>) => void, get: () => AppStore, groups: RepoGroup[]) {
   const { tabs, active } = get();

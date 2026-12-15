@@ -3094,7 +3094,9 @@
     "fill": "Fill in “{{label}}”.",
     "pickOne": "Tick at least one item.",
     "autoRefuse": "Without an answer: “{{button}}” in {{time}}",
-    "autoRefuseSoon": "Automatic “{{button}}” in {{secs}} seconds"
+    "autoRefuseSoon": "Automatic “{{button}}” in {{secs}} seconds",
+    "waiting": "“{{repo}}” is waiting for your answer",
+    "waitingShow": "Show"
   },
   "markdown": {
     "details": "Details"

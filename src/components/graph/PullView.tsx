@@ -719,7 +719,7 @@ function MergeBox({ path, ctx, d, term }: { path: string; ctx: PullContext; d: P
   // Merge automatique : il ne reste que des checks en cours (ou une relecture attendue chez GitHub).
   const waitable = m.blockers.length > 0 && m.blockers.every((b) => b === "checks_pending" || (ctx.kind === "github" && (b === "approvals" || b === "checks")));
 
-  const confirm = confirmAction;
+  const confirm = (title: string, body: string, label: string, danger = false) => confirmAction(title, body, label, danger, path);
 
   const merge = async (auto: boolean) => {
     const label = auto ? t("prv.autoMerge") : t(`prv.method.${chosen}`);

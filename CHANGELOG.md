@@ -7,6 +7,10 @@ site, qu'ouvre l'app.
 
 ## Non publié
 
+### Corrections
+
+- **Confirmations** : une question d’un dépôt (revenir sur `main` après un merge, pull divergent…) ne s’affiche plus sur un autre onglet ; elle attend le sien, et un message permet d’y aller.
+
 ## [1.0.0] — 2026-12-14
 
 ### Nouveautés et améliorations

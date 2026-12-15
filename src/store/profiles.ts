@@ -191,6 +191,7 @@ export const useProfiles = create<ProfilesStore>((set, get) => {
       const key =`${path}\n${active.id}`;
       if (acknowledged.has(key)) return true;
       const pick = await useDialogs.getState().choose({
+        repo: path,
         title: t("profiles.mismatchTitle"),
         body: t("profiles.mismatchBody", { active: active.name, host: remote && remoteLabel(remote), other: other.name }),
         choices: [

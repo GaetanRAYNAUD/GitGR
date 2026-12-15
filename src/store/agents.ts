@@ -122,16 +122,18 @@ export function cancelCall(id: number) {
 let askQueue: Promise<unknown> = Promise.resolve();
 
 /** Attend que plus aucune fenêtre ne soit ouverte (une nouvelle remplacerait la sienne). */
-function dialogsFree(): Promise<void> {
-  if (!useDialogs.getState().current) return Promise.resolve();
-  return new Promise((resolve) => {
-    const stop = useDialogs.subscribe((s) => {
-      if (!s.current) {
-        stop();
-        resolve();
-      }
+async function dialogsFree(): Promise<void> {
+  // Relu après chaque attente : une demande qui attendait son onglet a pu prendre la place.
+  while (useDialogs.getState().current) {
+    await new Promise<void>((resolve) => {
+      const stop = useDialogs.subscribe((s) => {
+        if (!s.current) {
+          stop();
+          resolve();
+        }
+      });
     });
-  });
+  }
 }
 
 /** Fenêtre au premier plan : clignote dans la barre des tâches si elle n'a pas le focus. */
