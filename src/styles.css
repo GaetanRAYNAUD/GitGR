@@ -1519,6 +1519,12 @@ h2 {
   font-size: 11.5px;
 }
 
+.sections-group {
+  margin-top: 6px;
+  text-align: left;
+  font-size: 12px;
+}
+
 .menu-hint {
   margin-top: 4px;
   padding-top: 8px;

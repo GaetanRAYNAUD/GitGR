@@ -13,6 +13,7 @@ import { useGraph } from "../../store/graph";
 import { useWorktrees, worktreeName } from "../../store/worktrees";
 import { openContextMenu, type MenuItem } from "../ContextMenu";
 import { Icon } from "../Icon";
+import { sectionItems } from "./sidebarMenu";
 import { ResizableBlock } from "../Splitter";
 
 export const WORKTREES_SECTION = "worktrees";
@@ -74,7 +75,7 @@ export function WorktreesSection({ path, query, ui }: { path: string; query: str
         onContextMenu={(e) =>
           openContextMenu(e, [
             { label: t(open ? "sidebar.collapse" : "sidebar.expand"), onClick: toggleOpen },
-            { label: t("sidebar.hideSection"), onClick: () => setUi(path, { ...ui, hidden: [...ui.hidden, WORKTREES_SECTION] }) },
+            ...sectionItems(t, path, WORKTREES_SECTION),
             ...(list.some((w) => w.prunable) ? ["sep" as const, { label: t("worktrees.prune"), onClick: () => void useWorktrees.getState().prune(path) }] : []),
           ])
         }

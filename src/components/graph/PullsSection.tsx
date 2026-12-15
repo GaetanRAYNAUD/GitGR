@@ -17,6 +17,7 @@ import { AccountAlert, openRemoteAccounts } from "./AccountAlert";
 import { accountLogin, filterPulls, pullCtxKey, usePullList, type PullContext, type PullFilter } from "../../store/pullList";
 import { openContextMenu, type MenuItem } from "../ContextMenu";
 import { Icon } from "../Icon";
+import { sectionItems } from "./sidebarMenu";
 import { PersonAvatar } from "../PersonAvatar";
 import { ResizableBlock } from "../Splitter";
 import { sectionKey } from "../../lib/layout";
@@ -89,7 +90,7 @@ export function PullsSection({ path, contexts, query, ui }: { path: string; cont
   const headMenu = (e: React.MouseEvent) =>
     openContextMenu(e, [
       { label: t(open ? "sidebar.collapse" : "sidebar.expand"), onClick: toggleOpen },
-      { label: t("sidebar.hideSection"), onClick: () => setUi(path, { ...ui, hidden: [...ui.hidden, PULLS_SECTION] }) },
+      ...sectionItems(t, path, PULLS_SECTION),
     ]);
 
   // Aucun compte connecté pour ces remotes : ni compteur, ni filtres, ni actualiser (rien ne
