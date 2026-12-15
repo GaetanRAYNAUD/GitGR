@@ -69,6 +69,9 @@ fn b(desc: &str) -> Value {
 fn n(desc: &str) -> Value {
     json!({ "type": "integer", "minimum": 0, "description": desc })
 }
+fn map(desc: &str) -> Value {
+    json!({ "type": "object", "description": desc })
+}
 fn list(desc: &str) -> Value {
     json!({ "type": "array", "items": { "type": "string" }, "minItems": 1, "description": desc })
 }
@@ -293,6 +296,48 @@ fn tools() -> Vec<Tool> {
             &["job"],
         ),
         (
+            "ci_retry",
+            Write,
+            "Retry the failed jobs of a CI run (`run`), or one job (`job`). Give one of them.",
+            vec![
+                ("run", n("Run id (from `ci_runs`).")),
+                ("job", n("Job id (from `ci_jobs`).")),
+                ("remote", s("Remote (default: origin).")),
+            ],
+            &[],
+        ),
+        (
+            "ci_play",
+            Destructive,
+            "Start a manual job of a GitLab pipeline (state `manual` in `ci_jobs`), often a deployment: confirmed by the user unless allowed.",
+            vec![
+                ("run", n("Pipeline id (from `ci_runs`).")),
+                ("job", n("Job id (from `ci_jobs`).")),
+                ("remote", s("Remote (default: origin).")),
+            ],
+            &["run", "job"],
+        ),
+        (
+            "ci_dispatch",
+            Destructive,
+            "Start a GitHub workflow (`workflow_dispatch`) or a GitLab pipeline on a branch, as it is on the remote: confirmed by the user unless allowed. On GitHub, call it without `workflow` to get the workflows that can be started and their inputs.",
+            vec![
+                ("workflow", s("GitHub only: workflow file (`release.yml`) or name.")),
+                ("branch", s("Branch on the remote (default: the current branch).")),
+                ("inputs", map("Inputs of the workflow, or of the pipeline (`spec:inputs`), by name.")),
+                ("variables", map("GitLab only: pipeline variables, by name.")),
+                ("remote", s("Remote (default: the branch's upstream remote, else origin).")),
+            ],
+            &[],
+        ),
+        (
+            "ci_cancel",
+            Destructive,
+            "Cancel a CI run in progress: confirmed by the user unless allowed.",
+            vec![("run", n("Run id (from `ci_runs`).")), ("remote", s("Remote (default: origin)."))],
+            &["run"],
+        ),
+        (
             "show_in_gitgr",
             Read,
             "Show something to the user in GitGR: a commit (selected in the graph) or the current changes of a file (its diff opened). Changes nothing in the repository.",
@@ -330,7 +375,7 @@ pub fn tool_list() -> Value {
                 "annotations": {
                     "readOnlyHint": kind == Kind::Read,
                     "destructiveHint": kind == Kind::Destructive,
-                    "openWorldHint": matches!(name, "fetch" | "pull" | "push" | "delete_branch" | "pulls" | "create_pull" | "ci_runs" | "ci_jobs" | "ci_log"),
+                    "openWorldHint": matches!(name, "fetch" | "pull" | "push" | "delete_branch" | "pulls" | "create_pull") || name.starts_with("ci_"),
                 },
             })
         })
@@ -1651,6 +1696,11 @@ mod tests {
         assert_eq!(kind("status"), Some(Kind::Read));
         assert_eq!(kind("commit"), Some(Kind::Write));
         assert_eq!(kind("delete_branch"), Some(Kind::Destructive));
+        // Mêmes catégories que `toolKind` (src/lib/agents.ts).
+        assert_eq!(kind("ci_retry"), Some(Kind::Write));
+        for tool in ["ci_play", "ci_dispatch", "ci_cancel"] {
+            assert_eq!(kind(tool), Some(Kind::Destructive));
+        }
         assert_eq!(kind("shell"), None);
     }
 }

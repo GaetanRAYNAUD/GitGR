@@ -13,6 +13,7 @@ site, qu'ouvre l'app.
 - **Message d’un commit** : il se modifie depuis le menu du commit ou le crayon du panneau de détails, pour tout commit de la branche courante ; les fichiers modifiés ne sont pas touchés, et l’opération s’annule.
 - **Panneau de gauche d’un groupe** : les sections masquées ou repliées d’un dépôt s’appliquent aux autres dépôts de son groupe, depuis le clic droit sur une section ou sur le dépôt.
 - **Jobs manuels de GitLab** : « Lancer ce job » les démarre depuis les exécutions de CI et l’onglet Checks d’une MR ; ils ont leur propre groupe, « À lancer ».
+- **Agents et CI** : un agent relance une exécution ou un job, lance un job manuel de GitLab, un workflow ou un pipeline, et annule une exécution. Lancer et annuler vous sont demandés, sauf au niveau « Tout, sans confirmation ».
 - **Badges de Pull et Push** : cliquer sur le badge lance le pull ou le push ; « Voir les commits… » s’affiche au survol du badge.
 
 ### Corrections

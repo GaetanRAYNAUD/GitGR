@@ -31,8 +31,9 @@ const WRITE = [
   "reset",
   "stage_lines",
   "create_pull",
+  "ci_retry",
 ];
-const DESTRUCTIVE = ["discard", "delete_branch", "drop_stash", "rebase"];
+const DESTRUCTIVE = ["discard", "delete_branch", "drop_stash", "rebase", "ci_play", "ci_dispatch", "ci_cancel"];
 
 /** Tous les outils, dans l'ordre de `tools/list`. */
 export const AGENT_TOOLS = [...READ, ...WRITE, ...DESTRUCTIVE];
@@ -93,14 +94,26 @@ const AGENT_ERRORS: Record<string, string> = {
   same_branch: "The source and target branches are the same.",
   line_not_changed: "One of these lines is not a changed line of the file (check the numbers with `diff`).",
   no_changes: "This file has no such changes.",
+  run_or_job: "Give either `run` or `job`.",
+  unknown_job: "No such job in this CI run.",
+  job_not_manual: "This job is not waiting to be started by hand.",
+  manual_jobs_gitlab_only: "Only GitLab has manual jobs.",
+  unknown_workflow: "Give `workflow`: one of `available` (GitHub workflows that can be started by hand on this branch, with their inputs).",
+  workflow_github_only: "`workflow` is for GitHub only: GitLab starts the whole pipeline.",
+  variables_gitlab_only: "`variables` is for GitLab only: use `inputs`.",
   commit_not_shown: "GitGR could not show this commit in the graph (hidden by a filter, or not loaded).",
 };
 
 /** Résultat d'erreur : code de GitGR et phrase en anglais pour l'agent. */
-export function fail(code: string, extra?: Record<string, unknown>): ToolResult {
-  const message = AGENT_ERRORS[code] ?? englishError(code);
+export function fail(raw: string, extra?: Record<string, unknown>): ToolResult {
+  // Refus de la forge : son texte dit ce qui manque (paramètre, branche…).
+  const refused = /^(ci_dispatch_refused):([\s\S]*)$/.exec(raw);
+  const code = refused?.[1] ?? raw;
+  const message = [AGENT_ERRORS[code] ?? englishError(code), refused?.[2]].filter(Boolean).join(" ");
+  // Les précisions aussi dans le texte : certains clients ne montrent que lui à l'agent.
+  const more = extra ? `\n${JSON.stringify(extra)}` : "";
   return {
-    content: [{ type: "text", text: message === code ? code : `${code}: ${message}` }],
+    content: [{ type: "text", text: (message === code ? code : `${code}: ${message}`) + more }],
     structuredContent: { error: code, message, ...extra },
     isError: true,
   };
@@ -140,6 +153,21 @@ export function strings(args: Record<string, unknown>, key: string): string[] | 
   return v.map((x: string) => x.trim());
 }
 
+/** Identifiant d'exécution ou de job (entier positif), ou `null`. */
+export function idOf(args: Record<string, unknown>, key: string): number | null {
+  const n = args[key];
+  return typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+/** Objet « nom → valeur » d'un argument : vide s'il est absent, `null` s'il est mal formé. */
+export function record(args: Record<string, unknown>, key: string): Record<string, unknown> | null {
+  const v = args[key] ?? {};
+  return typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
+/** Valeur d'un paramètre de CI en texte. */
+export const asText = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
+
 /** Chemin relatif sûr (pas de `..`, pas absolu), avec des `/`. */
 export function safeRelative(path: string): boolean {
   const p = path.replace(/\\/g, "/");
@@ -165,6 +193,10 @@ export function summarize(tool: string, args: Record<string, unknown>): string {
     str(args, "message")?.split("\n")[0],
     str(args, "title"),
     str(args, "path"),
+    // Jamais les paramètres ni les variables d'un lancement : ils peuvent être secrets.
+    str(args, "workflow"),
+    idOf(args, "run") && `#${idOf(args, "run")}`,
+    idOf(args, "job") && `job ${idOf(args, "job")}`,
     str(args, "commit"),
     str(args, "target"),
     str(args, "branch"),
