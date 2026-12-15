@@ -7,6 +7,8 @@ site, qu'ouvre l'app.
 
 ## Non publié
 
+## [1.1.0] — 2026-12-15
+
 ### Nouveautés et améliorations
 
 - **CI** : « Me prévenir à la fin » suit une exécution ou un job en cours ; une notification vous prévient quand c’est fini, même GitGR réduit, et un clic ouvre l’exécution. Les jobs manuels de GitLab se lancent depuis les exécutions de CI et l’onglet Checks d’une MR.
