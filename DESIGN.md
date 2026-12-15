@@ -279,7 +279,7 @@ Fenêtre plein écran sans marge : barre de titre à onglets (40px), barre d'out
 - **Rythme vertical** : lignes de 28px (graphe, barre latérale, menus), contrôles de 32 à 36px, puces de 20px.
 - **Espacements** : petits pas de 2, 4, 6, 8, 10, 12 et 14px ; 6px et 8px dominent les `gap`. Les dialogues ont 24px de marge intérieure.
 - **Graphe** : grille à colonnes (`--cols`) avec largeurs par variable (`--col-refs` 180px, `--col-author` 130px, `--col-date` 96px, `--col-sha` 72px), en-tête collant, lignes virtualisées en position absolue, largeur minimale 760px.
-- **Adaptation** : sous 1240px les colonnes du graphe se resserrent et le SHA disparaît ; sous 1000px la barre d'outils tient sur une ligne (libellés des outils masqués, pastilles réduites au compteur ou à l'icône) ; sous 720px la mise en page des pages se simplifie. Pas de mise en page mobile : c'est une app de bureau.
+- **Adaptation** : sous 1240px les colonnes du graphe se resserrent et le SHA disparaît ; sous 1160px les libellés des outils sont masqués, et les pastilles se réduisent au compteur ou à l'icône quand la place à gauche des outils manque ; sous 720px la mise en page des pages se simplifie. Pas de mise en page mobile : c'est une app de bureau.
 - **Pages de gestion** (réglages, profils) : barre latérale de 270px sur `side` (titre, fermeture, liste des sections ou des profils, élément courant sur `sel`), puis le contenu aligné à gauche, 760px au plus, en une seule colonne. Jamais de colonne centrée. Chaque section est une **sous-page** (pas de longue page à défiler) : dans les réglages, la barre latérale les liste ; dans les profils, un sous-menu de 200px entre la liste des profils et la fiche. Flèches haut / bas dans la barre ; la sous-page ouverte est retenue.
 - **Lignes de réglage** : libellé à gauche (220px), contrôle à droite à sa largeur naturelle, aide dessous en 12px `muted` ; libellé aligné sur la première ligne du contrôle ; dans une fiche, tous les contrôles sur la même largeur (480px) pour un bord droit régulier. Une action qui retire une valeur (« Ne plus utiliser de clé ») est une croix dans le champ, pas un bouton à côté d'actions sans rapport ; une case à cocher se place devant son libellé, comme dans un IDE. Sous 960px, le contrôle passe sous le libellé.
 - **Enregistrement** : tout s'applique tout de suite, sans bouton « Enregistrer ». Un objet qui doit rester cohérent (un profil) s'enregistre dès qu'il est complet, après une courte pause pendant la frappe ; tant qu'il ne l'est pas, une ligne d'état sous son nom dit ce qui manque, avec « Voir » qui amène au premier champ à corriger.
@@ -320,14 +320,15 @@ Précis et discrets.
 Icône au-dessus d'un libellé court (Pull, Push, Fetch, Branche, Stash…), sans fond au repos : 44px de haut, 52px de large au moins, coins 8px, libellé 11px 500 `muted` ; survol `hover` + `text`. Fetch a l'icône nuage-flèche (`cloudDown`) ; la flèche circulaire reste à Actualiser.
 - **Clavier:** la rangée est un `role="toolbar"` à une seule tabulation ; ← / → / Début / Fin passent d'un outil à l'autre. Raccourcis Ctrl+Maj+lettre (Pull L, Push K, Fetch F, Branche B, Stash S, Pop P), annoncés entre parenthèses dans l'infobulle.
 - **Grisé:** une action impossible reste focalisable (`aria-disabled`, pas `disabled`), opacité 0.6, curseur par défaut, sans survol ; sa raison est dans l'infobulle et lue par `aria-description`.
-- **Badges:** compteur de 16px sur `accent-fill`, texte `accent-text` 10px 600, accolé à l'icône. Cliquable, il a une cible de 24px (pseudo-élément débordant de 4px) ; atténué (0.55) quand son outil est grisé.
-- **Étroit (< 1000px):** libellés masqués visuellement mais gardés pour les lecteurs d'écran et en infobulle ; outils de 36px au moins.
+- **Badges:** compteur de 16px sur `accent-fill`, texte `accent-text` 10px 600, accolé à l'icône. Il fait partie du bouton (le cliquer lance l'outil) ; survolé, une bulle sous le bouton montre ce qu'il compte (« Voir les commits… »). Atténué (0.55) quand son outil est grisé.
+- **Position:** elle ne dépend que de la largeur de la fenêtre ; ce qui apparaît à gauche (pastilles) se resserre dans sa zone, sans jamais décaler les outils.
+- **Étroit (< 1160px):** libellés masqués visuellement mais gardés pour les lecteurs d'écran et en infobulle ; outils de 36px au moins.
 
 ### Pastilles d'état (barre d'outils)
 - **Branche courante:** bouton de 44px, fond `panel2`, bordure, coins 8px ; nom du dépôt au-dessus, branche et ↑ ↓ en dessous. Survol `hover` ; un clic amène le graphe sur le commit courant.
 - **Modifications en cours:** pilule (999px), bordure `color-mix(--mod 45%)`, fond `--mod` à 12 % (22 % au survol ou active), point `mod`, 12px 600.
 - **Opération en cours** (merge, rebase…) : même pilule, fond transparent (`--mod` à 12 % au survol), icône alerte en `mod`. Elle dit pourquoi pull, push et stash sont grisés et mène au panneau des modifications.
-- **Étroit (< 1000px):** chaque pastille se réduit à son compteur ou à son icône ; le libellé reste lu.
+- **Étroit (zone de gauche < 480px):** chaque pastille se réduit à son compteur ou à son icône ; le libellé reste lu.
 
 ### Chips (puces de refs)
 - **Style:** 20px de haut, coins de 5px, 11px en graisse 600. Fond `color-mix(--chip 20%)`, bordure `color-mix(--chip 55%)`, où `--chip` est la couleur de voie de la branche.

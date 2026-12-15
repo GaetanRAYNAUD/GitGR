@@ -7,8 +7,14 @@ site, qu'ouvre l'app.
 
 ## Non publié
 
+### Nouveautés et améliorations
+
+- **Menu d’une branche** : « Merge de main dedans » merge la branche courante dans celle qu’on a choisie (GitGR passe d’abord sur elle).
+- **Badges de Pull et Push** : cliquer sur le badge lance le pull ou le push ; « Voir les commits… » s’affiche au survol du badge.
+
 ### Corrections
 
+- **Barre d’outils** : les boutons ne se décalent plus quand une pastille apparaît à leur gauche (fetch en cours, merge en cours…).
 - **Confirmations** : une question d’un dépôt (revenir sur `main` après un merge, pull divergent…) ne s’affiche plus sur un autre onglet ; elle attend le sien, et un message permet d’y aller.
 
 ## [1.0.0] — 2026-12-14

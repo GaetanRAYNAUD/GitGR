@@ -450,8 +450,40 @@ interface ToolOpts {
   label?: string;
   /** Nom complet pour les lecteurs d'écran (avec le compteur : « Pop, 1 stash »). */
   name?: string;
+  /** Montre ce que compte le badge (bulle sous le bouton). */
   onBadge?: () => void;
   badgeTitle?: string;
+}
+
+/** Outil avec un compteur : cliquer dessus, badge compris, lance l'outil. Le badge survolé (ou le
+ *  bouton atteint au clavier) montre dessous « Voir les commits… » ; la bulle reste tant que la
+ *  souris est sur l'outil ou sur elle. */
+function BadgedTool({ off, count, label, onShow, onRun, children }: { off: boolean; count?: number; label?: string; onShow: () => void; onRun: () => void; children: (tipOpen: boolean) => React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span className={off ? "tool-badged off" : "tool-badged"} onMouseLeave={() => setOpen(false)}>
+      {children(open && !!count)}
+      {!!count && (
+        <>
+          <span className="badge badge-hit" aria-hidden="true" onMouseEnter={() => setOpen(true)} onClick={onRun}>
+            {count}
+          </span>
+          <button
+            type="button"
+            className={open ? "tool-tip open" : "tool-tip"}
+            onFocus={() => setOpen(true)}
+            onBlur={() => setOpen(false)}
+            onClick={() => {
+              setOpen(false);
+              onShow();
+            }}
+          >
+            {label}
+          </button>
+        </>
+      )}
+    </span>
+  );
 }
 
 /** Barre d'outils du dépôt : annuler / rétablir, pull / push / fetch, branche / stash / pop,
@@ -508,19 +540,20 @@ function Tools({ path, changes }: { path: string; changes: number }) {
     const why = busyWhy ?? opts.why ?? null;
     const keys = keyOf(key);
     const hint = running === key ? t("repo.running") : (why ?? [opts.title, keys && `(${keys})`].filter(Boolean).join(" "));
-    const button = (
+    const run = () => {
+      if (!why) onClick();
+    };
+    const button = (tipOpen: boolean) => (
       <button
         className={running === key ? "tbtn running" : "tbtn"}
         aria-disabled={!!why || undefined}
         aria-label={opts.name}
         aria-description={why ?? undefined}
         aria-keyshortcuts={comboOfTool(key) ? ariaKeys(comboOfTool(key)!) : undefined}
-        title={hint || undefined}
+        title={(!tipOpen && hint) || undefined}
         aria-busy={running === key}
         data-tool={key}
-        onClick={() => {
-          if (!why) onClick();
-        }}
+        onClick={run}
       >
         <Icon name={icon} />
         <span className="tbtn-label">{opts.label ?? t(`repo.${key}`)}</span>
@@ -531,15 +564,11 @@ function Tools({ path, changes }: { path: string; changes: number }) {
         )}
       </button>
     );
-    if (!opts.badge || !opts.onBadge) return button;
-    // Badge cliquable à côté du bouton (pas dedans : un bouton dans un bouton).
+    if (!opts.onBadge) return button(false);
     return (
-      <span className={why ? "tool-badged off" : "tool-badged"}>
+      <BadgedTool off={!!why} count={opts.badge} label={opts.badgeTitle} onShow={opts.onBadge} onRun={run}>
         {button}
-        <button className="badge badge-btn" title={opts.badgeTitle} aria-label={opts.badgeTitle} onClick={opts.onBadge}>
-          {opts.badge}
-        </button>
-      </span>
+      </BadgedTool>
     );
   };
 
@@ -860,8 +889,6 @@ function LastFetch({ seconds }: { seconds: number | null }) {
   );
 }
 
-/** Vue d'un dépôt ouvert : barre d'outils, branches, graphe (ou diff) et détails du commit. */
-
 /** Fetch, pull ou push qui dure : depuis combien de temps, et de quoi l'arrêter (réseau
  *  bloqué, serveur muet). Montrée après 2 s, pour ne pas clignoter à chaque commande rapide. */
 function NetworkPill({ path }: { path: string }) {
@@ -929,6 +956,7 @@ function NetworkPill({ path }: { path: string }) {
   );
 }
 
+/** Vue d'un dépôt ouvert : barre d'outils, branches, graphe (ou diff) et détails du commit. */
 export function RepoView({ path }: { path: string }) {
   const shortcut = useShortcuts();
   const { t } = useTranslation();
@@ -1154,6 +1182,9 @@ export function RepoView({ path }: { path: string }) {
   return (
     <div className="repo-view">
       <div className="toolbar">
+        {/* L'état à gauche prend la place qui reste et s'y resserre : une pastille qui apparaît ne
+            décale jamais les outils. */}
+        <div className="toolbar-state">
         {/* Dépôt et branche courante ; un clic (ou Entrée) amène le graphe sur le commit courant. */}
         <span className="branch-chip-group" onContextMenu={(e) => {
           e.preventDefault();
@@ -1221,6 +1252,7 @@ export function RepoView({ path }: { path: string }) {
             <span className="pill-label">{t(`op.${operation}`)}</span>
           </button>
         )}
+        </div>
 
         <Tools path={path} changes={changes} />
       </div>

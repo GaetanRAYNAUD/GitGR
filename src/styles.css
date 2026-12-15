@@ -1024,12 +1024,28 @@ h2 {
 
 .toolbar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 6px 12px;
   border-bottom: 1px solid var(--border);
   flex: none;
+}
+
+/* Espace libre après les outils : avec la largeur de départ fixe de l'état à gauche, leur place ne
+   dépend que de la largeur de la fenêtre, jamais des pastilles affichées. */
+.toolbar::after {
+  content: "";
+  flex: 1 1 0;
+}
+
+/* Dépôt, branche et pastilles (modifications, commande en cours…) : se resserrent chez elles. */
+.toolbar-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 520px;
+  min-width: 0;
+  container: toolbar-state / inline-size;
 }
 
 /* Dépôt et branche courante : un bouton (clic : le graphe va au commit courant). */
@@ -1038,6 +1054,7 @@ h2 {
   flex-direction: column;
   justify-content: center;
   align-items: flex-start;
+  min-width: 0;
   min-height: 44px;
   padding: 0 12px;
   border: 1px solid var(--border);
@@ -1057,7 +1074,8 @@ h2 {
 .branch-chip-group {
   display: inline-flex;
   align-items: stretch;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 96px;
 }
 
 .branch-chip-group > .branch-chip {
@@ -1086,12 +1104,17 @@ h2 {
 }
 
 .branch-chip-repo {
+  max-width: 100%;
+  overflow: hidden;
   font-size: 11px;
   color: var(--faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .branch-chip-name {
   display: flex;
+  max-width: 100%;
   align-items: center;
   gap: 6px;
   font-size: 13px;
@@ -1118,6 +1141,7 @@ h2 {
 }
 
 .branch-chip-label {
+  min-width: 0;
   max-width: 260px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1220,7 +1244,7 @@ h2 {
   display: flex;
   align-items: center;
   gap: 2px;
-  margin: 0 auto;
+  flex: none;
 }
 
 .tool-wrap {
@@ -1228,33 +1252,50 @@ h2 {
   align-items: center;
 }
 
-/* Bouton dont le badge (↑ / ↓) est cliquable à part. */
+/* Bouton avec un badge (↑ / ↓) et, badge survolé, une bulle « Voir les commits… » dessous. */
 .tool-badged {
   position: relative;
   display: flex;
 }
 
-.badge.badge-btn {
-  z-index: 1;
-  border: 0;
-  cursor: pointer;
-}
-
-/* Cible de 24 px autour du badge de 16 px (WCAG 2.5.8). */
-.badge.badge-btn::before {
-  content: "";
-  position: absolute;
-  inset: -4px;
+/* Le badge fait partie du bouton : le survoler garde le fond de survol du bouton. */
+.tool-badged:hover > .tbtn:not([aria-disabled="true"]) {
+  background: var(--hover);
+  color: var(--text);
 }
 
 /* Action grisée : son badge aussi, pour ne pas sembler disponible. */
-.tool-badged.off .badge-btn {
+.tool-badged.off .badge-hit {
   opacity: 0.55;
 }
 
-.badge.badge-btn:hover {
-  filter: brightness(1.15);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-fill) 35%, transparent);
+/* Collée au bouton : la souris y passe sans quitter l'outil. Masquée, elle reste atteinte aux
+   flèches de la barre, qui la montrent. */
+.tool-tip {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 20;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--panel2);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tool-tip.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.tool-tip:hover {
+  background: var(--hover);
 }
 
 .tool-sep {
@@ -3641,8 +3682,9 @@ h2 {
   display: none;
 }
 
-@media (max-width: 1000px) {
-  /* Pastilles réduites au compteur et à l'icône ; le texte reste lu et en infobulle. */
+/* Peu de place à gauche des outils : pastilles réduites au compteur et à l'icône ; le texte
+   reste lu et en infobulle. */
+@container toolbar-state (max-width: 480px) {
   .pill-label {
     position: absolute;
     width: 1px;
@@ -3655,7 +3697,9 @@ h2 {
   .pill-count {
     display: inline;
   }
+}
 
+@media (max-width: 1160px) {
   .tbtn-label {
     position: absolute;
     width: 1px;

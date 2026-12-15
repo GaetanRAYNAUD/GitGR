@@ -440,6 +440,7 @@ test("branche courante et modifications en attente mises en avant", async ({ pag
 });
 
 test("badge ↑ du bouton Push : commits qui partent et leurs fichiers, avant de pousser", async ({ page }) => {
+  await page.locator('[data-tool="push"] + .badge').hover();
   await page.getByRole("button", { name: "Voir le commit qui part au push" }).click();
   const view = page.getByRole("region", { name: "Ce qui part au push" });
   await expect(view.locator(".pull-view-title")).toHaveText("1 commit à pusher vers origin/main");
