@@ -11,12 +11,14 @@ site, qu'ouvre l'app.
 
 - **Menu d’une branche** : « Merge de main dedans » merge la branche courante dans celle qu’on a choisie (GitGR passe d’abord sur elle).
 - **Message d’un commit** : il se modifie depuis le menu du commit ou le crayon du panneau de détails, pour tout commit de la branche courante ; les fichiers modifiés ne sont pas touchés, et l’opération s’annule.
+- **Panneau de gauche d’un groupe** : les sections masquées ou repliées d’un dépôt s’appliquent aux autres dépôts de son groupe, depuis le clic droit sur une section ou sur le dépôt.
 - **Jobs manuels de GitLab** : « Lancer ce job » les démarre depuis les exécutions de CI et l’onglet Checks d’une MR ; ils ont leur propre groupe, « À lancer ».
 - **Badges de Pull et Push** : cliquer sur le badge lance le pull ou le push ; « Voir les commits… » s’affiche au survol du badge.
 
 ### Corrections
 
 - **Barre d’outils** : les boutons ne se décalent plus quand une pastille apparaît à leur gauche (fetch en cours, merge en cours…).
+- **Mac** : macOS ne suspend plus GitGR quand il reste longtemps caché (cause probable de la miniature grise en plein écran).
 - **Confirmations** : une question d’un dépôt (revenir sur `main` après un merge, pull divergent…) ne s’affiche plus sur un autre onglet ; elle attend le sien, et un message permet d’y aller.
 
 ## [1.0.0] — 2026-12-14

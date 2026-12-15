@@ -454,3 +454,12 @@ Compléments et retours d'utilisation, par thème.
   - « Rebase interactif à partir d'ici » et « Rebase interactif de … sur … » grisés pendant une opération (merge, rebase, cherry-pick…), la raison en infobulle.
   - Bisect : Alt+G bon, Alt+B mauvais, Alt+S passer, sur le commit à tester (réglables, dans la page des raccourcis et les infobulles des boutons du bandeau) ; sans effet pendant une commande, comme les boutons.
   - Demande d'un agent : décompte sous le texte (« Sans réponse : « Refuser » dans 1:45 »), en avertissement les 30 dernières secondes, lu aux lecteurs d'écran à 30 puis 10 secondes ; le texte ne cite plus les 2 minutes.
+
+### Retours de la 1.0.0 (issues #220 à #227)
+
+- **Confirmations par onglet** (#224) : une demande porte son dépôt (`repo` dans `store/dialogs.ts`) ; si un autre onglet est affiché, elle attend le sien et un message propose d'y aller. Onglet fermé : la demande est annulée.
+- **« Merge de la courante dedans »** (#227) : menu d'une branche locale ; GitGR passe dessus, puis merge.
+- **Jobs manuels de GitLab** (#226) : groupe « À lancer » (jamais replié d'office) dans les exécutions de CI et l'onglet Checks, « Lancer ce job » (`POST /jobs/:id/play`). Limite : les variables d'un job manuel ne se saisissent pas, il part avec celles du pipeline.
+- **Message d'un commit** (#220) : menu du commit ou crayon du panneau de détails (`branches::reword`). Le commit et ses descendants sont recréés avec les mêmes arbres (`commit-tree`, merges gardés), puis `update-ref` : ni rebase, ni conflit, ni auto-stash. Confirmation si le commit est poussé ; annulable. Limites : les hooks ne sont pas lancés ; les autres branches qui contiennent l'ancien commit le gardent, comme après un rebase ; refusé sur le plus ancien commit d'un clone léger.
+- **Panneau de gauche appliqué au groupe** (#225) : sections masquées et repliées (déjà mémorisées par dépôt) copiées aux autres dépôts du groupe, avec « Annuler ». Les dossiers de branches repliés restent propres à chaque dépôt.
+- **Miniature grise sous macOS** (#221) : `backgroundThrottling: throttle`, pour que WebKit ralentisse la page cachée au lieu de la suspendre (macOS 14 et plus). Pas vérifié sur un Mac.
