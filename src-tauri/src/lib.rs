@@ -238,6 +238,7 @@ pub fn run() {
             commands::ci_runs,
             commands::ci_retry,
             commands::ci_jobs,
+            commands::ci_state,
             commands::ci_job_log,
             commands::ci_retry_job,
             commands::ci_play_job,

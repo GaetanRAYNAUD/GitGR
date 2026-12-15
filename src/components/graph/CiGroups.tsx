@@ -33,6 +33,8 @@ export interface GroupItem {
   meta?: string | null;
   /** Texte lu avant le nom (étape GitLab). */
   prefix?: string | null;
+  /** Suivi jusqu'à la fin : une cloche, et ce texte (infobulle, lecteurs d'écran). */
+  watched?: string | null;
 }
 
 interface Props {
@@ -155,7 +157,7 @@ export function CiGroups({ items, selected, onSelect, label, onEnter, onMenu, ac
               role="treeitem"
               aria-level={2}
               aria-selected={n.x.key === selected}
-              aria-label={[n.x.prefix, n.x.name, stateLabel(n.x.state), n.x.meta].filter(Boolean).join(", ")}
+              aria-label={[n.x.prefix, n.x.name, stateLabel(n.x.state), n.x.meta, n.x.watched].filter(Boolean).join(", ")}
               className={[n.x.key === selected ? "ci-job on" : "ci-job", nodeId(n) === activeKey ? "active" : ""].filter(Boolean).join(" ")}
               onClick={() => {
                 setCursor(nodeId(n));
@@ -176,6 +178,11 @@ export function CiGroups({ items, selected, onSelect, label, onEnter, onMenu, ac
               <span className="ci-job-name">
                 {n.x.prefix && <span className="muted ci-job-stage">{n.x.prefix} · </span>}
                 {n.x.name}
+                {n.x.watched && (
+                  <span className="ci-watched" title={n.x.watched}>
+                    <Icon name="bell" size={12} />
+                  </span>
+                )}
               </span>
               {n.x.meta && <span className="muted ci-job-time">{n.x.meta}</span>}
             </li>

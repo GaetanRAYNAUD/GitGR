@@ -375,3 +375,48 @@ test("barre des exécutions de CI : filtres près du titre, « En tant que » au
   await expect(refresh).toHaveAttribute("aria-keyshortcuts", "F5");
   await expect(refresh).toHaveAttribute("title", "Actualiser la CI (F5)");
 });
+
+test("me prévenir à la fin : cloche sur la ligne, message, notification qui ouvre l'exécution", async ({ page }) => {
+  await page.clock.install();
+  await seed(page);
+  await page.keyboard.press("Control+p");
+  await page.getByRole("combobox").fill("exécutions");
+  await page.keyboard.press("Enter");
+  const view = page.getByRole("region", { name: "Exécutions de CI" });
+  const rows = view.getByRole("listbox").getByRole("option");
+  // Finie : rien à suivre.
+  await rows.nth(1).click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Me prévenir à la fin" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+
+  await rows.first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Me prévenir à la fin" }).click();
+  await expect(rows.first().getByTitle("GitGR vous préviendra à la fin")).toBeVisible();
+  // Le détail a la même commande, en bascule.
+  await rows.first().click();
+  const bell = view.getByRole("button", { name: "Me prévenir à la fin" });
+  await expect(bell).toHaveAttribute("aria-pressed", "true");
+  await bell.press("Enter");
+  await expect(bell).toHaveAttribute("aria-pressed", "false");
+  await bell.press("Enter");
+  await expect(bell).toHaveAttribute("aria-pressed", "true");
+
+  // Un job suivi a sa cloche lui aussi.
+  const job = view.getByRole("treeitem", { name: /build/ });
+  await job.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Me prévenir à la fin" }).click();
+  await expect(job.getByTitle("GitGR vous préviendra à la fin")).toBeVisible();
+  await job.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Ne plus me prévenir" }).click();
+
+  await page.evaluate(() => ((window as unknown as { __mockCiEnd: string }).__mockCiEnd = "success"));
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(view).toHaveCount(0);
+  await page.clock.runFor(21_000);
+  await expect(page.getByText("CI : Réussie — GitGR · main")).toBeVisible();
+  const sent = await page.evaluate(() => (window as unknown as { __mockSystemNotifications: { title: string; body: string }[] }).__mockSystemNotifications);
+  expect(sent.filter((n) => n.title.startsWith("CI"))).toEqual([{ title: "CI : Réussie", body: "GitGR · main" }]);
+  await page.getByRole("button", { name: "Voir", exact: true }).click();
+  await expect(view.getByRole("treeitem", { name: /build/ })).toBeVisible();
+});

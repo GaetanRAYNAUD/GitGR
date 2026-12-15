@@ -249,6 +249,48 @@ describe("agents (serveur MCP)", () => {
       expect(Array.isArray(r.structuredContent?.runs)).toBe(true);
     });
 
+    it("ci_wait : attend la fin, dit ce qui a échoué, s'arrête à l'annulation", async () => {
+      seed();
+      vi.useFakeTimers();
+      try {
+        const state = vi.spyOn(api, "ciState").mockResolvedValue({ state: "running", name: "CI", url: null });
+        const r = run("ci_wait", { run: 300 });
+        await vi.advanceTimersByTimeAsync(25_000);
+        expect(state).toHaveBeenCalledTimes(2);
+        state.mockResolvedValue({ state: "failure", name: "CI", url: null });
+        await vi.advanceTimersByTimeAsync(25_000);
+        expect((await r).structuredContent).toMatchObject({ run: 300, ended: true, state: "failure", failedJobs: [{ id: 3002, name: "test" }] });
+
+        // Toujours en cours à la fin de l'attente : dit, pas une erreur.
+        state.mockResolvedValue({ state: "running", name: "CI", url: null });
+        const slow = run("ci_wait", { run: 301, timeout: 30 });
+        await vi.advanceTimersByTimeAsync(35_000);
+        expect((await slow).structuredContent).toMatchObject({ ended: false, state: "running" });
+        expect(error(await run("ci_wait", { run: 1, job: 2 }))).toBe("run_or_job");
+
+        const id = 9901;
+        const stopped = useAgents.getState().handle({ id, client: "claude-code", tool: "ci_wait", args: { repo: REPO_A, run: 301 } });
+        await vi.advanceTimersByTimeAsync(5_000);
+        cancelCall(id);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(error(await stopped)).toBe("cancelled");
+
+        // Accès coupé pendant l'attente : rien n'est rendu.
+        const cut = run("ci_wait", { run: 301, timeout: null });
+        await vi.advanceTimersByTimeAsync(5_000);
+        useAgents.getState().revoke(REPO_A);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(error(await cut)).toBe("repo_refused");
+        useApp.getState().updateSettings({ agentRepos: [REPO_A] });
+
+        // Numéro inconnu : erreur tout de suite.
+        state.mockRejectedValue("provider_not_found");
+        expect(error(await run("ci_wait", { run: 12 }))).toBe("provider_not_found");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     const github = ["github", "https://github.com", "github|https://github.com|octo", "demo/gitgr"] as const;
     const body = async () => {
       await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());

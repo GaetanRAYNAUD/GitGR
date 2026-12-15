@@ -1192,6 +1192,17 @@
       "commit": "Commit",
       "event": "Déclencheur",
       "started": "Lancée"
+    },
+    "watch": {
+      "start": "Me prévenir à la fin",
+      "startHint": "Me prévenir à la fin (GitGR doit rester ouvert)",
+      "stop": "Ne plus me prévenir",
+      "on": "GitGR vous préviendra à la fin",
+      "jobWhy": "Le job n’est pas en cours.",
+      "started": "{{name}} : GitGR vous préviendra à la fin.",
+      "stopped": "{{name}} : GitGR ne vous préviendra plus.",
+      "failed": "{{name}} : suivi arrêté",
+      "show": "Voir"
     }
   },
   "issues": {
@@ -3421,7 +3432,8 @@
       "ci_retry": "relancer la CI",
       "ci_play": "lancer un job manuel",
       "ci_dispatch": "lancer un workflow / un pipeline",
-      "ci_cancel": "annuler une exécution de CI"
+      "ci_cancel": "annuler une exécution de CI",
+      "ci_wait": "attendre la fin de la CI"
     },
     "confirmTitleCi": "{{agent}} demande une action sur la CI de {{repo}}"
   },

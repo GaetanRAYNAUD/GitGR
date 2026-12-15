@@ -13,6 +13,7 @@ import { PROVIDER_NAMES } from "../../lib/providers";
 import type { CiRun, RepoUi } from "../../lib/types";
 import { useApp } from "../../store/app";
 import { runTitle, useCiDispatch, useCiRuns } from "../../store/ciRuns";
+import { watchItem, watchOf } from "../../store/ciWatch";
 import { useGraph } from "../../store/graph";
 import { pullCtxKey, type PullContext } from "../../store/pullList";
 import { useCiView } from "../../store/range";
@@ -45,6 +46,7 @@ function runMenu(t: TFunction, path: string, ctx: PullContext, r: CiRun): MenuIt
           .reveal(path, r.sha)
           .then((ok) => ok || useApp.getState().notify(t("ci.notInGraph"))),
     },
+    watchItem(watchOf(path, ctx, r), r.state),
   ];
 }
 
