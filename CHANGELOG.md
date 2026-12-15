@@ -9,19 +9,18 @@ site, qu'ouvre l'app.
 
 ### Nouveautés et améliorations
 
-- **Menu d’une branche** : « Merge de main dedans » merge la branche courante dans celle qu’on a choisie (GitGR passe d’abord sur elle).
-- **Message d’un commit** : il se modifie depuis le menu du commit ou le crayon du panneau de détails, pour tout commit de la branche courante ; les fichiers modifiés ne sont pas touchés, et l’opération s’annule.
-- **Panneau de gauche d’un groupe** : les sections masquées ou repliées d’un dépôt s’appliquent aux autres dépôts de son groupe, depuis le clic droit sur une section ou sur le dépôt.
-- **Jobs manuels de GitLab** : « Lancer ce job » les démarre depuis les exécutions de CI et l’onglet Checks d’une MR ; ils ont leur propre groupe, « À lancer ».
-- **Agents et CI** : un agent relance une exécution ou un job, lance un job manuel de GitLab, un workflow ou un pipeline, et annule une exécution. Lancer et annuler vous sont demandés, sauf au niveau « Tout, sans confirmation ».
-- **Me prévenir à la fin** : une exécution ou un job de CI en cours se suit depuis son menu ou la cloche de son détail ; GitGR vous prévient quand c’est fini, même réduit, et le clic ouvre l’exécution. Un agent peut aussi attendre la fin (`ci_wait`).
-- **Badges de Pull et Push** : cliquer sur le badge lance le pull ou le push ; « Voir les commits… » s’affiche au survol du badge.
+- **CI** : « Me prévenir à la fin » suit une exécution ou un job en cours ; une notification vous prévient quand c’est fini, même GitGR réduit, et un clic ouvre l’exécution. Les jobs manuels de GitLab se lancent depuis les exécutions de CI et l’onglet Checks d’une MR.
+- **Agents et CI** : un agent peut relancer, lancer ou annuler une exécution, et en attendre la fin. Lancer et annuler vous sont demandés, sauf au niveau « Tout, sans confirmation ».
+- **Message d’un commit** : il se modifie depuis le menu du commit ou le crayon de ses détails, pour tout commit de la branche courante.
+- **Menu d’une branche** : « Merge de main dedans » merge la branche courante dans celle qu’on a choisie.
+- **Groupes** : les sections masquées ou repliées du panneau de gauche d’un dépôt s’appliquent aux autres dépôts de son groupe, par un clic droit.
+- **Pull et Push** : cliquer sur le badge lance le pull ou le push ; « Voir les commits… » s’affiche à son survol.
 
 ### Corrections
 
-- **Barre d’outils** : les boutons ne se décalent plus quand une pastille apparaît à leur gauche (fetch en cours, merge en cours…).
-- **Mac** : macOS ne suspend plus GitGR quand il reste longtemps caché (cause probable de la miniature grise en plein écran).
-- **Confirmations** : une question d’un dépôt (revenir sur `main` après un merge, pull divergent…) ne s’affiche plus sur un autre onglet ; elle attend le sien, et un message permet d’y aller.
+- **Confirmations** : une question d’un dépôt ne s’affiche plus sur l’onglet d’un autre ; elle attend le sien, et un message permet d’y aller.
+- **Barre d’outils** : les boutons ne se décalent plus pendant un fetch, un merge…
+- **Mac** : macOS ne suspend plus GitGR quand il reste longtemps caché, ce qui pouvait laisser une miniature grise.
 
 ## [1.0.0] — 2026-12-14
 
