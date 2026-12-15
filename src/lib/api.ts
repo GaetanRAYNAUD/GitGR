@@ -529,6 +529,8 @@ export interface Api {
   /** Journal d'un job ; `ci_log_pending` tant qu'un job GitHub n'est pas fini. */
   ciJobLog(kind: ProviderKind, url: string, account: string | null, repo: string, job: number): Promise<CiLog>;
   ciRetryJob(kind: ProviderKind, url: string, account: string | null, repo: string, job: number): Promise<void>;
+  /** Lance un job manuel (GitLab seulement). */
+  ciPlayJob(kind: ProviderKind, url: string, account: string | null, repo: string, job: number): Promise<void>;
   /** Annule une exécution en cours (`ci_not_running` si elle est finie). */
   ciCancel(kind: ProviderKind, url: string, account: string | null, repo: string, id: number): Promise<void>;
   /** Workflows GitHub qui se lancent à la main, lus sur `branch` telle que sur `remote`. */
@@ -969,6 +971,7 @@ const tauriApi: Api = {
   ciJobs: (kind, url, account, repo, run) => invoke("ci_jobs", { kind, url, account, repo, run }),
   ciJobLog: (kind, url, account, repo, job) => invoke("ci_job_log", { kind, url, account, repo, job }),
   ciRetryJob: (kind, url, account, repo, job) => invoke("ci_retry_job", { kind, url, account, repo, job }),
+  ciPlayJob: (kind, url, account, repo, job) => invoke("ci_play_job", { kind, url, account, repo, job }),
   ciCancel: (kind, url, account, repo, id) => invoke("ci_cancel", { kind, url, account, repo, id }),
   ciDispatchWorkflows: (path, remote, branch, kind) => invoke("ci_dispatch_workflows", { path, remote, branch, kind: kind ?? null }),
   ciDispatch: (kind, url, account, repo, workflow, gitRef, inputs, variables) => invoke("ci_dispatch", { kind, url, account, repo, workflow, gitRef, inputs, variables: variables ?? null }),
@@ -1269,10 +1272,13 @@ if (typeof window !== "undefined") {
 
 /** Exécutions annulées pendant la session simulée. */
 const mockCanceled = new Set<number>();
+/** Jobs manuels lancés pendant la session simulée. */
+const mockPlayed = new Set<number>();
 
 /** Jobs simulés : l'exécution 300 (en échec) a un job réussi et un job en échec avec trois
- *  étapes ; les autres, un job à l'image de l'exécution. */
-function mockCiJobs(run: number): CiJob[] {
+ *  étapes ; la 299 (GitLab), un job réussi et un job manuel ; les autres, un job à l'image de
+ *  l'exécution. */
+function mockCiJobs(run: number, kind: ProviderKind): CiJob[] {
   const t0 = Math.floor(Date.parse("2026-11-28T08:00:00Z") / 1000);
   if (run === 300)
     return [
@@ -1291,6 +1297,11 @@ function mockCiJobs(run: number): CiJob[] {
           { number: 3, name: "Test", state: "failure", started: t0 + 60, finished: t0 + 95 },
         ],
       },
+    ];
+  if (run === 299 && kind === "gitlab")
+    return [
+      { id: 2991, name: "build", stage: "build", state: "success", started: t0, finished: t0 + 30, url: "https://ci.exemple/299/1", steps: [] },
+      { id: 2992, name: "deploy", stage: "deploy", state: mockPlayed.has(2992) ? "running" : "manual", started: mockPlayed.has(2992) ? t0 : 0, finished: 0, url: "https://ci.exemple/299/2", steps: [] },
     ];
   const state = run === 301 && !mockCanceled.has(301) ? "running" : run === 301 ? "canceled" : "success";
   return [{ id: run * 10 + 1, name: "build", stage: null, state, started: t0, finished: state === "running" ? 0 : t0 + 30, url: `https://ci.exemple/${run}/1`, steps: [] }];
@@ -2264,10 +2275,10 @@ const mockApi: Api = {
   async ciRetry() {
     await mockDelay();
   },
-  async ciJobs(_kind, _url, account, _repo, run) {
+  async ciJobs(kind, _url, account, _repo, run) {
     await mockDelay();
     if (!account) throw "account_missing";
-    return mockCiJobs(run);
+    return mockCiJobs(run, kind);
   },
   async ciJobLog(_kind, _url, account, _repo, job) {
     await mockDelay();
@@ -2276,6 +2287,10 @@ const mockApi: Api = {
   },
   async ciRetryJob() {
     await mockDelay();
+  },
+  async ciPlayJob(_kind, _url, _account, _repo, job) {
+    await mockDelay();
+    mockPlayed.add(job);
   },
   async ciCancel(_kind, _url, _account, _repo, id) {
     await mockDelay();

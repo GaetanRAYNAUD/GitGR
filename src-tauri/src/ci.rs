@@ -364,6 +364,21 @@ pub fn job_log(kind: Kind, api: &str, token: &str, repo: &str, job: u64) -> Resu
     }
 }
 
+/// Lance un job manuel (GitLab seulement).
+pub fn play_job(kind: Kind, api: &str, token: &str, repo: &str, job: u64) -> Result<(), String> {
+    check_repo(repo)?;
+    check_id(job)?;
+    if !matches!(kind, Kind::GitLab) {
+        return Err("unsupported".into());
+    }
+    let r = request(kind, api, &format!("{}/jobs/{job}/play", project(kind, repo)), token, Method::Post(&json!({})))?;
+    if (200..300).contains(&r.status) {
+        Ok(())
+    } else {
+        Err(refused(r.status))
+    }
+}
+
 /// Relance un job (GitHub : `rerun` du job ; GitLab : `retry`, qui crée un nouveau job).
 pub fn retry_job(kind: Kind, api: &str, token: &str, repo: &str, job: u64) -> Result<(), String> {
     check_repo(repo)?;
@@ -797,6 +812,16 @@ build:
         let log = read_tail(text.as_bytes());
         assert!(log.truncated && log.text.len() <= LOG_KEEP);
         assert!(log.text.starts_with("ligne ") && log.text.ends_with("ligne 599999\n"));
+    }
+
+    #[test]
+    fn plays_a_manual_gitlab_job() {
+        let (url, requests) = serve(vec![(200, "{}"), (403, "{}")]);
+        play_job(Kind::GitLab, &url, "t", "g/p", 9).unwrap();
+        assert!(requests.recv().unwrap().starts_with("POST /projects/g%2Fp/jobs/9/play "));
+        assert!(play_job(Kind::GitLab, &url, "t", "g/p", 9).is_err());
+        // GitHub n'a pas de job manuel : rien n'est envoyé.
+        assert_eq!(play_job(Kind::GitHub, &url, "t", "o/r", 9), Err("unsupported".to_string()));
     }
 
     #[test]

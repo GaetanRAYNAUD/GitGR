@@ -19,7 +19,7 @@ import { FinishReview } from "./FinishReview";
 import i18n from "../../i18n";
 import { Picker } from "../Picker";
 import { CiGroups } from "./CiGroups";
-import { CiJobPane, isActiveState } from "./CiRunDetail";
+import { CiJobPane, isActiveState, startJob } from "./CiRunDetail";
 import { useLivePoll } from "../../lib/activity";
 import type { PersonContext } from "../../store/avatars";
 import { useOps } from "../../store/ops";
@@ -1206,8 +1206,7 @@ function CheckPane({ ctx, check, focusLog, onLogFocused, onEscape }: { ctx: Pull
   const retry = async (j: CiJob) => {
     if (isActiveState(j.state)) return;
     try {
-      await api.ciRetryJob(ctx.kind, ctx.url, ctx.account, ctx.repo, j.id);
-      useApp.getState().notify(t("ci.job.retried", { name: j.name }));
+      useApp.getState().notify(await startJob(ctx, j, t));
       setJobs((list) => list && list.map((x) => (x.id === j.id ? { ...x, state: "pending", started: 0, finished: 0 } : x)));
       setTick((n) => n + 1);
     } catch (e) {

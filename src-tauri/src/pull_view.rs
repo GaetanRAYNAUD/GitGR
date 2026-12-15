@@ -342,6 +342,11 @@ fn gh_checks_state(rollup: &str) -> Option<String> {
     )
 }
 
+/// État d'un job GitLab dans la liste des checks : un job manuel reste à lancer.
+fn gl_job_status(s: &str) -> String {
+    if s == "manual" { "manual".into() } else { gl_status(s) }
+}
+
 /// État d'un pipeline / job GitLab ramené aux valeurs communes.
 fn gl_status(s: &str) -> String {
     match s {
@@ -791,7 +796,7 @@ fn gitlab_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(|j| Some(Check { name: text(j, "name")?, state: gl_status(j["status"].as_str().unwrap_or("")), url: text(j, "web_url"), run: Some(id), job: j["id"].as_u64() }))
+            .filter_map(|j| Some(Check { name: text(j, "name")?, state: gl_job_status(j["status"].as_str().unwrap_or("")), url: text(j, "web_url"), run: Some(id), job: j["id"].as_u64() }))
             .collect(),
         None => Vec::new(),
     };

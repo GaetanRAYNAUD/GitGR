@@ -7564,6 +7564,7 @@ p.pf-account-keys.bad,
 .checks-seg.success { background: var(--add); }
 .checks-seg.failure { background: var(--del); }
 .checks-seg.pending { background: var(--mod); }
+.checks-seg.manual,
 .checks-seg.neutral { background: var(--faint); }
 
 .checks-group-h {

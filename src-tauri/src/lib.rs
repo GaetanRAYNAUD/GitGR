@@ -240,6 +240,7 @@ pub fn run() {
             commands::ci_jobs,
             commands::ci_job_log,
             commands::ci_retry_job,
+            commands::ci_play_job,
             commands::ci_cancel,
             commands::ci_dispatch_workflows,
             commands::ci_dispatch,

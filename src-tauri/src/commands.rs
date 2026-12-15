@@ -1541,6 +1541,13 @@ pub async fn ci_retry_job(kind: String, url: String, account: Option<String>, re
     blocking(move || crate::ci::retry_job(k, &api, &token, &repo, job)).await
 }
 
+/// Lance un job manuel de GitLab.
+#[tauri::command]
+pub async fn ci_play_job(kind: String, url: String, account: Option<String>, repo: String, job: u64, store: StoreState<'_>) -> Result<(), String> {
+    let (k, api, token) = pull_access(&store, account, &kind, &url).await?;
+    blocking(move || crate::ci::play_job(k, &api, &token, &repo, job)).await
+}
+
 /// Annule une exécution en cours.
 #[tauri::command]
 pub async fn ci_cancel(kind: String, url: String, account: Option<String>, repo: String, id: u64, store: StoreState<'_>) -> Result<(), String> {

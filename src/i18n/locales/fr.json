@@ -1081,7 +1081,9 @@
       "retry": "Relancer ce job",
       "stateChanged": "{{name}} : {{state}}",
       "retryRunning": "Le job est en cours.",
-      "retried": "{{name}} : job relancé."
+      "retried": "{{name}} : job relancé.",
+      "play": "Lancer ce job",
+      "played": "{{name}} : job lancé."
     },
     "log": {
       "whole": "Journal",
@@ -2816,7 +2818,8 @@
       "success": "Checks réussis",
       "failure": "Checks en échec",
       "pending": "Checks en cours",
-      "neutral": "Checks ignorés ou annulés"
+      "neutral": "Checks ignorés ou annulés",
+      "manual": "À lancer à la main"
     },
     "tab": {
       "conversation": "Discussion",
@@ -2940,13 +2943,15 @@
     "checkGroup": {
       "failure": "{{count}} en échec",
       "pending": "{{count}} en cours",
-      "neutral": "{{count}} ignoré(s) ou annulé(s)"
+      "neutral": "{{count}} ignoré(s) ou annulé(s)",
+      "manual": "{{count}} à lancer"
     },
     "checkGroupTitle": {
       "failure": "En échec ({{count}})",
       "pending": "En cours ({{count}})",
       "neutral": "Ignorés ou annulés ({{count}})",
-      "success": "Réussis ({{count}})"
+      "success": "Réussis ({{count}})",
+      "manual": "À lancer ({{count}})"
     },
     "retryFailed": "Relancer les jobs en échec",
     "checkExternal": "Ce check vient d’une autre application que GitHub Actions ou GitLab CI : son détail se lit sur son site (Entrée ou « Ouvrir dans le navigateur »).",

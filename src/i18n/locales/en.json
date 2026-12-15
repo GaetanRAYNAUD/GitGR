@@ -1081,7 +1081,9 @@
       "retry": "Re-run this job",
       "stateChanged": "{{name}}: {{state}}",
       "retryRunning": "The job is running.",
-      "retried": "{{name}}: job re-run."
+      "retried": "{{name}}: job re-run.",
+      "play": "Run this job",
+      "played": "{{name}}: job started."
     },
     "log": {
       "whole": "Log",
@@ -2816,7 +2818,8 @@
       "success": "Checks passed",
       "failure": "Checks failed",
       "pending": "Checks running",
-      "neutral": "Checks skipped or canceled"
+      "neutral": "Checks skipped or canceled",
+      "manual": "Waiting to be run manually"
     },
     "tab": {
       "conversation": "Conversation",
@@ -2940,13 +2943,15 @@
     "checkGroup": {
       "failure": "{{count}} failing",
       "pending": "{{count}} running",
-      "neutral": "{{count}} skipped or canceled"
+      "neutral": "{{count}} skipped or canceled",
+      "manual": "{{count}} to run"
     },
     "checkGroupTitle": {
       "failure": "Failing ({{count}})",
       "pending": "Running ({{count}})",
       "neutral": "Skipped or canceled ({{count}})",
-      "success": "Passed ({{count}})"
+      "success": "Passed ({{count}})",
+      "manual": "To run ({{count}})"
     },
     "retryFailed": "Re-run failed jobs",
     "checkExternal": "This check comes from another application than GitHub Actions or GitLab CI: read its detail on its site (Enter or “Open in browser”).",

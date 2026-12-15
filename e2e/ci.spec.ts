@@ -183,6 +183,28 @@ test("détail d'une exécution : jobs, étape en échec dépliée, journal en co
   await expect(page.locator("body")).not.toBeFocused();
 });
 
+test("job manuel de GitLab : groupe « À lancer », lancé du menu au clavier ou du bouton", async ({ page }) => {
+  await seed(page);
+  await page.keyboard.press("Control+p");
+  await page.getByRole("combobox").fill("exécutions");
+  await page.keyboard.press("Enter");
+  const view = page.getByRole("region", { name: "Exécutions de CI" });
+  await view.getByRole("option", { name: /^Nuit/ }).click();
+  const jobs = view.getByRole("tree", { name: "Jobs de l’exécution" });
+  // Jamais replié d'office : c'est une action à faire.
+  await expect(jobs.getByRole("treeitem", { name: "À lancer (1)" })).toHaveAttribute("aria-expanded", "true");
+  await expect(view.locator(".ci-detail .checks-summary")).toContainText("1 à lancer");
+  await jobs.getByRole("treeitem", { name: /deploy, Manuel/ }).click();
+  await expect(view.getByRole("button", { name: "Relancer ce job" })).toHaveCount(0);
+  await expect(view.getByRole("button", { name: "Lancer ce job" })).toBeVisible();
+  await jobs.focus();
+  await page.keyboard.press("Shift+F10");
+  await page.getByRole("menuitem", { name: "Lancer ce job" }).click();
+  await expect(page.getByText("deploy : job lancé.")).toBeVisible();
+  await expect(jobs.getByRole("treeitem", { name: "En cours (1)" })).toBeVisible();
+  await expect(jobs.getByRole("treeitem", { name: /À lancer/ })).toHaveCount(0);
+});
+
 test("CI dans la barre latérale et le graphe : pastille sur les commits, section qui ouvre une exécution", async ({ page }) => {
   await seed(page);
   const graph = page.getByRole("listbox", { name: "Historique des commits" });
