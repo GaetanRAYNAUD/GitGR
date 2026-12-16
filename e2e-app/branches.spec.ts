@@ -1,5 +1,7 @@
 // Branches et réseau dans la vraie app, sur de vrais dépôts (un remote nu et des clones).
 
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, git, launchApp, test } from "./app";
 
@@ -113,6 +115,22 @@ test("push d'une nouvelle branche : créée sur origin et suivie", async ({ sand
     await expect(page.getByRole("status").filter({ hasText: "nouvelle poussée." })).toBeVisible();
     expect(git(mine, "rev-parse", "--abbrev-ref", "@{u}")).toBe("origin/nouvelle");
     await expect(page.locator(".statusbar").getByRole("button", { name: "0 commit à pousser" })).toHaveText("↑0");
+  } finally {
+    await app.close();
+  }
+});
+
+test("push refusé par le serveur : la raison s'affiche", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  sandbox.commit(mine, "w.txt", "w\n", "workflow");
+  // Le serveur refuse la ref, comme GitHub sans le droit `workflow` (« [remote rejected] »).
+  writeFileSync(join(sandbox.remote, "hooks", "pre-receive"), "#!/bin/sh\necho refus du serveur >&2\nexit 1\n", { mode: 0o755 });
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    await tool(page, "Push").click();
+    await expect(page.getByRole("alert")).toContainText("remote rejected");
   } finally {
     await app.close();
   }

@@ -1395,6 +1395,9 @@ pub fn classify(stderr: &str) -> String {
         "branch_not_merged"
     } else if has("Not possible to fast-forward") || has("not possible to fast-forward") {
         "not_fast_forward"
+    } else if has("without `workflow` scope") {
+        // GitHub : token sans le droit `workflow`, refusé pour un fichier de `.github/workflows/`.
+        "push_workflow_scope"
     } else if has("stale info") {
         "push_stale"
     } else if has("[rejected]") || has("non-fast-forward") || has("fetch first") {
@@ -1590,6 +1593,10 @@ mod tests {
         assert_eq!(classify("fatal: Not possible to fast-forward, aborting."), "not_fast_forward");
         assert_eq!(classify(" ! [rejected]        main -> main (fetch first)"), "push_rejected");
         assert_eq!(classify(" ! [rejected]        main -> main (stale info)"), "push_stale");
+        assert_eq!(
+            classify(" ! [remote rejected] main -> main (refusing to allow a Personal Access Token to create or update workflow `.github/workflows/ci.yml` without `workflow` scope)"),
+            "push_workflow_scope"
+        );
         assert_eq!(classify("git@github.com: Permission denied (publickey)."), "auth_failed");
         assert_eq!(classify("fatal: could not read Username for 'https://github.com': terminal prompts disabled"), "auth_failed");
         assert_eq!(classify("ssh: Could not resolve hostname gitlab.local: Name or service not known"), "network_unreachable");

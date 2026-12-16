@@ -2364,6 +2364,7 @@
     "no_upstream": "Cette branche ne suit aucune branche distante : poussez-la d’abord.",
     "no_remote": "Ce dépôt n’a aucun remote.",
     "not_fast_forward": "Les branches ont divergé : une avance rapide est impossible.",
+    "push_workflow_scope": "Push refusé par GitHub : le token du compte n’a pas le droit « workflow », nécessaire pour modifier les fichiers de .github/workflows/. Ajoutez-le au token, ou passez par un compte qui l’a.",
     "push_rejected": "Push refusé : la branche distante contient des commits que vous n’avez pas.",
     "push_stale": "Push forcé refusé : la branche distante a bougé depuis votre dernier fetch. Faites un fetch et vérifiez avant de forcer.",
     "auth_failed": "Authentification refusée par le serveur (clé SSH ou identifiants). Remote en SSH : vérifiez la clé SSH du profil de ce remote (clic droit sur le remote, dans la barre latérale) et, si elle est protégée, sa phrase de passe. En HTTPS : vérifiez que ce profil a un compte de cette instance, et que son token a accès au dépôt.",
