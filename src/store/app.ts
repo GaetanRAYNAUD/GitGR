@@ -111,6 +111,18 @@ interface AppStore {
 
 let noticeSeq = 0;
 
+/** L'état de l'app est lu (`useApp.ready` : réglages, dépôts, groupes). */
+export function whenReady(): Promise<void> {
+  if (useApp.getState().ready) return Promise.resolve();
+  return new Promise((resolve) => {
+    const stop = useApp.subscribe((s) => {
+      if (!s.ready) return;
+      stop();
+      resolve();
+    });
+  });
+}
+
 /** Panneau de gauche d'un dépôt jamais réglé : Tags replié. */
 export const DEFAULT_REPO_UI: RepoUi = { collapsed: ["tags"], hidden: [] };
 

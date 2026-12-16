@@ -24,6 +24,7 @@ import { PersonAvatar } from "../PersonAvatar";
 import { AccountAlert, openRemoteAccounts } from "./AccountAlert";
 import { copyIssueLink, createIssueBranch } from "./IssueView";
 import { ResizableBlock } from "../Splitter";
+import { copyGitgrLink } from "../../store/links";
 
 export const ISSUES_SECTION = "issues";
 const FILTERS: IssueFilter[] = ["all", "mine", "mentioned"];
@@ -36,6 +37,7 @@ export function issueMenu(t: TFunction, path: string, ctx: PullContext, issue: I
     "sep",
     { label: t("issues.openForge", { provider: PROVIDER_NAMES[ctx.kind] }), onClick: () => void api.openUrl(issue.url).catch(() => {}) },
     { label: t("pr.copy"), onClick: () => copyIssueLink(issue.url) },
+    { label: t("links.copy"), title: t("links.copyHint"), onClick: () => copyGitgrLink(ctx, "issue", issue.number) },
   ];
 }
 

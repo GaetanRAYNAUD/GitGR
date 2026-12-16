@@ -2688,6 +2688,14 @@
   "colors": {
     "custom": "Couleur personnalisée…"
   },
+  "links": {
+    "copy": "Copier le lien GitGR",
+    "copyHint": "Un lien qui ouvre ceci dans GitGR, à partager",
+    "invalid": "Ce lien GitGR n’est pas valide.",
+    "notFound": "Le dépôt {{repo}} n’est pas dans GitGR.",
+    "clone": "Cloner…",
+    "commitMissing": "Le commit {{sha}} n’est pas dans ce dépôt : faites un fetch de {{remote}}."
+  },
   "pr": {
     "closesIssue": "Ferme l’issue #{{number}} « {{title}} » à la fusion.",
     "linkedIssue": "Branche de l’issue #{{number}} « {{title}} » (« Closes #{{number}} » retiré : elle restera ouverte).",

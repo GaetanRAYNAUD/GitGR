@@ -24,6 +24,7 @@ import { AccountAlert } from "./AccountAlert";
 import { ResizableBlock } from "../Splitter";
 import { CI_ICONS } from "./CiView";
 import { useCommitWhen } from "./viewKit";
+import { copyGitgrLink } from "../../store/links";
 
 export const CI_SECTION = "ci";
 /** Marque « dépliée » dans `RepoUi.collapsed` : repliée d'office, comme les releases. */
@@ -38,6 +39,7 @@ function runMenu(t: TFunction, path: string, ctx: PullContext, r: CiRun): MenuIt
     { header: runName(t, r) },
     { label: t("ci.jobs"), onClick: () => useCiView.getState().show(path, null, { remote: ctx.remote, run: r.id }) },
     { label: t("ci.open", { provider: PROVIDER_NAMES[ctx.kind] }), disabled: !r.url, onClick: () => r.url && void api.openUrl(r.url).catch(() => {}) },
+    { label: t("links.copy"), title: t("links.copyHint"), onClick: () => copyGitgrLink(ctx, "run", r.id) },
     {
       label: t("ci.showCommit"),
       onClick: () =>

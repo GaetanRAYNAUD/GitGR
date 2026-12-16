@@ -27,6 +27,8 @@ import { CiDispatchHost } from "./components/CiDispatchDialog";
 import { useProfiles } from "./store/profiles";
 import { listenSecretPrompts } from "./store/secrets";
 import { listenAgents } from "./store/agents";
+import { listenLinks, openLink, useLinkClone } from "./store/links";
+import { CloneDialog } from "./components/CloneDialog";
 import { ProfilesPage } from "./views/ProfilesPage";
 import { SettingsPage } from "./views/SettingsPage";
 import { RepoView } from "./views/RepoView";
@@ -227,6 +229,18 @@ function useWatchActiveRepo() {
       stop?.();
     };
   }, []);
+  // Liens GitGR (`gitgr://`) : celui qui a lancé l'app, puis ceux ouverts pendant qu'elle tourne.
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let gone = false;
+    listenLinks()
+      .then((u) => (gone ? u() : (stop = u)))
+      .catch(() => {});
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, []);
   // Agents (serveur MCP) : appels d'outils passés par le backend.
   useEffect(() => {
     let stop: (() => void) | undefined;
@@ -361,6 +375,19 @@ function Notice() {
   );
 }
 
+/** Clonage proposé par un lien GitGR dont le dépôt est absent ; le lien est rouvert ensuite. */
+function LinkCloneHost() {
+  const { url, link } = useLinkClone();
+  if (!url) return null;
+  return (
+    <CloneDialog
+      initialUrl={url}
+      onClose={() => useLinkClone.setState({ url: null, link: null })}
+      onCloned={() => link && void openLink(link)}
+    />
+  );
+}
+
 export default function App() {
   const { t } = useTranslation();
   const ready = useApp((s) => s.ready);
@@ -450,6 +477,7 @@ export default function App() {
       <QuickOpenHost />
       <CommandPaletteHost />
       <ReleaseDialogHost />
+      <LinkCloneHost />
       {/* Après les fenêtres : une confirmation demandée par l'une d'elles s'affiche au-dessus. */}
       <DialogHost />
       <BranchColorPopoverHost />

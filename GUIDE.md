@@ -72,6 +72,7 @@ Un profil réunit un nom, un e-mail, une clé SSH, une signature des commits et 
 - Les tokens sont rangés dans le trousseau du système, jamais en clair.
 - Sous chaque compte, GitGR indique si la clé SSH et la clé de signature du profil sont déjà enregistrées sur le compte. **Ajouter au compte** les envoie en un clic.
 - Les avatars des organisations et des groupes s'affichent devant les remotes et dans la fenêtre de clone.
+- **Copier le lien GitGR** (menu d'une PR / MR, d'une issue, d'une exécution de CI, d'un commit, et message de création d'une PR) donne un lien à partager sur Slack ou Discord : il ouvre le même élément dans GitGR chez la personne qui clique, dans son clone du dépôt, ou lui propose de le cloner.
 
 ## Mises à jour
 

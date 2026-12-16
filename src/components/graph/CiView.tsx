@@ -30,6 +30,7 @@ import { listKeys, RetryNotice, scrollRow, useCommitWhen } from "./viewKit";
 import { cancelRun, CiRunDetail, isActiveState } from "./CiRunDetail";
 import { ResizableBlock } from "../Splitter";
 import { useRefreshHint, useViewRefresh } from "../../lib/viewRefresh";
+import { copyGitgrLink } from "../../store/links";
 
 type StateFilter = "all" | "failure" | "running";
 const REFRESH_MS = 20_000;
@@ -169,6 +170,7 @@ export function CiView({ path, branch: initialBranch, remote: initialRemote, run
     { header: longName(r) },
     { label: t("ci.jobs"), onClick: () => showJobs(r) },
     { label: t("ci.open", { provider: ctx ? PROVIDER_NAMES[ctx.kind] : "" }), disabled: !r.url, onClick: () => open(r) },
+    ...(ctx ? [{ label: t("links.copy"), title: t("links.copyHint"), onClick: () => copyGitgrLink(ctx, "run", r.id) }] : []),
     { label: t("ci.showCommit"), onClick: () => reveal(r) },
     ...(ctx ? [watchItem(watchOf(path, ctx, r), r.state)] : []),
     {

@@ -29,6 +29,7 @@ import { startReword } from "../../store/reword";
 import { remoteMarkOf } from "../RemoteMark";
 import { useBranchColorPopover } from "../BranchColorPopover";
 import { customColors, DEFAULT_BRANCH_COLORS, exactRule, fixedColor, laneCss, ruleName, withoutExactColor } from "../../lib/branchColors";
+import { copyGitgrLink, linkContextOf } from "../../store/links";
 
 const copy = (text: string) => navigator.clipboard?.writeText(text).catch(() => {});
 
@@ -653,6 +654,10 @@ export function commitMenu(t: TFunction, path: string, sha: string, refs: RefsIn
     ...bisectItems(t, path, sha),
     "sep",
     { label: t("menu.copySha"), onClick: () => copy(sha) },
+    ...(() => {
+      const ctx = linkContextOf(path, refs?.remotes);
+      return ctx ? [{ label: t("links.copy"), title: t("links.copyHint"), onClick: () => copyGitgrLink(ctx, "commit", sha) }] : [];
+    })(),
   ];
 }
 

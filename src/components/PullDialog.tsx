@@ -36,6 +36,7 @@ import { Picker } from "./Picker";
 import { MultiPicker, type PickOption } from "./MultiPicker";
 import { PersonAvatar } from "./PersonAvatar";
 import { remoteMarkOf } from "./RemoteMark";
+import { copyGitgrLink } from "../store/links";
 
 /** Hôte d'une URL d'instance (`https://gitlab.exemple.fr` → `gitlab.exemple.fr`). */
 const urlHost = (url: string) => {
@@ -421,6 +422,7 @@ function PullDialog({ path, initial, from }: { path: string; initial?: PullTarge
       ...(pctx ? [{ label: t("pr.view"), onClick: () => usePullList.getState().show(path, pctx, pull.number) }] : []),
       { label: t("pr.open"), onClick: () => void api.openUrl(pull.url).catch(() => {}) },
       { label: t("pr.copy"), keep: true, onClick: () => void navigator.clipboard?.writeText(pull.url).catch(() => {}) },
+      ...(pctx ? [{ label: t("links.copy"), keep: true, onClick: () => copyGitgrLink(pctx, "pull", pull.number) }] : []),
     ]);
   };
 
