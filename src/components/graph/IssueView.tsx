@@ -32,6 +32,7 @@ import { useEscape, useReturnFocus } from "./DiffBody";
 import { BackButton } from "./DiffView";
 import { confirmAction, ctrlEnter, RetryNotice, useCommitWhen, useDraft } from "./viewKit";
 import { useRefreshHint, useViewRefresh } from "../../lib/viewRefresh";
+import { copyGitgrLink } from "../../store/links";
 
 /** Branche pour une issue (nom proposé `12-titre-court`), depuis la branche courante. */
 export async function createIssueBranch(path: string, number: number, title: string) {
@@ -154,6 +155,11 @@ export function IssueView({ path, ctx, number }: { path: string; ctx: PullContex
         {d && (
           <button className="icon-btn" aria-label={t("pr.copy")} title={t("pr.copy")} onClick={() => copyIssueLink(d.url)}>
             <Icon name="copy" size={14} />
+          </button>
+        )}
+        {d && (
+          <button className="icon-btn" aria-label={t("links.copy")} title={`${t("links.copy")}\n${t("links.copyHint")}`} onClick={() => copyGitgrLink(ctx, "issue", number)}>
+            <Icon name="share" size={14} />
           </button>
         )}
         {d && (

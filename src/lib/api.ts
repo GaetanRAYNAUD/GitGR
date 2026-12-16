@@ -463,6 +463,10 @@ export interface Api {
   watchRepo(path: string | null): Promise<void>;
   /** Appelé quand le dépôt surveillé change sur disque ; renvoie de quoi se désabonner. */
   onRepoChanged(cb: (path: string) => void): Promise<() => void>;
+  /** Liens `gitgr://` reçus depuis le dernier appel (cf. lib/links.ts). */
+  takeLinks(): Promise<string[]>;
+  /** Appelé quand un lien `gitgr://` arrive (le lire par `takeLinks`). */
+  onOpenLink(cb: () => void): Promise<() => void>;
   // Profils
   /** Remplace la liste des profils ; renvoie les profils des dépôts (ceux supprimés retirés). */
   setProfiles(profiles: Profile[]): Promise<Record<string, RepoProfiles>>;
@@ -946,6 +950,11 @@ const tauriApi: Api = {
     const { listen } = await import("@tauri-apps/api/event");
     return listen<string>("repo-changed", (e) => cb(e.payload));
   },
+  takeLinks: () => invoke("take_links"),
+  async onOpenLink(cb) {
+    const { listen } = await import("@tauri-apps/api/event");
+    return listen("open-link", () => cb());
+  },
   setProfiles: (profiles) => invoke("set_profiles", { profiles }),
   setRepoProfiles: (path, profiles) => invoke("set_repo_profiles", { path, profiles }),
   homeDir: () => invoke("home_dir"),
@@ -1113,6 +1122,13 @@ let mockPick = 0;
 
 /** Backend simulé : abonnés à « dépôt modifié sur disque » (cf. `emitMockRepoChanged`). */
 const mockRepoListeners = new Set<(path: string) => void>();
+/** Backend simulé : liens `gitgr://` reçus (`window.__mockOpenLink`, tests e2e). */
+const mockLinks: string[] = [];
+const mockLinkListeners = new Set<() => void>();
+function mockOpenLink(url: string) {
+  mockLinks.push(url);
+  mockLinkListeners.forEach((cb) => cb());
+}
 
 /** Simule une modification du dépôt faite en dehors de l'app (tests). */
 export function emitMockRepoChanged(path: string) {
@@ -1180,7 +1196,7 @@ const mockOptionsCache = new Map<string, PullOptions>();
 /** Lectures des personnes / étiquettes sur le « provider » simulé (lues par les tests e2e). */
 const mockOptionFetches = { count: 0, delay: 600 };
 if (!inTauri && typeof window !== "undefined") {
-  Object.assign(window, { __mockRebases: mockRebases, __mockReleases: mockReleases, __mockPulls: mockPulls, __mockOptionFetches: mockOptionFetches, __mockPullActions: mockPullActions, __mockConflict: mockAddConflict });
+  Object.assign(window, { __mockRebases: mockRebases, __mockReleases: mockReleases, __mockPulls: mockPulls, __mockOptionFetches: mockOptionFetches, __mockPullActions: mockPullActions, __mockConflict: mockAddConflict, __mockOpenLink: mockOpenLink });
 }
 
 /** Backend simulé : abonnés à l'avancement du clone, et annulation demandée. */
@@ -1959,6 +1975,13 @@ const mockApi: Api = {
   async onRepoChanged(cb) {
     mockRepoListeners.add(cb);
     return () => mockRepoListeners.delete(cb);
+  },
+  async takeLinks() {
+    return mockLinks.splice(0);
+  },
+  async onOpenLink(cb) {
+    mockLinkListeners.add(cb);
+    return () => mockLinkListeners.delete(cb);
   },
   async setProfiles(profiles) {
     const s = mockLoad();

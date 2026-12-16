@@ -21,6 +21,7 @@ import { sectionItems } from "./sidebarMenu";
 import { PersonAvatar } from "../PersonAvatar";
 import { ResizableBlock } from "../Splitter";
 import { sectionKey } from "../../lib/layout";
+import { copyGitgrLink } from "../../store/links";
 
 export const PULLS_SECTION = "pulls";
 
@@ -53,6 +54,7 @@ export function pullMenu(t: TFunction, path: string, ctx: PullContext, pull: Pul
     "sep",
     { label: t("pr.open"), onClick: () => void api.openUrl(pull.url).catch(() => {}) },
     { label: t("pr.copy"), onClick: () => void navigator.clipboard?.writeText(pull.url).catch(() => {}) },
+    { label: t("links.copy"), title: t("links.copyHint"), onClick: () => copyGitgrLink(ctx, "pull", pull.number) },
   ];
 }
 

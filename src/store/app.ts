@@ -108,6 +108,18 @@ interface AppStore {
 
 let noticeSeq = 0;
 
+/** L'état de l'app est lu (`useApp.ready` : réglages, dépôts, groupes). */
+export function whenReady(): Promise<void> {
+  if (useApp.getState().ready) return Promise.resolve();
+  return new Promise((resolve) => {
+    const stop = useApp.subscribe((s) => {
+      if (!s.ready) return;
+      stop();
+      resolve();
+    });
+  });
+}
+
 /** Bouton d'un message : un clic lance l'action ; keep le laisse ouvert (Copier le lien). */
 export interface NoticeAction {
   label: string;

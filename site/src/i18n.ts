@@ -4,11 +4,11 @@
 import type { Asset, Os } from "./lib/release";
 
 export type Lang = "fr" | "en";
-export type Page = "home" | "download" | "changelog";
+export type Page = "home" | "download" | "changelog" | "open";
 
 const ROUTES: Record<Lang, Record<Page, string>> = {
-  fr: { home: "/", download: "/telecharger/", changelog: "/changelog/" },
-  en: { home: "/en/", download: "/en/download/", changelog: "/en/changelog/" },
+  fr: { home: "/", download: "/telecharger/", changelog: "/changelog/", open: "/ouvrir/" },
+  en: { home: "/en/", download: "/en/download/", changelog: "/en/changelog/", open: "/en/open/" },
 };
 
 export const route = (lang: Lang, page: Page) => ROUTES[lang][page];
@@ -34,6 +34,7 @@ const fr = {
     home: "GitGR — client Git de bureau",
     download: "Télécharger GitGR",
     changelog: "Changelog de GitGR",
+    open: "Ouvrir dans GitGR",
   },
   nav: {
     label: "Navigation principale",
@@ -134,6 +135,17 @@ const fr = {
     onGithub: "Release sur GitHub",
     notice: "",
   },
+  open: {
+    title: "Ouvrir dans GitGR",
+    opening: "GitGR devrait s'ouvrir sur ce lien. Sinon, le bouton le relance.",
+    button: "Ouvrir dans GitGR",
+    web: "Voir sur {provider}",
+    missing: "Pas encore GitGR ?",
+    download: "Télécharger GitGR",
+    invalid: "Ce lien GitGR n'est pas valide : il a peut-être été coupé en le copiant.",
+    of: "{what} de {repo}",
+    kinds: { pull: "Pull request #{id}", mr: "Merge request !{id}", issue: "Issue #{id}", commit: "Commit {id}", run: "Exécution de CI {id}" },
+  },
   footer: { license: "Licence MIT", made: "GitGR, client Git de bureau" },
 };
 
@@ -146,6 +158,7 @@ const en: Dict = {
     home: "GitGR — desktop Git client",
     download: "Download GitGR",
     changelog: "GitGR changelog",
+    open: "Open in GitGR",
   },
   nav: {
     label: "Main navigation",
@@ -240,6 +253,17 @@ const en: Dict = {
     intro: "What changes in each GitGR version, newest first.",
     onGithub: "Release on GitHub",
     notice: "The release notes are written in French.",
+  },
+  open: {
+    title: "Open in GitGR",
+    opening: "GitGR should open on this link. If it doesn't, the button tries again.",
+    button: "Open in GitGR",
+    web: "View on {provider}",
+    missing: "Don't have GitGR yet?",
+    download: "Download GitGR",
+    invalid: "This GitGR link isn't valid: it may have been cut off when copied.",
+    of: "{what} in {repo}",
+    kinds: { pull: "Pull request #{id}", mr: "Merge request !{id}", issue: "Issue #{id}", commit: "Commit {id}", run: "CI run {id}" },
   },
   footer: { license: "MIT license", made: "GitGR, desktop Git client" },
 };

@@ -76,7 +76,7 @@ test("clic droit sur une autre branche : MR de la branche courante vers celle-ci
   const done = page.locator(".toast", { hasText: "Merge request !42 créée — Draft: Profils : règles par remote" });
   await expect(done).toBeVisible();
   await expect(done.getByRole("button", { name: "Voir" })).toBeVisible();
-  await expect(done.getByRole("button", { name: "Copier le lien" })).toBeVisible();
+  await expect(done.getByRole("button", { name: "Copier le lien", exact: true })).toBeVisible();
   const sent = await page.evaluate(() => (window as unknown as { __mockPulls: unknown[] }).__mockPulls);
   expect(sent).toEqual([
     {

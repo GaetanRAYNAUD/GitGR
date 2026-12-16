@@ -1,0 +1,83 @@
+---
+// Page « Ouvrir dans GitGR » : relais des liens GitGR partagés (Slack, Discord… ne rendent pas
+// cliquable un lien `gitgr://`). Le lien est après `#` (jamais envoyé au serveur) ; la page
+// relance `gitgr://open/…`, et propose le site du provider ou le téléchargement de GitGR.
+import Base from "../layouts/Base.astro";
+import Commit from "../components/Commit.astro";
+import Icon from "../components/Icon.astro";
+import { route, t, type Lang } from "../i18n";
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const s = t(lang);
+const o = s.open;
+---
+
+<Base lang={lang} page="open" title={s.meta.open}>
+  <div class="wrap">
+    <Commit first last>
+      <div class="open-link" id="open" data-texts={JSON.stringify(o)}>
+        <h1 class="page-title">{o.title}</h1>
+        <p class="lede open-what" hidden></p>
+        <p class="lede open-opening" hidden>{o.opening}</p>
+        <p class="notice open-invalid" role="alert" hidden>{o.invalid}</p>
+        <div class="open-actions" hidden>
+          <a class="btn primary open-app" href="#"><Icon name="arrow" />{o.button}</a>
+          <a class="btn open-web" href="#" rel="noopener noreferrer"></a>
+        </div>
+        <p class="open-missing">
+          {o.missing} <a href={route(lang, "download")}>{o.download}</a>
+        </p>
+      </div>
+    </Commit>
+  </div>
+</Base>
+
+<script>
+  import { appLink, parseLink, webUrl } from "../../../src/lib/links";
+
+  const root = document.getElementById("open")!;
+  const o = JSON.parse(root.dataset.texts!);
+  const fill = (text: string, values: Record<string, string>) => text.replace(/\{(\w+)\}/g, (_, k: string) => values[k] ?? "");
+  const $ = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
+
+  function show() {
+    const hash = location.hash.slice(1);
+    const link = hash ? parseLink(`${location.origin}${location.pathname}#${hash}`) ?? parseLink(`gitgr://open/${hash}`) : null;
+    // Le lien de langue garde le lien ouvert.
+    document.querySelectorAll<HTMLAnchorElement>("a[hreflang]").forEach((a) => (a.hash = hash));
+    $(".open-invalid").hidden = !!link;
+    $(".open-what").hidden = $(".open-opening").hidden = $(".open-actions").hidden = !link;
+    if (!link) return;
+    const id = link.kind === "commit" ? link.id.slice(0, 8) : link.id;
+    const kind = link.kind === "pull" && link.provider === "gitlab" ? "mr" : link.kind;
+    $(".open-what").textContent = fill(o.of, { what: fill(o.kinds[kind], { id }), repo: link.repo });
+    const app = appLink(link);
+    $<HTMLAnchorElement>(".open-app").href = app;
+    const web = $<HTMLAnchorElement>(".open-web");
+    web.href = webUrl(link);
+    web.textContent = fill(o.web, { provider: link.provider === "gitlab" ? "GitLab" : "GitHub" });
+    location.href = app;
+  }
+
+  show();
+  window.addEventListener("hashchange", show);
+</script>
+
+<style>
+  .open-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 24px 0 16px;
+  }
+  .open-actions[hidden],
+  .open-link [hidden] {
+    display: none;
+  }
+  .open-missing {
+    color: var(--muted);
+  }
+</style>

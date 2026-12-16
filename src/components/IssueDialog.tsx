@@ -31,6 +31,7 @@ import { Icon } from "./Icon";
 import { MilestonePicker, useIssuePicks } from "./issuePicks";
 import { MultiPicker } from "./MultiPicker";
 import { Picker } from "./Picker";
+import { copyGitgrLink } from "../store/links";
 
 export function IssueDialogHost() {
   const open = useIssueDialog((s) => s.open);
@@ -47,6 +48,7 @@ function announce(t: TFunction, path: string | null, ctx: PullContext, number: n
   useApp.getState().notify(t(path ? "issues.created" : "feedback.created", { number }), false, [
     { label: t("issues.openForge", { provider: PROVIDER_NAMES[ctx.kind] }), onClick: () => void api.openUrl(url).catch(() => {}) },
     { label: t("pr.copy"), keep: true, onClick: () => void navigator.clipboard?.writeText(url).catch(() => {}) },
+    ...(path ? [{ label: t("links.copy"), keep: true, onClick: () => copyGitgrLink(ctx, "issue", number) }] : []),
   ]);
 }
 

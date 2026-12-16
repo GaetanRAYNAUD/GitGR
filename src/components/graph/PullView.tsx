@@ -41,6 +41,7 @@ import { confirmAction, ctrlEnter, drafts, RetryNotice, useDraft } from "./viewK
 import { fileMenu } from "./menus";
 import { openContextMenu } from "../ContextMenu";
 import { useRefreshHint, useViewRefresh } from "../../lib/viewRefresh";
+import { copyGitgrLink } from "../../store/links";
 
 type Tab = "conversation" | "files" | "checks";
 const TABS: Tab[] = ["conversation", "files", "checks"];
@@ -172,6 +173,9 @@ export function PullView({ path, ctx, number }: { path: string; ctx: PullContext
         </button>
         <button className="icon-btn" aria-label={t("pr.copy")} title={t("pr.copy")} onClick={() => void navigator.clipboard?.writeText(d.url).catch(() => {})}>
           <Icon name="link" size={15} />
+        </button>
+        <button className="icon-btn" aria-label={t("links.copy")} title={`${t("links.copy")}\n${t("links.copyHint")}`} onClick={() => copyGitgrLink(ctx, "pull", number)}>
+          <Icon name="share" size={15} />
         </button>
         <button className="icon-btn" aria-label={t("pr.open")} title={t("pr.open")} onClick={() => void api.openUrl(d.url).catch(() => {})}>
           <Icon name="external" size={15} />

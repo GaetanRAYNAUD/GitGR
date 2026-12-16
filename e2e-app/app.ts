@@ -155,6 +155,8 @@ export async function launchApp(
   extra: Record<string, unknown> = {},
   /** Variables d'environnement en plus pour l'app (HOME de test pour ssh…). */
   env: Record<string, string> = {},
+  /** Arguments de la ligne de commande (lien `gitgr://` qui lance l'app…). */
+  args: string[] = [],
 ): Promise<App> {
   if (!existsSync(EXE)) throw new Error(`Binaire absent : ${EXE} (lancer « npm run test:app »)`);
   const config = join(sandbox.root, "config");
@@ -175,7 +177,7 @@ export async function launchApp(
 
   const port = nextPort++;
   const launchedAt = Date.now();
-  const proc: ChildProcess = spawn(EXE, [], {
+  const proc: ChildProcess = spawn(EXE, args, {
     env: {
       ...process.env,
       GITGR_CONFIG_DIR: config,

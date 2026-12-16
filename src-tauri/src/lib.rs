@@ -33,6 +33,7 @@ mod git;
 mod issues;
 mod history;
 mod lfs;
+mod links;
 mod submodule;
 mod icons;
 mod profiles;
@@ -62,6 +63,16 @@ use tauri_plugin_window_state::StateFlags;
 /// débogage (CDP), pour piloter l'app dans les tests (e2e-app/). La variable
 /// `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` n'est pas fiable pour ça (ignorée sur les runners
 /// de GitHub). Jamais dans une version release : le port donnerait la main sur l'app.
+/// Une seule instance : relancer GitGR (ou ouvrir un lien `gitgr://`) ramène la fenêtre ouverte,
+/// à qui le lien est passé. Pas en mode debug ni sous les tests de l'app compilée
+/// (`GITGR_CONFIG_DIR`), qui tournent à côté du GitGR installé.
+fn single_instance<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    if cfg!(debug_assertions) || std::env::var_os("GITGR_CONFIG_DIR").is_some() {
+        return tauri::plugin::Builder::new("no-single-instance").build();
+    }
+    tauri_plugin_single_instance::init(|app, _argv, _cwd| links::focus(app))
+}
+
 fn create_main_window(app: &tauri::App) -> tauri::Result<()> {
     let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().expect("fenêtre « main » dans tauri.conf.json");
     #[allow(unused_mut)]
@@ -106,6 +117,10 @@ pub fn run() {
         }));
     }
     tauri::Builder::default()
+        .plugin(single_instance())
+        // Liens `gitgr://` (schéma déclaré dans tauri.conf.json, enregistré par l'installateur).
+        .plugin(tauri_plugin_deep_link::init())
+        .manage(links::Pending::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -195,6 +210,19 @@ pub fn run() {
             app.manage(Mutex::new(store));
             app.manage(Mutex::new(watch::RepoWatcher::default()));
             create_main_window(app)?;
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                // AppImage : pas d'installateur pour déclarer le schéma.
+                #[cfg(target_os = "linux")]
+                let _ = app.deep_link().register_all();
+                // GitGR lancé par un lien ; ensuite, liens ouverts pendant qu'il tourne (passés
+                // par une seconde instance sous Windows et Linux, par le système sous macOS).
+                if let Ok(Some(urls)) = app.deep_link().get_current() {
+                    links::receive(app.handle(), urls.into_iter().map(|u| u.to_string()));
+                }
+                let handle = app.handle().clone();
+                app.deep_link().on_open_url(move |e| links::receive(&handle, e.urls().into_iter().map(|u| u.to_string())));
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -220,6 +248,7 @@ pub fn run() {
             commands::set_secret_storage,
             commands::answer_secret_prompt,
             commands::set_repo_ui,
+            links::take_links,
             commands::repo_summary,
             commands::repo_log,
             commands::repo_refs,

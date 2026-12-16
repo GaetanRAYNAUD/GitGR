@@ -40,7 +40,9 @@ function OwnerAvatar({ account, owner }: { account: Account | null; owner: strin
   return avatar ? <img className="owner-avatar" src={avatar} alt="" draggable={false} /> : null;
 }
 
-export function CloneDialog({ onClose }: { onClose(): void }) {
+/** `initialUrl` : adresse préremplie (lien GitGR d'un dépôt absent) ; `onCloned` : appelé une
+ *  fois le dépôt cloné et ouvert. */
+export function CloneDialog({ onClose, initialUrl, onCloned }: { onClose(): void; initialUrl?: string; onCloned?(path: string): void }) {
   const { t } = useTranslation();
   const ref = useRef<HTMLFormElement>(null);
   const profiles = useProfiles((s) => s.profiles);
@@ -49,7 +51,7 @@ export function CloneDialog({ onClose }: { onClose(): void }) {
   const accounts = useMemo(() => linkedAccounts(profiles), [profiles]);
 
   const [mode, setMode] = useState<Mode>("url");
-  const [url, setUrl] = useState("");
+  const [url, setUrl] = useState(initialUrl ?? "");
   const [parent, setParent] = useState(settings.cloneDir ?? home ?? "");
   const [name, setName] = useState("");
   const [nameTouched, setNameTouched] = useState(false);
@@ -136,6 +138,7 @@ export function CloneDialog({ onClose }: { onClose(): void }) {
       if (profiles.length) await useProfiles.getState().setActive(path, profileId);
       await useApp.getState().openPath(path);
       onClose();
+      onCloned?.(path);
     } catch (e) {
       setError(errorCode(e));
       setBusy(false);
