@@ -1,18 +1,19 @@
 // Actions sur tous les dépôts d'un groupe : Fetch du groupe, Pull du groupe (avance rapide
-// seulement). Un dépôt à la fois, ouvert ou non ; ceux qui échouent sont nommés à la fin.
+// seulement), Push du groupe (branche courante). Un dépôt à la fois, ouvert ou non ; ceux qui échouent sont nommés à la fin.
 
 import i18n from "../i18n";
 import { api, errorCode } from "../lib/api";
 import { errorMessage } from "../lib/errors";
 import { repoName, useApp } from "./app";
 import { useOps } from "./ops";
+import { useProfiles } from "./profiles";
 
 const t = (key: string, opts: Record<string, unknown> = {}) => i18n.t(key, opts);
 
 /** Groupes dont une action est en cours (pas deux à la fois). */
 const running = new Set<string>();
 
-async function eachRepo(id: string, kind: "fetch" | "pull", run: (path: string) => Promise<unknown>) {
+async function eachRepo(id: string, kind: "fetch" | "pull" | "push", run: (path: string) => Promise<unknown>) {
   // Un dépôt ouvert passe par la file des opérations : indicateur « en cours », pas d'autre
   // commande git lancée dessus en même temps, relu après. Un dépôt pas encore ouvert : la
   // commande seule (son graphe n'est pas chargé pour autant).
@@ -67,5 +68,15 @@ export function pullGroup(id: string) {
     const app = useApp.getState();
     const own = app.repoUi[p]?.autoStash;
     return api.pull(p, "ff-only", own ?? app.settings.autoStash ?? true);
+  });
+}
+
+/** Push de la branche courante de chaque dépôt, vers la branche qu'elle suit (sinon créée et
+ *  suivie sur `origin`), sans forcer. Un dépôt en HEAD détachée n'est pas poussé ; le garde-fou
+ *  d'identité (profil qui ne correspond pas au remote) est demandé dépôt par dépôt. */
+export function pushGroup(id: string) {
+  return eachRepo(id, "push", async (p) => {
+    if (!(await useProfiles.getState().confirmIdentity(p))) throw "push_identity_refused";
+    return api.push(p, false, null);
   });
 }

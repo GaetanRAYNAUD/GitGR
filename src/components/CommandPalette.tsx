@@ -37,7 +37,7 @@ import { useSubmodules } from "../store/submodules";
 import { useWorktrees } from "../store/worktrees";
 import { groupOf } from "../lib/groups";
 import { goneBranches } from "../lib/refs";
-import { fetchGroup, pullGroup } from "../store/groupOps";
+import { fetchGroup, pullGroup, pushGroup } from "../store/groupOps";
 import { commitMenu, fileMenu } from "./graph/menus";
 import { stashMenu } from "./graph/StashesSection";
 import { useStashes } from "../store/stashes";
@@ -289,7 +289,7 @@ export function buildCommands(t: TFunction): Command[] {
     }
   }
   list.push(...appCommands);
-  // Groupes de dépôts : y aller ; celui du dépôt affiché : Fetch / Pull du groupe.
+  // Groupes de dépôts : y aller ; celui du dépôt affiché : Fetch / Pull / Push du groupe.
   const tabsGroup = t("palette.groups.tabs");
   const current = groupOf(app.groups, path);
   for (const g of app.groups) {
@@ -299,6 +299,7 @@ export function buildCommands(t: TFunction): Command[] {
     list.push(
       cmd("groupFetch", t("palette.groupFetch", { name: current.name }), tabsGroup, () => void fetchGroup(current.id)),
       cmd("groupPull", t("palette.groupPull", { name: current.name }), tabsGroup, () => void pullGroup(current.id)),
+      cmd("groupPush", t("palette.groupPush", { name: current.name }), tabsGroup, () => void pushGroup(current.id)),
     );
   }
   for (const tab of app.tabs) {
