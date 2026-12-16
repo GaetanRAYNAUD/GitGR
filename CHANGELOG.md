@@ -12,6 +12,10 @@ site, qu'ouvre l'app.
 - **Liens GitGR** : « Copier le lien GitGR » sur une PR / MR, une issue, une exécution de CI ou un commit donne un lien à partager ; il ouvre le même élément dans GitGR chez la personne qui clique, ou propose de cloner le dépôt.
 - **Panneau de gauche** : la hauteur de ses sections est propre à chaque dépôt, et s’applique avec le reste aux autres dépôts du groupe.
 
+### Corrections
+
+- **Push** : un push refusé par GitHub faute du droit « workflow » sur le token le dit clairement, avec un accès aux profils et comptes.
+
 ## [1.1.0] — 2026-12-15
 
 ### Nouveautés et améliorations

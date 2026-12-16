@@ -330,9 +330,9 @@ export const useOps = create<OpsStore>((set, get) => {
    *  ouvrir les profils (comptes, clés). */
   const netActions = (error: string, retry: () => unknown): NoticeAction[] => [
     { label: t("errors.retry"), onClick: () => void retry() },
-    ...(error === "auth_failed" || error === "wrong_passphrase" ? [{ label: t("errors.openProfiles"), onClick: () => useProfiles.getState().openPage() }] : []),
+    ...(error === "auth_failed" || error === "wrong_passphrase" || error === "push_workflow_scope" ? [{ label: t("errors.openProfiles"), onClick: () => useProfiles.getState().openPage() }] : []),
   ];
-  const isNet = (error: string) => ["auth_failed", "network_unreachable", "host_key_unknown", "wrong_passphrase"].includes(error);
+  const isNet = (error: string) => ["auth_failed", "network_unreachable", "host_key_unknown", "wrong_passphrase", "push_workflow_scope"].includes(error);
 
   /** Checkout générique : auto-stash, compte rendu, sélection du nouveau HEAD. Renvoie le
    *  résultat de la commande (`null` : échec, erreur affichée). */
