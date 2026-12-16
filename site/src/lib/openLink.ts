@@ -26,3 +26,18 @@ export function linkLabel(l: GitgrLink, kinds: Kinds): string {
   const t = linkTitle(l, kinds);
   return t.sha ? `${t.text} ${t.sha}` : t.text;
 }
+
+/** Lance l'app sur `url` (`gitgr://…`) sans quitter la page. Firefox remplace la page par une
+ *  erreur quand aucune app ne prend le schéma : il passe par une iframe cachée, où l'erreur reste
+ *  invisible. Les autres navigateurs ne lancent l'app que depuis la page elle-même. */
+export function launchApp(url: string) {
+  if (!/firefox/i.test(navigator.userAgent)) {
+    location.href = url;
+    return;
+  }
+  const frame = document.createElement("iframe");
+  frame.hidden = true;
+  frame.src = url;
+  document.body.append(frame);
+  setTimeout(() => frame.remove(), 5000);
+}

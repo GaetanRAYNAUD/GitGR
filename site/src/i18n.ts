@@ -144,13 +144,14 @@ const fr = {
     download: "Télécharger GitGR",
     about: "Cette page ouvre dans GitGR les liens partagés depuis l'app : pull requests, issues, commits et exécutions de CI. Pour en obtenir un, « Copier le lien GitGR » dans le menu de l'élément.",
     invalid: "Ce lien GitGR n'est pas valide : il a peut-être été coupé en le copiant.",
-    received: "Reçu",
+    received: "Reçu :",
     recover: "Copiez-le de nouveau depuis GitGR (« Copier le lien GitGR »), ou demandez à qui l'a partagé de le renvoyer.",
     noscript: "Cette page a besoin de JavaScript pour ouvrir le lien dans GitGR.",
     status: {
       opening: "Ouverture dans GitGR… Votre navigateur peut vous demander de confirmer.",
       opened: "GitGR est ouvert : vous pouvez fermer cet onglet.",
       failed: "GitGR ne s'est pas ouvert ? Installez-le ou mettez-le à jour, puis réessayez.",
+      unsure: "Si GitGR ne s'est pas ouvert, installez-le ou mettez-le à jour, puis réessayez.",
       mobile: "GitGR est une app de bureau : ouvrez ce lien sur votre ordinateur.",
     },
     kinds: {
@@ -280,13 +281,14 @@ const en: Dict = {
     download: "Download GitGR",
     about: "This page opens links shared from GitGR in the app: pull requests, issues, commits and CI runs. To get one, use “Copy GitGR link” in the item's menu.",
     invalid: "This GitGR link isn't valid: it may have been cut off when copied.",
-    received: "Received",
+    received: "Received:",
     recover: "Copy it again from GitGR (“Copy GitGR link”), or ask whoever shared it to send it again.",
     noscript: "This page needs JavaScript to open the link in GitGR.",
     status: {
       opening: "Opening in GitGR… Your browser may ask you to confirm.",
       opened: "GitGR is open: you can close this tab.",
       failed: "GitGR didn't open? Install or update it, then try again.",
+      unsure: "If GitGR didn't open, install or update it, then try again.",
       mobile: "GitGR is a desktop app: open this link on your computer.",
     },
     kinds: {

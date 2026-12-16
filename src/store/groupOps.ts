@@ -76,6 +76,9 @@ export function pullGroup(id: string) {
  *  d'identité (profil qui ne correspond pas au remote) est demandé dépôt par dépôt. */
 export function pushGroup(id: string) {
   return eachRepo(id, "push", async (p) => {
+    // Le garde-fou lit le remote dans le résumé du dépôt : lu d'abord s'il ne l'est pas encore
+    // (dépôt du groupe jamais affiché).
+    if (!useApp.getState().summaries[p]?.data) await useApp.getState().refreshSummary(p);
     if (!(await useProfiles.getState().confirmIdentity(p))) throw "push_identity_refused";
     return api.push(p, false, null);
   });

@@ -54,25 +54,39 @@ function candidates(): string[] {
   return [...new Set(all.filter((p): p is string => !!p))];
 }
 
-/** Dépôts connus dont un remote est celui du lien, les plus probables d'abord (refs déjà lues,
- *  sinon lues ici, toutes à la fois). */
+/** Dépôts lus à la fois quand leurs refs ne sont pas encore chargées (pas des dizaines de
+ *  commandes git d'un coup). */
+const READ_BATCH = 6;
+
+/** Dépôts connus dont un remote est celui du lien, les plus probables d'abord. Les refs déjà
+ *  lues d'abord ; les autres sont lues ici, par lots, jusqu'au premier lot qui trouve. */
 export async function findRepos(link: GitgrLink): Promise<{ path: string; remote: RemoteInfo }[]> {
   const list = candidates();
-  const remotesOf = await Promise.all(
-    list.map((path) => {
-      const known = useGraph.getState().graphs[path]?.refs;
-      return known
-        ? known.remotes
-        : api.repoRefs(path).then(
-            (r) => r.remotes,
-            () => undefined,
-          );
-    }),
-  );
-  return list.flatMap((path, i) => {
-    const remote = matching(remotesOf[i], link);
-    return remote ? [{ path, remote }] : [];
-  });
+  const remotesOf = new Map<string, RemoteInfo[] | undefined>();
+  const unread: string[] = [];
+  for (const path of list) {
+    const known = useGraph.getState().graphs[path]?.refs;
+    if (known) remotesOf.set(path, known.remotes);
+    else unread.push(path);
+  }
+  const found = () =>
+    list.flatMap((path) => {
+      const remote = matching(remotesOf.get(path), link);
+      return remote ? [{ path, remote }] : [];
+    });
+  for (let i = 0; i < unread.length && found().length === 0; i += READ_BATCH) {
+    const batch = unread.slice(i, i + READ_BATCH);
+    const read = await Promise.all(
+      batch.map((path) =>
+        api.repoRefs(path).then(
+          (r) => r.remotes,
+          () => undefined,
+        ),
+      ),
+    );
+    batch.forEach((path, j) => remotesOf.set(path, read[j]));
+  }
+  return found();
 }
 
 /** Le premier lot de commits du dépôt est arrivé (ou n'arrivera pas : `false`). */

@@ -39,7 +39,7 @@ const download = route(lang, "download");
           <Icon name="alert" />
           <div>
             <p class="open-error-text">{o.invalid}</p>
-            <p class="open-received" hidden>{o.received} : <code class="mono"></code></p>
+            <p class="open-received" hidden>{o.received} <code class="mono"></code></p>
             <p class="open-recover">{o.recover}</p>
           </div>
         </div>
@@ -61,7 +61,7 @@ const download = route(lang, "download");
 <script>
   import { appLink, parseLink, webUrl, type GitgrLink } from "../../../src/lib/links";
   import { fill } from "../i18n";
-  import { linkLabel, linkTitle, providerName } from "../lib/openLink";
+  import { launchApp, linkLabel, linkTitle, providerName } from "../lib/openLink";
 
   const root = document.getElementById("open")!;
   const o = JSON.parse(root.dataset.texts!);
@@ -71,7 +71,10 @@ const download = route(lang, "download");
   /** Téléphone ou tablette : GitGR est une app de bureau, rien à relancer. */
   const mobile = document.documentElement.dataset.os === "other";
 
-  type State = "opening" | "opened" | "failed" | "mobile";
+  /** `ready` : lien pas encore tenté (arrivé par un changement de hash) ; `unsure` : la page a
+   *  perdu la main (boîte « Ouvrir GitGR ? » du navigateur, ou GitGR) puis l'a reprise sans être
+   *  cachée, on ne sait pas si GitGR s'est ouvert. */
+  type State = "ready" | "opening" | "opened" | "unsure" | "failed" | "mobile";
   let current: GitgrLink | null = null;
   /** Tentative en cours : une plus récente rend les écoutes de l'ancienne inopérantes. */
   let attempt = 0;
@@ -83,38 +86,42 @@ const download = route(lang, "download");
   }
 
   function setState(state: State) {
-    $(".open-status").textContent = o.status[state];
+    $(".open-status").textContent = o.status[state] ?? "";
     $(".open-status").dataset.state = state;
     const failed = state === "failed";
     $(".open-app").hidden = state === "mobile";
-    $(".open-download").hidden = !failed;
-    $(".open-missing").hidden = failed || state === "mobile";
+    $(".open-download").hidden = !failed && state !== "unsure";
+    $(".open-missing").hidden = failed || state === "unsure" || state === "mobile";
     primary(state === "mobile" ? $(".open-web") : failed ? $(".open-download") : $(".open-app"));
   }
 
-  /** Relance GitGR : si la page perd la main (boîte du navigateur, app au premier plan), GitGR
-   *  s'ouvre ; sans rien au bout de 1,5 s, il ne s'est sans doute pas ouvert (un « oui » plus
-   *  tardif dans la boîte du navigateur repasse à « ouvert »). */
+  /** Relance GitGR. Page cachée : GitGR a pris la main. Page qui perd le focus : la boîte
+   *  « Ouvrir GitGR ? » du navigateur ou GitGR, on attend sans conclure ; au retour du focus, on
+   *  ne sait pas (`unsure`). Rien du tout au bout de 1,5 s : GitGR ne s'est sans doute pas ouvert. */
   function tryOpen(link: GitgrLink) {
     const id = ++attempt;
     stopWatch?.();
     setState("opening");
-    const opened = () => {
-      if (id !== attempt) return;
+    const live = () => id === attempt;
+    const onVisibility = () => {
+      if (!live() || document.visibilityState !== "hidden") return;
       setState("opened");
       stopWatch?.();
     };
-    const onVisibility = () => document.visibilityState === "hidden" && opened();
-    window.addEventListener("blur", opened);
+    const onBlur = () => live() && clearTimeout(timer);
+    const onFocus = () => live() && $(".open-status").dataset.state === "opening" && setState("unsure");
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisibility);
-    const timer = setTimeout(() => id === attempt && $(".open-status").dataset.state === "opening" && setState("failed"), 1500);
+    const timer = setTimeout(() => live() && $(".open-status").dataset.state === "opening" && setState("failed"), 1500);
     stopWatch = () => {
       clearTimeout(timer);
-      window.removeEventListener("blur", opened);
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibility);
       stopWatch = null;
     };
-    location.href = appLink(link);
+    launchApp(appLink(link));
   }
 
   /** Affiche le lien du hash ; `first` : premier chargement, le seul qui relance GitGR. */
@@ -166,7 +173,12 @@ const download = route(lang, "download");
 
     if (mobile) setState("mobile");
     else if (first) tryOpen(link);
-    else setState($(".open-status").dataset.state === "opened" ? "opened" : "failed");
+    else {
+      // Autre lien collé dans l'onglet : pas tenté, le bouton le lance.
+      attempt++;
+      stopWatch?.();
+      setState("ready");
+    }
     if (first) (mobile ? web : $(".open-app")).focus({ preventScroll: true });
   }
 
