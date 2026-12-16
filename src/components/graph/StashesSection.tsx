@@ -92,7 +92,7 @@ export function StashesSection({ path, query, ui }: { path: string; query: strin
         <span className="section-count">{list.length || count}</span>
       </button>
       {open && (
-        <ResizableBlock layoutKey={sectionKey(STASHES_SECTION)} label={t("layout.section", { name })} className="side-content">
+        <ResizableBlock repo={path} layoutKey={sectionKey(STASHES_SECTION)} label={t("layout.section", { name })} className="side-content">
           <ul role="group" aria-label={name}>
             {items.map((s) => {
               const { branch, text } = stashLabel(s.message);

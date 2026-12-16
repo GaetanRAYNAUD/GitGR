@@ -67,6 +67,50 @@ describe("<ResizableBlock />", () => {
   });
 });
 
+describe("<ResizableBlock repo />", () => {
+  it("hauteur propre au dépôt ; les réglages d'avant servent tant que le dépôt n'en a pas", () => {
+    const save = vi.spyOn(api, "setRepoUi");
+    useApp.setState({ repoUi: {}, settings: { ...s().settings, layout: { "h:local": 200, "h:tags": 90, "h:details": 150, "h:stage:unstaged": 80 } } });
+    const view = (repo: string) => (
+      <ResizableBlock repo={repo} layoutKey="h:local" label={`Local ${repo}`}>
+        <p>{repo}</p>
+      </ResizableBlock>
+    );
+    render(
+      <>
+        {view("/a")}
+        {view("/b")}
+      </>,
+    );
+    const blockA = screen.getByText("/a").parentElement!;
+    const blockB = screen.getByText("/b").parentElement!;
+    expect(blockA.style.height).toBe("200px");
+
+    fireEvent.keyDown(screen.getByRole("separator", { name: "Local /a" }), { key: "ArrowDown" });
+    // Reprend les autres hauteurs de la barre latérale, pas celles des détails ni des modifications.
+    expect(s().repoUi["/a"].heights).toEqual({ "h:local": 48, "h:tags": 90 });
+    expect(save).toHaveBeenCalledWith("/a", expect.objectContaining({ heights: { "h:local": 48, "h:tags": 90 } }));
+    expect(blockA.style.height).toBe("48px");
+    expect(blockB.style.height).toBe("200px");
+    expect(s().settings.layout?.["h:local"]).toBe(200);
+
+    fireEvent.doubleClick(screen.getByRole("separator", { name: "Local /a" }));
+    expect(s().repoUi["/a"].heights).toEqual({ "h:tags": 90 });
+    expect(blockA).not.toHaveClass("sized");
+    expect(blockB).toHaveClass("sized");
+  });
+
+  it("n'écrit l'état du dépôt qu'à la fin d'un glisser", () => {
+    const save = vi.spyOn(api, "setRepoUi");
+    useApp.setState({ repoUi: { "/a": { collapsed: [], hidden: ["ci"] } } });
+    s().setRepoHeight("/a", "h:pulls", 120.4567, false);
+    expect(s().repoUi["/a"]).toEqual({ collapsed: [], hidden: ["ci"], heights: { "h:pulls": 120.457 } });
+    expect(save).not.toHaveBeenCalled();
+    s().setRepoHeight("/a", "h:pulls", 130);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("store : setLayout", () => {
   it("n'écrit l'état qu'à la fin d'un glisser", () => {
     const save = vi.spyOn(api, "setSettings");

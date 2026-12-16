@@ -167,7 +167,7 @@ export function SubmodulesSection({ path, query, ui }: { path: string; query: st
         <span className="section-count">{list.length}</span>
       </button>
       {open && (
-        <ResizableBlock layoutKey={sectionKey(SUBMODULES_SECTION)} label={t("layout.section", { name })} className="side-content">
+        <ResizableBlock repo={path} layoutKey={sectionKey(SUBMODULES_SECTION)} label={t("layout.section", { name })} className="side-content">
           <ul role="group" aria-label={name}>
             {items.map((s) => {
               const state = submoduleState(t, s);

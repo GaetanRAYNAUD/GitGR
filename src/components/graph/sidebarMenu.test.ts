@@ -44,6 +44,21 @@ describe("panneau de gauche appliqué au groupe", () => {
     expect(useApp.getState().repoUi["/c"]).toEqual({ hidden: [], collapsed: ["tags"] });
   });
 
+  it("reprend les hauteurs des sections ; sans hauteurs propres, l'autre dépôt n'en garde pas", () => {
+    expect(withSections({ hidden: [], collapsed: [], heights: { "h:local": 90 } }, { hidden: [], collapsed: [], heights: { "h:pulls": 150 } }).heights).toEqual({ "h:pulls": 150 });
+    expect(withSections({ hidden: [], collapsed: [], heights: { "h:local": 90 } }, { hidden: [], collapsed: [] })).not.toHaveProperty("heights");
+  });
+
+  it("« Annuler » rend aussi les hauteurs d'avant", () => {
+    useApp.setState({ repoUi: { "/a": { hidden: [], collapsed: [], heights: { "h:ci": 200 } }, "/b": { hidden: [], collapsed: [], heights: { "h:ci": 60 } } } });
+    run("/a");
+    expect(useApp.getState().repoUi["/b"].heights).toEqual({ "h:ci": 200 });
+    expect(useApp.getState().repoUi["/c"].heights).toEqual({ "h:ci": 200 });
+    useApp.getState().notice!.actions![0].onClick();
+    expect(useApp.getState().repoUi["/b"].heights).toEqual({ "h:ci": 60 });
+    expect(useApp.getState().repoUi["/c"]).not.toHaveProperty("heights");
+  });
+
   it("rien hors d'un groupe, ou seul dans le sien", () => {
     expect(applyToGroupItem(t, "/x")).toBeNull();
     expect(applyToGroupItem(t, "/d")).toBeNull();

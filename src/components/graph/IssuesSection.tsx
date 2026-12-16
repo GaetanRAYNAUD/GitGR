@@ -175,7 +175,7 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
         </button>
       </div>
       {open && (
-        <ResizableBlock layoutKey={sectionKey(ISSUES_SECTION)} label={t("layout.section", { name })} className="side-content">
+        <ResizableBlock repo={path} layoutKey={sectionKey(ISSUES_SECTION)} label={t("layout.section", { name })} className="side-content">
           <div className="pull-filters" role="group" aria-label={t("issues.filter")}>
             {/* Choix exclusif : un seul arrêt de tabulation, flèches pour changer. */}
             <span className="pull-filter-radios attached" role="radiogroup" aria-label={t("issues.filterWho")} onKeyDown={onRadioGroupKeyDown}>

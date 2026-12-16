@@ -95,6 +95,9 @@ interface AppStore {
   /** Change des tailles (`null` = retour à la valeur par défaut). Pendant un glisser,
    *  `persist: false` évite d'écrire l'état à chaque mouvement ; on enregistre au relâcher. */
   setLayout(patch: Record<string, number | null>, persist?: boolean): void;
+  /** Hauteur d'une section du panneau de gauche de `path` (`null` = par défaut) ; `persist`
+   *  comme pour `setLayout`. */
+  setRepoHeight(path: string, key: string, value: number | null, persist?: boolean): void;
   refreshSummary(path: string): Promise<void>;
   /** Résumé, graphe puis copie de travail (F5, retour du focus, modification sur disque).
    *  Un appel pendant un rafraîchissement en cours en relance un seul à la fin. */
@@ -118,6 +121,21 @@ export function whenReady(): Promise<void> {
       resolve();
     });
   });
+}
+
+/** Panneau de gauche d'un dépôt jamais réglé : Tags replié. */
+export const DEFAULT_REPO_UI: RepoUi = { collapsed: ["tags"], hidden: [] };
+
+/** Hauteurs de sections des réglages généraux (d'avant le réglage par dépôt), reprises par un
+ *  dépôt à son premier réglage pour que les autres sections ne changent pas de taille. */
+export function inheritedHeights(layout: Record<string, number> | undefined): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(layout ?? {})) {
+    // Hauteurs de la barre latérale seulement : pas les détails d'un commit, la liste des
+    // exécutions de CI ni le panneau des modifications.
+    if (k.startsWith("h:") && k !== "h:details" && k !== "h:ci-runs" && !k.startsWith("h:stage:")) out[k] = v;
+  }
+  return out;
 }
 
 /** Bouton d'un message : un clic lance l'action ; keep le laisse ouvert (Copier le lien). */
@@ -513,6 +531,17 @@ export const useApp = create<AppStore>((set, get) => ({
     const settings = { ...get().settings, layout };
     set({ settings });
     if (persist) api.setSettings(settings).catch(() => {});
+  },
+
+  setRepoHeight(path, key, value, persist = true) {
+    if (value !== null && !Number.isFinite(value)) return;
+    const ui = get().repoUi[path] ?? DEFAULT_REPO_UI;
+    const heights = { ...(ui.heights ?? inheritedHeights(get().settings.layout)) };
+    if (value === null) delete heights[key];
+    else heights[key] = Math.round(value * 1000) / 1000;
+    const next = { ...ui, heights };
+    set((s) => ({ repoUi: { ...s.repoUi, [path]: next } }));
+    if (persist) api.setRepoUi(path, next).catch(() => {});
   },
 
   async refreshSummary(path) {

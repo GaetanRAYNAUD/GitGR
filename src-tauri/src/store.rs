@@ -176,6 +176,10 @@ pub struct RepoUi {
     /// Auto-stash propre au dépôt ; absent : celui des réglages.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_stash: Option<bool>,
+    /// Hauteurs des sections du panneau de gauche (`h:local`, `h:pulls`…), en px ; absent :
+    /// jamais réglées dans ce dépôt (celles des réglages généraux, d'avant le réglage par dépôt).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heights: Option<HashMap<String, f64>>,
 }
 
 /// Un profil : une identité Git complète, choisie par dépôt.
@@ -393,7 +397,7 @@ mod tests {
         store.state.repos.push(RepoEntry { path: "/r".into(), name: "r".into(), last_opened: 42, alias: None, color: None, icon: None });
         store.state.session = Session { open_tabs: vec!["/r".into()], active: Some("/r".into()) };
         store.state.settings.theme = "dark".into();
-        store.state.repo_ui.insert("/r".into(), RepoUi { collapsed: vec!["tags".into()], hidden: vec![], push_after_commit: true, skip_hooks: true, auto_stash: Some(false) });
+        store.state.repo_ui.insert("/r".into(), RepoUi { collapsed: vec!["tags".into()], hidden: vec![], push_after_commit: true, skip_hooks: true, auto_stash: Some(false), heights: Some(HashMap::from([("h:local".into(), 120.0)])) });
         store.save().unwrap();
 
         let again = Store::load(dir.path().join("cfg"));
@@ -405,6 +409,7 @@ mod tests {
         assert!(again.state.repo_ui["/r"].push_after_commit);
         assert!(again.state.repo_ui["/r"].skip_hooks);
         assert_eq!(again.state.repo_ui["/r"].auto_stash, Some(false));
+        assert_eq!(again.state.repo_ui["/r"].heights.as_ref().unwrap()["h:local"], 120.0);
         // Le fichier temporaire ne doit pas traîner.
         assert!(!dir.path().join("cfg").join("state.json.tmp").exists());
     }

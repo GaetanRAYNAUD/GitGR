@@ -130,7 +130,7 @@ export function CiSection({ path, contexts, query, ui }: { path: string; context
         </button>
       </div>
       {open && (
-        <ResizableBlock layoutKey={sectionKey(CI_SECTION)} label={t("layout.section", { name })} className="side-content">
+        <ResizableBlock repo={path} layoutKey={sectionKey(CI_SECTION)} label={t("layout.section", { name })} className="side-content">
           {loading && !loaded && (
             <p className="side-empty" role="status">
               {t("ci.loading")}

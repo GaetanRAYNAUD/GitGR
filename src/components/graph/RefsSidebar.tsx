@@ -9,11 +9,11 @@ import { useTranslation } from "react-i18next";
 import { parseRemote, profileColor, remoteProfile } from "../../lib/profiles";
 import { PROVIDER_NAMES, remoteAccount, remoteInstance, remoteOwner, remoteProvider } from "../../lib/providers";
 import { folderHolds, goneBranches, refSections, refTree, splitRemoteBranch, type RefNode, type RefSection } from "../../lib/refs";
-import type { GitRef, RemoteInfo, RepoUi } from "../../lib/types";
+import type { GitRef, RemoteInfo } from "../../lib/types";
 import { LAYOUT, sectionKey, useWidthStyle } from "../../lib/layout";
 import { useDismiss } from "../../lib/useDismiss";
 import { useTreeNav } from "../../lib/treeNav";
-import { useApp } from "../../store/app";
+import { DEFAULT_REPO_UI, useApp } from "../../store/app";
 import { useGraph } from "../../store/graph";
 import { useOps } from "../../store/ops";
 import { useProfiles } from "../../store/profiles";
@@ -39,7 +39,7 @@ import { ResizableBlock } from "../Splitter";
 import { pressed } from "../../lib/useShortcut";
 
 /** Par défaut, les tags sont repliés (souvent nombreux). */
-export const DEFAULT_REPO_UI: RepoUi = { collapsed: ["tags"], hidden: [] };
+export { DEFAULT_REPO_UI };
 
 /** Local : une branche (et non un dossier, pris par les `feature/…`). */
 const ICONS: Record<RefSection["kind"], IconName> = { local: "branch", remote: "cloud", tags: "tag" };
@@ -332,7 +332,7 @@ export function RefsSidebar({ path }: { path: string }) {
           (items.length === 0 ? (
             <p className="side-empty">{t("sidebar.empty")}</p>
           ) : (
-            <ResizableBlock layoutKey={sectionKey(s.key)} label={t("layout.section", { name: title(s) })} className="side-content">
+            <ResizableBlock repo={path} layoutKey={sectionKey(s.key)} label={t("layout.section", { name: title(s) })} className="side-content">
               <ul role="group">
                 {s.kind === "tags" ? items.map((r) => refButton(r, r.short, 0, ti)) : renderNodes(s.key, refTree(items), 0, ti)}
               </ul>

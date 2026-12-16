@@ -99,21 +99,29 @@ export function Splitter({ dir, label, measure, sign = 1, onChange, onReset, cla
   );
 }
 
-/** Bloc dont on règle la hauteur avec une poignée en dessous (taille mémorisée sous `layoutKey`).
+/** Bloc dont on règle la hauteur avec une poignée en dessous (taille mémorisée sous `layoutKey`,
+ *  dans le dépôt `repo` s'il est donné, sinon dans les réglages généraux).
  *  Sans taille choisie, il garde sa hauteur naturelle ; avec, son contenu défile. */
 export function ResizableBlock({
   layoutKey,
+  repo,
   label,
   className,
   children,
 }: {
   layoutKey: string;
+  repo?: string;
   label: string;
   className?: string;
   children: ReactNode;
 }) {
-  const height = useLayoutValue(layoutKey);
+  const global = useLayoutValue(layoutKey);
+  const own = useApp((s) => (repo === undefined ? undefined : s.repoUi[repo]?.heights));
+  const height = repo !== undefined && own ? own[layoutKey] : global;
   const setLayout = useApp((s) => s.setLayout);
+  const setRepoHeight = useApp((s) => s.setRepoHeight);
+  const save = (v: number | null, final: boolean) =>
+    repo === undefined ? setLayout({ [layoutKey]: v }, final) : setRepoHeight(repo, layoutKey, v, final);
   const sized = height !== undefined;
   return (
     <>
@@ -124,8 +132,8 @@ export function ResizableBlock({
         dir="y"
         label={label}
         measure="prev"
-        onChange={(v, final) => setLayout({ [layoutKey]: clamp(v, LIMITS.section) }, final)}
-        onReset={() => setLayout({ [layoutKey]: null })}
+        onChange={(v, final) => save(clamp(v, LIMITS.section), final)}
+        onReset={() => save(null, true)}
       />
     </>
   );

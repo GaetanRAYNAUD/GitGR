@@ -161,7 +161,7 @@ export function PullsSection({ path, contexts, query, ui }: { path: string; cont
         </button>
       </div>
       {open && (
-        <ResizableBlock layoutKey={sectionKey(PULLS_SECTION)} label={t("layout.section", { name })} className="side-content">
+        <ResizableBlock repo={path} layoutKey={sectionKey(PULLS_SECTION)} label={t("layout.section", { name })} className="side-content">
           {/* Choix exclusif : un seul arrêt de tabulation, flèches pour changer. */}
           <div className="pull-filters" role="radiogroup" aria-label={t("prv.filter")} onKeyDown={onRadioGroupKeyDown}>
             {FILTERS.map((f) => (
