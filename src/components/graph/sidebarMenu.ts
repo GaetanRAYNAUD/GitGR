@@ -1,4 +1,4 @@
-// Configuration du panneau de gauche d'un dépôt (sections masquées et repliées) : masquer une
+// Configuration du panneau de gauche d'un dépôt (sections masquées, repliées, hauteurs) : masquer une
 // section depuis son menu, et appliquer la configuration aux autres dépôts du groupe.
 
 import type { TFunction } from "i18next";
@@ -11,10 +11,13 @@ import { DEFAULT_REPO_UI } from "./RefsSidebar";
 /** Dossier de branches replié (`local/feature`) : propre à son dépôt, jamais repris ailleurs. */
 const isFolder = (key: string) => key.includes("/");
 
-/** Sections de `from` appliquées à `to` : le reste de `to` (dossiers repliés, options du commit,
- *  auto-stash) ne change pas. */
+/** Sections de `from` (masquées, repliées, hauteurs) appliquées à `to` : le reste de `to`
+ *  (dossiers repliés, options du commit, auto-stash) ne change pas. */
 export function withSections(to: RepoUi, from: RepoUi): RepoUi {
-  return { ...to, hidden: [...from.hidden], collapsed: [...from.collapsed.filter((k) => !isFolder(k)), ...to.collapsed.filter(isFolder)] };
+  const next: RepoUi = { ...to, hidden: [...from.hidden], collapsed: [...from.collapsed.filter((k) => !isFolder(k)), ...to.collapsed.filter(isFolder)] };
+  if (from.heights) next.heights = { ...from.heights };
+  else delete next.heights;
+  return next;
 }
 
 /** Applique le panneau de gauche de `path` aux autres dépôts de son groupe, avec « Annuler ». */

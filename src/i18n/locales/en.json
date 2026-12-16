@@ -1912,7 +1912,7 @@
     "accountConnect": "Connect a {{provider}} account",
     "applyToGroup": "Apply to the group’s other repositories",
     "applyToGroupFrom": "Apply its left panel to the group",
-    "applyToGroupHint": "The same hidden and collapsed sections in every repository of “{{group}}”",
+    "applyToGroupHint": "The same hidden and collapsed sections, at the same heights, in every repository of “{{group}}”",
     "groupApplied_one": "Left panel applied to the other repository of “{{group}}”.",
     "groupApplied_other": "Left panel applied to the {{count}} other repositories of “{{group}}”."
   },
