@@ -88,7 +88,7 @@ export function WorktreesSection({ path, query, ui }: { path: string; query: str
         <span className="section-count">{list.length}</span>
       </button>
       {open && (
-        <ResizableBlock layoutKey={sectionKey(WORKTREES_SECTION)} label={t("layout.section", { name })} className="side-content">
+        <ResizableBlock repo={path} layoutKey={sectionKey(WORKTREES_SECTION)} label={t("layout.section", { name })} className="side-content">
           <ul role="group" aria-label={name}>
             {items.map((w) => {
               const state = w.prunable ? t("worktrees.gone") : w.current ? t("worktrees.here") : w.main ? t("worktrees.main") : w.locked !== null ? t("worktrees.locked") : null;

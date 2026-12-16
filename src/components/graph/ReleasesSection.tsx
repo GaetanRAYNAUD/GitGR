@@ -119,7 +119,7 @@ export function ReleasesSection({ path, contexts, query, ui }: { path: string; c
         </button>
       </div>
       {open && (
-        <ResizableBlock layoutKey={sectionKey(RELEASES_SECTION)} label={t("layout.section", { name })} className="side-content">
+        <ResizableBlock repo={path} layoutKey={sectionKey(RELEASES_SECTION)} label={t("layout.section", { name })} className="side-content">
           {loading && !loaded && (
             <p className="side-empty" role="status">
               {t("releases.loading")}

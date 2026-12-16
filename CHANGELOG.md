@@ -7,6 +7,10 @@ site, qu'ouvre l'app.
 
 ## Non publié
 
+### Nouveautés et améliorations
+
+- **Panneau de gauche** : la hauteur de ses sections est propre à chaque dépôt, et s’applique avec le reste aux autres dépôts du groupe.
+
 ## [1.1.0] — 2026-12-15
 
 ### Nouveautés et améliorations

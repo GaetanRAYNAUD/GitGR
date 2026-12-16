@@ -1912,7 +1912,7 @@
     "accountConnect": "Connecter un compte {{provider}}",
     "applyToGroup": "Appliquer aux autres dépôts du groupe",
     "applyToGroupFrom": "Appliquer son panneau de gauche au groupe",
-    "applyToGroupHint": "Les mêmes sections masquées et repliées dans tous les dépôts de « {{group}} »",
+    "applyToGroupHint": "Les mêmes sections masquées et repliées, aux mêmes hauteurs, dans tous les dépôts de « {{group}} »",
     "groupApplied_one": "Panneau de gauche appliqué à l’autre dépôt de « {{group}} ».",
     "groupApplied_other": "Panneau de gauche appliqué aux {{count}} autres dépôts de « {{group}} »."
   },

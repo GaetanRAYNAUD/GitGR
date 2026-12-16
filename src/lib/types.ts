@@ -191,6 +191,9 @@ export interface RepoUi {
   skipHooks?: boolean;
   /** Auto-stash propre au dépôt ; absent : celui des réglages. */
   autoStash?: boolean | null;
+  /** Hauteurs des sections du panneau de gauche (`h:local`, `h:pulls`…), en px ; absent : jamais
+   *  réglées dans ce dépôt, celles de `settings.layout` (d'avant le réglage par dépôt). */
+  heights?: Record<string, number>;
 }
 
 /** Groupe de dépôts d'un même projet : un seul onglet, ses dépôts dans une deuxième barre. */
