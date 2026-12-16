@@ -86,12 +86,20 @@ html {
 }
 
 body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
   margin: 0;
   background: var(--bg);
   color: var(--text);
   font: 400 15px/1.6 var(--font);
   font-feature-settings: "cv11", "ss01";
   -webkit-font-smoothing: antialiased;
+}
+
+/* Pied de page en bas même sur une page courte (Ouvrir dans GitGR). */
+body > main {
+  flex: 1 0 auto;
 }
 
 ::selection {

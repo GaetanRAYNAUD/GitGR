@@ -1,7 +1,8 @@
 ---
 // Page « Ouvrir dans GitGR » : relais des liens GitGR partagés (Slack, Discord… ne rendent pas
-// cliquable un lien `gitgr://`). Le lien est après `#` (jamais envoyé au serveur) ; la page
-// relance `gitgr://open/…`, et propose le site du provider ou le téléchargement de GitGR.
+// cliquable un lien `gitgr://`). Le lien est après `#` (jamais envoyé au serveur). Au premier
+// chargement, la page relance `gitgr://open/…` (sauf sur mobile), puis dit si GitGR a pris la
+// main ; sinon elle met le téléchargement en avant. Lien GitGR lu par src/lib/links.ts.
 import Base from "../layouts/Base.astro";
 import Commit from "../components/Commit.astro";
 import Icon from "../components/Icon.astro";
@@ -13,71 +14,252 @@ interface Props {
 const { lang } = Astro.props;
 const s = t(lang);
 const o = s.open;
+const download = route(lang, "download");
 ---
 
-<Base lang={lang} page="open" title={s.meta.open}>
+<Base lang={lang} page="open" title={s.meta.open} description={o.description} noindex>
   <div class="wrap">
-    <Commit first last>
-      <div class="open-link" id="open" data-texts={JSON.stringify(o)}>
-        <h1 class="page-title">{o.title}</h1>
-        <p class="lede open-what" hidden></p>
-        <p class="lede open-opening" hidden>{o.opening}</p>
-        <p class="notice open-invalid" role="alert" hidden>{o.invalid}</p>
+    <Commit first last class="open-commit">
+      <div class="open-link" id="open" data-texts={JSON.stringify({ ...o, downloadUrl: download })}>
+        <div class="chips commit-head open-head" hidden>
+          <span class="chip open-provider">
+            <Icon name="github" class="when-github" /><Icon name="gitlab" class="when-gitlab" /><span class="open-provider-name"></span>
+          </span>
+          <span class="chip open-kind">
+            <Icon name="pr" class="when-pull" /><Icon name="issue" class="when-issue" /><Icon name="commit" class="when-commit" /><Icon
+              name="ci"
+              class="when-run"
+            /><span class="open-id mono"></span>
+          </span>
+          <span class="meta open-where"></span>
+        </div>
+        <h1 class="page-title open-title">{o.title}</h1>
+        <p class="lede open-about" hidden>{o.about}</p>
+        <div class="open-error" role="alert" hidden>
+          <Icon name="alert" />
+          <div>
+            <p class="open-error-text">{o.invalid}</p>
+            <p class="open-received" hidden>{o.received} : <code class="mono"></code></p>
+            <p class="open-recover">{o.recover}</p>
+          </div>
+        </div>
+        <p class="open-status" aria-live="polite"></p>
         <div class="open-actions" hidden>
-          <a class="btn primary open-app" href="#"><Icon name="arrow" />{o.button}</a>
-          <a class="btn open-web" href="#" rel="noopener noreferrer"></a>
+          <a class="btn open-app" href="#"><Icon name="arrow" />{o.button}</a>
+          <a class="btn open-download" href={download} hidden><Icon name="download" />{o.download}</a>
+          <a class="btn open-web" href="#" rel="noopener noreferrer"><Icon name="external" /><span></span></a>
         </div>
         <p class="open-missing">
-          {o.missing} <a href={route(lang, "download")}>{o.download}</a>
+          {o.missing} <a class="open-missing-link" href={download}>{o.download}</a>
         </p>
+        <noscript><p class="lede">{o.noscript}</p></noscript>
       </div>
     </Commit>
   </div>
 </Base>
 
 <script>
-  import { appLink, parseLink, webUrl } from "../../../src/lib/links";
+  import { appLink, parseLink, webUrl, type GitgrLink } from "../../../src/lib/links";
+  import { fill } from "../i18n";
+  import { linkLabel, linkTitle, providerName } from "../lib/openLink";
 
   const root = document.getElementById("open")!;
   const o = JSON.parse(root.dataset.texts!);
-  const fill = (text: string, values: Record<string, string>) => text.replace(/\{(\w+)\}/g, (_, k: string) => values[k] ?? "");
-  const $ = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
+  const $ = <T extends HTMLElement = HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
+  const commit = root.closest<HTMLElement>(".commit")!;
+  const pageTitle = document.title;
+  /** Téléphone ou tablette : GitGR est une app de bureau, rien à relancer. */
+  const mobile = document.documentElement.dataset.os === "other";
 
-  function show() {
-    const hash = location.hash.slice(1);
-    const link = hash ? parseLink(`${location.origin}${location.pathname}#${hash}`) ?? parseLink(`gitgr://open/${hash}`) : null;
-    // Le lien de langue garde le lien ouvert.
-    document.querySelectorAll<HTMLAnchorElement>("a[hreflang]").forEach((a) => (a.hash = hash));
-    $(".open-invalid").hidden = !!link;
-    $(".open-what").hidden = $(".open-opening").hidden = $(".open-actions").hidden = !link;
-    if (!link) return;
-    const id = link.kind === "commit" ? link.id.slice(0, 8) : link.id;
-    const kind = link.kind === "pull" && link.provider === "gitlab" ? "mr" : link.kind;
-    $(".open-what").textContent = fill(o.of, { what: fill(o.kinds[kind], { id }), repo: link.repo });
-    const app = appLink(link);
-    $<HTMLAnchorElement>(".open-app").href = app;
-    const web = $<HTMLAnchorElement>(".open-web");
-    web.href = webUrl(link);
-    web.textContent = fill(o.web, { provider: link.provider === "gitlab" ? "GitLab" : "GitHub" });
-    location.href = app;
+  type State = "opening" | "opened" | "failed" | "mobile";
+  let current: GitgrLink | null = null;
+  /** Tentative en cours : une plus récente rend les écoutes de l'ancienne inopérantes. */
+  let attempt = 0;
+  let stopWatch: (() => void) | null = null;
+
+  /** Bouton principal (plein) : un seul à la fois. */
+  function primary(el: HTMLElement) {
+    for (const b of root.querySelectorAll(".open-actions .btn")) b.classList.toggle("primary", b === el);
   }
 
-  show();
-  window.addEventListener("hashchange", show);
+  function setState(state: State) {
+    $(".open-status").textContent = o.status[state];
+    $(".open-status").dataset.state = state;
+    const failed = state === "failed";
+    $(".open-app").hidden = state === "mobile";
+    $(".open-download").hidden = !failed;
+    $(".open-missing").hidden = failed || state === "mobile";
+    primary(state === "mobile" ? $(".open-web") : failed ? $(".open-download") : $(".open-app"));
+  }
+
+  /** Relance GitGR : si la page perd la main (boîte du navigateur, app au premier plan), GitGR
+   *  s'ouvre ; sans rien au bout de 1,5 s, il ne s'est sans doute pas ouvert (un « oui » plus
+   *  tardif dans la boîte du navigateur repasse à « ouvert »). */
+  function tryOpen(link: GitgrLink) {
+    const id = ++attempt;
+    stopWatch?.();
+    setState("opening");
+    const opened = () => {
+      if (id !== attempt) return;
+      setState("opened");
+      stopWatch?.();
+    };
+    const onVisibility = () => document.visibilityState === "hidden" && opened();
+    window.addEventListener("blur", opened);
+    document.addEventListener("visibilitychange", onVisibility);
+    const timer = setTimeout(() => id === attempt && $(".open-status").dataset.state === "opening" && setState("failed"), 1500);
+    stopWatch = () => {
+      clearTimeout(timer);
+      window.removeEventListener("blur", opened);
+      document.removeEventListener("visibilitychange", onVisibility);
+      stopWatch = null;
+    };
+    location.href = appLink(link);
+  }
+
+  /** Affiche le lien du hash ; `first` : premier chargement, le seul qui relance GitGR. */
+  function show(first: boolean) {
+    const hash = location.hash.slice(1);
+    const link = hash ? parseLink(`gitgr://open/${hash}`) : null;
+    current = link;
+    // Le lien de langue et « Télécharger » gardent le lien ouvert.
+    document.querySelectorAll<HTMLAnchorElement>("a[hreflang]").forEach((a) => (a.hash = hash));
+    const download = hash ? `${o.downloadUrl}#lien=${hash}` : o.downloadUrl;
+    $<HTMLAnchorElement>(".open-download").href = download;
+    $<HTMLAnchorElement>(".open-missing-link").href = download;
+
+    $(".open-about").hidden = !!hash;
+    $(".open-error").hidden = !hash || !!link;
+    $(".open-head").hidden = $(".open-actions").hidden = !link;
+    $(".open-status").hidden = !link;
+    commit.classList.toggle("page-head", !!link);
+    const title = $(".open-title");
+    if (!link) {
+      title.textContent = o.title;
+      document.title = pageTitle;
+      const received = $(".open-received");
+      received.hidden = !hash;
+      received.querySelector("code")!.textContent = hash.length > 120 ? `${hash.slice(0, 120)}…` : hash;
+      $(".open-missing").hidden = false;
+      return;
+    }
+
+    root.dataset.provider = link.provider;
+    root.dataset.kind = link.kind;
+    const name = providerName(link);
+    $(".open-provider-name").textContent = name;
+    $(".open-id").textContent = link.kind === "commit" ? link.id.slice(0, 8) : `${link.kind === "pull" && link.provider === "gitlab" ? "!" : "#"}${link.id}`;
+    $(".open-where").textContent = `${link.host} · ${link.repo}`;
+    const t = linkTitle(link, o.kinds);
+    title.replaceChildren(t.text);
+    if (t.sha) {
+      const sha = document.createElement("span");
+      sha.className = "mono";
+      sha.textContent = t.sha;
+      title.append(" ", sha);
+    }
+    document.title = `${linkLabel(link, o.kinds)} · GitGR`;
+    $<HTMLAnchorElement>(".open-app").href = appLink(link);
+    const web = $<HTMLAnchorElement>(".open-web");
+    web.href = webUrl(link);
+    web.querySelector("span")!.textContent = fill(o.web, { provider: name });
+
+    if (mobile) setState("mobile");
+    else if (first) tryOpen(link);
+    else setState($(".open-status").dataset.state === "opened" ? "opened" : "failed");
+    if (first) (mobile ? web : $(".open-app")).focus({ preventScroll: true });
+  }
+
+  $(".open-app").addEventListener("click", (e) => {
+    if (!current) return;
+    e.preventDefault();
+    tryOpen(current);
+  });
+  show(true);
+  window.addEventListener("hashchange", () => show(false));
 </script>
 
 <style>
+  .open-link [hidden] {
+    display: none;
+  }
+  /* Icônes du composant Icon (hors de la portée des styles de la page) : celles du lien seules. */
+  .open-head :global(.icon) {
+    display: none;
+  }
+  .open-link[data-provider="github"] :global(.when-github),
+  .open-link[data-provider="gitlab"] :global(.when-gitlab),
+  .open-link[data-kind="pull"] :global(.when-pull),
+  .open-link[data-kind="issue"] :global(.when-issue),
+  .open-link[data-kind="commit"] :global(.when-commit),
+  .open-link[data-kind="run"] :global(.when-run) {
+    display: block;
+  }
+  .open-kind {
+    --chip: var(--g3);
+  }
+  .open-where {
+    overflow-wrap: anywhere;
+  }
+  .open-title .mono {
+    font-family: var(--mono);
+    font-weight: 600;
+    font-size: 0.85em;
+  }
+  .open-status {
+    max-width: var(--measure);
+    margin: 0;
+    color: var(--muted);
+    font-size: 16px;
+  }
+  .open-status[data-state="opened"] {
+    color: var(--text);
+  }
+  .open-error {
+    display: flex;
+    gap: 12px;
+    max-width: var(--measure);
+    margin: 16px 0 8px;
+    padding: 14px 16px;
+    border: 1px solid color-mix(in srgb, var(--del) 55%, transparent);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--del) 10%, transparent);
+    color: var(--text);
+    font-size: 15px;
+  }
+  .open-error > :global(.icon) {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    margin-top: 2px;
+    color: var(--del);
+  }
+  .open-error p {
+    margin: 0;
+  }
+  .open-error p + p {
+    margin-top: 6px;
+  }
+  .open-received code {
+    overflow-wrap: anywhere;
+    font-size: 13px;
+  }
+  .open-recover {
+    color: var(--muted);
+  }
   .open-actions {
     display: flex;
     flex-wrap: wrap;
     gap: 12px;
     margin: 24px 0 16px;
   }
-  .open-actions[hidden],
-  .open-link [hidden] {
-    display: none;
-  }
   .open-missing {
     color: var(--muted);
+  }
+  @media (max-width: 560px) {
+    .open-actions .btn {
+      flex: 1 1 100%;
+      justify-content: center;
+    }
   }
 </style>
