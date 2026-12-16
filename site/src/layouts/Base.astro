@@ -8,8 +8,12 @@ interface Props {
   lang: Lang;
   page: Page;
   title: string;
+  /** Description propre à la page (aperçu d'un lien partagé), sinon celle du site. */
+  description?: string;
+  /** Page hors des moteurs de recherche (relais des liens GitGR). */
+  noindex?: boolean;
 }
-const { lang, page, title } = Astro.props;
+const { lang, page, title, description, noindex = false } = Astro.props;
 const s = t(lang);
 const alt = other(lang);
 const canonical = new URL(route(lang, page), Astro.site);
@@ -21,13 +25,14 @@ const canonical = new URL(route(lang, page), Astro.site);
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
-    <meta name="description" content={s.meta.description} />
+    <meta name="description" content={description ?? s.meta.description} />
+    {noindex && <meta name="robots" content="noindex" />}
     <link rel="canonical" href={canonical} />
     <link rel="alternate" hreflang={lang} href={canonical} />
     <link rel="alternate" hreflang={alt} href={new URL(route(alt, page), Astro.site)} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <meta property="og:title" content={title} />
-    <meta property="og:description" content={s.meta.description} />
+    <meta property="og:description" content={description ?? s.meta.description} />
     <meta property="og:image" content={new URL(`/captures/graphe-${lang}-dark.png`, Astro.site)} />
     <meta name="theme-color" content="#121418" />
     <script is:inline>
