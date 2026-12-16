@@ -85,7 +85,7 @@ const groups = (["windows", "linux", "mac"] as Os[])
   // Arrivé depuis « Ouvrir dans GitGR » (#lien=…) : rappel du lien à rouvrir une fois installé.
   import { appLink, parseLink } from "../../../src/lib/links";
   import { fill } from "../i18n";
-  import { linkLabel } from "../lib/openLink";
+  import { launchApp, linkLabel } from "../lib/openLink";
 
   const box = document.getElementById("from-link")!;
   const hash = location.hash.startsWith("#lien=") ? location.hash.slice(6) : "";
@@ -93,7 +93,12 @@ const groups = (["windows", "linux", "mac"] as Os[])
   if (link) {
     const o = JSON.parse(box.dataset.texts!);
     box.querySelector("p")!.textContent = fill(o.fromLink, { what: linkLabel(link, o.kinds) });
-    box.querySelector("a")!.href = appLink(link);
+    const button = box.querySelector("a")!;
+    button.href = appLink(link);
+    button.addEventListener("click", (e) => {
+      e.preventDefault();
+      launchApp(appLink(link));
+    });
     box.hidden = false;
   }
 </script>

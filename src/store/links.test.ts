@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { api } from "../lib/api";
 import { REPO_A, REPO_B, REPO_C } from "../test/utils";
 import { useApp } from "./app";
 import { useIssues } from "./issues";
@@ -15,6 +16,20 @@ describe("liens GitGR reçus", () => {
     useApp.setState({ repos: [REPO_A, REPO_B, REPO_C].map((path) => ({ path, name: path.split("/").pop()! })) as never });
     const found = await findRepos(parseLink(link("gitlab/gitlab.client.fr/projet/dotfiles/-/pull/3"))!);
     expect(found.map((f) => [f.path, f.remote.name])).toEqual([[REPO_C, "client"]]);
+  });
+
+  it("lit les dépôts par lots et s'arrête au premier lot qui trouve", async () => {
+    const others = Array.from({ length: 20 }, (_, i) => `C:/autres/depot-${i}`);
+    useApp.setState({ repos: [REPO_C, ...others].map((path) => ({ path, name: path.split("/").pop()! })) as never });
+    const spy = vi.spyOn(api, "repoRefs");
+    try {
+      const found = await findRepos(parseLink(link("gitlab/gitlab.client.fr/projet/dotfiles/-/pull/3"))!);
+      expect(found.map((f) => f.path)).toEqual([REPO_C]);
+      expect(spy.mock.calls.length).toBeGreaterThan(0);
+      expect(spy.mock.calls.length).toBeLessThanOrEqual(6);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("ouvre le dépôt et la PR / MR, l'issue, l'exécution de CI", async () => {

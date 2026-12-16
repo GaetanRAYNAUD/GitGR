@@ -56,13 +56,6 @@ use tauri::Manager;
 use tauri::utils::config::{AppDirectoriesOverride, AppDirectoryOverrides};
 use tauri_plugin_window_state::StateFlags;
 
-/// Crée la fenêtre principale décrite dans tauri.conf.json (`"create": false` : pas
-/// automatiquement, pour pouvoir régler WebView2 ici).
-///
-/// Build de debug sous Windows avec `GITGR_DEVTOOLS_PORT` : WebView2 ouvre son port de
-/// débogage (CDP), pour piloter l'app dans les tests (e2e-app/). La variable
-/// `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` n'est pas fiable pour ça (ignorée sur les runners
-/// de GitHub). Jamais dans une version release : le port donnerait la main sur l'app.
 /// Une seule instance : relancer GitGR (ou ouvrir un lien `gitgr://`) ramène la fenêtre ouverte,
 /// à qui le lien est passé. Pas en mode debug ni sous les tests de l'app compilée
 /// (`GITGR_CONFIG_DIR`), qui tournent à côté du GitGR installé.
@@ -73,6 +66,13 @@ fn single_instance<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri_plugin_single_instance::init(|app, _argv, _cwd| links::focus(app))
 }
 
+/// Crée la fenêtre principale décrite dans tauri.conf.json (`"create": false` : pas
+/// automatiquement, pour pouvoir régler WebView2 ici).
+///
+/// Build de debug sous Windows avec `GITGR_DEVTOOLS_PORT` : WebView2 ouvre son port de
+/// débogage (CDP), pour piloter l'app dans les tests (e2e-app/). La variable
+/// `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` n'est pas fiable pour ça (ignorée sur les runners
+/// de GitHub). Jamais dans une version release : le port donnerait la main sur l'app.
 fn create_main_window(app: &tauri::App) -> tauri::Result<()> {
     let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().expect("fenêtre « main » dans tauri.conf.json");
     #[allow(unused_mut)]
