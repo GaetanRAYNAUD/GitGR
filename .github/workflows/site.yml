@@ -15,10 +15,13 @@ on:
     paths:
       - "site/**"
       - "CHANGELOG.md"
+      # Lecture des liens GitGR, partagée avec la page « Ouvrir dans GitGR ».
+      - "src/lib/links.ts"
       - ".github/workflows/site.yml"
   pull_request:
     paths:
       - "site/**"
+      - "src/lib/links.ts"
       - ".github/workflows/site.yml"
   workflow_dispatch:
 
