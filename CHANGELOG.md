@@ -7,6 +7,8 @@ site, qu'ouvre l'app.
 
 ## Non publié
 
+## [1.2.0] — 2026-12-16
+
 ### Nouveautés et améliorations
 
 - **Liens GitGR** : « Copier le lien GitGR » sur une PR / MR, une issue, une exécution de CI ou un commit donne un lien à partager ; il ouvre le même élément dans GitGR chez la personne qui clique, ou propose de cloner le dépôt.
