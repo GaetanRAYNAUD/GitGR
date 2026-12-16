@@ -9,6 +9,7 @@ site, qu'ouvre l'app.
 
 ### Nouveautés et améliorations
 
+- **Groupes** : « Push du groupe », dans le menu d'un groupe et la palette, pousse la branche courante de chaque dépôt.
 - **Liens GitGR** : « Copier le lien GitGR » sur une PR / MR, une issue, une exécution de CI ou un commit donne un lien à partager ; il ouvre le même élément dans GitGR chez la personne qui clique, ou propose de cloner le dépôt.
 - **Panneau de gauche** : la hauteur de ses sections est propre à chaque dépôt, et s’applique avec le reste aux autres dépôts du groupe.
 

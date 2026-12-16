@@ -9,7 +9,7 @@ import type { AgentLevel, RepoGroup } from "../lib/types";
 import { authorized, repoLabel, useAgents } from "../store/agents";
 import { repoColor, repoName, useApp } from "../store/app";
 import { useDialogs } from "../store/dialogs";
-import { fetchGroup, pullGroup } from "../store/groupOps";
+import { fetchGroup, pullGroup, pushGroup } from "../store/groupOps";
 import { useProfiles } from "../store/profiles";
 import type { MenuItem } from "./ContextMenu";
 import { DEFAULT_REPO_UI } from "./graph/RefsSidebar";
@@ -196,6 +196,7 @@ export function groupActions(t: TFunction, g: RepoGroup, edit: { rename: () => v
     "sep",
     { label: t("groups.fetch"), onClick: () => void fetchGroup(g.id) },
     { label: t("groups.pull"), title: t("groups.pullHint"), onClick: () => void pullGroup(g.id) },
+    { label: t("groups.push"), title: t("groups.pushHint"), onClick: () => void pushGroup(g.id) },
     "sep",
     { label: t("groups.close"), disabled: !app.tabs.some((p) => g.repos.includes(p)), onClick: () => app.closeGroup(g.id) },
     "sep",

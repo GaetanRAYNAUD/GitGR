@@ -136,6 +136,34 @@ test("push refusé par le serveur : la raison s'affiche", async ({ sandbox }) =>
   }
 });
 
+test("push du groupe : la branche courante de chaque dépôt, ouvert ou non", async ({ sandbox }) => {
+  const front = sandbox.clone("front");
+  const back = sandbox.clone("back");
+  sandbox.commit(front, "f.txt", "f\n", "front: f");
+  // back n'est pas ouvert, sur une branche jamais poussée : créée sur origin et suivie.
+  git(back, "switch", "-q", "-c", "feature");
+  sandbox.commit(back, "b.txt", "b\n", "back: b");
+  const [f, b] = [sandbox.top(front), sandbox.top(back)];
+  const app = await launchApp(sandbox, [front], {
+    groups: [{ id: "g1", name: "Client X", repos: [f, b] }],
+    repos: [
+      { path: f, name: "front", lastOpened: 2 },
+      { path: b, name: "back", lastOpened: 1 },
+    ],
+  });
+  try {
+    const { page } = app;
+    await page.getByRole("tablist", { name: "Dépôts ouverts" }).getByRole("tab", { name: /^Client X/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Push du groupe" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Push de Client X terminé." })).toBeVisible({ timeout: 20_000 });
+    expect(git(sandbox.remote, "log", "-1", "--format=%s", "main")).toBe("front: f");
+    expect(git(sandbox.remote, "log", "-1", "--format=%s", "feature")).toBe("back: b");
+    expect(git(back, "rev-parse", "--abbrev-ref", "@{u}")).toBe("origin/feature");
+  } finally {
+    await app.close();
+  }
+});
+
 test("double-clic sur une distante dont la locale existe : checkout puis pull", async ({ sandbox }) => {
   const mine = sandbox.clone("mine");
   const other = sandbox.clone("other");
