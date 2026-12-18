@@ -704,6 +704,10 @@
     "groupFetch": "Fetch du groupe {{name}}",
     "groupPull": "Pull du groupe {{name}}",
     "groupPush": "Push du groupe {{name}}",
+    "groupBranch": "Créer une branche dans le groupe {{name}}",
+    "groupSwitch": "Basculer le groupe {{name}} sur une branche",
+    "groupStage": "Tout indexer dans le groupe {{name}}",
+    "groupCommit": "Commiter dans le groupe {{name}}",
     "noRemote": "Le dépôt n’a pas de remote.",
     "commit": "Commiter…",
     "nothingToCommit": "Aucune modification à commiter.",
@@ -807,7 +811,40 @@
     "pullPartial_one": "Pull de {{name}} : {{count}} dépôt non tiré. {{list}}",
     "pullPartial_other": "Pull de {{name}} : {{count}} dépôts non tirés. {{list}}",
     "pushPartial_one": "Push de {{name}} : {{count}} dépôt non poussé. {{list}}",
-    "pushPartial_other": "Push de {{name}} : {{count}} dépôts non poussés. {{list}}"
+    "pushPartial_other": "Push de {{name}} : {{count}} dépôts non poussés. {{list}}",
+    "branch": "Créer une branche…",
+    "branchHint": "Le même nom dans les dépôts choisis, depuis la branche courante de chacun",
+    "switch": "Basculer sur une branche…",
+    "switchHint": "Le même nom dans les dépôts choisis : la branche locale, sinon celle du remote",
+    "branchRunning_one": "Création de {{branch}} dans {{name}} ({{count}} dépôt)…",
+    "branchRunning_other": "Création de {{branch}} dans {{name}} ({{count}} dépôts)…",
+    "branchDone_one": "{{branch}} créée dans {{name}} ({{count}} dépôt).",
+    "branchDone_other": "{{branch}} créée dans {{name}} ({{count}} dépôts).",
+    "branchPartial_one": "{{branch}} dans {{name}} : {{count}} dépôt en échec. {{list}}",
+    "branchPartial_other": "{{branch}} dans {{name}} : {{count}} dépôts en échec. {{list}}",
+    "switchRunning_one": "Bascule de {{name}} sur {{branch}} ({{count}} dépôt)…",
+    "switchRunning_other": "Bascule de {{name}} sur {{branch}} ({{count}} dépôts)…",
+    "switchDone_one": "{{name}} est sur {{branch}} ({{count}} dépôt).",
+    "switchDone_other": "{{name}} est sur {{branch}} ({{count}} dépôts).",
+    "switchPartial_one": "Bascule de {{name}} sur {{branch}} : {{count}} dépôt en échec. {{list}}",
+    "switchPartial_other": "Bascule de {{name}} sur {{branch}} : {{count}} dépôts en échec. {{list}}",
+    "alreadyRunning": "Une action tourne déjà sur {{name}} : attendez qu’elle finisse.",
+    "stage": "Tout indexer dans le groupe",
+    "stageHint": "Indexe toutes les modifications de chaque dépôt, non suivis compris",
+    "commit": "Commiter dans le groupe…",
+    "commitHint": "Le même message dans les dépôts choisis",
+    "stageRunning_one": "Indexation dans {{name}} ({{count}} dépôt)…",
+    "stageRunning_other": "Indexation dans {{name}} ({{count}} dépôts)…",
+    "stageDone_one": "Tout est indexé dans {{name}}.",
+    "stageDone_other": "Tout est indexé dans {{name}}.",
+    "stagePartial_one": "Indexation dans {{name}} : {{count}} dépôt laissé. {{list}}",
+    "stagePartial_other": "Indexation dans {{name}} : {{count}} dépôts laissés. {{list}}",
+    "commitRunning_one": "Commit dans {{name}} ({{count}} dépôt)…",
+    "commitRunning_other": "Commit dans {{name}} ({{count}} dépôts)…",
+    "commitDone_one": "« {{summary}} » commité dans {{name}} ({{count}} dépôt).",
+    "commitDone_other": "« {{summary}} » commité dans {{name}} ({{count}} dépôts).",
+    "commitPartial_one": "Commit dans {{name}} : {{count}} dépôt en échec. {{list}}",
+    "commitPartial_other": "Commit dans {{name}} : {{count}} dépôts en échec. {{list}}"
   },
   "releases": {
     "section": "Releases",
@@ -1847,7 +1884,7 @@
     "panelTitle": "Stash",
     "rename": "Renommer",
     "renameMenu": "Renommer…",
-    "graphHint": "Clic : contenu du stash ; clic droit : appliquer, pop, supprimer…",
+    "graphHint": "Clic : contenu du stash ; double-clic : pop ; clic droit : appliquer, pop, supprimer…",
     "renameTitle": "Renommer le stash",
     "renameLabel": "Message",
     "renameHint": "Il passera en haut de la pile.",
@@ -1871,7 +1908,7 @@
     "dropTitle": "Supprimer ce stash ?",
     "dropBody": "« {{name}} » sera retiré de la pile, avec ses modifications.",
     "copy": "Copier le message",
-    "hint": "Clic : son contenu. Clic droit : appliquer, pop, branche, supprimer.",
+    "hint": "Clic : son contenu. Double-clic : pop. Clic droit : appliquer, pop, branche, supprimer.",
     "onBranch": "sur {{branch}}",
     "untrackedCount_one": "{{count}} fichier non suivi",
     "untrackedCount_other": "{{count}} fichiers non suivis",
@@ -2489,7 +2526,10 @@
     "reword_not_on_branch": "Message non modifié : ce commit n’est pas sur la branche courante.",
     "reword_shallow": "Message non modifié : c’est le plus ancien commit de ce clone léger, ses parents manquent. Récupérez d’abord l’historique complet.",
     "git_unexpected_output": "Réponse de Git illisible : rien n’a été changé.",
-    "reword_encoding": "Message non modifié : un commit plus récent de la branche a un texte qui n’est pas en UTF-8, le recréer l’abîmerait."
+    "reword_encoding": "Message non modifié : un commit plus récent de la branche a un texte qui n’est pas en UTF-8, le recréer l’abîmerait.",
+    "group_conflicts": "conflits à résoudre dans le dépôt",
+    "group_operation": "opération en cours dans le dépôt (merge, rebase…)",
+    "commit_identity_refused": "commit annulé (profil à vérifier)"
   },
   "profiles": {
     "title": "Profils",
@@ -3142,7 +3182,8 @@
     "autoRefuse": "Sans réponse : « {{button}} » dans {{time}}",
     "autoRefuseSoon": "« {{button}} » automatique dans {{secs}} secondes",
     "waiting": "« {{repo}} » attend votre réponse",
-    "waitingShow": "Afficher"
+    "waitingShow": "Afficher",
+    "noneAvailable": "Aucun élément ne peut être coché."
   },
   "markdown": {
     "details": "Détails"
@@ -3524,5 +3565,50 @@
     "pushedTitle": "Modifier un commit déjà poussé ?",
     "pushedBody": "Ce commit est déjà sur une branche distante. Son message changé, il faudra forcer le push, ce qui réécrit l’historique pour tous ceux qui l’ont récupéré.",
     "pushedGo": "Modifier quand même"
+  },
+  "groupBranch": {
+    "createTitle": "Créer une branche dans {{group}}",
+    "createSubtitle": "Depuis la branche courante de chaque dépôt.",
+    "createSubmit_one": "Créer dans {{count}} dépôt",
+    "createSubmit_other": "Créer dans {{count}} dépôts",
+    "switchTitle": "Basculer {{group}} sur une branche",
+    "switchSubtitle": "La branche locale de ce nom, sinon celle du remote (suivie). Les modifications en cours passent par l’auto-stash de chaque dépôt.",
+    "switch": "Basculer",
+    "switchSubmit_one": "Basculer {{count}} dépôt",
+    "switchSubmit_other": "Basculer {{count}} dépôts",
+    "repos": "Dépôts",
+    "from": "depuis",
+    "fromDetached": "depuis HEAD détachée",
+    "on": "sur",
+    "detached": "HEAD détachée",
+    "switchLocal": "existe : bascule dessus",
+    "skip": {
+      "missing": "introuvable",
+      "busy": "une commande tourne",
+      "current": "déjà dessus",
+      "exists": "existe déjà",
+      "absent": "pas de branche de ce nom"
+    },
+    "checkout": "Basculer sur la branche"
+  },
+  "groupCommit": {
+    "title": "Commiter dans {{group}}",
+    "summary": "Résumé",
+    "body": "Description (facultative)",
+    "submit": "Commiter",
+    "submitCount_one": "Commiter dans {{count}} dépôt",
+    "submitCount_other": "Commiter dans {{count}} dépôts",
+    "stageFirst": "Tout indexer d’abord (non suivis compris)",
+    "staged_one": "{{count}} fichier indexé",
+    "staged_other": "{{count}} fichiers indexés",
+    "files_one": "{{count}} fichier",
+    "files_other": "{{count}} fichiers",
+    "nothingStaged": "rien d’indexé",
+    "nothing": "rien à commiter",
+    "skip": {
+      "group_conflicts": "conflits à résoudre",
+      "group_operation": "opération en cours",
+      "path_not_found": "introuvable"
+    }
   }
 }

@@ -1,5 +1,6 @@
 // Section « Stashes » de la barre latérale : toute la pile (la plus récente en haut). Clic :
-// le commit d'où part le stash dans le graphe ; clic droit : appliquer, pop, supprimer.
+// le commit d'où part le stash dans le graphe ; double-clic : pop ; clic droit : appliquer, pop,
+// supprimer.
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -111,6 +112,7 @@ export function StashesSection({ path, query, ui }: { path: string; query: strin
                       setMissing(null);
                       openStash(path, s);
                     }}
+                    onDoubleClick={() => void useOps.getState().applyStash(path, s.sha, true)}
                     onContextMenu={(e) => openContextMenu(e, stashMenu(t, path, s, () => setMissing(s.sha)))}
                   >
                     <span className="side-label">{text}</span>

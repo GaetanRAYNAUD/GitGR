@@ -1505,6 +1505,11 @@ h2 {
   min-height: 26px;
 }
 
+/* Élément laissé de côté (dépôt introuvable, branche déjà là…) : grisé, sa raison à droite. */
+.pick-list .menu-check.disabled {
+  color: var(--faint);
+}
+
 .pick-label {
   min-width: 0;
   overflow: hidden;
@@ -1623,6 +1628,7 @@ h2 {
 
 .side-item {
   --depth: 0;
+  position: relative;
   width: 100%;
   display: flex;
   align-items: center;
@@ -1648,14 +1654,20 @@ h2 {
   font-weight: 600;
 }
 
-.side-item.current::before {
+/* Branche courante : le liseré actif au bord gauche de la ligne, plus le gras. Pas de point
+   ajouté : il se lisait comme un second point de voie (même forme, souvent même bleu). Un trait
+   détaché plutôt qu'une ombre interne, que l'arrondi de la ligne courberait. Un dossier replié
+   qui la cache porte le liseré à sa place ; déplié, c'est la branche qui le porte. */
+.side-item.current::before,
+.side-folder.holds-head[aria-expanded="false"]::before {
   content: "";
-  width: 6px;
-  height: 6px;
-  margin-left: -14px;
-  border-radius: 50%;
+  position: absolute;
+  left: 0;
+  top: 5px;
+  bottom: 5px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
   background: var(--accent);
-  flex: none;
 }
 
 /* Dossier de branches (`feature/…`) : le chevron se place dans la marge du libellé. */
@@ -1669,24 +1681,14 @@ h2 {
   color: var(--text);
 }
 
-/* Dossier qui contient la branche courante, même replié : fond teinté de l'accent (la couleur de
-   la puce de la branche), icône de cette couleur, nom lisible. */
+/* Dossier qui contient la branche courante : icône de l'accent, nom lisible (replié : le liseré
+   aussi). Pas de fond teinté : il se confondait avec le fond de sélection. */
 .side-folder.holds-head {
-  --folder-color: var(--accent);
   color: var(--text);
-  background: color-mix(in srgb, var(--folder-color) 18%, transparent);
-}
-
-.side-folder.holds-head:hover {
-  background: color-mix(in srgb, var(--folder-color) 26%, transparent);
 }
 
 .side-folder.holds-head .ico:not(.chev) {
-  color: var(--folder-color);
-}
-
-.side-folder.holds-head.sel {
-  background: color-mix(in srgb, var(--folder-color) 18%, var(--sel));
+  color: var(--accent);
 }
 
 /* Le libellé passe avant la méta (↑ ↓, branche et date d'un stash) : la méta se raccourcit

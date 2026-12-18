@@ -129,8 +129,9 @@ interface OpsStore {
   /** Récupère un seul remote. */
   fetchRemote(path: string, remote: string): Promise<boolean>;
   /** Lance `fn` comme une opération du dépôt (indicateur « en cours », relecture après), sans
-   *  message : le résultat est rendu à l'appelant (actions de groupe). */
-  quiet<T>(path: string, op: OpName, fn: () => Promise<T>): Promise<Outcome<T>>;
+   *  message : le résultat est rendu à l'appelant (actions de groupe). `[nom, libellé]` : notée
+   *  pour l'annuler, comme les autres opérations (`soft` : un commit). */
+  quiet<T>(path: string, op: OpName | [OpName, string], fn: () => Promise<T>, soft?: boolean): Promise<Outcome<T>>;
   /** Comme `quiet`, pour un agent : sa pastille, et l'opération notée à son nom pour
    *  l'annuler (`[nom, libellé]`, `soft` : un commit). */
   forAgent<T>(path: string, agent: AgentOp, op: OpName | [OpName, string], fn: () => Promise<T>, soft?: boolean): Promise<Outcome<T>>;
@@ -897,7 +898,7 @@ export const useOps = create<OpsStore>((set, get) => {
       return get().cherryPick(path, shas);
     },
 
-    quiet: (path, op, fn) => exec(path, op, fn),
+    quiet: (path, op, fn, soft) => exec(path, op, fn, { soft }),
     forAgent: (path, agent, op, fn, soft) => exec(path, op, fn, { agent, soft }),
 
     async fetch(path, silent = false) {
