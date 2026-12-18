@@ -7,6 +7,12 @@ site, qu'ouvre l'app.
 
 ## Non publié
 
+### Nouveautés et améliorations
+
+- **Groupes** : « Créer une branche… » crée la même branche dans les dépôts cochés du groupe, depuis la branche courante de chacun ; « Basculer sur une branche… » passe les dépôts cochés sur une branche du même nom (locale, sinon celle du remote). « Tout indexer dans le groupe » indexe les modifications de chaque dépôt, et « Commiter dans le groupe… » commite le même message dans les dépôts cochés.
+- **Stashes** : un double-clic sur un stash, dans le graphe ou le panneau de gauche, le réapplique et le retire (gardé en cas de conflit).
+- **Panneau de gauche** : la branche courante est marquée d'un trait au bord de sa ligne, plus d'un point qui se confondait avec la couleur des branches.
+
 ## [1.2.0] — 2026-12-16
 
 ### Nouveautés et améliorations

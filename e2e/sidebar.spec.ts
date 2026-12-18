@@ -66,18 +66,24 @@ test("merge requests sans compte : une ligne d'invitation, sans compteur ni filt
   await expect(nav(page)).toContainText("Connectez un compte GitLab pour les voir ici.");
 });
 
-test("dossier de la branche courante : teinté de l'accent, même replié", async ({ page }) => {
+test("dossier de la branche courante : liseré seulement replié, pas de fond teinté", async ({ page }) => {
   const fix = tree(page).getByRole("treeitem", { name: /^fix/ }).first();
   await expect(fix).not.toHaveClass(/holds-head/);
   await tree(page).getByRole("treeitem", { name: "ssh-agent", exact: true }).first().dblclick();
   await expect(fix).toHaveClass(/holds-head/);
   await expect(fix).toHaveAttribute("aria-description", "Contient la branche courante, fix/ssh-agent");
-  // Le bleu de l'accent (la puce de la branche), pas la couleur de sa colonne dans le graphe.
-  const colors = await fix.evaluate((el) => [getComputedStyle(el).getPropertyValue("--folder-color").trim(), getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()]);
-  expect(colors[0]).toBe(colors[1]);
+  // Liseré : celui de la branche quand le dossier est déplié, celui du dossier replié ; jamais
+  // de fond teinté (il se confondait avec la sélection).
+  const bar = (el: Element) => getComputedStyle(el, "::before").content;
+  const branch = tree(page).getByRole("treeitem", { name: "ssh-agent", exact: true }).first();
+  expect(await fix.evaluate(bar)).toBe("none");
+  expect(await branch.evaluate(bar)).not.toBe("none");
+  expect(await fix.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
   await fix.click();
   await expect(fix).toHaveAttribute("aria-expanded", "false");
   await expect(fix).toHaveClass(/holds-head/);
+  await page.mouse.move(0, 0);
+  expect(await fix.evaluate(bar)).not.toBe("none");
   const feature = tree(page).getByRole("treeitem", { name: /^feature/ }).first();
   await expect(feature).not.toHaveClass(/holds-head/);
 });

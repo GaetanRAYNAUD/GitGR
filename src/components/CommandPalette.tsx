@@ -37,7 +37,7 @@ import { useSubmodules } from "../store/submodules";
 import { useWorktrees } from "../store/worktrees";
 import { groupOf } from "../lib/groups";
 import { goneBranches } from "../lib/refs";
-import { fetchGroup, pullGroup, pushGroup } from "../store/groupOps";
+import { branchGroup, commitGroup, fetchGroup, pullGroup, pushGroup, stageGroup, switchGroup } from "../store/groupOps";
 import { commitMenu, fileMenu } from "./graph/menus";
 import { stashMenu } from "./graph/StashesSection";
 import { useStashes } from "../store/stashes";
@@ -289,7 +289,8 @@ export function buildCommands(t: TFunction): Command[] {
     }
   }
   list.push(...appCommands);
-  // Groupes de dépôts : y aller ; celui du dépôt affiché : Fetch / Pull / Push du groupe.
+  // Groupes de dépôts : y aller ; celui du dépôt affiché : Fetch / Pull / Push du groupe, créer
+  // une branche dans le groupe, le basculer sur une branche, tout indexer, commiter.
   const tabsGroup = t("palette.groups.tabs");
   const current = groupOf(app.groups, path);
   for (const g of app.groups) {
@@ -300,6 +301,10 @@ export function buildCommands(t: TFunction): Command[] {
       cmd("groupFetch", t("palette.groupFetch", { name: current.name }), tabsGroup, () => void fetchGroup(current.id)),
       cmd("groupPull", t("palette.groupPull", { name: current.name }), tabsGroup, () => void pullGroup(current.id)),
       cmd("groupPush", t("palette.groupPush", { name: current.name }), tabsGroup, () => void pushGroup(current.id)),
+      cmd("groupBranch", t("palette.groupBranch", { name: current.name }), tabsGroup, () => void branchGroup(current.id)),
+      cmd("groupSwitch", t("palette.groupSwitch", { name: current.name }), tabsGroup, () => void switchGroup(current.id)),
+      cmd("groupStage", t("palette.groupStage", { name: current.name }), tabsGroup, () => void stageGroup(current.id)),
+      cmd("groupCommit", t("palette.groupCommit", { name: current.name }), tabsGroup, () => void commitGroup(current.id)),
     );
   }
   for (const tab of app.tabs) {

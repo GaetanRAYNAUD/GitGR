@@ -35,19 +35,7 @@ Voir [FAIT.md](FAIT.md).
 
 ## Reste à faire
 
-Les étapes 1 à 14 sont faites (cf. FAIT.md) ; leurs limites connues sont notées dans [FAIT.md](FAIT.md), à la fin de chaque partie. Demandes du 18/12, cadrées avec `/impeccable shape` :
-
-- **Créer une branche sur plusieurs dépôts d'un groupe** — une feat porte en général le même nom de branche dans chaque dépôt ; aujourd'hui il faut la créer dépôt par dépôt.
-  - Entrée : clic droit sur l'onglet du groupe (barre principale, ligne du groupe à l'accueil) › « Créer une branche… », et la palette (« Créer une branche dans le groupe … »). Le « dossier parent » des dépôts, c'est le groupe (créé aussi par « Ouvrir un dossier de dépôts »).
-  - Fenêtre : nom de la branche en premier (focus, même validation que « Nouvelle branche ») ; dessous, les dépôts du groupe à cocher, tous cochés d'office, chacun avec sa branche courante (point de départ) et un état : « existe déjà » (rien à créer : coché, on y bascule seulement ; grisé si « Basculer » est décoché), introuvable (grisé), HEAD détachée (part du commit, dit), occupé (opération en cours : grisé, raison en infobulle). Case « Basculer sur la branche », cochée d'office. Bouton « Créer dans N dépôts », le nombre suit les cases.
-  - Départ : **la branche courante de chaque dépôt** (décidé le 18/12, comme « Nouvelle branche » aujourd'hui), pas la branche principale à jour.
-  - Exécution comme Fetch / Pull / Push du groupe (`store/groupOps.ts`) : un dépôt à la fois, ouvert ou non ; bascule avec l'auto-stash du dépôt ; les échecs nommés à la fin, les réussites ne bloquent pas sur un échec ; une seule entrée d'annulation par dépôt dans GitGR.
-  - Clavier : Espace coche, Ctrl+A tout cocher / décocher, Entrée crée. Libellés FR plus longs (« existe déjà », « HEAD détachée ») prévus en largeur.
-  - Suite possible, pas demandée : « Basculer le groupe sur une branche » (checkout du même nom partout).
-- **Branche courante dans la barre latérale** — le point accent de 6 px à gauche se lit comme un second point de voie (même forme, souvent même bleu) : il prête à confusion.
-  - Retenu (18/12) : **liseré actif + graisse** — le trait accent de 3 px au bord gauche de la ligne (élévation « Liseré actif » de DESIGN.md) et le nom en gras ; plus de point ajouté, le point de voie reste le seul point de la ligne.
-  - Dossier qui contient la branche courante (`.side-folder.holds-head`) : même liseré au lieu du fond teinté d'accent, qui se confond aujourd'hui avec le fond de sélection quand une autre branche est sélectionnée.
-  - Vérifier en clair et en sombre, ligne sélectionnée + courante, et dossier replié.
+Rien pour l'instant : les étapes 1 à 14 et les demandes du 18/12 (branche sur plusieurs dépôts d'un groupe, marquage de la branche courante) sont faites (cf. FAIT.md). Les limites connues de ce qui est fait sont notées dans [FAIT.md](FAIT.md), à la fin de chaque partie.
 
 ---
 

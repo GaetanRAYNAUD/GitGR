@@ -71,7 +71,16 @@ export interface InputRequest extends ForRepo {
   /** Action destructive : bouton rouge. */
   danger?: boolean;
   /** Liste à cocher facultative (fichiers d'un stash partiel…) : au moins un élément. */
-  picks?: { label: string; items: PickItem[]; checked: string[] };
+  picks?: {
+    label: string;
+    items: PickItem[];
+    checked: string[];
+    /** État d'un élément selon la saisie et la case : précision à droite (remplace `hint`),
+     *  `disabled` : ni cochable ni rendu (« existe déjà » d'une branche…). */
+    status?: (id: string, value: string, checked: boolean) => { hint?: string; ref?: string; disabled?: boolean };
+  };
+  /** Libellé du bouton selon le nombre d'éléments cochés (« Créer dans 3 dépôts »). */
+  submitFor?: (count: number) => string;
   /** Message d'erreur pour une valeur refusée, `null` si elle convient. */
   validate?: (value: string) => string | null;
   /** Valeurs proposées d'un clic sous le champ (version patch / minor / major d'un tag…). */
@@ -83,6 +92,8 @@ export interface PickItem {
   label: string;
   /** Précision affichée à droite (dossier, « indexé »…). */
   hint?: string;
+  /** Nom Git à la suite de la précision, en police à chasse fixe (« depuis `main` »). */
+  ref?: string;
 }
 
 export interface InputAnswer {

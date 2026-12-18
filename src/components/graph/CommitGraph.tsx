@@ -42,6 +42,7 @@ import { pullCtxKey, pullOfRef, usePullContexts, usePullList, type PullContext }
 import { pullRef } from "../../lib/pulls";
 import type { PullSummary, Worktree } from "../../lib/types";
 import { useWorktrees } from "../../store/worktrees";
+import { useOps } from "../../store/ops";
 import { pressed } from "../../lib/useShortcut";
 
 export const ROW_H = 28;
@@ -1255,6 +1256,9 @@ export function CommitGraph({ path, changes }: Props) {
                       });
                   }
                 }}
+                // Double-clic sur un stash : pop, comme « Pop » au clic droit (en conflit, le
+                // stash est gardé : il n'a été qu'appliqué).
+                onDoubleClick={stash ? () => void useOps.getState().applyStash(path, stash.sha, true) : undefined}
                 onContextMenu={(e) => openContextMenu(e, rowMenu(i))}
               >
                 {visible.map((col) => cell(col, c, row.color, isWip, isStash))}
