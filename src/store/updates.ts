@@ -1,4 +1,5 @@
-// Mises à jour de GitGR : vérification (au démarrage, en silence, et depuis les Réglages),
+// Mises à jour de GitGR : vérification (au démarrage puis toutes les heures, en silence, et
+// depuis les Réglages),
 // puis, par défaut, téléchargement en arrière-plan et installation à la fermeture de l'app,
 // sans interrompre le travail. « Redémarrer maintenant » installe tout de suite. Réglage
 // `autoUpdateOff` : la nouvelle version est seulement annoncée, installée à la demande.
@@ -24,6 +25,9 @@ interface UpdatesState {
   percent: number | null;
   /** Dernière erreur (vérification ou installation). */
   error: string | null;
+  /** Dernière version annoncée par un message : la vérification horaire ne la répète pas (elle
+   *  reste signalée à côté de la version, en bas à droite). */
+  announced: string | null;
   /** Lit le manifeste de la dernière release ; une nouvelle version est téléchargée en
    *  arrière-plan (installation automatique) ou annoncée. `silent` (démarrage) : une erreur
    *  (hors ligne…) est ignorée. */
@@ -37,6 +41,9 @@ interface UpdatesState {
 }
 
 const t = (key: string, opts: Record<string, unknown> = {}) => i18n.t(key, opts);
+
+/** Vérification en arrière-plan : toutes les heures. */
+export const UPDATE_CHECK_MS = 60 * 60 * 1000;
 
 /** Installation automatique : réglage, activée par défaut. */
 const autoInstall = () => !useApp.getState().settings.autoUpdateOff;
@@ -55,8 +62,11 @@ const notesAction = (update: UpdateInfo) => ({
   keep: true,
 });
 
-/** Message de l'app qui annonce la version `update` (sans installation automatique). */
+/** Message de l'app qui annonce la version `update` (sans installation automatique), une fois
+ *  par version. */
 function announce(update: UpdateInfo, kind: InstallKind) {
+  if (useUpdates.getState().announced === update.version) return;
+  useUpdates.setState({ announced: update.version });
   if (updateMode(kind) === "auto") {
     useApp.getState().notify(t("updates.available", { version: update.version }), false, [
       { label: t("updates.install"), onClick: () => void useUpdates.getState().install() },
@@ -76,6 +86,7 @@ export const useUpdates = create<UpdatesState>((set, get) => ({
   update: null,
   percent: null,
   error: null,
+  announced: null,
 
   async check(silent = false) {
     const kind = await loadKind();
@@ -111,7 +122,9 @@ export const useUpdates = create<UpdatesState>((set, get) => ({
       announce(update, kind);
       return;
     }
-    set({ status: "ready", percent: null });
+    const already = get().announced === update.version;
+    set({ status: "ready", percent: null, announced: update.version });
+    if (already) return;
     useApp.getState().notify(t("updates.ready", { version: update.version }), false, [
       { label: t("updates.restartNow"), onClick: () => void get().install() },
       notesAction(update),

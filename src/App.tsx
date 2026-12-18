@@ -17,7 +17,8 @@ import { resolveLanguage } from "./i18n";
 import { api } from "./lib/api";
 import { dueTab } from "./lib/autoFetch";
 import { errorMessage } from "./lib/errors";
-import { useUpdates } from "./store/updates";
+import { UPDATE_CHECK_MS, useUpdates } from "./store/updates";
+import { AppFooter } from "./components/AppVersion";
 import { useApp } from "./store/app";
 import { useOps } from "./store/ops";
 import { PublishDialogHost } from "./components/PublishDialog";
@@ -395,11 +396,13 @@ export default function App() {
   useEffect(() => {
     if (ready) startNotifications();
   }, [ready]);
-  // Mises à jour de GitGR : une vérification silencieuse au démarrage ; la version
-  // téléchargée s'installe à la fermeture de la fenêtre.
+  // Mises à jour de GitGR : une vérification silencieuse au démarrage puis toutes les heures
+  // (beaucoup laissent l'app ouverte des jours) ; la version téléchargée s'installe à la
+  // fermeture de la fenêtre, ou d'un clic sur l'indicateur à côté de la version.
   useEffect(() => {
     if (!ready) return;
     void useUpdates.getState().check(true);
+    const hourly = window.setInterval(() => void useUpdates.getState().check(true), UPDATE_CHECK_MS);
     let unlisten: (() => void) | null = null;
     let gone = false;
     // Jamais d'erreur renvoyée : Tauri attend ce gestionnaire avant de fermer la fenêtre.
@@ -407,6 +410,7 @@ export default function App() {
     void api.window.onCloseRequested(onClose).then((u) => (gone ? u() : (unlisten = u)));
     return () => {
       gone = true;
+      window.clearInterval(hourly);
       unlisten?.();
     };
   }, [ready]);
@@ -436,6 +440,8 @@ export default function App() {
       <GroupBar />
       <main className="content">
         {ready && (settingsOpen ? <SettingsPage /> : profilesOpen ? <ProfilesPage /> : active ? <RepoView key={active} path={active} /> : <Welcome />)}
+        {/* Réglages et Profils : le même pied que l'accueil (Git, version, mise à jour). */}
+        {ready && (settingsOpen || profilesOpen) && <AppFooter />}
       </main>
 
       {/* Messages en bas, empilés (une erreur ne cache pas un « Annuler » en cours). La zone

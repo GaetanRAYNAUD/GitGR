@@ -130,7 +130,14 @@
     "restartNow": "Redémarrer maintenant",
     "downloadingBackground": "Téléchargement de GitGR {{version}} en arrière-plan… {{percent}} %",
     "autoInstall": "Installer les mises à jour automatiquement, à la fermeture de GitGR",
-    "installing": "Installation de la mise à jour…"
+    "installing": "Installation de la mise à jour…",
+    "badge": "{{version}} disponible",
+    "badgeReady": "Redémarrer pour {{version}}",
+    "badgeAvailableHint": "GitGR {{version}} est disponible : cliquez pour l’installer et redémarrer.",
+    "badgeReadyHint": "GitGR {{version}} est prête : cliquez pour redémarrer et l’installer maintenant (sinon, à la fermeture de GitGR).",
+    "badgeDownloading": "Mise à jour {{percent}} %",
+    "badgeDownloadingUnknown": "Mise à jour…",
+    "badgeInstalling": "Installation…"
   },
   "welcome": {
     "title": "Dépôts",

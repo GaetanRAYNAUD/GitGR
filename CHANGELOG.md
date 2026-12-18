@@ -7,6 +7,11 @@ site, qu'ouvre l'app.
 
 ## Non publié
 
+### Nouveautés et améliorations
+
+- **Mises à jour** : GitGR cherche une nouvelle version toutes les heures, plus seulement au démarrage. Une version en attente est signalée à côté du numéro de version, en bas à droite ; un clic l'installe et redémarre GitGR.
+- **Pied de page** : le numéro de version de GitGR est affiché en bas à droite d'un dépôt, comme à l'accueil, et les Réglages et les Profils ont le même pied de page que l'accueil.
+
 ## [1.2.0] — 2026-12-16
 
 ### Nouveautés et améliorations

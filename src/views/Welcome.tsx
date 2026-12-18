@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { CloneDialog } from "../components/CloneDialog";
+import { AppFooter } from "../components/AppVersion";
 import { Icon } from "../components/Icon";
 import { InitDialog } from "../components/InitDialog";
 import { api } from "../lib/api";
@@ -126,7 +127,6 @@ export function Welcome() {
   const allRepos = useApp((s) => s.repos);
   const hidden = useForgetLater((s) => s.hidden);
   const repos = useMemo(() => (hidden.length ? allRepos.filter((r) => !hidden.includes(r.path)) : allRepos), [allRepos, hidden]);
-  const git = useApp((s) => s.git);
   const openPath = useApp((s) => s.openPath);
   const pickAndOpen = useApp((s) => s.pickAndOpen);
   const groups = useApp((s) => s.groups);
@@ -618,25 +618,7 @@ export function Welcome() {
       </div>
 
       {/* Pied : Git détecté à gauche, version de GitGR à droite (ouvre « À propos »). */}
-      <div className="statusbar welcome-foot">
-        {git?.found && (
-          <span className="status-item git-ok">
-            <Icon name="check" size={13} />
-            {t("welcome.gitDetected", { version: git.version })}
-          </span>
-        )}
-        <button
-          type="button"
-          className="welcome-version"
-          title={t("welcome.aboutHint")}
-          onClick={() => {
-            useApp.setState({ settingsSection: "about" });
-            useApp.getState().openSettings();
-          }}
-        >
-          {t("welcome.version", { version: __APP_VERSION__ })}
-        </button>
-      </div>
+      <AppFooter />
       {dialog === "clone" && <CloneDialog onClose={() => setDialog(null)} />}
       {dialog === "init" && <InitDialog onClose={() => setDialog(null)} />}
     </div>
