@@ -36,7 +36,7 @@ function UpdateBadge() {
   if (status === "downloading" || status === "installing") {
     const label = status === "installing" ? t("updates.badgeInstalling") : percent === null ? t("updates.badgeDownloadingUnknown") : t("updates.badgeDownloading", { percent });
     return (
-      <span className="update-badge busy" role="status" title={t("updates.downloadingBackground", { version, percent: percent ?? 0 })}>
+      <span className="update-badge busy" title={t("updates.downloadingBackground", { version, percent: percent ?? 0 })}>
         <Icon name="pull" size={12} />
         {label}
       </span>
@@ -45,7 +45,7 @@ function UpdateBadge() {
   if (status !== "available" && status !== "ready") return null;
   const title = status === "ready" ? t("updates.badgeReadyHint", { version }) : t("updates.badgeAvailableHint", { version });
   return (
-    <button type="button" className="update-badge" title={title} aria-label={title} onClick={() => void install()}>
+    <button type="button" className="update-badge" title={title} aria-description={title} onClick={() => void install()}>
       <Icon name="pull" size={12} />
       {t(status === "ready" ? "updates.badgeReady" : "updates.badge", { version })}
     </button>

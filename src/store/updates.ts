@@ -90,15 +90,23 @@ export const useUpdates = create<UpdatesState>((set, get) => ({
 
   async check(silent = false) {
     const kind = await loadKind();
-    const busy = ["checking", "downloading", "ready", "installing"] as const;
+    const busy = ["checking", "downloading", "installing"] as const;
     if (updateMode(kind) === "none" || (busy as readonly string[]).includes(get().status)) return;
+    // Une version déjà téléchargée reste prête, sauf si une plus récente est sortie depuis
+    // (app laissée ouverte des jours) : celle-ci la remplace.
+    const ready = get().status === "ready" ? get().update : null;
     set({ status: "checking", error: null });
     let update: UpdateInfo | null;
     try {
       update = await api.checkUpdate();
     } catch (e) {
       // Au démarrage, pas de message pour un réseau absent ou un manifeste illisible.
-      set(silent ? { status: "idle" } : { status: "error", error: errorCode(e) });
+      if (ready) set({ status: "ready", update: ready });
+      else set(silent ? { status: "idle" } : { status: "error", error: errorCode(e) });
+      return;
+    }
+    if (ready && (!update || update.version === ready.version)) {
+      set({ status: "ready", update: ready });
       return;
     }
     set({ status: update ? "available" : "upToDate", update });

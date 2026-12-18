@@ -133,6 +133,28 @@ describe("vérification horaire", () => {
   });
 });
 
+describe("version prête", () => {
+  it("une version plus récente sortie depuis remplace celle déjà téléchargée", async () => {
+    w.__mockUpdate = UPDATE;
+    await useUpdates.getState().check(true);
+    expect(useUpdates.getState()).toMatchObject({ status: "ready", update: UPDATE });
+    // Rien de neuf : reste prête, sans nouveau message.
+    useApp.setState({ notice: null });
+    await useUpdates.getState().check(true);
+    expect(useUpdates.getState()).toMatchObject({ status: "ready", update: UPDATE });
+    expect(useApp.getState().notice).toBeNull();
+    // Hors ligne : reste prête.
+    w.__mockUpdateError = "network";
+    await useUpdates.getState().check(true);
+    expect(useUpdates.getState()).toMatchObject({ status: "ready", update: UPDATE });
+    delete w.__mockUpdateError;
+    w.__mockUpdate = { ...UPDATE, version: "0.3.0" };
+    await useUpdates.getState().check(true);
+    expect(useUpdates.getState()).toMatchObject({ status: "ready", update: { version: "0.3.0" } });
+    expect(useApp.getState().notice?.text).toBe("GitGR 0.3.0 est prête : elle s'installera à la fermeture de GitGR.");
+  });
+});
+
 describe("installation", () => {
   it("à la fermeture : installe la version téléchargée, sans relance", async () => {
     w.__mockUpdate = UPDATE;
