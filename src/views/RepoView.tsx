@@ -7,6 +7,7 @@ import { DiffView } from "../components/graph/DiffView";
 import { WorkDiffView } from "../components/graph/WorkDiffView";
 import { RefsSidebar } from "../components/graph/RefsSidebar";
 import { type MenuItem, openMenuBelow, useContextMenu } from "../components/ContextMenu";
+import { AppVersion } from "../components/AppVersion";
 import { Icon, type IconName } from "../components/Icon";
 import { ShaText } from "../components/ShaText";
 import { ProfilePill } from "../components/ProfilePill";
@@ -1407,6 +1408,8 @@ ${t("repo.openFolder")}`}
             <span className="status-faint">{t("repo.noUpstreamShort")}</span>
           ))}
         {data && <LastFetch seconds={data.lastFetch} />}
+        {/* Version de GitGR tout à droite, comme à l'accueil (et une mise à jour en attente). */}
+        <AppVersion />
       </footer>
     </div>
   );

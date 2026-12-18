@@ -935,6 +935,46 @@ h2 {
   outline-offset: 1px;
 }
 
+/* Version de GitGR, tout à droite d'un pied de page ; une mise à jour en attente devant elle. */
+.app-version {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+/* Nouvelle version : un clic l'installe (redémarrage). Teinte de lien plutôt que de l'accent :
+   une invitation, pas une sélection. */
+.update-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--link) 45%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--link) 12%, transparent);
+  color: var(--link);
+  font: inherit;
+  cursor: pointer;
+}
+
+.update-badge:hover {
+  background: color-mix(in srgb, var(--link) 22%, transparent);
+}
+
+.update-badge:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.update-badge.busy {
+  cursor: default;
+  color: var(--muted);
+  border-color: var(--border);
+  background: none;
+}
+
 /* Glisser un dossier sur la fenêtre (FileDrop) : un voile qui dit ce qui va se passer. */
 .file-drop {
   position: fixed;

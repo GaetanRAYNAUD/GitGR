@@ -210,6 +210,45 @@ test.describe("mises à jour", () => {
     await expect.poll(() => page.evaluate(() => (window as unknown as UpdateWindow).__mockRelaunched)).toBe(true);
   });
 
+  test("version en bas à droite partout ; nouvelle version : indicateur qui installe d'un clic", async ({ page }) => {
+    const shots = process.env.SHOTS_DIR;
+    await openNextRepo(page, "GitGR");
+    const repoFoot = page.getByRole("region", { name: "Barre d’état" });
+    await expect(repoFoot.getByRole("button", { name: /^GitGR \d/ })).toBeVisible();
+    await expect(repoFoot.locator(".update-badge")).toHaveCount(0);
+
+    await withUpdate(page);
+    await page.reload();
+    await openNextRepo(page, "GitGR");
+    const badge = repoFoot.getByRole("button", { name: "Redémarrer pour 9.9.0" });
+    await expect(badge).toHaveText("Redémarrer pour 9.9.0");
+    if (shots) await repoFoot.screenshot({ path: `${shots}/repo-foot-light.png` });
+
+    // Réglages et Profils : le même pied que l'accueil, avec l'indicateur.
+    await openSettings(page);
+    const foot = page.locator(".welcome-foot");
+    await expect(foot).toContainText("Git 2.45.1");
+    await expect(foot.getByRole("button", { name: "Redémarrer pour 9.9.0" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Profils et comptes" }).click();
+    await expect(page.locator(".welcome-foot")).toContainText("Redémarrer pour 9.9.0");
+    if (shots) await page.locator(".welcome-foot").screenshot({ path: `${shots}/profiles-foot-light.png` });
+    await page.locator(".welcome-foot").getByRole("button", { name: "Redémarrer pour 9.9.0" }).click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as UpdateWindow).__mockRelaunched)).toBe(true);
+  });
+
+  test("vérification toutes les heures : une version sortie pendant que l'app tourne est signalée", async ({ page }) => {
+    await page.clock.install();
+    await page.reload();
+    await expect(page.locator(".welcome-foot")).toContainText("GitGR");
+    await expect(page.locator(".update-badge")).toHaveCount(0);
+    await page.evaluate(() => {
+      (window as unknown as UpdateWindow).__mockUpdate = { version: "9.9.0", notes: null, date: null };
+    });
+    await page.clock.runFor("01:00:30");
+    await expect(page.locator(".welcome-foot").getByRole("button", { name: "Redémarrer pour 9.9.0" })).toBeVisible();
+  });
+
   test("installation automatique décochée : la version est annoncée, installée à la demande", async ({ page }) => {
     let settings = await openSettings(page, "À propos");
     const box = settings.getByRole("checkbox", { name: "Installer les mises à jour automatiquement, à la fermeture de GitGR" });

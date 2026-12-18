@@ -26,7 +26,7 @@ beforeEach(() => {
   delete w.__mockDownloaded;
   delete w.__mockDownloadError;
   delete w.__mockInstalled;
-  useUpdates.setState({ kind: null, status: "idle", update: null, percent: null, error: null });
+  useUpdates.setState({ kind: null, status: "idle", update: null, percent: null, error: null, announced: null });
   useApp.setState((s) => ({ notice: null, settings: { ...s.settings, autoUpdateOff: false } }));
 });
 
@@ -113,6 +113,45 @@ describe("vérification", () => {
     expect(useApp.getState().notice).toBeNull();
     await useUpdates.getState().check();
     expect(useUpdates.getState()).toMatchObject({ status: "error", error: "network down" });
+  });
+});
+
+describe("vérification horaire", () => {
+  it("une version déjà annoncée n'est pas annoncée de nouveau", async () => {
+    useApp.setState((s) => ({ settings: { ...s.settings, autoUpdateOff: true } }));
+    w.__mockUpdate = UPDATE;
+    await useUpdates.getState().check(true);
+    expect(useApp.getState().notice?.text).toBe("GitGR 0.2.0 est disponible.");
+    useApp.setState({ notice: null });
+    await useUpdates.getState().check(true);
+    expect(useUpdates.getState()).toMatchObject({ status: "available", update: UPDATE });
+    expect(useApp.getState().notice).toBeNull();
+    // Une version plus récente, elle, est annoncée.
+    w.__mockUpdate = { ...UPDATE, version: "0.3.0" };
+    await useUpdates.getState().check(true);
+    expect(useApp.getState().notice?.text).toBe("GitGR 0.3.0 est disponible.");
+  });
+});
+
+describe("version prête", () => {
+  it("une version plus récente sortie depuis remplace celle déjà téléchargée", async () => {
+    w.__mockUpdate = UPDATE;
+    await useUpdates.getState().check(true);
+    expect(useUpdates.getState()).toMatchObject({ status: "ready", update: UPDATE });
+    // Rien de neuf : reste prête, sans nouveau message.
+    useApp.setState({ notice: null });
+    await useUpdates.getState().check(true);
+    expect(useUpdates.getState()).toMatchObject({ status: "ready", update: UPDATE });
+    expect(useApp.getState().notice).toBeNull();
+    // Hors ligne : reste prête.
+    w.__mockUpdateError = "network";
+    await useUpdates.getState().check(true);
+    expect(useUpdates.getState()).toMatchObject({ status: "ready", update: UPDATE });
+    delete w.__mockUpdateError;
+    w.__mockUpdate = { ...UPDATE, version: "0.3.0" };
+    await useUpdates.getState().check(true);
+    expect(useUpdates.getState()).toMatchObject({ status: "ready", update: { version: "0.3.0" } });
+    expect(useApp.getState().notice?.text).toBe("GitGR 0.3.0 est prête : elle s'installera à la fermeture de GitGR.");
   });
 });
 

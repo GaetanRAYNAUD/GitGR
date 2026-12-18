@@ -130,7 +130,14 @@
     "restartNow": "Restart now",
     "downloadingBackground": "Downloading GitGR {{version}} in the background… {{percent}}%",
     "autoInstall": "Install updates automatically when GitGR closes",
-    "installing": "Installing the update…"
+    "installing": "Installing the update…",
+    "badge": "{{version}} available",
+    "badgeReady": "Restart for {{version}}",
+    "badgeAvailableHint": "GitGR {{version}} is available: click to install it and restart.",
+    "badgeReadyHint": "GitGR {{version}} is ready: click to restart and install it now (otherwise, when GitGR closes).",
+    "badgeDownloading": "Update {{percent}}%",
+    "badgeDownloadingUnknown": "Updating…",
+    "badgeInstalling": "Installing…"
   },
   "welcome": {
     "title": "Repositories",
