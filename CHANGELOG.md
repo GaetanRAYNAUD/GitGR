@@ -7,6 +7,8 @@ site, qu'ouvre l'app.
 
 ## Non publié
 
+## [1.3.0] — 2026-12-18
+
 ### Nouveautés et améliorations
 
 - **Groupes** : nouvelles actions sur les dépôts cochés d'un groupe — créer la même branche partout (depuis la branche courante de chacun), basculer sur une branche du même nom (locale, sinon celle du remote), tout indexer, et commiter le même message.
