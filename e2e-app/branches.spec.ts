@@ -164,6 +164,105 @@ test("push du groupe : la branche courante de chaque dépôt, ouvert ou non", as
   }
 });
 
+test("groupe : créer une branche dans les dépôts cochés, puis basculer le groupe", async ({ sandbox }) => {
+  const front = sandbox.clone("front");
+  const back = sandbox.clone("back");
+  const docs = sandbox.clone("docs");
+  // back (pas ouvert) a déjà la branche : on y bascule seulement. docs est décoché.
+  git(back, "branch", "feat/x");
+  const [f, b, d] = [sandbox.top(front), sandbox.top(back), sandbox.top(docs)];
+  const app = await launchApp(sandbox, [front], {
+    groups: [{ id: "g1", name: "Client X", repos: [f, b, d] }],
+    repos: [
+      { path: f, name: "front", lastOpened: 3 },
+      { path: b, name: "back", lastOpened: 2 },
+      { path: d, name: "docs", lastOpened: 1 },
+    ],
+  });
+  try {
+    const { page } = app;
+    const groupTab = page.getByRole("tablist", { name: "Dépôts ouverts" }).getByRole("tab", { name: /^Client X/ });
+    await groupTab.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Créer une branche…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Créer une branche dans Client X" });
+    await dialog.getByLabel("Nom de la branche").fill("feat/x");
+    await expect(dialog.locator("li", { hasText: "back" })).toContainText("existe : bascule dessus");
+    await expect(dialog.locator("li", { hasText: "front" })).toContainText("depuis main");
+    await dialog.locator("li", { hasText: "docs" }).getByRole("checkbox").uncheck();
+    await dialog.getByRole("button", { name: "Créer dans 2 dépôts" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "feat/x créée dans Client X (2 dépôts)." })).toBeVisible({ timeout: 20_000 });
+    expect(git(front, "branch", "--show-current")).toBe("feat/x");
+    expect(git(back, "branch", "--show-current")).toBe("feat/x");
+    expect(git(docs, "branch", "--show-current")).toBe("main");
+
+    // Basculer : front et back y sont déjà ; docs ne l'a que sur origin : locale créée et suivie.
+    git(front, "push", "-q", "origin", "feat/x");
+    git(docs, "fetch", "-q");
+    await groupTab.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Basculer sur une branche…" }).click();
+    const sw = page.getByRole("dialog", { name: "Basculer Client X sur une branche" });
+    await sw.getByLabel("Nom de la branche").fill("feat/x");
+    await expect(sw.locator("li", { hasText: "docs" })).toContainText("depuis origin/feat/x");
+    await expect(sw.locator("li", { hasText: "front" })).toContainText("déjà dessus");
+    await sw.getByRole("button", { name: "Basculer 1 dépôt" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Client X est sur feat/x (1 dépôt)." })).toBeVisible({ timeout: 20_000 });
+    expect(git(docs, "branch", "--show-current")).toBe("feat/x");
+    expect(git(docs, "rev-parse", "--abbrev-ref", "@{u}")).toBe("origin/feat/x");
+  } finally {
+    await app.close();
+  }
+});
+
+test("groupe : tout indexer puis commiter le même message ; un dépôt en conflit est laissé", async ({ sandbox }) => {
+  const front = sandbox.clone("front");
+  const back = sandbox.clone("back");
+  const docs = sandbox.clone("docs");
+  sandbox.write(front, "a.txt", "front\n");
+  sandbox.write(back, "neuf.txt", "neuf\n");
+  // docs : un merge arrêté sur un conflit, à terminer dans le dépôt lui-même.
+  git(docs, "switch", "-q", "-c", "autre");
+  sandbox.commit(docs, "a.txt", "autre\n", "autre");
+  git(docs, "switch", "-q", "main");
+  sandbox.commit(docs, "a.txt", "main\n", "main");
+  try {
+    git(docs, "merge", "-q", "autre");
+  } catch {
+    // conflit attendu
+  }
+  const [f, b, d] = [sandbox.top(front), sandbox.top(back), sandbox.top(docs)];
+  const app = await launchApp(sandbox, [front], {
+    groups: [{ id: "g1", name: "Client X", repos: [f, b, d] }],
+    repos: [
+      { path: f, name: "front", lastOpened: 3 },
+      { path: b, name: "back", lastOpened: 2 },
+      { path: d, name: "docs", lastOpened: 1 },
+    ],
+  });
+  try {
+    const { page } = app;
+    const groupTab = page.getByRole("tablist", { name: "Dépôts ouverts" }).getByRole("tab", { name: /^Client X/ });
+    await groupTab.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Tout indexer dans le groupe" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Indexation dans Client X : 1 dépôt laissé." })).toBeVisible({ timeout: 20_000 });
+    expect(git(front, "diff", "--cached", "--name-only")).toBe("a.txt");
+    expect(git(back, "diff", "--cached", "--name-only")).toBe("neuf.txt");
+
+    await groupTab.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Commiter dans le groupe…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Commiter dans Client X" });
+    await expect(dialog.locator("li", { hasText: "front" })).toContainText("1 fichier indexé");
+    await expect(dialog.locator("li", { hasText: "docs" })).toContainText("conflits à résoudre");
+    await dialog.getByLabel("Résumé").fill("feat: même message");
+    await dialog.getByRole("button", { name: "Commiter dans 2 dépôts" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "« feat: même message » commité dans Client X (2 dépôts)." })).toBeVisible({ timeout: 20_000 });
+    expect(git(front, "log", "-1", "--format=%s")).toBe("feat: même message");
+    expect(git(back, "log", "-1", "--format=%s")).toBe("feat: même message");
+    expect(git(docs, "log", "-1", "--format=%s")).toBe("main");
+  } finally {
+    await app.close();
+  }
+});
+
 test("double-clic sur une distante dont la locale existe : checkout puis pull", async ({ sandbox }) => {
   const mine = sandbox.clone("mine");
   const other = sandbox.clone("other");

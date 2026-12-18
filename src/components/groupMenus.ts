@@ -9,7 +9,7 @@ import type { AgentLevel, RepoGroup } from "../lib/types";
 import { authorized, repoLabel, useAgents } from "../store/agents";
 import { repoColor, repoName, useApp } from "../store/app";
 import { useDialogs } from "../store/dialogs";
-import { fetchGroup, pullGroup, pushGroup } from "../store/groupOps";
+import { branchGroup, commitGroup, fetchGroup, pullGroup, pushGroup, stageGroup, switchGroup } from "../store/groupOps";
 import { useProfiles } from "../store/profiles";
 import type { MenuItem } from "./ContextMenu";
 import { DEFAULT_REPO_UI } from "./graph/RefsSidebar";
@@ -197,6 +197,11 @@ export function groupActions(t: TFunction, g: RepoGroup, edit: { rename: () => v
     { label: t("groups.fetch"), onClick: () => void fetchGroup(g.id) },
     { label: t("groups.pull"), title: t("groups.pullHint"), onClick: () => void pullGroup(g.id) },
     { label: t("groups.push"), title: t("groups.pushHint"), onClick: () => void pushGroup(g.id) },
+    "sep",
+    { label: t("groups.branch"), title: t("groups.branchHint"), onClick: () => void branchGroup(g.id) },
+    { label: t("groups.switch"), title: t("groups.switchHint"), onClick: () => void switchGroup(g.id) },
+    { label: t("groups.stage"), title: t("groups.stageHint"), onClick: () => void stageGroup(g.id) },
+    { label: t("groups.commit"), title: t("groups.commitHint"), onClick: () => void commitGroup(g.id) },
     "sep",
     { label: t("groups.close"), disabled: !app.tabs.some((p) => g.repos.includes(p)), onClick: () => app.closeGroup(g.id) },
     "sep",

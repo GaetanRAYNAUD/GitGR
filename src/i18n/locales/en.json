@@ -711,6 +711,10 @@
     "groupFetch": "Fetch the group {{name}}",
     "groupPull": "Pull the group {{name}}",
     "groupPush": "Push the group {{name}}",
+    "groupBranch": "Create a branch in the group {{name}}",
+    "groupSwitch": "Switch the group {{name}} to a branch",
+    "groupStage": "Stage everything in the group {{name}}",
+    "groupCommit": "Commit in the group {{name}}",
     "noRemote": "The repository has no remote.",
     "commit": "Commit…",
     "nothingToCommit": "No changes to commit.",
@@ -814,7 +818,40 @@
     "pullPartial_one": "Pull of {{name}}: {{count}} repository not pulled. {{list}}",
     "pullPartial_other": "Pull of {{name}}: {{count}} repositories not pulled. {{list}}",
     "pushPartial_one": "Push of {{name}}: {{count}} repository not pushed. {{list}}",
-    "pushPartial_other": "Push of {{name}}: {{count}} repositories not pushed. {{list}}"
+    "pushPartial_other": "Push of {{name}}: {{count}} repositories not pushed. {{list}}",
+    "branch": "Create a branch…",
+    "branchHint": "The same name in the chosen repositories, from the current branch of each",
+    "switch": "Switch to a branch…",
+    "switchHint": "The same name in the chosen repositories: the local branch, otherwise the remote one",
+    "branchRunning_one": "Creating {{branch}} in {{name}} ({{count}} repository)…",
+    "branchRunning_other": "Creating {{branch}} in {{name}} ({{count}} repositories)…",
+    "branchDone_one": "{{branch}} created in {{name}} ({{count}} repository).",
+    "branchDone_other": "{{branch}} created in {{name}} ({{count}} repositories).",
+    "branchPartial_one": "{{branch}} in {{name}}: {{count}} repository failed. {{list}}",
+    "branchPartial_other": "{{branch}} in {{name}}: {{count}} repositories failed. {{list}}",
+    "switchRunning_one": "Switching {{name}} to {{branch}} ({{count}} repository)…",
+    "switchRunning_other": "Switching {{name}} to {{branch}} ({{count}} repositories)…",
+    "switchDone_one": "{{name}} is on {{branch}} ({{count}} repository).",
+    "switchDone_other": "{{name}} is on {{branch}} ({{count}} repositories).",
+    "switchPartial_one": "Switching {{name}} to {{branch}}: {{count}} repository failed. {{list}}",
+    "switchPartial_other": "Switching {{name}} to {{branch}}: {{count}} repositories failed. {{list}}",
+    "alreadyRunning": "An action is already running on {{name}}: wait for it to finish.",
+    "stage": "Stage everything in the group",
+    "stageHint": "Stages every change in each repository, untracked files included",
+    "commit": "Commit in the group…",
+    "commitHint": "The same message in the chosen repositories",
+    "stageRunning_one": "Staging in {{name}} ({{count}} repository)…",
+    "stageRunning_other": "Staging in {{name}} ({{count}} repositories)…",
+    "stageDone_one": "Everything is staged in {{name}}.",
+    "stageDone_other": "Everything is staged in {{name}}.",
+    "stagePartial_one": "Staging in {{name}}: {{count}} repository left out. {{list}}",
+    "stagePartial_other": "Staging in {{name}}: {{count}} repositories left out. {{list}}",
+    "commitRunning_one": "Committing in {{name}} ({{count}} repository)…",
+    "commitRunning_other": "Committing in {{name}} ({{count}} repositories)…",
+    "commitDone_one": "“{{summary}}” committed in {{name}} ({{count}} repository).",
+    "commitDone_other": "“{{summary}}” committed in {{name}} ({{count}} repositories).",
+    "commitPartial_one": "Commit in {{name}}: {{count}} repository failed. {{list}}",
+    "commitPartial_other": "Commit in {{name}}: {{count}} repositories failed. {{list}}"
   },
   "releases": {
     "section": "Releases",
@@ -1854,7 +1891,7 @@
     "panelTitle": "Stash",
     "rename": "Rename",
     "renameMenu": "Rename…",
-    "graphHint": "Click: stash contents; right-click: apply, pop, delete…",
+    "graphHint": "Click: stash contents; double-click: pop; right-click: apply, pop, delete…",
     "renameTitle": "Rename stash",
     "renameLabel": "Message",
     "renameHint": "It will move to the top of the stack.",
@@ -1878,7 +1915,7 @@
     "dropTitle": "Delete this stash?",
     "dropBody": "“{{name}}” will be removed from the stack, with its changes.",
     "copy": "Copy message",
-    "hint": "Click: its content. Right-click: apply, pop, branch, delete.",
+    "hint": "Click: its content. Double-click: pop. Right-click: apply, pop, branch, delete.",
     "onBranch": "on {{branch}}",
     "untrackedCount_one": "{{count}} untracked file",
     "untrackedCount_other": "{{count}} untracked files",
@@ -2496,7 +2533,10 @@
     "reword_not_on_branch": "Message not changed: this commit is not on the current branch.",
     "reword_shallow": "Message not changed: this is the oldest commit of this shallow clone, its parents are missing. Fetch the full history first.",
     "git_unexpected_output": "Git gave an unreadable answer: nothing was changed.",
-    "reword_encoding": "Message not changed: a later commit on the branch has text that is not UTF-8, and recreating it would damage it."
+    "reword_encoding": "Message not changed: a later commit on the branch has text that is not UTF-8, and recreating it would damage it.",
+    "group_conflicts": "conflicts to resolve in the repository",
+    "group_operation": "operation in progress in the repository (merge, rebase…)",
+    "commit_identity_refused": "commit cancelled (profile to check)"
   },
   "profiles": {
     "title": "Profiles",
@@ -3149,7 +3189,8 @@
     "autoRefuse": "Without an answer: “{{button}}” in {{time}}",
     "autoRefuseSoon": "Automatic “{{button}}” in {{secs}} seconds",
     "waiting": "“{{repo}}” is waiting for your answer",
-    "waitingShow": "Show"
+    "waitingShow": "Show",
+    "noneAvailable": "No item can be ticked."
   },
   "markdown": {
     "details": "Details"
@@ -3531,5 +3572,50 @@
     "pushedTitle": "Edit a commit that was already pushed?",
     "pushedBody": "This commit is already on a remote branch. Once its message is changed, you will have to force push, which rewrites history for everyone who fetched it.",
     "pushedGo": "Edit anyway"
+  },
+  "groupBranch": {
+    "createTitle": "Create a branch in {{group}}",
+    "createSubtitle": "From the current branch of each repository.",
+    "createSubmit_one": "Create in {{count}} repository",
+    "createSubmit_other": "Create in {{count}} repositories",
+    "switchTitle": "Switch {{group}} to a branch",
+    "switchSubtitle": "The local branch with this name, otherwise the remote one (tracked). Uncommitted changes go through each repository’s auto-stash.",
+    "switch": "Switch",
+    "switchSubmit_one": "Switch {{count}} repository",
+    "switchSubmit_other": "Switch {{count}} repositories",
+    "repos": "Repositories",
+    "from": "from",
+    "fromDetached": "from detached HEAD",
+    "on": "on",
+    "detached": "detached HEAD",
+    "switchLocal": "exists: switch to it",
+    "skip": {
+      "missing": "not found",
+      "busy": "a command is running",
+      "current": "already on it",
+      "exists": "already exists",
+      "absent": "no branch with this name"
+    },
+    "checkout": "Switch to the branch"
+  },
+  "groupCommit": {
+    "title": "Commit in {{group}}",
+    "summary": "Summary",
+    "body": "Description (optional)",
+    "submit": "Commit",
+    "submitCount_one": "Commit in {{count}} repository",
+    "submitCount_other": "Commit in {{count}} repositories",
+    "stageFirst": "Stage everything first (untracked included)",
+    "staged_one": "{{count}} staged file",
+    "staged_other": "{{count}} staged files",
+    "files_one": "{{count}} file",
+    "files_other": "{{count}} files",
+    "nothingStaged": "nothing staged",
+    "nothing": "nothing to commit",
+    "skip": {
+      "group_conflicts": "conflicts to resolve",
+      "group_operation": "operation in progress",
+      "path_not_found": "not found"
+    }
   }
 }

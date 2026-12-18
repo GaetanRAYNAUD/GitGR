@@ -137,9 +137,16 @@ function InputDialog({ request }: { request: InputRequest }) {
   );
   useRestoreFocus();
   const [second, setSecond] = useState(request.second?.initial ?? "");
-  const [picked, setPicked] = useState(() => new Set(request.picks?.checked ?? []));
-  const pickItems = request.picks?.items ?? [];
-  const allPicked = pickItems.length > 0 && pickItems.every((i) => picked.has(i.id));
+  const [checkedIds, setPicked] = useState(() => new Set(request.picks?.checked ?? []));
+  // État de chaque élément selon la saisie (élément grisé : ni coché ni rendu).
+  const statusOf = (id: string) => request.picks?.status?.(id, value.trim(), checked) ?? {};
+  const pickItems = (request.picks?.items ?? []).map((i) => {
+    const st = statusOf(i.id);
+    return { ...i, hint: st.hint ?? i.hint, ref: st.hint !== undefined ? st.ref : i.ref, disabled: !!st.disabled };
+  });
+  const enabled = pickItems.filter((i) => !i.disabled);
+  const picked = new Set(enabled.filter((i) => checkedIds.has(i.id)).map((i) => i.id));
+  const allPicked = enabled.length > 0 && enabled.every((i) => picked.has(i.id));
   const error = request.validate?.(value.trim()) ?? null;
   const secondError = request.second?.validate?.(second.trim(), value.trim()) ?? null;
   const needsValue = !request.optional && !request.noField;
@@ -151,7 +158,7 @@ function InputDialog({ request }: { request: InputRequest }) {
     : needsValue && value.trim() === ""
       ? t("dialog.fill", { label: request.label })
       : request.picks && picked.size === 0
-        ? t("dialog.pickOne")
+        ? t(enabled.length === 0 ? "dialog.noneAvailable" : "dialog.pickOne")
         : request.second
           ? t("dialog.fill", { label: request.second.label })
           : null;
@@ -270,7 +277,17 @@ function InputDialog({ request }: { request: InputRequest }) {
                   ref={(el) => {
                     if (el) el.indeterminate = !allPicked && picked.size > 0;
                   }}
-                  onChange={() => setPicked(new Set(allPicked ? [] : pickItems.map((i) => i.id)))}
+                  disabled={enabled.length === 0}
+                  onChange={() =>
+                    setPicked((prev) => {
+                      const next = new Set(prev);
+                      for (const i of enabled) {
+                        if (allPicked) next.delete(i.id);
+                        else next.add(i.id);
+                      }
+                      return next;
+                    })
+                  }
                 />
                 {request.picks.label}
               </label>
@@ -278,10 +295,11 @@ function InputDialog({ request }: { request: InputRequest }) {
             <ul>
               {pickItems.map((i) => (
                 <li key={i.id}>
-                  <label className="menu-check">
+                  <label className={i.disabled ? "menu-check disabled" : "menu-check"}>
                     <input
                       type="checkbox"
                       checked={picked.has(i.id)}
+                      disabled={i.disabled}
                       onChange={() =>
                         setPicked((prev) => {
                           const next = new Set(prev);
@@ -293,7 +311,12 @@ function InputDialog({ request }: { request: InputRequest }) {
                     <span className="mono pick-label" title={i.label}>
                       {i.label}
                     </span>
-                    {i.hint && <span className="muted pick-hint">{i.hint}</span>}
+                    {(i.hint || i.ref) && (
+                      <span className="muted pick-hint">
+                        {i.hint}
+                        {i.ref && <span className="mono"> {i.ref}</span>}
+                      </span>
+                    )}
                   </label>
                 </li>
               ))}
@@ -316,7 +339,7 @@ function InputDialog({ request }: { request: InputRequest }) {
             {t("confirm.cancel")}
           </button>
           <button type="submit" className={request.danger ? "btn danger" : "btn primary"} disabled={empty || (touched && invalid)} aria-describedby={why ? `${id}-why` : undefined}>
-            {request.submit}
+            {request.submitFor ? request.submitFor(picked.size) : request.submit}
           </button>
         </div>
       </form>

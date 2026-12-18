@@ -161,3 +161,29 @@ test("stash : un fichier restauré seul, puis le conflit annoncé avant de l'app
     await app.close();
   }
 });
+
+test("double-clic sur un stash du graphe : pop ; en conflit, le stash est gardé", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  sandbox.write(mine, "a.txt", "stashé\n");
+  git(mine, "stash", "push", "-q", "-m", "à reprendre");
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    const row = page.locator(".commit-row.stash", { hasText: "à reprendre" });
+    await row.dblclick();
+    await expect(page.getByRole("complementary", { name: "Modifications en cours" })).toContainText("a.txt");
+    expect(readFileSync(join(mine, "a.txt"), "utf8")).toBe("stashé\n");
+    await expect.poll(() => git(mine, "stash", "list")).toBe("");
+
+    // Conflit : le fichier a été commité autrement depuis ; le pop s'arrête, le stash reste.
+    git(mine, "stash", "push", "-q", "-m", "en conflit");
+    sandbox.commit(mine, "a.txt", "autre\n", "autre version");
+    await page.keyboard.press("F5");
+    await page.locator(".commit-row.stash", { hasText: "en conflit" }).dblclick();
+    const confirm = page.getByRole("alertdialog", { name: "Le stash entrera en conflit" });
+    if (await confirm.isVisible().catch(() => false)) await confirm.getByRole("button", { name: "Appliquer quand même" }).click();
+    await expect.poll(() => git(mine, "stash", "list", "--format=%gs")).toContain("en conflit");
+  } finally {
+    await app.close();
+  }
+});
