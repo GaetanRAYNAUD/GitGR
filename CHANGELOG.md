@@ -7,6 +7,8 @@ site, qu'ouvre l'app.
 
 ## Non publié
 
+## [1.3.1] — 2026-12-23
+
 ### Nouveautés et améliorations
 
 - **Agents** : en autorisant un agent sur un dépôt, vous pouvez autoriser du même coup les autres dépôts de son groupe, tous ses worktrees (présents et à venir) et, depuis un worktree, le dépôt principal. « Couper l'accès » vaut aussi pour les worktrees autorisés ainsi.
