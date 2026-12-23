@@ -163,3 +163,27 @@ test("agent MCP : tout le groupe et les worktrees à venir autorisés d'un coup"
     client.close();
   }
 });
+
+test("agent MCP : demande d'un worktree, dépôt principal autorisé avec lui", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  const dir = `${mine}-essai`;
+  git(mine, "worktree", "add", "-q", "-b", "essai", dir);
+  const client = new McpClient(sandbox);
+  const app = await launchApp(sandbox, [mine], { settings: { agentsEnabled: true } });
+  try {
+    const { page } = app;
+    await client.request("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code" }, capabilities: {} });
+    const first = client.call("status", { repo: dir });
+    const ask = page.getByRole("alertdialog", { name: "Autoriser Claude Code sur mine-essai ?" });
+    const main = ask.getByRole("checkbox", { name: "Autoriser aussi le dépôt principal, mine" });
+    await expect(main).not.toBeChecked();
+    await main.check();
+    await ask.getByRole("button", { name: "Autoriser", exact: true }).click();
+    expect((await first).branch).toBe("essai");
+    expect((await client.call("status", { repo: mine })).branch).toBe("main");
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  } finally {
+    await app.close();
+    client.close();
+  }
+});

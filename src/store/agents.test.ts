@@ -125,7 +125,7 @@ describe("agents (serveur MCP)", () => {
       const r = run("status", { repo: WT });
       await answer("always", ["worktrees"]);
       await r;
-      // Demandé depuis un worktree : le dépôt principal, lui, n'est pas autorisé.
+      // Sans la case du dépôt principal, lui n'est pas autorisé.
       expect(authorized(REPO_A)).toBe(false);
       expect(allowedRepos()).toContainEqual({ path: REPO_A, repo: null, worktrees: "always" });
       useApp.setState((s) => ({ settings: { ...s.settings, agentRepoLevels: { [REPO_A]: "read" } } }));
@@ -133,6 +133,20 @@ describe("agents (serveur MCP)", () => {
       expect(useDialogs.getState().current).toBeNull();
       expect(levelOf(WT2)).toBe("read");
       expect(error(await run("fetch", { repo: WT2 }))).toBe("not_allowed");
+    });
+
+    it("demande d'un worktree : le dépôt principal autorisé aussi, sur option", async () => {
+      const r = run("status", { repo: WT });
+      expect((await offered())?.map((c) => c.id)).toEqual(["main", "worktrees"]);
+      await answer("always", ["main"]);
+      expect(error(await r)).toBeUndefined();
+      expect(useApp.getState().settings.agentRepos).toEqual([WT, REPO_A]);
+      expect(authorized(WT2)).toBe(false);
+      // Déjà autorisé : plus proposé au worktree suivant.
+      const next = run("status", { repo: WT2 });
+      expect((await offered())?.map((c) => c.id)).toEqual(["worktrees"]);
+      await answer(null);
+      await next;
     });
 
     it("couper l'accès d'un worktree coupe ceux du dépôt ; « Annuler » les rend", async () => {

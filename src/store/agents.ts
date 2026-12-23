@@ -282,6 +282,9 @@ async function authorize(agent: string, root: string, st: CallState, call: { too
     await remember(root);
     return true;
   }
+  // Demande d'un worktree : la racine du dépôt principal, telle que l'app la connaît (absente s'il
+  // est nu : aucun outil n'y agit).
+  const mainRoot = main && !samePath(main, root) ? await api.mcpRoot(main).catch(() => undefined) : undefined;
   progress(st, "Waiting for the user to allow this repository in GitGR.");
   const pending = asking.get(root);
   if (pending) {
@@ -320,6 +323,9 @@ async function authorize(agent: string, root: string, st: CallState, call: { too
         ],
       },
       checks: [
+        ...(mainRoot && !direct(mainRoot)
+          ? [{ id: "main", label: t("agents.allowMain", { repo: repoLabel(mainRoot) }), hint: t("agents.allowMainHint", { level: t(`agents.levels.${levelOf(mainRoot)}`) }) }]
+          : []),
         ...(group && others.length
           ? [{ id: "group", label: t("agents.allowGroup", { count: others.length, group: group.name }), hint: t("agents.allowGroupHint", { repos: others.map(repoLabel).join(", ") }) }]
           : []),
@@ -328,9 +334,11 @@ async function authorize(agent: string, root: string, st: CallState, call: { too
     });
     if (pick?.id !== "once" && pick?.id !== "always") return false;
     const repos = [root, ...(pick.checks.includes("group") ? others : [])];
-    // Les deux cases : les worktrees de chaque dépôt du groupe.
+    // Avec la case du groupe : les worktrees de chacun de ses dépôts.
     const mains = pick.checks.includes("worktrees") ? await Promise.all(repos.map((p) => (p === root ? main : readMain(p)))) : [];
+    if (mainRoot && pick.checks.includes("main")) repos.push(mainRoot);
     await remember(root);
+    if (mainRoot && repos.includes(mainRoot)) await remember(mainRoot);
     grant(pick.id === "always", repos, mains.filter((m) => m !== undefined));
     return true;
   });

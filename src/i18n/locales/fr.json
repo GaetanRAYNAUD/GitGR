@@ -3440,6 +3440,8 @@
     "allowGroup_one": "Autoriser aussi l’autre dépôt du groupe « {{group}} »",
     "allowGroup_other": "Autoriser aussi les {{count}} autres dépôts du groupe « {{group}} »",
     "allowGroupHint": "{{repos}}. Même durée, chacun avec son niveau d’accès.",
+    "allowMain": "Autoriser aussi le dépôt principal, {{repo}}",
+    "allowMainHint": "Même durée. Niveau d’accès : {{level}}.",
     "allowWorktrees": "Autoriser aussi tous les worktrees, présents et à venir",
     "allowWorktreesHint": "Même durée, sans vous redemander. Ils suivent le niveau d’accès du dépôt principal.",
     "withWorktrees": "avec ses worktrees",
