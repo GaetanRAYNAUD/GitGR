@@ -9,7 +9,7 @@ site, qu'ouvre l'app.
 
 ### Nouveautés et améliorations
 
-- **Agents** : la demande d'autorisation d'un dépôt propose deux cases, décochées par défaut — autoriser aussi les autres dépôts du groupe, et autoriser tous ses worktrees, présents et à venir, sans redemander. Demandée depuis un worktree, elle propose aussi d'autoriser le dépôt principal. « Couper l'accès » coupe aussi les worktrees.
+- **Agents** : en autorisant un agent sur un dépôt, vous pouvez autoriser du même coup les autres dépôts de son groupe, tous ses worktrees (présents et à venir) et, depuis un worktree, le dépôt principal. « Couper l'accès » vaut aussi pour les worktrees autorisés ainsi.
 
 ## [1.3.0] — 2026-12-18
 
