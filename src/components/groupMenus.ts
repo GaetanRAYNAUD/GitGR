@@ -6,7 +6,7 @@ import type { TFunction } from "i18next";
 import { api, errorCode } from "../lib/api";
 import { groupKey, nextGroupName } from "../lib/groups";
 import type { AgentLevel, RepoGroup } from "../lib/types";
-import { authorized, repoLabel, useAgents } from "../store/agents";
+import { authorized, inheritedLevel, repoLabel, useAgents } from "../store/agents";
 import { repoColor, repoName, useApp } from "../store/app";
 import { useDialogs } from "../store/dialogs";
 import { branchGroup, commitGroup, fetchGroup, pullGroup, pushGroup, stageGroup, switchGroup } from "../store/groupOps";
@@ -30,7 +30,7 @@ export function groupColor(g: RepoGroup): string {
 export function agentLevelItems(t: TFunction, path: string): MenuItem[] {
   const app = useApp.getState();
   const own = app.settings.agentRepoLevels?.[path] ?? null;
-  const global = app.settings.agentsLevel ?? "common";
+  const inherited = inheritedLevel(path);
   const choose = (level: AgentLevel | null) => {
     const levels = { ...useApp.getState().settings.agentRepoLevels };
     const before = levels[path] ?? null;
@@ -43,7 +43,7 @@ export function agentLevelItems(t: TFunction, path: string): MenuItem[] {
   };
   return [
     { header: t("agents.levelTitle"), plain: true },
-    { label: t("agents.levelDefault", { level: t(`agents.levels.${global}`) }), checked: own === null, onClick: () => choose(null) },
+    { label: t(inherited.fromMain ? "agents.levelMain" : "agents.levelDefault", { level: t(`agents.levels.${inherited.level}`) }), checked: own === null, onClick: () => choose(null) },
     ...(["read", "common", "all"] as const).map((l) => ({ label: t(`agents.levels.${l}`), checked: own === l, onClick: () => choose(l) })),
   ];
 }

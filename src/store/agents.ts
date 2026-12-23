@@ -15,8 +15,9 @@ import { api, errorCode, inTauri } from "../lib/api";
 import { actionText, asText, decide, fail, idOf, ok, pageText, record, safeRelative, str, strings, summarize, toolKind, type ToolResult } from "../lib/agents";
 import { validBranchName } from "../lib/branchName";
 import { pullSource } from "../lib/pulls";
-import type { AgentLevel, AgentLogEntry, DiffArea, LineRef, McpCall, OpResult, Person, PullStrategy, RefsInfo, StatusFile } from "../lib/types";
+import type { AgentLevel, AgentLogEntry, DiffArea, LineRef, McpCall, OpResult, Person, PullStrategy, RefsInfo, StatusFile, Worktree } from "../lib/types";
 import { remoteMarkOf } from "../components/RemoteMark";
+import { groupOf } from "../lib/groups";
 import { useApp, whenReady } from "./app";
 import { isLive, runTitle, useCiDispatch } from "./ciRuns";
 import { waitCi } from "./ciWatch";
@@ -27,6 +28,7 @@ import { activeProfile, useProfiles } from "./profiles";
 import { usePullList, type PullContext } from "./pullList";
 import { nextEntry } from "./undo";
 import { areaOf, useWork } from "./worktree";
+import { useWorktrees } from "./worktrees";
 
 const t = (key: string, opts: Record<string, unknown> = {}) => i18n.t(key, opts);
 
@@ -54,6 +56,10 @@ interface AgentsStore {
   log: AgentLogEntry[] | null;
   /** Dépôts autorisés « cette fois » (le temps de la session). */
   session: string[];
+  /** Dépôts principaux dont les worktrees sont autorisés le temps de la session. */
+  sessionWorktrees: string[];
+  /** Dépôt principal de chaque dépôt ayant demandé l'accès (lui-même s'il n'est pas un worktree). */
+  mains: Record<string, string | undefined>;
   loadLog(): Promise<void>;
   /** Exécute un appel d'agent et renvoie son résultat MCP. */
   handle(call: McpCall): Promise<ToolResult>;
@@ -67,8 +73,45 @@ interface AgentsStore {
 }
 
 const settings = () => useApp.getState().settings;
-/** Niveau d'accès dans un dépôt : le sien (menu de l'onglet › Agents), sinon le général. */
-export const levelOf = (root: string): AgentLevel => settings().agentRepoLevels?.[root] ?? settings().agentsLevel ?? "common";
+
+/** Chemin comparable : git ne rend pas toujours la même casse ni les mêmes séparateurs sous Windows. */
+const pathKey = (p: string) => {
+  const s = p.replace(/\\/g, "/").replace(/\/+$/, "");
+  return /^([a-z]:|\/\/)/i.test(s) ? s.toLowerCase() : s;
+};
+const samePath = (a: string, b: string) => pathKey(a) === pathKey(b);
+
+/** Dépôt principal de `root`, s'il est connu : noté à la demande d'accès, sinon lu dans la liste
+ *  des worktrees de son onglet. */
+const mainOf = (root: string): string | undefined =>
+  useAgents.getState().mains[root] ?? mainIn(useWorktrees.getState().lists[root]?.list ?? []);
+
+/** Le dépôt principal d'une liste de worktrees, si le dépôt lu en fait bien partie (pas le cas
+ *  d'un submodule). */
+const mainIn = (list: Worktree[]) => (list.some((w) => w.current) ? list.find((w) => w.main)?.path : undefined);
+
+/** Dépôts principaux dont les worktrees sont autorisés (pour de bon, ou le temps de la session). */
+const worktreeGrants = () => [...(settings().agentWorktrees ?? []), ...useAgents.getState().sessionWorktrees];
+
+/** Dépôt autorisé en son nom propre. */
+const direct = (root: string) => (settings().agentRepos ?? []).includes(root) || useAgents.getState().session.includes(root);
+
+/** Dépôt principal qui autorise `root`, un de ses worktrees (jamais le dépôt principal lui-même). */
+function grantedBy(root: string): string | undefined {
+  const main = mainOf(root);
+  return main && !samePath(main, root) && worktreeGrants().some((g) => samePath(g, main)) ? main : undefined;
+}
+
+/** Niveau d'un dépôt qui n'a pas le sien : celui du dépôt principal pour un worktree autorisé à
+ *  travers lui, sinon le général. */
+export function inheritedLevel(root: string): { level: AgentLevel; fromMain: boolean } {
+  const main = direct(root) ? undefined : grantedBy(root);
+  const own = main && Object.entries(settings().agentRepoLevels ?? {}).find(([p]) => samePath(p, main))?.[1];
+  return own ? { level: own, fromMain: true } : { level: settings().agentsLevel ?? "common", fromMain: false };
+}
+
+/** Niveau d'accès dans un dépôt : le sien (menu de l'onglet › Agents), sinon celui dont il hérite. */
+export const levelOf = (root: string): AgentLevel => settings().agentRepoLevels?.[root] ?? inheritedLevel(root).level;
 const autoStash = (root: string) => useApp.getState().repoUi[root]?.autoStash ?? settings().autoStash ?? true;
 const noVerify = (root: string) => !!useApp.getState().repoUi[root]?.skipHooks;
 /** Nom du dépôt tel que l'app l'affiche. */
@@ -193,11 +236,52 @@ function confirmIdentity(root: string, st: CallState): Promise<boolean> {
  *  l'appel qui l'a posée (sa fenêtre se ferme s'il est annulé ou expiré). */
 const asking = new Map<string, { st: CallState; answer: Promise<boolean> }>();
 
-/** Dépôt où les agents sont autorisés (pour de bon, ou le temps de la session). */
-export const authorized = (root: string) => (settings().agentRepos ?? []).includes(root) || useAgents.getState().session.includes(root);
+/** Dépôt où les agents sont autorisés (pour de bon, ou le temps de la session), en son nom ou
+ *  comme worktree d'un dépôt dont tous les worktrees le sont. */
+export const authorized = (root: string) => direct(root) || !!grantedBy(root);
+
+/** Dépôts affichés dans Réglages › Agents : ceux autorisés, et ceux dont les worktrees le sont. */
+export function allowedRepos(): { path: string; repo: "always" | "session" | null; worktrees: "always" | "session" | null }[] {
+  const s = settings();
+  const { session, sessionWorktrees } = useAgents.getState();
+  const has = (list: string[] | undefined, p: string) => !!list?.some((x) => samePath(x, p));
+  const paths: string[] = [];
+  for (const p of [...(s.agentRepos ?? []), ...session, ...worktreeGrants()]) if (!has(paths, p)) paths.push(p);
+  return paths.map((path) => ({
+    path,
+    repo: has(s.agentRepos, path) ? "always" : has(session, path) ? "session" : null,
+    worktrees: has(s.agentWorktrees, path) ? "always" : has(sessionWorktrees, path) ? "session" : null,
+  }));
+}
+
+/** Dépôt principal de `root`, demandé à git ; absent si git ne le dit pas. */
+const readMain = (root: string) => api.listWorktrees(root).then(mainIn, () => undefined);
+
+/** Dépôt jamais ouvert dans GitGR : il entre dans les dépôts récents, sans onglet. */
+async function remember(root: string) {
+  if (useApp.getState().repos.some((r) => r.path === root)) return;
+  const entry = await api.openRepo(root).catch(() => null);
+  if (entry) useApp.setState((s) => ({ repos: [entry, ...s.repos.filter((r) => r.path !== entry.path)] }));
+}
+
+/** Retient une autorisation : ces dépôts, et les worktrees de ces dépôts principaux. */
+function grant(always: boolean, repos: string[], worktrees: string[]) {
+  const add = (list: string[] | undefined, more: string[]) => [...new Set([...(list ?? []), ...more])];
+  if (always) {
+    const s = settings();
+    useApp.getState().updateSettings({ agentRepos: add(s.agentRepos, repos), ...(worktrees.length ? { agentWorktrees: add(s.agentWorktrees, worktrees) } : {}) });
+  } else useAgents.setState((s) => ({ session: add(s.session, repos), sessionWorktrees: add(s.sessionWorktrees, worktrees) }));
+}
 
 async function authorize(agent: string, root: string, st: CallState, call: { tool: string; args: Args }): Promise<boolean> {
-  if (authorized(root)) return true;
+  if (direct(root)) return true;
+  // Relu à chaque fois : un dossier supprimé puis recréé peut appartenir à un autre dépôt.
+  const main = await readMain(root);
+  useAgents.setState((s) => ({ mains: { ...s.mains, [root]: main } }));
+  if (main && grantedBy(root)) {
+    await remember(root);
+    return true;
+  }
   progress(st, "Waiting for the user to allow this repository in GitGR.");
   const pending = asking.get(root);
   if (pending) {
@@ -207,44 +291,49 @@ async function authorize(agent: string, root: string, st: CallState, call: { too
     if (!yes && gone(pending.st) && !gone(st)) return authorize(agent, root, st, call);
     return yes;
   }
-  const question = (async () => {
+  const question = queued(st, false, async () => {
+    // Autorisé entre-temps par la réponse à une autre demande (tout le groupe, ou les worktrees).
+    if (authorized(root)) return true;
     // Ce que l'agent demande et ce que le niveau lui permettra : rien à aller relire ailleurs.
     // Pour la session par défaut ; « Toujours » est un choix, pas le bouton mis en avant.
     const level = levelOf(root);
     const { label, rest } = actionText(call.tool, summarize(call.tool, call.args));
-    const pick = await ask(
-      {
-        title: t("agents.allowRepo", { agent, repo: repoLabel(root) }),
-        body: t("agents.allowRepoBody", {
-          action: rest ? `${label} ${rest}` : label,
-          level: t(`agents.levels.${level}`),
-          hint: t(`agents.levelHint.${level}`),
-        }),
-        code: root,
-        icon: "agent",
-        cancelLabel: t("agents.refuse"),
-        choices: [],
-        radio: {
-          label: t("agents.allowFor"),
-          initial: "once",
-          options: [
-            { id: "once", label: t("agents.allowOnce"), hint: t("agents.allowOnceHint"), submit: t("agents.allow") },
-            { id: "always", label: t("agents.allowAlways"), hint: t("agents.allowAlwaysHint"), submit: t("agents.allow") },
-          ],
-        },
+    const group = groupOf(useApp.getState().groups, root);
+    const others = group?.repos.filter((p) => p !== root) ?? [];
+    const pick = await useDialogs.getState().chooseWith({
+      title: t("agents.allowRepo", { agent, repo: repoLabel(root) }),
+      body: t("agents.allowRepoBody", {
+        action: rest ? `${label} ${rest}` : label,
+        level: t(`agents.levels.${level}`),
+        hint: t(`agents.levelHint.${level}`),
+      }),
+      code: root,
+      icon: "agent",
+      cancelLabel: t("agents.refuse"),
+      choices: [],
+      radio: {
+        label: t("agents.allowFor"),
+        initial: "once",
+        options: [
+          { id: "once", label: t("agents.allowOnce"), hint: t("agents.allowOnceHint"), submit: t("agents.allow") },
+          { id: "always", label: t("agents.allowAlways"), hint: t("agents.allowAlwaysHint"), submit: t("agents.allow") },
+        ],
       },
-      st,
-    );
-    if (pick !== "once" && pick !== "always") return false;
-    // Dépôt jamais ouvert dans GitGR : il entre dans les dépôts récents, sans onglet.
-    if (!useApp.getState().repos.some((r) => r.path === root)) {
-      const entry = await api.openRepo(root).catch(() => null);
-      if (entry) useApp.setState((s) => ({ repos: [entry, ...s.repos.filter((r) => r.path !== entry.path)] }));
-    }
-    if (pick === "always") useApp.getState().updateSettings({ agentRepos: [...new Set([...(settings().agentRepos ?? []), root])] });
-    else useAgents.setState((s) => ({ session: [...s.session, root] }));
+      checks: [
+        ...(group && others.length
+          ? [{ id: "group", label: t("agents.allowGroup", { count: others.length, group: group.name }), hint: t("agents.allowGroupHint", { repos: others.map(repoLabel).join(", ") }) }]
+          : []),
+        ...(main ? [{ id: "worktrees", label: t("agents.allowWorktrees"), hint: t("agents.allowWorktreesHint") }] : []),
+      ],
+    });
+    if (pick?.id !== "once" && pick?.id !== "always") return false;
+    const repos = [root, ...(pick.checks.includes("group") ? others : [])];
+    // Les deux cases : les worktrees de chaque dépôt du groupe.
+    const mains = pick.checks.includes("worktrees") ? await Promise.all(repos.map((p) => (p === root ? main : readMain(p)))) : [];
+    await remember(root);
+    grant(pick.id === "always", repos, mains.filter((m) => m !== undefined));
     return true;
-  })();
+  });
   asking.set(root, { st, answer: question });
   try {
     return await question;
@@ -966,6 +1055,8 @@ export const useAgents = create<AgentsStore>((set, get) => ({
   hidden: {},
   log: null,
   session: [],
+  sessionWorktrees: [],
+  mains: {},
 
   async loadLog() {
     const log = await api.agentsLog().catch(() => []);
@@ -984,18 +1075,31 @@ export const useAgents = create<AgentsStore>((set, get) => ({
 
   revoke(root) {
     const s = settings();
+    // Worktrees autorisés avec ce dépôt, ou à travers son dépôt principal : coupés aussi, sinon
+    // l'accès reviendrait au prochain appel.
+    const main = mainOf(root);
+    const cut = (p: string) => samePath(p, root) || (!!main && samePath(p, main));
+    const grants = { always: (s.agentWorktrees ?? []).filter(cut), session: get().sessionWorktrees.filter(cut) };
+    const family = grants.always.length + grants.session.length > 0;
     // De quoi revenir en arrière : autorisation (durable ou de session) et niveau du dépôt.
     const before = { always: !!s.agentRepos?.includes(root), level: s.agentRepoLevels?.[root], session: get().session.includes(root) };
-    if (s.agentRepos?.includes(root) || s.agentRepoLevels?.[root]) {
+    const reached = Object.keys(get().mains).filter((p) => p !== root && authorized(p));
+    if (before.always || before.level || grants.always.length) {
       const levels = { ...s.agentRepoLevels };
       delete levels[root];
-      useApp.getState().updateSettings({ agentRepos: (s.agentRepos ?? []).filter((p) => p !== root), agentRepoLevels: levels });
+      useApp.getState().updateSettings({
+        agentRepos: (s.agentRepos ?? []).filter((p) => p !== root),
+        agentRepoLevels: levels,
+        ...(grants.always.length ? { agentWorktrees: (s.agentWorktrees ?? []).filter((p) => !cut(p)) } : {}),
+      });
     }
-    set((st) => ({ session: st.session.filter((p) => p !== root) }));
-    if (useOps.getState().agentOps[root]) void api.cancelNetwork(root).catch(() => {});
-    get().idle(root);
-    if (!before.always && !before.session && !before.level) return;
-    useApp.getState().notify(t("agents.cutDone", { repo: repoLabel(root) }), false, [
+    set((st) => ({ session: st.session.filter((p) => p !== root), sessionWorktrees: st.sessionWorktrees.filter((p) => !cut(p)) }));
+    for (const p of [root, ...reached.filter((p) => !authorized(p))]) {
+      if (useOps.getState().agentOps[p]) void api.cancelNetwork(p).catch(() => {});
+      get().idle(p);
+    }
+    if (!before.always && !before.session && !before.level && !family) return;
+    useApp.getState().notify(t(family ? "agents.cutDoneWorktrees" : "agents.cutDone", { repo: repoLabel(root) }), false, [
       {
         label: t("agents.undo"),
         onClick: () => {
@@ -1003,8 +1107,10 @@ export const useAgents = create<AgentsStore>((set, get) => ({
           useApp.getState().updateSettings({
             agentRepos: before.always ? [...new Set([...(now.agentRepos ?? []), root])] : now.agentRepos,
             agentRepoLevels: before.level ? { ...now.agentRepoLevels, [root]: before.level } : now.agentRepoLevels,
+            ...(grants.always.length ? { agentWorktrees: [...new Set([...(now.agentWorktrees ?? []), ...grants.always])] } : {}),
           });
           if (before.session) set((st) => ({ session: [...new Set([...st.session, root])] }));
+          if (grants.session.length) set((st) => ({ sessionWorktrees: [...new Set([...st.sessionWorktrees, ...grants.session])] }));
         },
       },
     ]);

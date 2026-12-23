@@ -48,7 +48,11 @@ test("agents : activés dans les réglages, dépôt autorisé au premier appel, 
   await expect(ask).toBeVisible();
   await expect(ask).toContainText("Première demande : créer une branche agent/essai");
   await expect(ask.getByRole("radio", { name: "Jusqu’à la fermeture de GitGR" })).toBeFocused();
+  const worktrees = ask.getByRole("checkbox", { name: "Autoriser aussi tous les worktrees, présents et à venir" });
+  await expect(worktrees).not.toBeChecked();
+  await expect(ask.getByRole("checkbox")).toHaveCount(1);
   await ask.getByRole("radio", { name: "Toujours" }).check();
+  await worktrees.press("Space");
   await ask.getByRole("button", { name: "Autoriser", exact: true }).click();
   await expect.poll(async () => (await read())?.structuredContent?.error ?? "ok").toBe("ok");
 
@@ -80,6 +84,8 @@ test("agents : activés dans les réglages, dépôt autorisé au premier appel, 
   await expect(log.getByRole("option").first()).toContainText("supprimer une branche feature/graph-rendering");
   await expect(log.getByRole("option").first()).toContainText("refusé");
   await expect(log.getByRole("option").nth(1)).toContainText("créer une branche agent/essai");
+  await expect(page.getByText("avec ses worktrees", { exact: true })).toBeVisible();
+  expect(await page.locator(".ag-repos").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   // Dépôt autorisé, accès coupé d'ici ; « Annuler » le rend.
   await page.getByRole("button", { name: "Couper l’accès des agents à GitGR" }).click();
   await expect(page.getByText("Chaque dépôt est autorisé au premier appel d’un agent.")).toBeVisible();

@@ -37,6 +37,8 @@ export interface ChoiceRequest extends ForRepo {
   choices: Choice[];
   /** À la place de `choices` : un choix exclusif expliqué, puis un seul bouton d'action. */
   radio?: { label: string; options: RadioOption[]; initial: string };
+  /** Cases facultatives sous le choix, décochées à l'ouverture (rendues par `chooseWith`). */
+  checks?: { id: string; label: string; hint: string }[];
   /** Sortie d'une commande, en bloc à chasse fixe sous le texte (fin d'un bisect automatique…). */
   output?: string;
   /** Identifiant Git (chemin d'un dépôt…) sur une ligne à chasse fixe, sous le texte. */
@@ -87,6 +89,12 @@ export interface InputRequest extends ForRepo {
   suggestions?: { label: string; items: { label: string; value: string }[] };
 }
 
+export interface ChoiceAnswer {
+  id: string;
+  /** Cases cochées (cf. `ChoiceRequest.checks`). */
+  checks: string[];
+}
+
 export interface PickItem {
   id: string;
   label: string;
@@ -109,7 +117,7 @@ export interface InputAnswer {
 /** `expiresAt` : heure (ms) où la fenêtre sera fermée sans réponse (demande d'un agent), dite
  *  par un décompte. */
 type Pending =
-  | { id: number; request: ChoiceRequest; resolve: (id: string | null) => void; expiresAt?: number }
+  | { id: number; request: ChoiceRequest; resolve: (id: string | null, checks?: string[]) => void; expiresAt?: number }
   | { id: number; request: InputRequest; resolve: (answer: InputAnswer | null) => void; expiresAt?: number };
 
 interface DialogStore {
@@ -124,10 +132,12 @@ interface DialogStore {
   show(active: string | null, tabs: string[]): void;
   /** Propose des choix ; renvoie l'identifiant choisi, `null` si annulé. */
   choose(request: Omit<ChoiceRequest, "kind">): Promise<string | null>;
+  /** Comme `choose`, avec les cases cochées. */
+  chooseWith(request: Omit<ChoiceRequest, "kind">): Promise<ChoiceAnswer | null>;
   /** Demande une valeur (nom de branche…) ; `null` si annulé. */
   input(request: Omit<InputRequest, "kind">): Promise<InputAnswer | null>;
   /** Ferme la fenêtre affichée avec cette réponse. */
-  answer(value: string | InputAnswer | null): void;
+  answer(value: string | InputAnswer | null, checks?: string[]): void;
   /** La fenêtre `id` (si c'est encore elle) sera fermée sans réponse à `at` : décompte affiché. */
   expire(id: number, at: number): void;
 }
@@ -172,14 +182,18 @@ export const useDialogs = create<DialogStore>((set, get) => {
       showNext();
     },
     choose: (request) =>
-      new Promise((resolve) => replace({ id: ++seq, request: { kind: "choice", ...request }, resolve })),
+      new Promise((resolve) => replace({ id: ++seq, request: { kind: "choice", ...request }, resolve: (id: string | null) => resolve(id) })),
+    chooseWith: (request) =>
+      new Promise((resolve) =>
+        replace({ id: ++seq, request: { kind: "choice", ...request }, resolve: (id: string | null, checks: string[] = []) => resolve(id === null ? null : { id, checks }) }),
+      ),
     input: (request) =>
       new Promise((resolve) => replace({ id: ++seq, request: { kind: "input", ...request }, resolve })),
-    answer(value) {
+    answer(value, checks) {
       const cur = get().current;
       if (!cur) return;
       set({ current: null });
-      (cur.resolve as (v: typeof value) => void)(value);
+      (cur.resolve as (v: typeof value, c?: string[]) => void)(value, checks);
       showNext();
     },
     expire(id, at) {

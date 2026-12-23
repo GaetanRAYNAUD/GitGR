@@ -130,3 +130,36 @@ test("agent MCP : progression, appels en parallèle, annulation, stage par ligne
     client.close();
   }
 });
+
+test("agent MCP : tout le groupe et les worktrees à venir autorisés d'un coup", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  const other = sandbox.clone("other");
+  const client = new McpClient(sandbox);
+  const app = await launchApp(sandbox, [mine, other], {
+    settings: { agentsEnabled: true },
+    groups: [{ id: "g1", name: "Client X", repos: [sandbox.top(mine), sandbox.top(other)] }],
+  });
+  try {
+    const { page } = app;
+    await client.request("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code" }, capabilities: {} });
+    const first = client.call("status", { repo: mine });
+    const ask = page.getByRole("alertdialog", { name: "Autoriser Claude Code sur mine ?" });
+    await ask.getByRole("radio", { name: "Toujours" }).check();
+    await ask.getByRole("checkbox", { name: "Autoriser aussi l’autre dépôt du groupe « Client X »" }).check();
+    await ask.getByRole("checkbox", { name: "Autoriser aussi tous les worktrees, présents et à venir" }).check();
+    await ask.getByRole("button", { name: "Autoriser", exact: true }).click();
+    expect((await first).error).toBeUndefined();
+    expect((await client.call("status", { repo: other })).error).toBeUndefined();
+
+    // Worktrees créés après l'autorisation, dans les deux dépôts : aucune question.
+    for (const repo of [mine, other]) {
+      const dir = `${repo}-essai`;
+      git(repo, "worktree", "add", "-q", "-b", "essai", dir);
+      expect((await client.call("status", { repo: dir })).branch).toBe("essai");
+    }
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  } finally {
+    await app.close();
+    client.close();
+  }
+});
