@@ -16,7 +16,7 @@ import { Marked } from "./Marked";
 import { keyLabel, keyParts, shortcutKeys } from "../lib/shortcuts";
 import { useDismiss } from "../lib/useDismiss";
 import { useRestoreFocus } from "../lib/useRestoreFocus";
-import { openAgentSettings, useAgents } from "../store/agents";
+import { authorized, openAgentSettings, useAgents } from "../store/agents";
 import { repoName, useApp } from "../store/app";
 import { useBisect } from "../store/bisect";
 import { useCiDispatch } from "../store/ciRuns";
@@ -213,7 +213,7 @@ export function buildCommands(t: TFunction): Command[] {
       cmd("undo", t("shortcuts.items.undo"), r, () => void ops.replay(path, "undo"), busy),
       cmd("redo", t("shortcuts.items.redo"), r, () => void ops.replay(path, "redo"), busy),
       // Agents : seulement s'ils peuvent agir ici (autorisé ou en train d'agir).
-      ...(app.settings.agentRepos?.includes(path) || useAgents.getState().session.includes(path) || useAgents.getState().active[path]
+      ...(authorized(path) || useAgents.getState().active[path]
         ? [cmd("agentRevoke", t("agents.revokeHere"), r, () => useAgents.getState().revoke(path))]
         : []),
       cmd("fetch", t("shortcuts.items.fetch"), r, () => void ops.fetch(path), noRemote ? t("palette.noRemote") : busy),

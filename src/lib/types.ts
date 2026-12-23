@@ -115,6 +115,8 @@ export interface Settings {
   agentsNotifyOff?: boolean;
   /** Dépôts (racines) où les agents sont autorisés pour de bon. */
   agentRepos?: string[];
+  /** Dépôts principaux dont tous les worktrees, présents et à venir, sont autorisés pour de bon. */
+  agentWorktrees?: string[];
   /** Niveau d'accès propre à un dépôt (racine), à la place de `agentsLevel`. */
   agentRepoLevels?: Record<string, AgentLevel>;
 }

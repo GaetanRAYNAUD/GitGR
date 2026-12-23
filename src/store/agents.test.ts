@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../lib/api";
 import { mockHistory } from "../lib/mockHistory";
-import type { McpCall } from "../lib/types";
-import { REPO_A } from "../test/utils";
-import { cancelCall, useAgents } from "./agents";
+import type { McpCall, Worktree } from "../lib/types";
+import { REPO_A, REPO_B, REPO_C } from "../test/utils";
+import { allowedRepos, authorized, cancelCall, levelOf, useAgents } from "./agents";
 import { useApp } from "./app";
 import { useDialogs } from "./dialogs";
 import { useProfiles } from "./profiles";
@@ -15,16 +15,33 @@ const run = (tool: string, args: Record<string, unknown> = {}) => useAgents.getS
 const error = (r: { structuredContent?: Record<string, unknown> }) => r.structuredContent?.error;
 
 /** Attend la fenêtre de demande, puis y répond ; renvoie son titre. */
-async function answer(value: string | null) {
+async function answer(value: string | null, checks?: string[]) {
   await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
   const title = useDialogs.getState().current!.request.title;
-  useDialogs.getState().answer(value);
+  useDialogs.getState().answer(value, checks);
   return title;
 }
 
+/** Cases proposées par la fenêtre affichée. */
+async function offered() {
+  await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
+  const req = useDialogs.getState().current!.request;
+  return req.kind === "choice" ? req.checks : undefined;
+}
+
+const WT = `${REPO_A}-essai`;
+const WT2 = `${REPO_A}-autre`;
+/** Worktrees de REPO_A, vus depuis chacun d'eux ; les autres dépôts n'en ont pas. */
+function withWorktrees() {
+  const w = (path: string, main: boolean, here: string): Worktree => ({ path, head: null, branch: null, main, current: path === here, locked: null, prunable: null });
+  vi.spyOn(api, "listWorktrees").mockImplementation(async (path) =>
+    [REPO_A, WT, WT2].includes(path) ? [w(REPO_A, true, path), w(WT, false, path), w(WT2, false, path)] : [w(path, true, path)],
+  );
+}
+
 beforeEach(() => {
-  useApp.setState((s) => ({ settings: { ...s.settings, agentsEnabled: true, agentsLevel: undefined, agentRepos: [REPO_A], agentRepoLevels: undefined } }));
-  useAgents.setState({ session: [], active: {}, hidden: {}, log: [] });
+  useApp.setState((s) => ({ settings: { ...s.settings, agentsEnabled: true, agentsLevel: undefined, agentRepos: [REPO_A], agentWorktrees: undefined, agentRepoLevels: undefined }, groups: [] }));
+  useAgents.setState({ session: [], sessionWorktrees: [], mains: {}, active: {}, hidden: {}, log: [] });
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -62,6 +79,97 @@ describe("agents (serveur MCP)", () => {
     await r;
     expect(useAgents.getState().session).toEqual([REPO_A]);
     expect(useApp.getState().settings.agentRepos).toEqual([]);
+  });
+
+  describe("portée de l'autorisation", () => {
+    beforeEach(() => {
+      withWorktrees();
+      useApp.setState((s) => ({ settings: { ...s.settings, agentRepos: [] } }));
+    });
+    const group = (repos: string[]) => useApp.setState({ groups: [{ id: "g", name: "Client", repos }] });
+
+    it("hors d'un groupe, seule la case des worktrees ; sans case cochée, le dépôt seul", async () => {
+      const r = run("status");
+      expect((await offered())?.map((c) => c.id)).toEqual(["worktrees"]);
+      await answer("always");
+      await r;
+      expect(allowedRepos()).toEqual([{ path: REPO_A, repo: "always", worktrees: null }]);
+      const other = run("status", { repo: WT });
+      await answer(null);
+      expect(error(await other)).toBe("repo_refused");
+    });
+
+    it("tout le groupe : la demande déjà en attente d'un autre dépôt passe sans fenêtre", async () => {
+      group([REPO_A, REPO_B]);
+      const a = run("status");
+      expect((await offered())?.map((c) => c.id)).toEqual(["group", "worktrees"]);
+      const b = run("status", { repo: REPO_B });
+      await answer("once", ["group"]);
+      expect(error(await a)).toBeUndefined();
+      expect(error(await b)).toBeUndefined();
+      expect(useAgents.getState().session).toEqual([REPO_A, REPO_B]);
+      expect(useApp.getState().settings.agentRepos).toEqual([]);
+      expect(authorized(REPO_C)).toBe(false);
+      expect(useAgents.getState().sessionWorktrees).toEqual([]);
+    });
+
+    it("les deux cases : les worktrees de chaque dépôt du groupe", async () => {
+      group([REPO_A, REPO_B]);
+      const r = run("status");
+      await answer("always", ["group", "worktrees"]);
+      await r;
+      expect(useApp.getState().settings).toMatchObject({ agentRepos: [REPO_A, REPO_B], agentWorktrees: [REPO_A, REPO_B] });
+    });
+
+    it("worktrees : les suivants passent sans question, au niveau du dépôt principal", async () => {
+      const r = run("status", { repo: WT });
+      await answer("always", ["worktrees"]);
+      await r;
+      // Sans la case du dépôt principal, lui n'est pas autorisé.
+      expect(authorized(REPO_A)).toBe(false);
+      expect(allowedRepos()).toContainEqual({ path: REPO_A, repo: null, worktrees: "always" });
+      useApp.setState((s) => ({ settings: { ...s.settings, agentRepoLevels: { [REPO_A]: "read" } } }));
+      expect(error(await run("status", { repo: WT2 }))).toBeUndefined();
+      expect(useDialogs.getState().current).toBeNull();
+      expect(levelOf(WT2)).toBe("read");
+      expect(error(await run("fetch", { repo: WT2 }))).toBe("not_allowed");
+    });
+
+    it("demande d'un worktree : le dépôt principal autorisé aussi, sur option", async () => {
+      const r = run("status", { repo: WT });
+      expect((await offered())?.map((c) => c.id)).toEqual(["main", "worktrees"]);
+      await answer("always", ["main"]);
+      expect(error(await r)).toBeUndefined();
+      expect(useApp.getState().settings.agentRepos).toEqual([WT, REPO_A]);
+      expect(authorized(WT2)).toBe(false);
+      // Déjà autorisé : plus proposé au worktree suivant.
+      const next = run("status", { repo: WT2 });
+      expect((await offered())?.map((c) => c.id)).toEqual(["worktrees"]);
+      await answer(null);
+      await next;
+    });
+
+    it("couper l'accès d'un worktree coupe ceux du dépôt ; « Annuler » les rend", async () => {
+      const r = run("status");
+      await answer("once", ["worktrees"]);
+      await r;
+      expect(error(await run("status", { repo: WT }))).toBeUndefined();
+      const notify = vi.spyOn(useApp.getState(), "notify");
+      useAgents.getState().revoke(WT);
+      expect([authorized(REPO_A), authorized(WT), authorized(WT2)]).toEqual([true, false, false]);
+      notify.mock.calls[0][2]![0].onClick();
+      expect(authorized(WT)).toBe(true);
+      useAgents.getState().revoke(REPO_A);
+      expect(allowedRepos()).toEqual([]);
+    });
+
+    it("dépôt principal inconnu (submodule) : pas de case pour les worktrees", async () => {
+      vi.spyOn(api, "listWorktrees").mockResolvedValue([{ path: "C:/x/.git/modules/y", head: null, branch: null, main: true, current: false, locked: null, prunable: null }]);
+      const r = run("status");
+      expect(await offered()).toEqual([]);
+      await answer(null);
+      await r;
+    });
   });
 
   it("lecture seule : l'écriture est refusée", async () => {

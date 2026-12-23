@@ -3741,6 +3741,32 @@ h2 {
   color: var(--muted);
 }
 
+/* Cases facultatives sous un choix exclusif (portée de l'autorisation d'un agent) : alignées sur
+   ses boutons radio, sans cadre. */
+.dialog-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.dialog-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 0 11px;
+  cursor: pointer;
+}
+
+.dialog-check input {
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+}
+
+.dialog-check-label {
+  color: var(--text);
+}
+
 /* « Poussé par … », « Créée par … » : l'identité qui agit sur le serveur. */
 .dialog-as {
   overflow-wrap: anywhere;
@@ -11353,6 +11379,17 @@ tr:hover > .ln > .ln-add,
   border-top: 1px solid var(--border);
 }
 
+/* Nom et chemin, puis les étiquettes : à la ligne quand la place manque. */
+.ag-repo-main {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  padding: 4px 0;
+}
+
 .ag-repo-name {
   flex: none;
   max-width: 40%;
@@ -11365,7 +11402,7 @@ tr:hover > .ln > .ln-add,
 
 /* Coupé par le début (`direction: rtl`, le chemin dans un `bdi`) : la fin reste lisible. */
 .ag-repo-path {
-  flex: 1;
+  flex: 1 1 100px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

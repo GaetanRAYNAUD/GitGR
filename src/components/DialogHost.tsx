@@ -44,6 +44,7 @@ function ChoiceDialog({ request }: { request: ChoiceRequest }) {
   const radio = request.radio;
   const [picked, setPicked] = useState(radio?.initial ?? "");
   const option = radio?.options.find((o) => o.id === picked);
+  const [checks, setChecks] = useState<string[]>([]);
   // Focus sur « Retour » : Entrée par réflexe ne lance rien. Avec un choix exclusif, sur
   // l'option proposée (les flèches changent d'option, rien ne part sans le bouton).
   useEffect(() => {
@@ -94,13 +95,36 @@ function ChoiceDialog({ request }: { request: ChoiceRequest }) {
             ))}
           </fieldset>
         )}
+        {request.checks && request.checks.length > 0 && (
+          <div className="dialog-checks">
+            {request.checks.map((c) => (
+              <label key={c.id} className="dialog-check">
+                <input
+                  type="checkbox"
+                  checked={checks.includes(c.id)}
+                  onChange={(e) => setChecks(e.target.checked ? [...checks, c.id] : checks.filter((x) => x !== c.id))}
+                  aria-labelledby={`${id}-check-${c.id}`}
+                  aria-describedby={`${id}-check-${c.id}-hint`}
+                />
+                <span className="dialog-radio-text">
+                  <span id={`${id}-check-${c.id}`} className="dialog-check-label">
+                    {c.label}
+                  </span>
+                  <span id={`${id}-check-${c.id}-hint`} className="dialog-radio-hint">
+                    {c.hint}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
         {expiresAt && <Countdown at={expiresAt} cancel={request.cancelLabel ?? t("confirm.cancel")} />}
         <div className="dialog-actions">
           <button className="btn" ref={cancelRef} onClick={() => answer(null)}>
             {request.cancelLabel ?? t("confirm.cancel")}
           </button>
           {option && (
-            <button className={option.danger ? "btn danger" : "btn primary"} onClick={() => answer(option.id)}>
+            <button className={option.danger ? "btn danger" : "btn primary"} onClick={() => answer(option.id, checks)}>
               {option.submit}
             </button>
           )}
@@ -108,7 +132,7 @@ function ChoiceDialog({ request }: { request: ChoiceRequest }) {
             <button
               key={c.id}
               className={c.danger ? "btn danger" : i === request.choices.length - 1 ? "btn primary" : "btn"}
-              onClick={() => answer(c.id)}
+              onClick={() => answer(c.id, checks)}
             >
               {c.label}
             </button>

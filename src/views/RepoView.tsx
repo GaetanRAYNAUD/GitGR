@@ -19,7 +19,7 @@ import { clamp, LAYOUT, LIMITS } from "../lib/layout";
 import { repoName, useApp } from "../store/app";
 import { useGraph, WIP } from "../store/graph";
 import { isNetworkOp, undoLabel, useOps, type OpName } from "../store/ops";
-import { openAgentSettings, useAgents } from "../store/agents";
+import { levelOf, openAgentSettings, useAgents } from "../store/agents";
 import { toolLabel } from "../lib/agents";
 import { RECENT_BRANCHES_EVENT } from "../components/CommandPalette";
 import { ariaKeys, keyLabel, keyParts, matches, shortcutKeys } from "../lib/shortcuts";
@@ -343,7 +343,8 @@ function AgentBanner({ path }: { path: string }) {
   const { t } = useTranslation();
   const active = useAgents((s) => s.active[path]);
   const hidden = useAgents((s) => !!s.hidden[path]);
-  const settings = useApp((s) => s.settings);
+  // Relu quand les réglages changent (niveau d'accès).
+  useApp((s) => s.settings);
   // Le bandeau reste quelques minutes après la dernière action : il dit quand elle a eu lieu.
   const [, tick] = useState(0);
   useEffect(() => {
@@ -353,7 +354,7 @@ function AgentBanner({ path }: { path: string }) {
   }, [active]);
   if (!active || hidden) return null;
   const rel = relativeTime(active.at);
-  const level = settings.agentRepoLevels?.[path] ?? settings.agentsLevel ?? "common";
+  const level = levelOf(path);
   return (
     <div className="autostash-banner agent-banner">
       <Icon name="agent" size={16} />

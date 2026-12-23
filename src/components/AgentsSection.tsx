@@ -8,7 +8,7 @@ import { api } from "../lib/api";
 import { actionText } from "../lib/agents";
 import type { AgentLevel, AgentLogEntry } from "../lib/types";
 import { useApp } from "../store/app";
-import { consumeActivityFocus, repoLabel, setAgentsLevel, useAgents } from "../store/agents";
+import { allowedRepos, consumeActivityFocus, repoLabel, setAgentsLevel, useAgents } from "../store/agents";
 import { useGraph } from "../store/graph";
 import { Icon } from "./Icon";
 import { agentLevelItems } from "./groupMenus";
@@ -153,14 +153,16 @@ export function AgentsSection() {
   const { t } = useTranslation();
   const settings = useApp((s) => s.settings);
   const update = useApp((s) => s.updateSettings);
-  const session = useAgents((s) => s.session);
+  // Relus quand une autorisation de session change (celles des réglages : `settings`).
+  useAgents((s) => s.session);
+  useAgents((s) => s.sessionWorktrees);
   const [exe, setExe] = useState<string | null>(null);
   useEffect(() => {
     void api.mcpCommand().then(setExe, () => setExe(null));
   }, []);
   const enabled = !!settings.agentsEnabled;
   const level: AgentLevel = settings.agentsLevel ?? "common";
-  const repos = [...new Set([...(settings.agentRepos ?? []), ...session])];
+  const repos = allowedRepos();
   const command = exe ? `claude mcp add gitgr -- ${quoted(exe)} mcp` : "";
   const json = exe ? JSON.stringify({ mcpServers: { gitgr: { command: exe, args: ["mcp"] } } }, null, 2) : "";
   return (
@@ -208,16 +210,23 @@ export function AgentsSection() {
             <p className="st-status">{t("agents.reposEmpty")}</p>
           ) : (
             <ul className="ag-repos" aria-labelledby="st-agents-repos">
-              {repos.map((r) => (
+              {repos.map(({ path: r, repo, worktrees }) => (
                 <li key={r} className="ag-repo">
-                  <span className="ag-repo-name" title={repoLabel(r)}>
-                    {repoLabel(r)}
+                  <span className="ag-repo-main">
+                    <span className="ag-repo-name" title={repoLabel(r)}>
+                      {repoLabel(r)}
+                    </span>
+                    {/* Coupé par le début : la fin du chemin distingue deux dépôts du même nom. */}
+                    <span className="ag-repo-path mono" title={r}>
+                      <bdi>{r}</bdi>
+                    </span>
+                    {worktrees && (
+                      <span className="ag-repo-once">
+                        {t(!repo ? "agents.onlyWorktrees" : worktrees === "session" && repo === "always" ? "agents.withWorktreesSession" : "agents.withWorktrees")}
+                      </span>
+                    )}
+                    {(repo ?? worktrees) === "session" && <span className="ag-repo-once">{t("agents.thisSession")}</span>}
                   </span>
-                  {/* Coupé par le début : la fin du chemin distingue deux dépôts du même nom. */}
-                  <span className="ag-repo-path mono" title={r}>
-                    <bdi>{r}</bdi>
-                  </span>
-                  {!(settings.agentRepos ?? []).includes(r) && <span className="ag-repo-once">{t("agents.thisSession")}</span>}
                   <Picker label={t("agents.repoLevel", { repo: repoLabel(r) })} items={() => agentLevelItems(t, r)}>
                     {settings.agentRepoLevels?.[r] ? t(`agents.levels.${settings.agentRepoLevels[r]}`) : t("agents.levelDefault", { level: t(`agents.levels.${level}`) })}
                   </Picker>
