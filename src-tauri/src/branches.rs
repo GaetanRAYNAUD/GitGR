@@ -573,6 +573,25 @@ pub fn fetch_remote(path: &Path, remote: &str) -> Result<(), String> {
     run(Some(path), &["fetch", "-q", "--prune", remote]).map(|_| ()).map_err(|e| classify(&e))
 }
 
+/// Récupère l'historique qui manque à un clone léger (`fetch --unshallow`), depuis `origin` puis
+/// les autres remotes tant qu'il en manque ; ni les branches locales ni les fichiers ne changent.
+/// `history_incomplete` si les remotes n'ont pas tout.
+pub fn unshallow(path: &Path) -> Result<(), String> {
+    check_dir(path)?;
+    let first = default_remote(path, None)?;
+    let others = remotes(path).into_iter().filter(|r| *r != first);
+    for remote in std::iter::once(first.clone()).chain(others) {
+        if crate::history::shallow(path).is_none() {
+            return Ok(());
+        }
+        run(Some(path), &["fetch", "-q", "--unshallow", &remote]).map_err(|e| classify(&e))?;
+    }
+    if crate::history::shallow(path).is_some() {
+        return Err("history_incomplete".into());
+    }
+    Ok(())
+}
+
 /// Remote et branche distante suivies par `branch` (`branch.<b>.remote` / `.merge`).
 fn upstream_of(path: &Path, branch: &str) -> Option<(String, String)> {
     let remote = run(Some(path), &["config", "--get", &format!("branch.{branch}.remote")]).ok()?;
@@ -2046,6 +2065,57 @@ mod tests {
         git(b.path(), &["push", "-q"]);
         fetch(p).unwrap();
         assert_eq!(git(p, &["rev-parse", "client/main"]), git(b.path(), &["rev-parse", "HEAD"]));
+    }
+
+    #[test]
+    fn unshallow_fetches_the_missing_history() {
+        let (remote, a) = with_remote();
+        commit_file(a.path(), "g.txt", "2\n");
+        git(a.path(), &["push", "-q"]);
+        let url = |p: &Path| format!("file:///{}", p.to_string_lossy().replace('\\', "/").trim_start_matches('/'));
+        let light = |from: &Path| {
+            let dir = tempfile::tempdir().unwrap();
+            git(dir.path(), &["clone", "-q", "--depth=1", &url(from), "."]);
+            dir
+        };
+        let b = light(remote.path());
+        let p = b.path();
+        // Copie légère de ce clone léger : son remote n'a pas tout non plus.
+        let c = light(p);
+        assert!(crate::history::refs(p).unwrap().shallow.is_some());
+        // Un worktree partage l'historique (son `.git` est un fichier).
+        let wt = tempfile::tempdir().unwrap();
+        let wt = wt.path().join("wt");
+        git(p, &["worktree", "add", "-q", "-b", "wt", &wt.to_string_lossy()]);
+        assert_eq!(crate::history::shallow(&wt), crate::history::shallow(p));
+        assert_eq!(unshallow(c.path()).unwrap_err(), "history_incomplete");
+
+        let head = git(p, &["rev-parse", "HEAD"]);
+        unshallow(p).unwrap();
+        assert!(crate::history::refs(p).unwrap().shallow.is_none() && crate::history::shallow(&wt).is_none());
+        assert_eq!(git(p, &["rev-list", "--count", "HEAD"]), "2");
+        assert_eq!(git(p, &["rev-parse", "HEAD"]), head);
+        // Déjà complet : rien à faire.
+        unshallow(p).unwrap();
+    }
+
+    #[test]
+    fn unshallow_asks_every_remote() {
+        let (remote, a) = with_remote();
+        commit_file(a.path(), "g.txt", "2\n");
+        git(a.path(), &["push", "-q"]);
+        let (client, c) = with_remote();
+        commit_file(c.path(), "h.txt", "3\n");
+        git(c.path(), &["push", "-q"]);
+        let url = |p: &Path| format!("file:///{}", p.to_string_lossy().replace('\\', "/").trim_start_matches('/'));
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        git(p, &["clone", "-q", "--depth=1", &url(remote.path()), "."]);
+        git(p, &["remote", "add", "client", &url(client.path())]);
+        git(p, &["fetch", "-q", "--depth=1", "client"]);
+        unshallow(p).unwrap();
+        assert_eq!(git(p, &["rev-list", "--count", "HEAD"]), "2");
+        assert_eq!(git(p, &["rev-list", "--count", "client/main"]), "2");
     }
 
     #[test]

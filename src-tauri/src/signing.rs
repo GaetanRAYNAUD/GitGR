@@ -53,21 +53,30 @@ fn output_within(cmd: &mut Command, input: &[u8], timeout: Duration) -> std::io:
         let input = input.to_vec();
         std::thread::spawn(move || stdin.write_all(&input));
     }
-    fn read(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
-        std::thread::spawn(move || {
-            let mut out = Vec::new();
-            if let Some(mut pipe) = pipe {
-                let _ = pipe.read_to_end(&mut out);
+    type Shared = std::sync::Arc<std::sync::Mutex<Vec<u8>>>;
+    fn read(pipe: Option<impl Read + Send + 'static>) -> (Shared, std::thread::JoinHandle<()>) {
+        let out = Shared::default();
+        let sink = out.clone();
+        let reader = std::thread::spawn(move || {
+            let (Some(mut pipe), mut buf) = (pipe, [0u8; 8192]) else { return };
+            while let Ok(n @ 1..) = pipe.read(&mut buf) {
+                sink.lock().unwrap_or_else(|e| e.into_inner()).extend_from_slice(&buf[..n]);
             }
-            out
-        })
+        });
+        (out, reader)
     }
-    let (stdout, stderr) = (read(child.stdout.take()), read(child.stderr.take()));
+    let ((stdout, out_reader), (stderr, err_reader)) = (read(child.stdout.take()), read(child.stderr.take()));
     let start = Instant::now();
     loop {
-        // Sorties fermées aussi : un démon lancé par gpg pourrait les garder ouvertes.
-        if let Some(status) = child.try_wait()?.filter(|_| stdout.is_finished() && stderr.is_finished()) {
-            return Ok(Output { status, stdout: stdout.join().unwrap_or_default(), stderr: stderr.join().unwrap_or_default() });
+        if let Some(status) = child.try_wait()? {
+            // Un démon lancé par gpg peut garder les sorties ouvertes : la fin de ce que gpg a
+            // écrit est attendue un court instant, pas leur fermeture.
+            let exited = Instant::now();
+            while !(out_reader.is_finished() && err_reader.is_finished()) && exited.elapsed() < Duration::from_millis(500) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let take = |s: &Shared| std::mem::take(&mut *s.lock().unwrap_or_else(|e| e.into_inner()));
+            return Ok(Output { status, stdout: take(&stdout), stderr: take(&stderr) });
         }
         if start.elapsed() >= timeout {
             crate::git::kill_tree(child.id());

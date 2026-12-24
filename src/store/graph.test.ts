@@ -27,6 +27,25 @@ describe("graphe : chargement", () => {
     expect(log).not.toHaveBeenCalled();
   });
 
+  it("relit l'historique et les détails d'un clone léger complété, sans qu'aucune ref ne bouge", async () => {
+    vi.spyOn(api, "repoRefs").mockResolvedValueOnce({ ...history().refs, shallow: "a" }).mockResolvedValueOnce({ ...history().refs, shallow: "b" });
+    await g().refresh(REPO_A);
+    const sha = history().commits[2].sha;
+    g().select(REPO_A, sha);
+    await vi.waitFor(() => expect(g().details[detailsKey(REPO_A, sha)]?.data).toBeTruthy());
+    await g().openDiff(REPO_A, sha, g().details[detailsKey(REPO_A, sha)]!.data!.files[0]);
+    const log = vi.spyOn(api, "repoLog");
+    const details = vi.spyOn(api, "commitDetails");
+    await g().refresh(REPO_A);
+    expect(log).toHaveBeenCalledWith(REPO_A, 0, PAGE_SIZE);
+    expect(details).toHaveBeenCalledWith(REPO_A, sha);
+    expect(repo().selected).toBe(sha);
+    expect(g().diffs[REPO_A]).toBeUndefined();
+    // Le reste ensuite.
+    await g().refresh(REPO_A);
+    expect(log).toHaveBeenCalledTimes(2);
+  });
+
   it("relit l'historique quand une ref bouge, en gardant la sélection si elle existe encore", async () => {
     await g().refresh(REPO_A);
     const kept = history().commits[3].sha;

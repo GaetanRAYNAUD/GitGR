@@ -357,6 +357,9 @@ export interface RefsInfo {
   autostash: AutoStash | null;
   /** Remotes du dépôt (même sans branche récupérée), par ordre alphabétique. */
   remotes: RemoteInfo[];
+  /** Clone léger (`--depth`) : condensé de la liste des commits dont les parents manquent (il
+   *  change quand on en récupère) ; absent ou `null` si l'historique est complet. */
+  shallow?: string | null;
 }
 
 /** Un remote du dépôt (src-tauri/src/remotes.rs). */

@@ -901,6 +901,12 @@ pub async fn fetch(path: String) -> Result<(), String> {
     branches::fetch(Path::new(&path))
 }
 
+/// Récupère l'historique qui manque à un clone léger.
+#[tauri::command]
+pub async fn unshallow(path: String) -> Result<(), String> {
+    blocking(move || branches::unshallow(Path::new(&path))).await
+}
+
 /// Récupère un seul remote.
 #[tauri::command]
 pub async fn fetch_remote(path: String, remote: String) -> Result<(), String> {

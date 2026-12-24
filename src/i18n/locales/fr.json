@@ -2290,6 +2290,12 @@
     "rebased": "{{branch}} rebasée sur {{onto}}.",
     "upToDate": "{{branch}} est déjà à jour."
   },
+  "shallow": {
+    "banner": "Historique incomplet : ce clone ne contient que les commits récents, sans leurs liens dans le graphe.",
+    "fetch": "Récupérer tout l’historique",
+    "fetchHint": "Télécharger les commits manquants ; vos branches et vos fichiers ne changent pas",
+    "done": "Historique complet récupéré."
+  },
   "autostash": {
     "pending": "Des modifications mises de côté par GitGR (« {{message}} ») n’ont pas été réappliquées.",
     "apply": "Réappliquer",
@@ -2532,6 +2538,7 @@
     "already_a_repo": "Ce dossier est déjà un dépôt Git : ouvrez-le plutôt.",
     "reword_pushed": "Ce commit est déjà sur le serveur.",
     "reword_not_on_branch": "Message non modifié : ce commit n’est pas sur la branche courante.",
+    "history_incomplete": "Il manque encore une partie de l’historique : les remotes de ce dépôt ne l’ont pas.",
     "reword_shallow": "Message non modifié : c’est le plus ancien commit de ce clone léger, ses parents manquent. Récupérez d’abord l’historique complet.",
     "git_unexpected_output": "Réponse de Git illisible : rien n’a été changé.",
     "reword_encoding": "Message non modifié : un commit plus récent de la branche a un texte qui n’est pas en UTF-8, le recréer l’abîmerait.",

@@ -383,6 +383,7 @@ pub fn run() {
             commands::stash_drop,
             commands::stash_conflicts,
             commands::fetch_remote,
+            commands::unshallow,
             commands::stash_restore_file,
             commands::stash_branch,
             commands::stash_changes,

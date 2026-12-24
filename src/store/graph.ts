@@ -115,8 +115,10 @@ export function goToHead(t: TFunction, path: string) {
 
 export const detailsKey = (path: string, sha: string) => `${path}\n${sha}`;
 
+/** Change quand l'historique est à relire : branches et tags, ou un clone léger complété, même en partie (aucune
+ *  ref ne bouge, mais les parents qui manquaient sont là). */
 export function fingerprint(refs: RefsInfo): string {
-  return JSON.stringify([refs.head, refs.headBranch, refs.refs.map((r) => [r.name, r.target])]);
+  return JSON.stringify([refs.head, refs.headBranch, refs.refs.map((r) => [r.name, r.target]), refs.shallow ?? null]);
 }
 
 
@@ -147,6 +149,12 @@ export const useGraph = create<GraphStore>((set, get) => {
       const gen = (generation[path] ?? 0) + 1;
       generation[path] = gen;
       patch(path, { refs, loading: true, error: undefined, pageError: undefined });
+      // Clone léger complété : les commits coupés avaient des détails et un diff sans parents, donc faux.
+      if (cur?.refs && (cur.refs.shallow ?? null) !== (refs.shallow ?? null)) {
+        if (get().diffs[path]) get().closeDiff(path);
+        set((s) => ({ details: Object.fromEntries(Object.entries(s.details).filter(([k]) => !k.startsWith(`${path}\n`))) }));
+        if (cur.selected && cur.selected !== WIP) void get().loadDetails(path, cur.selected);
+      }
       try {
         let commits = await api.repoLog(path, 0, PAGE_SIZE);
         if (generation[path] !== gen) return;
