@@ -299,6 +299,37 @@ function AutostashBanner({ path }: { path: string }) {
   );
 }
 
+/** Clones légers dont le bandeau est masqué (le temps de la session). */
+const laterShallow = new Set<string>();
+
+/** Clone léger (« Historique récent seulement ») : les commits n'ont pas leurs parents et le
+ *  graphe n'a pas de lignes. On le dit, et on propose de récupérer la suite. */
+function ShallowBanner({ path }: { path: string }) {
+  const { t } = useTranslation();
+  const shallow = useGraph((s) => !!s.graphs[path]?.refs?.shallow && s.graphs[path]!.refs!.remotes.length > 0);
+  const running = useOps((s) => !!s.running[path]);
+  const [, rerender] = useState(0);
+  if (!shallow || laterShallow.has(path)) return null;
+  return (
+    <div className="autostash-banner">
+      <Icon name="clock" size={16} />
+      <span role="status">{t("shallow.banner")}</span>
+      <button
+        className="mini"
+        onClick={() => {
+          laterShallow.add(path);
+          rerender((n) => n + 1);
+        }}
+      >
+        {t("autostash.later")}
+      </button>
+      <button className="mini primary banner-long" disabled={running} title={running ? t("repo.busy") : t("shallow.fetchHint")} onClick={() => void useOps.getState().unshallow(path)}>
+        {t("shallow.fetch")}
+      </button>
+    </div>
+  );
+}
+
 /** Submodules pas initialisés, ou laissés en retard par une opération du dépôt (pull,
  *  checkout…) : « Mettre à jour ». Charge aussi la liste des submodules et le dépôt parent. */
 function SubmoduleBanner({ path }: { path: string }) {
@@ -1261,6 +1292,7 @@ export function RepoView({ path }: { path: string }) {
 
       <AgentBanner path={path} />
       <AutostashBanner path={path} />
+      <ShallowBanner path={path} />
       <LfsBanner path={path} />
       <SubmoduleBanner path={path} />
       <DetachedBanner path={path} />

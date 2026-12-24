@@ -35,6 +35,15 @@ test("cloner seulement l'historique récent d'une seule branche", async ({ sandb
     const dest = join(parent, "leger");
     expect(git(dest, "rev-list", "--count", "HEAD")).toBe("1");
     expect(git(dest, "branch", "-r")).not.toContain("origin/autre");
+
+    // L'app le signale et récupère la suite : le graphe est relu, le bandeau disparaît.
+    const graph = page.getByRole("listbox", { name: "Historique des commits" });
+    await expect(page.getByText(/^Historique incomplet/)).toBeVisible();
+    await expect(graph.getByRole("option", { name: /^init/ })).toHaveCount(0);
+    await page.getByRole("button", { name: "Récupérer tout l’historique" }).click();
+    await expect(graph.getByRole("option", { name: /^init/ })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/^Historique incomplet/)).toHaveCount(0);
+    expect(git(dest, "rev-parse", "--is-shallow-repository")).toBe("false");
   } finally {
     await app.close();
   }

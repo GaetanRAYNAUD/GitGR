@@ -410,6 +410,8 @@ export interface Api {
   /** Supprime un tag sur `remote` (`origin` ou le premier si `null`) ; renvoie le remote. */
   deleteRemoteTag(path: string, name: string, remote: string | null): Promise<string>;
   fetch(path: string): Promise<void>;
+  /** Récupère l'historique qui manque à un clone léger (`fetch --unshallow`). */
+  unshallow(path: string): Promise<void>;
   /** Récupère un seul remote. */
   fetchRemote(path: string, remote: string): Promise<void>;
   /** `noVerify` : commit de merge sans les hooks pre-merge-commit et commit-msg. */
@@ -919,6 +921,7 @@ const tauriApi: Api = {
   pushTag: (path, name, remote) => invoke("push_tag", { path, name, remote }),
   deleteRemoteTag: (path, name, remote) => invoke("delete_remote_tag", { path, name, remote }),
   fetch: (path) => invoke("fetch", { path }),
+  unshallow: (path) => invoke("unshallow", { path }),
   fetchRemote: (path, remote) => invoke("fetch_remote", { path, remote }),
   pull: (path, strategy, autoStash, noVerify) => invoke("pull", { path, strategy, autoStash, noVerify: !!noVerify }),
   pullFrom: (path, remote, branch, strategy, autoStash, noVerify) => invoke("pull_from", { path, remote, branch, strategy, autoStash, noVerify: !!noVerify }),
@@ -1390,6 +1393,8 @@ function mockWindow() {
     __mockInstalled?: boolean;
     __mockCloseRequested?: () => Promise<void>;
     __mockNetworkDelay?: number;
+    /** Dépôts simulés vus comme des clones légers : aucun commit n'a de parent connu. */
+    __mockShallow?: boolean;
     /** Trousseau du système absent (Linux sans Secret Service). */
     __mockKeyringUnavailable?: boolean;
     /** Rangement des secrets déjà choisi au lancement (tests qui ne portent pas sur ce choix). */
@@ -1584,11 +1589,12 @@ const mockApi: Api = {
   },
   async repoLog(path, skip, limit) {
     await mockDelay();
-    return mockHistory(path).commits.slice(skip, skip + limit);
+    const page = mockHistory(path).commits.slice(skip, skip + limit);
+    return mockWindow().__mockShallow ? page.map((c) => ({ ...c, parents: [] })) : page;
   },
   async repoRefs(path) {
     mockPullsPath(path);
-    return { ...mockHistory(path).refs, stashes: mockStashCount(path), autostash: mockAutostash(path) };
+    return { ...mockHistory(path).refs, stashes: mockStashCount(path), autostash: mockAutostash(path), shallow: mockWindow().__mockShallow ? "simulé" : null };
   },
   async commitDetails(path, sha) {
     await mockDelay();
@@ -1912,6 +1918,10 @@ const mockApi: Api = {
   async fetch(path) {
     await mockNetwork(path);
     mockLastFetch.set(path, Math.floor(Date.now() / 1000));
+  },
+  async unshallow(path) {
+    await mockNetwork(path);
+    mockWindow().__mockShallow = false;
   },
   async fetchRemote(path) {
     await mockNetwork(path);

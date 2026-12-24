@@ -2290,6 +2290,12 @@
     "rebased": "{{branch}} rebased onto {{onto}}.",
     "upToDate": "{{branch}} is already up to date."
   },
+  "shallow": {
+    "banner": "Incomplete history: this clone only has the recent commits, without their links in the graph.",
+    "fetch": "Fetch full history",
+    "fetchHint": "Download the missing commits; your branches and files do not change",
+    "done": "Full history fetched."
+  },
   "autostash": {
     "pending": "Changes put aside by GitGR (“{{message}}”) have not been reapplied.",
     "apply": "Reapply",
@@ -2532,6 +2538,7 @@
     "already_a_repo": "This folder is already a Git repository: open it instead.",
     "reword_pushed": "This commit is already on the server.",
     "reword_not_on_branch": "Message not changed: this commit is not on the current branch.",
+    "history_incomplete": "Part of the history is still missing: this repository’s remotes do not have it.",
     "reword_shallow": "Message not changed: this is the oldest commit of this shallow clone, its parents are missing. Fetch the full history first.",
     "git_unexpected_output": "Git gave an unreadable answer: nothing was changed.",
     "reword_encoding": "Message not changed: a later commit on the branch has text that is not UTF-8, and recreating it would damage it.",

@@ -126,6 +126,8 @@ interface OpsStore {
   replay(path: string, dir: "undo" | "redo"): Promise<boolean>;
   /** `silent` (fetch automatique) : ni erreur ni message, et rien si une commande tourne déjà. */
   fetch(path: string, silent?: boolean): Promise<boolean>;
+  /** Récupère l'historique qui manque à un clone léger. */
+  unshallow(path: string): Promise<boolean>;
   /** Récupère un seul remote. */
   fetchRemote(path: string, remote: string): Promise<boolean>;
   /** Lance `fn` comme une opération du dépôt (indicateur « en cours », relecture après), sans
@@ -907,6 +909,13 @@ export const useOps = create<OpsStore>((set, get) => {
       if (silent) return out.ok;
       if (!out.ok) return fail(out.error, isNet(out.error) ? netActions(out.error, () => get().fetch(path)) : undefined);
       notify(t("notice.fetched"));
+      return true;
+    },
+
+    async unshallow(path) {
+      const out = await exec(path, "fetch", () => api.unshallow(path));
+      if (!out.ok) return fail(out.error, isNet(out.error) ? netActions(out.error, () => get().unshallow(path)) : undefined);
+      notify(t("shallow.done"));
       return true;
     },
 

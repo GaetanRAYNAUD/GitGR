@@ -519,6 +519,18 @@ pub struct RefsInfo {
     pub autostash: Option<crate::branches::AutoStash>,
     /// Remotes du dépôt, avec leur URL (même sans branche récupérée).
     pub remotes: Vec<crate::remotes::Remote>,
+    /// Clone léger (`--depth`) : condensé de la liste des commits dont les parents manquent (il
+    /// change quand on en récupère) ; `None` si l'historique est complet.
+    pub shallow: Option<String>,
+}
+
+/// Clone léger : condensé de `<git-common-dir>/shallow`, où git tient la liste des commits coupés.
+pub fn shallow(path: &Path) -> Option<String> {
+    // Cas courant sans lancer git (relu à chaque actualisation) ; worktree, submodule : git dit où.
+    let dir = path.join(".git");
+    let file = if dir.is_dir() { dir.join("shallow") } else { path.join(run(Some(path), &["rev-parse", "--git-path", "shallow"]).ok()?.trim()) };
+    let list = std::fs::read_to_string(file).ok().filter(|l| !l.trim().is_empty())?;
+    Some(fingerprint(&list))
 }
 
 pub fn refs(path: &Path) -> Result<RefsInfo, String> {
@@ -541,6 +553,7 @@ pub fn refs(path: &Path) -> Result<RefsInfo, String> {
         stashes,
         autostash,
         remotes: crate::remotes::list(path),
+        shallow: shallow(path),
     })
 }
 
