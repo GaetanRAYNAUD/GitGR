@@ -9,11 +9,11 @@ site, qu'ouvre l'app.
 
 ### Nouveautés et améliorations
 
-- **Clone léger** : un dépôt cloné avec « Historique récent seulement » le signale au-dessus du graphe, et « Récupérer tout l'historique » télécharge les commits manquants.
+- **Clone léger** : un dépôt cloné avec « Historique récent seulement » le signale, et « Récupérer tout l'historique » télécharge les commits manquants.
 
 ### Corrections
 
-- **Signature GPG** : sous Windows, « Vérification des clés sur le compte… » et la liste des clés GPG ne restent plus bloquées après un arrêt brutal de gpg-agent ; si gpg ne répond pas, une erreur le dit.
+- **Signature GPG** : sous Windows, la vérification des clés du compte et la liste des clés GPG ne restent plus bloquées après un arrêt brutal de gpg-agent.
 
 ## [1.3.1] — 2026-12-23
 
