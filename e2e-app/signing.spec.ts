@@ -2,7 +2,8 @@
 // une phrase de passe, fournie à ssh-keygen par l'askpass de GitGR).
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, git, launchApp, test, type Sandbox } from "./app";
@@ -70,6 +71,47 @@ test("signature GPG : clé choisie dans la page du profil", async ({ sandbox }) 
     await app.close();
     try {
       execFileSync(`${GIT_USR}/gpgconf.exe`, ["--kill", "gpg-agent"], { env, stdio: "ignore" });
+    } catch {
+      /* agent déjà arrêté */
+    }
+  }
+});
+
+test("clés GPG lues malgré la socket d'un agent arrêté brutalement", async ({ sandbox }) => {
+  test.skip(!existsSync(GPG), "gpg de Git pour Windows introuvable");
+  const gnupg = join(sandbox.root, "gnupg");
+  mkdirSync(gnupg);
+  const env = { ...process.env, GNUPGHOME: msys(gnupg) };
+  const run = (tool: string, ...args: string[]) => execFileSync(`${GIT_USR}/${tool}.exe`, args, { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  run("gpg", "--batch", "--pinentry-mode", "loopback", "--passphrase", "", "--quick-gen-key", "Camille Signe <signe@exemple.fr>", "ed25519", "sign", "never");
+  run("gpgconf", "--kill", "gpg-agent");
+  // Socket msys qui désigne un port que personne n'écoute (fichier « système », comme msys les crée).
+  const server = createServer();
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = server.address() as AddressInfo;
+  await new Promise((done) => server.close(done));
+  const socket = join(gnupg, "S.gpg-agent");
+  rmSync(socket, { force: true });
+  writeFileSync(socket, `!<socket >${port} s 01234567-89ABCDEF-01234567-89ABCDEF\0`);
+  execFileSync("attrib", ["+S", socket]);
+
+  const mine = sandbox.clone("mine");
+  const app = await launchApp(
+    sandbox,
+    [mine],
+    { profiles: [profile({ signing: "gpg" })], repoProfiles: { [sandbox.top(mine)]: { active: "p", allowed: ["p"] } } },
+    { GNUPGHOME: msys(gnupg) },
+  );
+  const { page } = app;
+  try {
+    await page.locator(".status-profile").click();
+    await page.getByRole("menuitem", { name: "Gérer les profils…" }).click();
+    await page.getByRole("navigation", { name: "Sections du profil" }).getByRole("button", { name: "Signature" }).click();
+    await expect(page.getByLabel("Clé GPG").locator("option", { hasText: "signe@exemple.fr" })).toHaveCount(1, { timeout: 15_000 });
+  } finally {
+    await app.close();
+    try {
+      run("gpgconf", "--kill", "gpg-agent");
     } catch {
       /* agent déjà arrêté */
     }

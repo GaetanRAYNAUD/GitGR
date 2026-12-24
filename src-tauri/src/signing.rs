@@ -6,7 +6,9 @@
 
 use crate::git::quiet_command;
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -34,16 +36,100 @@ fn gpg_candidates() -> Vec<PathBuf> {
     list
 }
 
-/// Lance gpg (le premier qui existe) ; `gpg_not_found` si aucun. `prepare` complète la
-/// commande (environnement des tests).
-fn run_gpg_with(args: &[&str], prepare: impl Fn(&mut std::process::Command)) -> Result<std::process::Output, String> {
+/// Attente au plus d'une commande gpg qui ne demande rien à l'utilisateur (le premier lancement
+/// peut avoir à démarrer gpg-agent et keyboxd).
+const GPG_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Lance `cmd` (avec `input` sur son entrée) et lit ses sorties ; au bout de `timeout`, l'arrête
+/// et renvoie une erreur `TimedOut`.
+fn output_within(cmd: &mut Command, input: &[u8], timeout: Duration) -> std::io::Result<Output> {
+    use std::io::{Read, Write};
+    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(cmd, 0);
+    let mut child = cmd.spawn()?;
+    // Entrée et sorties à côté : un tube plein ne bloque ni gpg ni l'attente.
+    if let Some(mut stdin) = child.stdin.take() {
+        let input = input.to_vec();
+        std::thread::spawn(move || stdin.write_all(&input));
+    }
+    fn read(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut out = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut out);
+            }
+            out
+        })
+    }
+    let (stdout, stderr) = (read(child.stdout.take()), read(child.stderr.take()));
+    let start = Instant::now();
+    loop {
+        // Sorties fermées aussi : un démon lancé par gpg pourrait les garder ouvertes.
+        if let Some(status) = child.try_wait()?.filter(|_| stdout.is_finished() && stderr.is_finished()) {
+            return Ok(Output { status, stdout: stdout.join().unwrap_or_default(), stderr: stderr.join().unwrap_or_default() });
+        }
+        if start.elapsed() >= timeout {
+            crate::git::kill_tree(child.id());
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Port d'une socket Unix émulée par msys / Cygwin (`!<socket >60057 s …`).
+fn msys_socket_port(content: &[u8]) -> Option<u16> {
+    let rest = content.strip_prefix(b"!<socket >")?;
+    let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+    std::str::from_utf8(&rest[..digits]).ok()?.parse().ok().filter(|p| *p != 0)
+}
+
+/// Retire du dossier `home` les sockets de gpg-agent et de keyboxd que plus personne n'écoute.
+/// Le gpg de Git pour Windows les émule par un fichier qui désigne un port local ; restées après
+/// un arrêt brutal, elles peuvent le bloquer sans fin (`gpg-connect-agent` garde alors un verrou
+/// que tous les gpg suivants attendent). gpg les recrée au besoin.
+fn remove_dead_sockets(home: &Path) {
+    for name in ["S.gpg-agent", "S.keyboxd"] {
+        let file = home.join(name);
+        let Some(port) = std::fs::read(&file).ok().and_then(|c| msys_socket_port(&c)) else { continue };
+        // Port libre : personne n'écoute (une connexion refusée prendrait 2 s sous Windows).
+        if std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).is_ok() {
+            let _ = std::fs::remove_file(&file);
+        }
+    }
+}
+
+/// Chemin msys (`/c/x`, accepté par le gpg de Git pour Windows) → chemin Windows (`c:/x`).
+fn windows_path(path: &str) -> String {
+    match path.as_bytes() {
+        [b'/', drive, b'/', ..] if drive.is_ascii_alphabetic() => format!("{}:{}", *drive as char, &path[2..]),
+        _ => path.to_string(),
+    }
+}
+
+/// [`remove_dead_sockets`] dans le dossier de gpg de l'utilisateur (Windows seulement ; les tests
+/// n'y touchent pas).
+fn clean_gpg_home() {
+    if cfg!(windows) && !cfg!(test) {
+        let home = std::env::var("GNUPGHOME").ok().filter(|h| !h.is_empty());
+        remove_dead_sockets(&home.map_or_else(|| crate::git::expand_home("~/.gnupg"), |h| PathBuf::from(windows_path(&h))));
+    }
+}
+
+/// Lance gpg (le premier qui existe) ; `gpg_not_found` si aucun, `gpg_timeout` s'il ne répond
+/// pas. `prepare` complète la commande (environnement des tests).
+fn run_gpg_with(args: &[&str], input: &[u8], prepare: impl Fn(&mut Command)) -> Result<Output, String> {
+    clean_gpg_home();
     for program in gpg_candidates() {
         let mut cmd = quiet_command(&program);
-        cmd.args(args).stdin(std::process::Stdio::null());
+        cmd.args(args);
         prepare(&mut cmd);
-        match cmd.output() {
+        match output_within(&mut cmd, input, GPG_TIMEOUT) {
             Ok(out) => return Ok(out),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::TimedOut => return Err("gpg_timeout".into()),
             Err(e) => return Err(e.to_string()),
         }
     }
@@ -59,6 +145,7 @@ pub fn launch_agent_once() {
         return;
     }
     std::thread::spawn(|| {
+        clean_gpg_home();
         let mut list: Vec<PathBuf> = gpg_candidates()
             .iter()
             .filter_map(|g| g.parent().filter(|d| !d.as_os_str().is_empty()).map(|d| d.join("gpgconf")))
@@ -67,7 +154,7 @@ pub fn launch_agent_once() {
         list.extend(crate::git::git_for_windows_tool("gpgconf"));
         for program in list {
             let mut cmd = quiet_command(&program);
-            cmd.args(["--launch", "gpg-agent"]).stdin(std::process::Stdio::null());
+            cmd.args(["--launch", "gpg-agent"]).stdin(Stdio::null());
             match cmd.output() {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
                 _ => return,
@@ -132,6 +219,9 @@ pub fn commit_signature(path: &std::path::Path, sha: &str) -> Result<CommitSigna
     let Some(kind) = kind else {
         return Ok(CommitSignature { status: "none".into(), kind: None, signer: None, key: None });
     };
+    if kind == "gpg" {
+        clean_gpg_home();
+    }
     let out = crate::git::run(Some(path), &["log", "-1", "--format=%G?%x1f%GS%x1f%GK", sha, "--"]).unwrap_or_default();
     let mut f = out.splitn(3, '\x1f');
     let code = f.next().unwrap_or("");
@@ -192,7 +282,7 @@ fn parse_secret_keys(out: &str) -> Vec<GpgKey> {
 
 /// Clés GPG secrètes de l'utilisateur.
 pub fn gpg_keys() -> Result<Vec<GpgKey>, String> {
-    let out = run_gpg_with(&["--batch", "--list-secret-keys", "--with-colons"], |_| {})?;
+    let out = run_gpg_with(&["--batch", "--list-secret-keys", "--with-colons"], &[], |_| {})?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
     }
@@ -216,7 +306,7 @@ pub fn export_public(fingerprint: &str) -> Result<String, String> {
     if fingerprint.is_empty() || !fingerprint.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("gpg_key_not_found".into());
     }
-    let out = run_gpg_with(&["--batch", "--armor", "--export", fingerprint], |_| {})?;
+    let out = run_gpg_with(&["--batch", "--armor", "--export", fingerprint], &[], |_| {})?;
     let armored = String::from_utf8_lossy(&out.stdout).trim().to_string();
     if !out.status.success() || !armored.starts_with("-----BEGIN PGP PUBLIC KEY BLOCK-----") {
         return Err("gpg_key_not_found".into());
@@ -226,23 +316,10 @@ pub fn export_public(fingerprint: &str) -> Result<String, String> {
 
 /// Empreintes (clé principale et sous-clés) d'un bloc armuré, lu sans rien importer.
 pub fn fingerprints_in(armored: &str) -> Vec<String> {
-    use std::io::Write;
-    let run = || -> Option<String> {
-        for program in gpg_candidates() {
-            let mut cmd = quiet_command(&program);
-            cmd.args(["--batch", "--with-colons", "--import-options", "show-only", "--import"])
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::null());
-            let Ok(mut child) = cmd.spawn() else { continue };
-            if let Some(mut stdin) = child.stdin.take() {
-                let _ = stdin.write_all(armored.as_bytes());
-            }
-            return child.wait_with_output().ok().map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
-        }
-        None
-    };
-    run().map(|out| out.lines().filter_map(|l| l.strip_prefix("fpr:")).filter_map(|l| l.split(':').nth(8)).map(str::to_ascii_uppercase).collect()).unwrap_or_default()
+    let args = ["--batch", "--with-colons", "--import-options", "show-only", "--import"];
+    let Ok(out) = run_gpg_with(&args, armored.as_bytes(), |_| {}) else { return Vec::new() };
+    let out = String::from_utf8_lossy(&out.stdout);
+    out.lines().filter_map(|l| l.strip_prefix("fpr:")).filter_map(|l| l.split(':').nth(8)).map(str::to_ascii_uppercase).collect()
 }
 
 #[cfg(test)]
@@ -250,7 +327,6 @@ pub(crate) mod tests {
     use super::*;
     use crate::git::tests::{set_identity, temp_repo};
     use crate::git::{run, Identity, Signing};
-    use std::path::Path;
 
     /// Le gpg de Git pour Windows (msys) ne démarre son agent qu'avec un `GNUPGHOME` en chemin
     /// msys (`/c/…`) ; ailleurs, le chemin tel quel.
@@ -266,9 +342,42 @@ pub(crate) mod tests {
 
     /// gpg sur un trousseau jetable.
     fn run_gpg(args: &[&str], home: &Path) -> Result<std::process::Output, String> {
-        run_gpg_with(args, |cmd| {
+        run_gpg_with(args, &[], |cmd| {
             cmd.env("GNUPGHOME", msys_path(home));
         })
+    }
+
+    #[test]
+    fn dead_sockets_are_removed() {
+        let home = tempfile::tempdir().unwrap();
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let content = format!("!<socket >{port} s 01234567-89ABCDEF-01234567-89ABCDEF\0");
+        let (agent, keyboxd) = (home.path().join("S.gpg-agent"), home.path().join("S.keyboxd"));
+        std::fs::write(&agent, &content).unwrap();
+        // Autre format (GnuPG pour Windows) : laissé tel quel.
+        std::fs::write(&keyboxd, format!("{port}\n0123456789abcdef")).unwrap();
+        remove_dead_sockets(home.path());
+        assert!(agent.exists(), "socket écoutée : gardée");
+        drop(listener);
+        remove_dead_sockets(home.path());
+        assert!(!agent.exists() && keyboxd.exists());
+        assert_eq!(msys_socket_port(b"!<socket >60057 s 0123"), Some(60057));
+        assert_eq!(msys_socket_port(b"!<socket >"), None);
+        assert_eq!(windows_path("/c/Users/x/.gnupg"), "c:/Users/x/.gnupg");
+        assert_eq!(windows_path("C:/Users/x"), "C:/Users/x");
+    }
+
+    #[test]
+    fn stuck_command_is_stopped() {
+        let mut stuck = if cfg!(windows) { quiet_command("ping") } else { quiet_command("sleep") };
+        stuck.args(if cfg!(windows) { &["-n", "30", "127.0.0.1"][..] } else { &["30"][..] });
+        let start = Instant::now();
+        assert_eq!(output_within(&mut stuck, &[], Duration::from_millis(300)).unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+        assert!(start.elapsed() < Duration::from_secs(10));
+        // Entrée transmise, sortie lue.
+        let out = output_within(quiet_command("git").args(["hash-object", "--stdin"]), b"a", GPG_TIMEOUT).unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "2e65efe2a145dda7ee51d1741299f848e5bf752e");
     }
 
     #[test]

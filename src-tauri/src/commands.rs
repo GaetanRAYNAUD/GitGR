@@ -1121,7 +1121,7 @@ pub async fn apply_identity(path: String, store: StoreState<'_>) -> Result<(), S
 /// Clés GPG secrètes, pour choisir celle d'un profil.
 #[tauri::command]
 pub async fn gpg_keys() -> Result<Vec<crate::signing::GpgKey>, String> {
-    crate::signing::gpg_keys()
+    blocking(crate::signing::gpg_keys).await
 }
 
 // --- Comptes providers ---------------------------------------------------------
