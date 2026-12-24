@@ -7,6 +7,10 @@ site, qu'ouvre l'app.
 
 ## Non publié
 
+### Corrections
+
+- **Signature GPG** : sous Windows, « Vérification des clés sur le compte… » et la liste des clés GPG ne restent plus bloquées après un arrêt brutal de gpg-agent ; si gpg ne répond pas, une erreur le dit.
+
 ## [1.3.1] — 2026-12-23
 
 ### Nouveautés et améliorations

@@ -2443,6 +2443,7 @@
     "keyring_unavailable": "Trousseau du système indisponible (sous Linux, il faut un service Secret Service : GNOME Keyring, KWallet…).",
     "sign_failed": "Le commit n’a pas pu être signé : vérifiez la clé de signature du profil (et sa phrase de passe).",
     "gpg_not_found": "gpg est introuvable (il est fourni avec Git pour Windows, ou par GnuPG / Gpg4win).",
+    "gpg_timeout": "gpg ne répond pas : redémarrez l’ordinateur (ou arrêtez les processus gpg restés ouverts), puis réessayez.",
     "no_profile": "Ce dépôt n’a pas de profil actif.",
     "remote_ref_not_found": "Cette branche n’existe pas sur ce remote.",
     "invalid_remote_name": "Nom de remote invalide.",
