@@ -7,6 +7,8 @@ site, qu'ouvre l'app.
 
 ## Non publié
 
+## [1.3.2] — 2026-12-24
+
 ### Nouveautés et améliorations
 
 - **Clone léger** : un dépôt cloné avec « Historique récent seulement » le signale, et « Récupérer tout l'historique » télécharge les commits manquants.
