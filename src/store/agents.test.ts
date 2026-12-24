@@ -226,6 +226,22 @@ describe("agents (serveur MCP)", () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
+  it("push d'un tag : lui seul, jamais en force, jamais la branche à sa place", async () => {
+    const branch = vi.spyOn(api, "push");
+    const tag = vi.spyOn(api, "pushTag").mockResolvedValue("origin");
+    const r = await run("push", { tag: "v1" });
+    expect(r.structuredContent).toEqual({ pushedTag: "v1", remote: "origin" });
+    expect(tag).toHaveBeenCalledWith(REPO_A, "v1", null);
+    // Refusé avant la fenêtre de confirmation du push forcé.
+    expect(error(await run("push", { tag: "v1", force_with_lease: true }))).toBe("tag_force");
+    expect(error(await run("push", { tag: "" }))).toBe("invalid_argument");
+    expect(error(await run("push", { tag: "--all" }))).toBe("invalid_argument");
+    expect(tag).toHaveBeenCalledTimes(1);
+    tag.mockRejectedValue("push_rejected");
+    expect(error(await run("push", { tag: "v1" }))).toBe("remote_tag_differs");
+    expect(branch).not.toHaveBeenCalled();
+  });
+
   it("refuse un nom de branche invalide et un chemin hors du dépôt", async () => {
     expect(error(await run("create_branch", { name: "-x" }))).toBe("invalid_argument");
     expect(error(await run("stage", { paths: ["../secret"] }))).toBe("invalid_path");

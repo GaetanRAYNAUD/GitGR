@@ -750,7 +750,15 @@ async function write(tool: string, c: Ctx): Promise<[ToolResult, string | null]>
     case "push": {
       const force = args.force_with_lease === true;
       const remote = str(args, "remote");
+      const tag = str(args, "tag");
+      // Un tag vide ou mal formé ne doit pas faire pousser la branche à sa place.
+      if (args.tag != null && (!tag || tag.startsWith("-"))) return failed("invalid_argument");
       if (!force && !(await confirmIdentity(root, c.st))) return failed("refused_by_user");
+      if (tag) {
+        const out = await run(c, "push", () => api.pushTag(root, tag, remote));
+        if (!out.ok) return failed(out.error === "push_rejected" ? "remote_tag_differs" : out.error);
+        return [ok({ pushedTag: tag, remote: out.value }), t("agents.did.pushTag", { tag, remote: out.value })];
+      }
       const out = await run(c, "push", () => api.push(root, force, remote));
       // Sans remote demandé : celui de la branche suivie, qu'on ne nomme pas plutôt que de le deviner.
       if (!out.ok) return failed(out.error);
@@ -1162,6 +1170,8 @@ async function handleCall(call: McpCall, st: CallState): Promise<ToolResult> {
   if (!kind0) return finish(fail("unknown_tool"));
   const repo = str(args, "repo");
   if (!repo) return finish(fail("missing_argument"));
+  // Avant toute confirmation : un tag ne se pousse jamais en force.
+  if (call.tool === "push" && args.tag != null && args.force_with_lease === true) return finish(fail("tag_force"));
   try {
     root = await api.mcpRoot(repo);
   } catch (e) {

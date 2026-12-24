@@ -62,6 +62,18 @@ test("agent MCP : refusé GitGR fermé, puis commit avec le profil, refus d'une 
       expect((await client.call("push", { repo: mine })).error).toBeUndefined();
       expect(git(mine, "log", "-1", "--format=%s", "origin/main")).toBe("ajout de n, bis");
 
+      // Tag : poussé seul, sans la branche ; déplacé ensuite, celui du remote n'est pas écrasé.
+      const pushed = git(mine, "rev-parse", "HEAD");
+      expect((await client.call("create_tag", { repo: mine, name: "v-agent" })).error).toBeUndefined();
+      sandbox.commit(mine, "t.txt", "t\n", "pas encore poussé");
+      expect(await client.call("push", { repo: mine, tag: "v-agent" })).toMatchObject({ pushedTag: "v-agent", remote: "origin" });
+      expect(git(mine, "ls-remote", "origin", "refs/tags/v-agent")).toContain(pushed);
+      expect(git(mine, "ls-remote", "origin", "refs/heads/main")).toContain(pushed);
+      git(mine, "tag", "-f", "v-agent");
+      expect((await client.call("push", { repo: mine, tag: "v-agent" })).error).toBe("remote_tag_differs");
+      expect(git(mine, "ls-remote", "origin", "refs/tags/v-agent")).toContain(pushed);
+      expect((await client.call("push", { repo: mine })).error).toBeUndefined();
+
       // Lecture : l'état, par GitGR.
       const status = await client.call("status", { repo: mine });
       expect(status.branch).toBe("main");

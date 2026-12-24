@@ -155,8 +155,12 @@ fn tools() -> Vec<Tool> {
         (
             "push",
             Write,
-            "Push the current branch (sets its upstream if it has none). `force_with_lease` is destructive: confirmed by the user unless allowed. Never `--force`.",
-            vec![("remote", s("Remote (default: the upstream's, else origin).")), ("force_with_lease", b("Push with --force-with-lease."))],
+            "Push the current branch (sets its upstream if it has none), or one tag with `tag`. `force_with_lease` is destructive: confirmed by the user unless allowed. Never `--force`.",
+            vec![
+                ("remote", s("Remote (default: the upstream's, else origin; for a tag: origin, else the first one).")),
+                ("tag", s("Push only this existing tag, not the branch. Not with `force_with_lease`: a tag already on the remote is never overwritten.")),
+                ("force_with_lease", b("Push with --force-with-lease.")),
+            ],
             &[],
         ),
         (

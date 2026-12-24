@@ -3431,6 +3431,7 @@
       "unstage_lines_other": "{{count}} lines of {{path}} unstaged",
       "create_pull": "{{ref}} opened: {{branch}} → {{target}}",
       "pushUpstream": "pushed {{branch}}",
+      "pushTag": "tag {{tag}} pushed to {{remote}}",
       "ci_retry": "CI retried ({{what}})",
       "ci_play": "job “{{job}}” started",
       "ci_dispatch": "{{what}} started on {{branch}}",

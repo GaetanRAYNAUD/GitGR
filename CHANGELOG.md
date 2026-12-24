@@ -7,6 +7,10 @@ site, qu'ouvre l'app.
 
 ## Non publié
 
+### Nouveautés et améliorations
+
+- **Agents** : un agent peut pousser un tag. Un tag déjà présent sur le remote n'est jamais écrasé.
+
 ## [1.3.2] — 2026-12-24
 
 ### Nouveautés et améliorations

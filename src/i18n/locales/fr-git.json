@@ -292,7 +292,8 @@
       "stage_lines_other": "{{count}} lignes de {{path}} stagées",
       "unstage_lines_one": "{{count}} ligne de {{path}} unstagée",
       "unstage_lines_other": "{{count}} lignes de {{path}} unstagées",
-      "pushUpstream": "push de {{branch}}"
+      "pushUpstream": "push de {{branch}}",
+      "pushTag": "push du tag {{tag}} vers {{remote}}"
     },
     "verb": {
       "rebase": "Rebase",
