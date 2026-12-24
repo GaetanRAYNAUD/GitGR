@@ -10,7 +10,8 @@ edition = "2024"
 # The `_lib` suffix avoids a name clash between the lib and the bin on Windows
 # (see https://github.com/rust-lang/cargo/issues/8519).
 name = "gitgr_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# App de bureau seulement : `staticlib` (iOS) et `cdylib` (Android) alourdissent `target` pour rien.
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
