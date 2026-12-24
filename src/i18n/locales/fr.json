@@ -3431,6 +3431,7 @@
       "unstage_lines_other": "{{count}} lignes de {{path}} retirées de l’index",
       "create_pull": "{{ref}} ouverte : {{branch}} → {{target}}",
       "pushUpstream": "{{branch}} poussée",
+      "pushTag": "tag {{tag}} poussé vers {{remote}}",
       "ci_retry": "CI relancée ({{what}})",
       "ci_play": "job « {{job}} » lancé",
       "ci_dispatch": "{{what}} lancé sur {{branch}}",

@@ -34,6 +34,7 @@ describe("outils des agents", () => {
     expect(summarize("commit", { repo: "/r", message: "Fix: le bug\n\ncorps" })).toBe("commit Fix: le bug");
     expect(summarize("stage", { repo: "/r", paths: ["a", "b", "c", "d", "e"] })).toBe("stage a, b, c (+2)");
     expect(summarize("push", { repo: "/r", force_with_lease: true })).toBe("push --force-with-lease");
+    expect(summarize("push", { repo: "/r", tag: "v1", remote: "origin" })).toBe("push v1 origin");
     expect(summarize("fetch", { repo: "/r" })).toBe("fetch");
   });
 
