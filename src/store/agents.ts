@@ -1,22 +1,24 @@
 // Agents (serveur MCP, cf. src-tauri/src/mcp.rs) : chaque appel d'outil
-// arrive ici. GitGR vérifie que les agents sont activés, que le dépôt est autorisé (demandé au
-// premier appel) et que le niveau d'accès permet l'outil (destructif : confirmé par
-// l'utilisateur au niveau « Actions courantes »), puis l'exécute :
+// arrive ici. Le backend dit ce qu'il peut faire (`api.agentCheck`, règles d'agent_rules.rs) :
+// refusé, à faire autoriser (premier appel dans un dépôt), à confirmer (action destructive au
+// niveau « Actions courantes ») ou prêt. Les questions sont posées ici, puis l'outil exécuté :
 // - la lecture par le backend (`mcp_read`), ou les stores pour le profil ;
 // - les PR / MR et la CI par le backend (agent_forge.rs) : lui seul choisit le remote, le compte
 //   et la branche ; une action y est d'abord vérifiée (un plan), puis confirmée et lancée ici ;
 // - l'écriture par la file d'opérations du dépôt (`useOps.forAgent`) : comme un clic, avec
 //   l'auto-stash, la stratégie de pull, la confirmation d'identité, la pile d'annulation et la
 //   pastille, au nom de l'agent.
-// Chaque appel est noté dans le journal (Réglages › Agents › Activité) ; chaque écriture
-// réussie donne un message, regroupé par lot.
+// L'issue de chaque appel est rendue au backend (`api.mcpReply`), qui répond à l'agent et la note
+// au journal (Réglages › Agents › Activité) ; chaque écriture réussie donne un message, regroupé
+// par lot.
 
 import { create } from "zustand";
 import i18n from "../i18n";
 import { api, errorCode, inTauri } from "../lib/api";
-import { actionText, decide, fail, ok, safeRelative, str, strings, summarize, toolKind, type ToolResult } from "../lib/agents";
+import { accessOf, mainIn, samePath } from "../lib/agentAccess";
+import { actionText, fail, ok, safeRelative, str, strings } from "../lib/agents";
 import { validBranchName } from "../lib/branchName";
-import type { AgentCiPlan, AgentLevel, AgentLogEntry, AgentRefusal, DiffArea, LineRef, McpCall, OpResult, PullStrategy, StatusFile, Worktree } from "../lib/types";
+import type { AgentCiPlan, AgentGate, AgentLevel, AgentLogEntry, AgentOutcome, AgentRefusal, AgentRules, DiffArea, LineRef, McpCall, OpResult, PullStrategy, StatusFile } from "../lib/types";
 import { groupOf } from "../lib/groups";
 import { useApp, whenReady } from "./app";
 import { runTitle, useCiDispatch } from "./ciRuns";
@@ -60,8 +62,8 @@ interface AgentsStore {
   /** Dépôt principal de chaque dépôt ayant demandé l'accès (lui-même s'il n'est pas un worktree). */
   mains: Record<string, string | undefined>;
   loadLog(): Promise<void>;
-  /** Exécute un appel d'agent et renvoie son résultat MCP. */
-  handle(call: McpCall): Promise<ToolResult>;
+  /** Exécute un appel d'agent, y répond et renvoie son issue. */
+  handle(call: McpCall): Promise<AgentOutcome>;
   /** Retire l'autorisation du dépôt (de la session et des réglages), arrête la commande réseau
    *  en cours et masque le bandeau. */
   revoke(root: string): void;
@@ -73,44 +75,35 @@ interface AgentsStore {
 
 const settings = () => useApp.getState().settings;
 
-/** Chemin comparable : git ne rend pas toujours la même casse ni les mêmes séparateurs sous Windows. */
-const pathKey = (p: string) => {
-  const s = p.replace(/\\/g, "/").replace(/\/+$/, "");
-  return /^([a-z]:|\/\/)/i.test(s) ? s.toLowerCase() : s;
-};
-const samePath = (a: string, b: string) => pathKey(a) === pathKey(b);
-
 /** Dépôt principal de `root`, s'il est connu : noté à la demande d'accès, sinon lu dans la liste
  *  des worktrees de son onglet. */
 const mainOf = (root: string): string | undefined =>
   useAgents.getState().mains[root] ?? mainIn(useWorktrees.getState().lists[root]?.list ?? []);
 
-/** Le dépôt principal d'une liste de worktrees, si le dépôt lu en fait bien partie (pas le cas
- *  d'un submodule). */
-const mainIn = (list: Worktree[]) => (list.some((w) => w.current) ? list.find((w) => w.main)?.path : undefined);
-
 /** Dépôts principaux dont les worktrees sont autorisés (pour de bon, ou le temps de la session). */
 const worktreeGrants = () => [...(settings().agentWorktrees ?? []), ...useAgents.getState().sessionWorktrees];
 
-/** Dépôt autorisé en son nom propre. */
-const direct = (root: string) => (settings().agentRepos ?? []).includes(root) || useAgents.getState().session.includes(root);
-
-/** Dépôt principal qui autorise `root`, un de ses worktrees (jamais le dépôt principal lui-même). */
-function grantedBy(root: string): string | undefined {
-  const main = mainOf(root);
-  return main && !samePath(main, root) && worktreeGrants().some((g) => samePath(g, main)) ? main : undefined;
+/** Règles en vigueur, pour le backend : les réglages, et les autorisations de la session. */
+function rules(): AgentRules {
+  const s = settings();
+  return {
+    enabled: !!s.agentsEnabled,
+    level: s.agentsLevel,
+    repos: [...(s.agentRepos ?? []), ...useAgents.getState().session],
+    worktrees: worktreeGrants(),
+    repoLevels: s.agentRepoLevels ?? {},
+  };
 }
+
+/** Accès à un dépôt, pour les écrans (un appel, lui, passe par `api.agentCheck`). */
+const access = (root: string) => accessOf(rules(), root, mainOf(root));
 
 /** Niveau d'un dépôt qui n'a pas le sien : celui du dépôt principal pour un worktree autorisé à
  *  travers lui, sinon le général. */
-export function inheritedLevel(root: string): { level: AgentLevel; fromMain: boolean } {
-  const main = direct(root) ? undefined : grantedBy(root);
-  const own = main && Object.entries(settings().agentRepoLevels ?? {}).find(([p]) => samePath(p, main))?.[1];
-  return own ? { level: own, fromMain: true } : { level: settings().agentsLevel ?? "common", fromMain: false };
-}
+export const inheritedLevel = (root: string) => access(root).inherited;
 
 /** Niveau d'accès dans un dépôt : le sien (menu de l'onglet › Agents), sinon celui dont il hérite. */
-export const levelOf = (root: string): AgentLevel => settings().agentRepoLevels?.[root] ?? inheritedLevel(root).level;
+export const levelOf = (root: string): AgentLevel => access(root).level;
 const autoStash = (root: string) => useApp.getState().repoUi[root]?.autoStash ?? settings().autoStash ?? true;
 const noVerify = (root: string) => !!useApp.getState().repoUi[root]?.skipHooks;
 /** Nom du dépôt tel que l'app l'affiche. */
@@ -237,7 +230,10 @@ const asking = new Map<string, { st: CallState; answer: Promise<boolean> }>();
 
 /** Dépôt où les agents sont autorisés (pour de bon, ou le temps de la session), en son nom ou
  *  comme worktree d'un dépôt dont tous les worktrees le sont. */
-export const authorized = (root: string) => direct(root) || !!grantedBy(root);
+export const authorized = (root: string) => {
+  const { direct, via } = access(root);
+  return direct || !!via;
+};
 
 /** Dépôts affichés dans Réglages › Agents : ceux autorisés, et ceux dont les worktrees le sont. */
 export function allowedRepos(): { path: string; repo: "always" | "session" | null; worktrees: "always" | "session" | null }[] {
@@ -272,25 +268,20 @@ function grant(always: boolean, repos: string[], worktrees: string[]) {
   } else useAgents.setState((s) => ({ session: add(s.session, repos), sessionWorktrees: add(s.sessionWorktrees, worktrees) }));
 }
 
-async function authorize(agent: string, root: string, st: CallState, call: { tool: string; args: Args }): Promise<boolean> {
-  if (direct(root)) return true;
-  // Relu à chaque fois : un dossier supprimé puis recréé peut appartenir à un autre dépôt.
-  const main = await readMain(root);
+/** Fait autoriser le dépôt d'un appel ; `false` : refusé. L'accès lui-même est revérifié ensuite
+ *  par `api.agentCheck`. */
+async function authorize(call: McpCall, gate: Extract<AgentGate, { state: "ask" }>, st: CallState): Promise<boolean> {
+  const { root, mainRoot } = gate;
+  const agent = call.client;
+  const main = gate.main ?? undefined;
   useAgents.setState((s) => ({ mains: { ...s.mains, [root]: main } }));
-  if (main && grantedBy(root)) {
-    await remember(root);
-    return true;
-  }
-  // Demande d'un worktree : la racine du dépôt principal, telle que l'app la connaît (absente s'il
-  // est nu : aucun outil n'y agit).
-  const mainRoot = main && !samePath(main, root) ? await api.mcpRoot(main).catch(() => undefined) : undefined;
   progress(st, "Waiting for the user to allow this repository in GitGR.");
   const pending = asking.get(root);
   if (pending) {
     const yes = await pending.answer;
     // Fenêtre fermée parce que l'appel qui l'a posée est annulé (ou expiré), pas par
     // l'utilisateur : reposée pour celui-ci.
-    if (!yes && gone(pending.st) && !gone(st)) return authorize(agent, root, st, call);
+    if (!yes && gone(pending.st) && !gone(st)) return authorize(call, gate, st);
     return yes;
   }
   const question = queued(st, false, async () => {
@@ -299,7 +290,7 @@ async function authorize(agent: string, root: string, st: CallState, call: { too
     // Ce que l'agent demande et ce que le niveau lui permettra : rien à aller relire ailleurs.
     // Pour la session par défaut ; « Toujours » est un choix, pas le bouton mis en avant.
     const level = levelOf(root);
-    const { label, rest } = actionText(call.tool, summarize(call.tool, call.args));
+    const { label, rest } = actionText(call.tool, gate.summary);
     const group = groupOf(useApp.getState().groups, root);
     const others = group?.repos.filter((p) => p !== root) ?? [];
     const pick = await useDialogs.getState().chooseWith({
@@ -322,7 +313,7 @@ async function authorize(agent: string, root: string, st: CallState, call: { too
         ],
       },
       checks: [
-        ...(mainRoot && !direct(mainRoot)
+        ...(mainRoot && !access(mainRoot).direct
           ? [{ id: "main", label: t("agents.allowMain", { repo: repoLabel(mainRoot) }), hint: t("agents.allowMainHint", { level: t(`agents.levels.${levelOf(mainRoot)}`) }) }]
           : []),
         ...(group && others.length
@@ -501,11 +492,8 @@ async function resolve(root: string, rev: string): Promise<string | null> {
   return typeof out?.sha === "string" && out.sha ? out.sha : null;
 }
 
-/** Résultat d'une erreur : refus du backend avec ses précisions (`AgentRefusal`), ou code. */
-const asResult = (e: unknown): ToolResult => {
-  const refusal = e && typeof e === "object" && "error" in e ? (e as AgentRefusal) : null;
-  return refusal ? fail(refusal.error, refusal.extra) : fail(errorCode(e));
-};
+/** Issue d'une erreur : refus du backend avec ses précisions (`AgentRefusal`), ou code. */
+const asResult = (e: unknown): AgentOutcome => (e && typeof e === "object" && "error" in e ? (e as AgentRefusal) : fail(errorCode(e)));
 
 /** Une action sur la CI en mots : la confirmation (`text`) et le message d'après (`said`). */
 function ciWords({ action: a }: AgentCiPlan): { text: string; said: Record<string, unknown> } {
@@ -533,7 +521,7 @@ function ciWords({ action: a }: AgentCiPlan): { text: string; said: Record<strin
 }
 
 /** Ouvre une PR / MR pour une branche du dépôt, poussée d'abord si besoin. */
-async function createPull(c: Ctx): Promise<[ToolResult, string | null]> {
+async function createPull(c: Ctx): Promise<[AgentOutcome, string | null]> {
   const { root, args } = c;
   const plan = await api.agentPullPlan(root, args);
   const { push, forge, request } = plan;
@@ -551,7 +539,7 @@ async function createPull(c: Ctx): Promise<[ToolResult, string | null]> {
 }
 
 /** Indexe ou retire de l'index des lignes données comme dans un diff (`+12`, `-7`). */
-async function stageLines(c: Ctx): Promise<[ToolResult, string | null]> {
+async function stageLines(c: Ctx): Promise<[AgentOutcome, string | null]> {
   const { root, args } = c;
   const path = str(args, "path");
   const lines = strings(args, "lines");
@@ -571,10 +559,10 @@ async function stageLines(c: Ctx): Promise<[ToolResult, string | null]> {
 }
 
 /** Exécute un outil d'écriture ; `[résultat, message]` (message : écriture réussie). */
-async function write(tool: string, c: Ctx): Promise<[ToolResult, string | null]> {
+async function write(tool: string, c: Ctx): Promise<[AgentOutcome, string | null]> {
   const { root, args } = c;
-  const done = (data: Record<string, unknown>, extra: Record<string, unknown> = {}): [ToolResult, string] => [ok(data), did(tool, args, extra)];
-  const failed = (error: string): [ToolResult, null] => [fail(error), null];
+  const done = (data: Record<string, unknown>, extra: Record<string, unknown> = {}): [AgentOutcome, string] => [ok(data), did(tool, args, extra)];
+  const failed = (error: string): [AgentOutcome, null] => [fail(error), null];
   const paths = strings(args, "paths");
   if (paths && !paths.every(safeRelative)) return failed("invalid_path");
   switch (tool) {
@@ -781,7 +769,7 @@ async function write(tool: string, c: Ctx): Promise<[ToolResult, string | null]>
 }
 
 /** Exécute un outil de lecture. */
-async function read(tool: string, root: string, args: Args, st: CallState): Promise<ToolResult> {
+async function read(tool: string, root: string, args: Args, st: CallState): Promise<AgentOutcome> {
   if (tool === "profile") {
     const p = activeProfile(root);
     const identity = await api.commitIdentity(root).catch(() => null);
@@ -806,7 +794,7 @@ async function read(tool: string, root: string, args: Args, st: CallState): Prom
 }
 
 /** Attend la fin d'une exécution ou d'un job de CI, et dit ce qui a échoué. */
-async function ciWait(root: string, args: Args, st: CallState): Promise<ToolResult> {
+async function ciWait(root: string, args: Args, st: CallState): Promise<AgentOutcome> {
   let stopped = st.cancelled;
   const stop = () => {
     if (stopped) return;
@@ -830,7 +818,7 @@ async function ciWait(root: string, args: Args, st: CallState): Promise<ToolResu
 
 /** Montre à l'utilisateur un commit (sélectionné dans le graphe) ou les modifications d'un
  *  fichier (diff ouvert), dans l'onglet du dépôt (ouvert au besoin). */
-async function showInGitgr(root: string, args: Args): Promise<ToolResult> {
+async function showInGitgr(root: string, args: Args): Promise<AgentOutcome> {
   const commit = str(args, "commit");
   const path = str(args, "path");
   if (!commit && !path) return fail("missing_argument");
@@ -855,23 +843,6 @@ async function showInGitgr(root: string, args: Args): Promise<ToolResult> {
   return ok({ shown: { ...(sha ? { commit: sha } : {}), ...(file ? { path, staged } : {}) } });
 }
 
-/** Entrée du journal pour un appel. */
-function entry(call: McpCall, root: string | null, result: ToolResult): AgentLogEntry {
-  const sc = result.structuredContent ?? {};
-  const error = result.isError ? String(sc.error ?? "error") : undefined;
-  const sha = typeof sc.sha === "string" ? sc.sha : undefined;
-  return {
-    at: Date.now(),
-    client: call.client,
-    repo: root,
-    tool: call.tool,
-    summary: summarize(call.tool, call.args),
-    result: !error ? "done" : ["refused_by_user", "repo_refused", "not_allowed", "disabled"].includes(error) ? "refused" : "error",
-    ...(error ? { error } : {}),
-    ...(sha ? { sha } : {}),
-  };
-}
-
 const idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 export const useAgents = create<AgentsStore>((set, get) => ({
@@ -890,11 +861,12 @@ export const useAgents = create<AgentsStore>((set, get) => ({
   async handle(call) {
     const st: CallState = { id: call.id, deadline: Date.now() + CALL_TIMEOUT_MS, cancelled: cancelledEarly.delete(call.id), stops: new Set() };
     calls.set(call.id, st);
-    try {
-      return await handleCall(call, st);
-    } finally {
-      calls.delete(call.id);
-    }
+    const done = await handleCall(call, st)
+      .catch((e): Handled => ({ root: null, outcome: asResult(e) }))
+      .finally(() => calls.delete(call.id));
+    const entry = await api.mcpReply(call, done.root, done.outcome).catch(() => null);
+    if (entry) set((s) => ({ log: s.log ? [...s.log, entry].slice(-500) : s.log }));
+    return done.outcome;
   },
 
   revoke(root) {
@@ -951,96 +923,60 @@ export const useAgents = create<AgentsStore>((set, get) => ({
   },
 }));
 
-/** Journal des agents (ressource `gitgr://activity`) : seulement les dépôts où les agents sont
- *  autorisés, les 100 dernières entrées. */
-function activity(): ToolResult {
-  const log = useAgents.getState().log ?? [];
-  return ok({ entries: log.filter((e) => e.repo && authorized(e.repo)).slice(-100) });
+/** Issue d'un appel, et son dépôt (`null` : pas trouvé) pour le journal. */
+interface Handled {
+  root: string | null;
+  outcome: AgentOutcome;
 }
 
-/** Exécute un appel d'agent : agents activés, dépôt autorisé, niveau, confirmation, puis
- *  l'outil ; noté dans le journal. */
-async function handleCall(call: McpCall, st: CallState): Promise<ToolResult> {
+/** Ce que l'appel peut faire, une fois le dépôt autorisé s'il ne l'était pas. */
+async function admitted(call: McpCall, args: Args, st: CallState): Promise<Extract<AgentGate, { state: "refused" | "ready" }>> {
+  // Revérifié après chaque réponse ; borné, pour ne jamais tourner sur un « oui » sans effet.
+  for (let tries = 0; ; tries++) {
+    const gate = await api.agentCheck(rules(), call.tool, args);
+    if (gate.state !== "ask") return gate;
+    if (tries === 3 || !(await authorize(call, gate, st))) return { state: "refused", root: gate.root, error: st.cancelled ? "cancelled" : "repo_refused" };
+  }
+}
+
+/** Exécute un appel d'agent : vérifié et autorisé, confirmé s'il le faut, puis l'outil. */
+async function handleCall(call: McpCall, st: CallState): Promise<Handled> {
   const args = call.args ?? {};
-  let root: string | null = null;
-  const finish = (result: ToolResult): ToolResult => {
-    const e = entry(call, root, result);
-    void api.appendAgentsLog(e).catch(() => {});
-    useAgents.setState((s) => ({ log: s.log ? [...s.log, e].slice(-500) : s.log }));
-    return result;
-  };
-  if (!settings().agentsEnabled) return finish(fail("disabled"));
-  if (call.tool === "activity") {
-    if (useAgents.getState().log === null) await useAgents.getState().loadLog();
-    return activity();
+  if (call.tool === "activity") return { root: null, outcome: await api.agentsActivity(rules()).then(ok, asResult) };
+  const gate = await admitted(call, args, st);
+  if (gate.state === "refused") return { root: gate.root, outcome: fail(gate.error) };
+  return { root: gate.root, outcome: await execute(call, args, gate, st).catch(asResult) };
+}
+
+/** Exécute un appel admis, après la confirmation qu'il demande. */
+async function execute(call: McpCall, args: Args, gate: Extract<AgentGate, { state: "ready" }>, st: CallState): Promise<AgentOutcome> {
+  const { root, via, current } = gate;
+  if (via) {
+    // Worktree autorisé à travers son dépôt principal, sans question : les écrans le savent aussi.
+    useAgents.setState((s) => ({ mains: { ...s.mains, [root]: via } }));
+    await remember(root);
   }
-  const kind0 = toolKind(call.tool, args);
-  if (!kind0) return finish(fail("unknown_tool"));
-  const repo = str(args, "repo");
-  if (!repo) return finish(fail("missing_argument"));
-  // Avant toute confirmation : un tag ne se pousse jamais en force.
-  if (call.tool === "push" && args.tag != null && args.force_with_lease === true) return finish(fail("tag_force"));
-  try {
-    root = await api.mcpRoot(repo);
-  } catch (e) {
-    return finish(fail(errorCode(e)));
-  }
-  if (!(await authorize(call.client, root, st, { tool: call.tool, args }))) return finish(fail(st.cancelled ? "cancelled" : "repo_refused"));
-  // Amend d'un commit déjà poussé : destructif.
-  let kind = kind0;
-  if (call.tool === "commit" && args.amend === true) {
-    const pushed = await api.mcpRead(root, "head_pushed", {}).catch(() => ({ pushed: false }));
-    if (pushed.pushed) kind = "destructive";
-  }
-  const verdict = decide(levelOf(root), kind);
-  if (verdict === "deny") return finish(fail("not_allowed"));
-  const current = (await api.repoRefs(root).catch(() => null))?.headBranch ?? null;
   let ci: AgentCiPlan | null = null;
-  if (verdict === "confirm") {
-    let action: string;
-    try {
-      // Gardée telle que confirmée : la branche courante peut changer avant la réponse.
-      if (call.tool.startsWith("ci_")) ci = await api.agentCiPlan(root, call.tool, args);
-      action = ci ? ciWords(ci).text : await describe(root, call.tool, args, current);
-    } catch (e) {
-      return finish(asResult(e));
-    }
-    if (!(await confirm(call.client, root, call.tool, action, st))) return finish(fail(st.cancelled ? "cancelled" : "refused_by_user"));
+  if (gate.confirm) {
+    // Gardée telle que confirmée : la branche courante peut changer avant la réponse.
+    if (call.tool.startsWith("ci_")) ci = await api.agentCiPlan(root, call.tool, args);
+    const action = ci ? ciWords(ci).text : await describe(root, call.tool, args, current);
+    if (!(await confirm(call.client, root, call.tool, action, st))) return fail(st.cancelled ? "cancelled" : "refused_by_user");
   }
-  if (st.cancelled) return finish(fail("cancelled"));
-  if (kind === "read") {
-    try {
-      return finish(await read(call.tool, root, args, st));
-    } catch (e) {
-      return finish(asResult(e));
-    }
-  }
+  if (st.cancelled) return fail("cancelled");
+  if (gate.read) return read(call.tool, root, args, st);
   // Écriture : bandeau du dépôt, pendant l'action et un moment après.
-  const r = root;
-  useAgents.setState((s) => ({ active: { ...s.active, [r]: { agent: call.client, at: Date.now() } } }));
-  clearTimeout(idleTimers.get(r));
-  idleTimers.set(r, setTimeout(() => useAgents.getState().idle(r), ACTIVE_MS));
-  let result: ToolResult;
-  let message: string | null = null;
-  try {
-    [result, message] = await write(call.tool, { root, args, current, st, ci, op: { agent: call.client, tool: call.tool } });
-  } catch (e) {
-    result = asResult(e);
-  }
+  useAgents.setState((s) => ({ active: { ...s.active, [root]: { agent: call.client, at: Date.now() } } }));
+  clearTimeout(idleTimers.get(root));
+  idleTimers.set(root, setTimeout(() => useAgents.getState().idle(root), ACTIVE_MS));
+  const [outcome, message] = await write(call.tool, { root, args, current, st, ci, op: { agent: call.client, tool: call.tool } });
   if (message) announce(root, call.client, message, !call.tool.startsWith("ci_"));
-  return finish(result);
+  return outcome;
 }
 
 /** Écoute les appels des agents (au démarrage de l'app) ; renvoie de quoi arrêter. */
 export async function listenAgents(): Promise<() => void> {
-  const stop = await api.onMcpCall((call) => {
-    void useAgents
-      .getState()
-      .handle(call)
-      .catch((e) => fail(errorCode(e)))
-      .then((result) => api.mcpReply(call.id, result))
-      .catch(() => {});
-  });
+  const stop = await api.onMcpCall((call) => void useAgents.getState().handle(call));
   // Une fonction à cet appel : deux écoutes (React en double) ne se retirent pas l’une l’autre.
   const stopCancel = await api.onMcpCancel((id) => cancelCall(id));
   // Prête seulement une fois l'état lu (réglages, dépôts) : un appel arrivé au démarrage

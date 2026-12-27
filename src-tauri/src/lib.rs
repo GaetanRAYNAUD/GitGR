@@ -15,6 +15,7 @@
 //! - `askpass`  : l'exécutable répond à ssh (phrase de passe) quand ssh le lance.
 //! - `credential`: l'exécutable répond à git (token du compte) pour un remote HTTPS.
 //! - `mcp`      : serveur MCP des agents (relais `GitGR mcp`, canal nommé, outils de lecture).
+//! - `agent_rules`: règles des agents (accès, niveaux, messages, journal).
 //! - `agent_forge`: outils PR / MR et CI des agents (remote, compte, requête, réponse).
 //! - `store`    : état persistant de l'app (dépôts connus, onglets, réglages).
 //! - `commands` : fonctions exposées au frontend via `invoke()`.
@@ -24,6 +25,7 @@ pub mod channel;
 pub mod credential;
 pub mod mcp;
 mod agent_forge;
+mod agent_rules;
 mod avatars;
 mod bisect;
 mod ci;
@@ -192,7 +194,7 @@ pub fn run() {
                         st.lock().is_ok_and(|s| s.state.settings.extra.get("agentsEnabled").and_then(|v| v.as_bool()).unwrap_or(false))
                     });
                     if !enabled {
-                        return mcp::tool_error("disabled", "Agents are disabled in GitGR: ask the user to enable them in Settings › Agents.");
+                        return agent_rules::tool_fail("disabled", None);
                     }
                     mcp::ask_ui(
                         call,
@@ -447,7 +449,6 @@ pub fn run() {
             commands::mcp_ready,
             commands::mcp_reply,
             commands::mcp_progress,
-            commands::mcp_root,
             commands::mcp_read,
             commands::mcp_command,
             commands::agent_forge_read,
@@ -458,7 +459,8 @@ pub fn run() {
             commands::agent_pull_plan,
             commands::agent_pull_create,
             commands::agents_log,
-            commands::append_agents_log,
+            commands::agents_activity,
+            commands::agent_check,
         ])
         .run(context)
         .expect("error while running tauri application");

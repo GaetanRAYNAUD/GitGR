@@ -1,10 +1,11 @@
 //! Outils PR / MR et CI des agents (cf. mcp.rs) : quel remote, quel compte, quelle branche, puis
 //! la requête à la forge et la réponse à l'agent.
 //!
-//! Rien ici ne dépend de la fenêtre. L'interface vérifie l'autorisation et le niveau d'accès,
-//! demande les confirmations et met ses vues à jour. Une action se fait donc en deux temps : un
-//! plan (`ci_plan`, `pull_plan`), vérifié et montré à l'utilisateur, puis son exécution (`run_ci`,
-//! `create_pull`), qui fait exactement ce qui a été montré même si la branche courante a changé.
+//! Rien ici ne dépend de la fenêtre. L'autorisation et le niveau d'accès sont vérifiés avant
+//! (agent_rules.rs) ; l'interface demande les confirmations et met ses vues à jour. Une action se
+//! fait donc en deux temps : un plan (`ci_plan`, `pull_plan`), vérifié et montré à l'utilisateur,
+//! puis son exécution (`run_ci`, `create_pull`), qui fait exactement ce qui a été montré même si la
+//! branche courante a changé.
 
 use crate::history::RefsInfo;
 use crate::providers::{self, Kind};
@@ -18,10 +19,10 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 /// Appel refusé : code de GitGR (ou message brut), et précisions pour l'agent.
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
 pub struct Refusal {
     pub error: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extra: Option<Value>,
 }
 

@@ -189,7 +189,7 @@ Rendu du graphe : liste virtualisée + **Canvas** pour les lignes (le DOM/SVG ne
 10. **Conflits et v2** : résolution de conflits intégrée (3 panneaux, résultat éditable), rebase interactif visuel, blame et historique d'un fichier, submodules, LFS.
 11. **Agents** : serveur MCP qui expose les actions de GitGR avec les préférences de l'app. Suite, décidée le 27/12 : les agents marchent aussi GitGR fermé, sans WebView. Pas de fenêtre cachée (aucun gain sur l'app ouverte) ni de démon : le relais `GitGR mcp` exécute lui-même les appels, avec des règles écrites une seule fois, en Rust. Une PR par étape :
     1. PR / MR et CI : fait, cf. FAIT.md.
-    2. Règles d'accès (dépôts et worktrees autorisés, niveaux, actions destructives), messages d'erreur et journal.
+    2. Règles d'accès, messages d'erreur et journal : fait, cf. FAIT.md.
     3. Écritures Git (commit, push, pull, merge…) ; app ouverte, sa file d'opérations, sa relecture et son annulation restent.
     4. Relais autonome quand l'app est fermée : seulement les dépôts autorisés « Toujours » ; ce qui demande une confirmation, une phrase de passe ou `undo` est refusé avec un message qui dit d'ouvrir GitGR. Verrou entre le relais et l'app (dépôt, journal).
 12. **Prise en main** : signaler un bug ou proposer une amélioration depuis l'app (fait, cf. FAIT.md ; le tour guidé au premier lancement a été abandonné).

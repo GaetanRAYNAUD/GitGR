@@ -12,10 +12,12 @@
 //!   socket Unix `mcp.sock` en `0600` dans le dossier de config ailleurs. Jamais de port TCP.
 //!   Le nom dépend du dossier de configuration : deux GitGR lancés avec des `GITGR_CONFIG_DIR`
 //!   différents (tests) ont chacun le leur.
-//! - **App** : chaque appel devient l'évènement `mcp-call` pour l'interface, qui vérifie
-//!   l'autorisation et le niveau, exécute l'outil (la lecture par `mcp_read`, l'écriture par
-//!   la file d'opérations, comme un clic) et répond par `mcp_reply` ; en attendant, il dit où
-//!   en est l'appel par `mcp_progress`. Une annulation de l'agent devient `mcp-cancel`.
+//! - **App** : chaque appel devient l'évènement `mcp-call` pour l'interface, qui le
+//!   fait vérifier (`agent_check` : autorisation et niveau, cf. agent_rules.rs), pose les
+//!   questions à l'utilisateur, exécute l'outil (la lecture par `mcp_read`, l'écriture par la
+//!   file d'opérations, comme un clic) et rend son issue par `mcp_reply`, qui la met en forme
+//!   et la note au journal ; en attendant, elle dit où en est l'appel par `mcp_progress`. Une
+//!   annulation de l'agent devient `mcp-cancel`.
 //!
 //! Sur le canal, une connexion par appel : une ligne `{"client", "tool", "args", "key"}`, puis
 //! des lignes `{"progress": "…"}` et enfin `{"result": <CallToolResult>}`. Pendant l'appel, la
@@ -51,7 +53,7 @@ const LOG_LIMIT: usize = 500;
 // Outils
 // ---------------------------------------------------------------------------
 
-/// Catégorie d'un outil, pour le niveau d'accès (cf. l'interface, `lib/agents.ts`).
+/// Catégorie d'un outil, pour le niveau d'accès (cf. agent_rules.rs).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     Read,
@@ -715,7 +717,7 @@ pub fn ask_ui(call: Call, emit: impl FnOnce(u64, &Call) -> bool, on_progress: &m
         early.retain(|k| k != key);
         if early.len() != before {
             pending().get_or_insert_with(HashMap::new).remove(&id);
-            return tool_error("cancelled", "Cancelled by the agent.");
+            return crate::agent_rules::tool_fail("cancelled", None);
         }
         keys().get_or_insert_with(HashMap::new).insert(key.clone(), id);
     }
@@ -1153,6 +1155,11 @@ pub fn line_specs(value: &Value) -> Result<Vec<(char, u32)>, String> {
     Ok(out)
 }
 
+/// Le commit de HEAD est déjà sur un remote.
+pub fn head_pushed(root: &Path) -> bool {
+    run(Some(root), &["branch", "-r", "--contains", "HEAD"]).is_ok_and(|out| out.lines().any(|l| !l.trim().is_empty()))
+}
+
 /// Exécute un outil de lecture dans le dépôt `root` (sa racine, déjà retrouvée).
 pub fn read_tool(root: &Path, tool: &str, args: &Value) -> Result<Value, String> {
     crate::history::check_dir(root)?;
@@ -1357,8 +1364,7 @@ pub fn read_tool(root: &Path, tool: &str, args: &Value) -> Result<Value, String>
             Ok(json!({ "lines": refs, "fingerprint": fingerprint }))
         }
         "head_pushed" => {
-            let out = run(Some(root), &["branch", "-r", "--contains", "HEAD"]).unwrap_or_default();
-            Ok(json!({ "pushed": out.lines().any(|l| !l.trim().is_empty()) }))
+            Ok(json!({ "pushed": head_pushed(root) }))
         }
         _ => Err("unknown_tool".into()),
     }
@@ -1712,7 +1718,6 @@ mod tests {
         assert_eq!(kind("status"), Some(Kind::Read));
         assert_eq!(kind("commit"), Some(Kind::Write));
         assert_eq!(kind("delete_branch"), Some(Kind::Destructive));
-        // Mêmes catégories que `toolKind` (src/lib/agents.ts).
         assert_eq!(kind("ci_wait"), Some(Kind::Read));
         assert_eq!(kind("ci_retry"), Some(Kind::Write));
         for tool in ["ci_play", "ci_dispatch", "ci_cancel"] {

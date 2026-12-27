@@ -4,6 +4,7 @@
 // Dans un simple navigateur (`npm run dev` sans Tauri), une implémentation
 // factice en mémoire prend le relais : pratique pour travailler l'interface.
 
+import { accessOf, mainIn, samePath } from "./agentAccess";
 import {
   mockAddRemote,
   mockRemoveRemote,
@@ -143,7 +144,10 @@ import type { AgentCiPlan, AgentPullPlan, CiJob, CiLog,
   SecretPrompt,
   SecretStorage,
   McpCall,
+  AgentGate,
   AgentLogEntry,
+  AgentOutcome,
+  AgentRules,
   SecretStorageInfo,
   Settings,
   SshKeyInfo,
@@ -232,10 +236,11 @@ export interface Api {
   mcpProgress(id: number, message: string): Promise<boolean>;
   /** L'interface écoute les appels : le serveur peut les lui passer. */
   mcpReady(): Promise<void>;
-  /** Résultat d'un appel (`CallToolResult` de MCP) ; `false` s'il n'est plus attendu. */
-  mcpReply(id: number, result: unknown): Promise<boolean>;
-  /** Racine du dépôt qui contient `path` (`not_a_repo`, `path_not_found`). */
-  mcpRoot(path: string): Promise<string>;
+  /** Ce que l'appel peut faire : refusé, à faire autoriser, ou prêt (à confirmer ou non). */
+  agentCheck(rules: AgentRules, tool: string, args: Record<string, unknown>): Promise<AgentGate>;
+  /** Issue d'un appel : notée au journal et envoyée à l'agent. Rend l'entrée du journal
+   *  (`null` : rien à noter). */
+  mcpReply(call: McpCall, root: string | null, outcome: AgentOutcome): Promise<AgentLogEntry | null>;
   /** Outil de lecture d'un agent dans le dépôt `root`. */
   mcpRead(root: string, tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>>;
   /** Outils PR / CI des agents (refus : `AgentRefusal`). `pulls`, `ci_runs`, `ci_jobs`, `ci_log`. */
@@ -253,7 +258,8 @@ export interface Api {
   mcpCommand(): Promise<string | null>;
   /** Journal des agents, la plus ancienne entrée d'abord. */
   agentsLog(): Promise<AgentLogEntry[]>;
-  appendAgentsLog(entry: AgentLogEntry): Promise<void>;
+  /** Le journal tel qu'un agent peut le lire : les dépôts où les agents sont autorisés. */
+  agentsActivity(rules: AgentRules): Promise<Record<string, unknown>>;
   setRepoUi(path: string, ui: RepoUi): Promise<void>;
   repoSummary(path: string): Promise<RepoSummary>;
   /** Une page de l'historique (toutes refs, enfants avant parents). */
@@ -831,8 +837,8 @@ const tauriApi: Api = {
   },
   mcpProgress: (id, message) => invoke("mcp_progress", { id, message }),
   mcpReady: () => invoke("mcp_ready"),
-  mcpReply: (id, result) => invoke("mcp_reply", { id, result }),
-  mcpRoot: (path) => invoke("mcp_root", { path }),
+  agentCheck: (rules, tool, args) => invoke("agent_check", { rules, tool, args }),
+  mcpReply: ({ id, client, tool, args }, root, outcome) => invoke("mcp_reply", { id, call: { client, tool, args }, root, outcome }),
   mcpRead: (root, tool, args) => invoke("mcp_read", { root, tool, args }),
   agentForgeRead: (root, tool, args) => invoke("agent_forge_read", { root, tool, args }),
   agentCiWait: (id, root, args, leftMs) => invoke("agent_ci_wait", { id, root, args, leftMs }),
@@ -843,7 +849,7 @@ const tauriApi: Api = {
   agentPullCreate: (plan) => invoke("agent_pull_create", { plan }),
   mcpCommand: () => invoke("mcp_command"),
   agentsLog: () => invoke("agents_log"),
-  appendAgentsLog: (entry) => invoke("append_agents_log", { entry }),
+  agentsActivity: (rules) => invoke("agents_activity", { rules }),
   setRepoUi: (path, ui) => invoke("set_repo_ui", { path, ui }),
   repoSummary: (path) => invoke("repo_summary", { path }),
   repoLog: (path, skip, limit) => invoke("repo_log", { path, skip, limit }),
@@ -1296,6 +1302,10 @@ const mockMcpListeners = new Set<(call: McpCall) => void>();
 const mockMcpWaiting = new Map<number, (result: unknown) => void>();
 const mockMcpCancelListeners = new Set<(id: number) => void>();
 const mockAgentsLog: AgentLogEntry[] = [];
+const MOCK_AGENT_READ = ["status", "log", "show_commit", "diff", "branches", "pulls", "ci_runs", "ci_jobs", "ci_wait", "ci_log", "show_in_gitgr"];
+const MOCK_AGENT_DESTRUCTIVE = ["discard", "delete_branch", "drop_stash", "rebase", "ci_play", "ci_dispatch", "ci_cancel"];
+const mockAgentSummary = (tool: string, args: Record<string, unknown>) =>
+  [tool, ...["message", "path", "branch", "name", "target"].map((k) => args[k]).filter((v) => typeof v === "string")].join(" ");
 /** Progressions envoyées, par appel (lues par les tests : `__mockMcpProgress`). */
 const mockMcpProgress: Record<number, string[]> = {};
 let mockMcpSeq = 0;
@@ -1544,15 +1554,42 @@ const mockApi: Api = {
     return mockMcpWaiting.has(id);
   },
   async mcpReady() {},
-  async mcpReply(id, result) {
-    const waiting = mockMcpWaiting.get(id);
-    mockMcpWaiting.delete(id);
-    waiting?.(result);
-    return !!waiting;
+  // Règles des agents : celles du backend sont testées en Rust ; ici, assez pour les écrans.
+  async agentCheck(rules, tool, args) {
+    if (!rules.enabled) return { state: "refused", root: null, error: "disabled" };
+    const repo = String(args.repo ?? "").trim();
+    if (!repo) return { state: "refused", root: null, error: "missing_argument" };
+    if (tool === "push" && args.tag != null && args.force_with_lease === true) return { state: "refused", root: null, error: "tag_force" };
+    if (repo.includes("pas-un-depot")) return { state: "refused", root: null, error: "not_a_repo" };
+    const root = repo.replace(/[\\/]+$/, "");
+    const main = rules.repos.includes(root) ? null : (mainIn(await api.listWorktrees(root).catch(() => [])) ?? null);
+    const access = accessOf(rules, root, main);
+    if (!access.direct && !access.via) return { state: "ask", root, main, mainRoot: main && !samePath(main, root) ? main : null, summary: mockAgentSummary(tool, args) };
+    const read = MOCK_AGENT_READ.includes(tool);
+    if (!read && access.level === "read") return { state: "refused", root, error: "not_allowed" };
+    const confirm = access.level === "common" && (MOCK_AGENT_DESTRUCTIVE.includes(tool) || args.mode === "hard" || args.force_with_lease === true);
+    return { state: "ready", root, via: access.via, read, confirm, current: read ? null : mockHistory(root).refs.headBranch };
   },
-  async mcpRoot(path) {
-    if (path.includes("pas-un-depot")) throw "not_a_repo";
-    return path.replace(/[\\/]+$/, "");
+  async mcpReply(call, root, outcome) {
+    const error = "error" in outcome ? outcome.error : undefined;
+    const waiting = mockMcpWaiting.get(call.id);
+    mockMcpWaiting.delete(call.id);
+    waiting?.({ structuredContent: "error" in outcome ? { error, ...outcome.extra } : outcome.data, isError: !!error });
+    if (call.tool === "activity") return null;
+    const sha = "data" in outcome && typeof outcome.data.sha === "string" ? outcome.data.sha : undefined;
+    const entry: AgentLogEntry = {
+      at: Date.now(),
+      client: call.client,
+      repo: root,
+      tool: call.tool,
+      summary: mockAgentSummary(call.tool, call.args),
+      result: !error ? "done" : ["refused_by_user", "repo_refused", "not_allowed", "disabled"].includes(error) ? "refused" : "error",
+      ...(error ? { error } : {}),
+      ...(sha ? { sha } : {}),
+    };
+    mockAgentsLog.push(entry);
+    mockAgentsLog.splice(0, Math.max(0, mockAgentsLog.length - 500));
+    return entry;
   },
   async mcpRead(root, tool, args) {
     await mockDelay();
@@ -1604,9 +1641,8 @@ const mockApi: Api = {
   async agentsLog() {
     return [...mockAgentsLog];
   },
-  async appendAgentsLog(entry) {
-    mockAgentsLog.push(entry);
-    mockAgentsLog.splice(0, Math.max(0, mockAgentsLog.length - 500));
+  async agentsActivity(rules) {
+    return { entries: mockAgentsLog.filter((e) => e.repo && accessOf(rules, e.repo).direct) };
   },
   async setRepoUi(path, ui) {
     const s = mockLoad();
