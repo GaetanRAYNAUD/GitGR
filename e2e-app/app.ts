@@ -184,6 +184,8 @@ export async function launchApp(
       WEBVIEW2_USER_DATA_FOLDER: join(sandbox.root, "webview2"),
       // Port de débogage ouvert par l'app elle-même (build de debug, cf. src-tauri/src/lib.rs).
       GITGR_DEVTOOLS_PORT: String(port),
+      // Fenêtre cachée, pour travailler pendant les tests ; `GITGR_APP_VISIBLE=1` la montre.
+      ...(process.env.GITGR_APP_VISIBLE ? {} : { GITGR_HIDDEN_WINDOW: "1" }),
       ...env,
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -262,6 +264,19 @@ export const test = base.extend<{ sandbox: Sandbox }>({
     s.dispose();
   },
 });
+
+const toolButton = (page: Page, name: string) => page.locator(".tools").getByRole("button", { name: new RegExp(`^${name}`) });
+
+/** Bouton de la barre d'outils, avec son badge cliquable quand il en a un (enveloppe `.tool-badged`). */
+export const tool = (page: Page, name: string) =>
+  toolButton(page, name).locator("xpath=(ancestor::*[contains(concat(' ', @class, ' '), ' tool-badged ')] | .)[1]");
+
+/** Lance un outil, une fois son bouton actif. Pendant une commande il est grisé, mais Playwright
+ *  ne l'attend pas quand on clique sur l'enveloppe : le clic partait et ne faisait rien. */
+export async function runTool(page: Page, name: string) {
+  await expect(toolButton(page, name)).toBeEnabled({ timeout: 20_000 });
+  await tool(page, name).click();
+}
 
 test.skip(process.platform !== "win32", "CDP n'est disponible qu'avec WebView2 (Windows)");
 

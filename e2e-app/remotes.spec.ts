@@ -9,17 +9,11 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, git, launchApp, test } from "./app";
+import { expect, git, launchApp, runTool, test } from "./app";
 import { msys, sshdAvailable, startServer, useSsh } from "./sshd";
 
 test.skip(!sshdAvailable, "sshd de Git pour Windows introuvable");
 
-/** Bouton de la barre d'outils, avec son badge cliquable quand il en a un (enveloppe `.tool-badged`). */
-const tool = (page: Page, name: string) =>
-  page
-    .locator(".tools")
-    .getByRole("button", { name: new RegExp(`^${name}`) })
-    .locator("xpath=(ancestor::*[contains(concat(' ', @class, ' '), ' tool-badged ')] | .)[1]");
 const menu = (page: Page) => page.getByRole("menu");
 /** En-tête de la section d'un remote, dans la barre latérale. */
 const remote = (page: Page, name: string) =>
@@ -84,7 +78,7 @@ test("deux remotes, deux serveurs SSH : chaque remote prend la clé de son profi
     await expect(remote(page, "client").locator(".section-profile")).toHaveText("Client");
 
     // Fetch de tous les remotes : chacun avec sa clé.
-    await tool(page, "Fetch").click();
+    await runTool(page, "Fetch");
     await expect
       .poll(async () => [git(mine, "log", "-1", "--format=%s", "origin/main"), git(mine, "branch", "-r", "--list", "client/chez-le-client").trim(), await alerts(page)].join(" | "), {
         timeout: 20_000,
@@ -109,7 +103,7 @@ test("deux remotes, deux serveurs SSH : chaque remote prend la clé de son profi
     await expect(menu(page).getByRole("menuitemradio", { name: "Profil automatique (Client)" })).toHaveAttribute("aria-checked", "true");
     await menu(page).getByRole("menuitemradio", { name: /^Entreprise ·/ }).click();
     await expect(remote(page, "client").locator(".section-profile")).toHaveText("Entreprise");
-    await tool(page, "Fetch").click();
+    await runTool(page, "Fetch");
     await expect(page.getByRole("alert")).toContainText("Authentification refusée");
     await page.getByRole("alert").getByRole("button", { name: "Fermer" }).click();
 
@@ -117,7 +111,7 @@ test("deux remotes, deux serveurs SSH : chaque remote prend la clé de son profi
     git(other, "push", "-q", "client", "HEAD:refs/heads/chez-le-client");
     await remote(page, "client").click({ button: "right" });
     await menu(page).getByRole("menuitemradio", { name: "Profil automatique (Client)" }).click();
-    await tool(page, "Fetch").click();
+    await runTool(page, "Fetch");
     await expect
       .poll(async () => [git(mine, "log", "-1", "--format=%s", "client/chez-le-client"), await alerts(page)].join(" | "), { timeout: 20_000 })
       .toBe("distant: b | ");

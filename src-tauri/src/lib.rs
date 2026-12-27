@@ -81,9 +81,16 @@ fn create_main_window(app: &tauri::App) -> tauri::Result<()> {
     let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
     #[cfg(all(windows, debug_assertions))]
     if let Some(port) = std::env::var("GITGR_DEVTOOLS_PORT").ok().filter(|p| p.parse::<u16>().is_ok()) {
+        // Fenêtre jamais montrée : les tests n'en font pas surgir une par lancement. Sans le calcul
+        // d'occultation de Chromium, la page continue de se dessiner comme si elle était visible.
+        let hidden = std::env::var_os("GITGR_HIDDEN_WINDOW").is_some();
+        if hidden {
+            builder = builder.visible(false).focused(false).skip_taskbar(true);
+        }
         // Remplace les arguments par défaut de wry : on les remet.
         builder = builder.additional_browser_args(&format!(
-            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={port}"
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection{} --remote-debugging-port={port}",
+            if hidden { ",CalculateNativeWinOcclusion" } else { "" }
         ));
     }
     // macOS : fenêtre native (boutons rouge / jaune / vert, plein écran, ombre) sous la barre

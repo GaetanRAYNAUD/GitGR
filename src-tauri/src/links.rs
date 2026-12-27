@@ -31,6 +31,11 @@ pub fn receive<R: Runtime>(app: &AppHandle<R>, urls: impl IntoIterator<Item = St
 
 /// Fenêtre principale ramenée devant (seconde instance lancée, lien ouvert).
 pub fn focus<R: Runtime>(app: &AppHandle<R>) {
+    // Tests sur la vraie app : la fenêtre reste cachée (cf. `create_main_window`).
+    #[cfg(debug_assertions)]
+    if std::env::var_os("GITGR_HIDDEN_WINDOW").is_some() {
+        return;
+    }
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
