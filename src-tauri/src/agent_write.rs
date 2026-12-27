@@ -678,6 +678,8 @@ mod tests {
         commit_file(p, "s.txt", "s\n");
         let sha = g(p, &["rev-parse", "HEAD"]);
         g(p, &["switch", "-q", "main"]);
+        // Autre parent : pické sur le même dans la même seconde, le commit aurait le même SHA.
+        commit_file(p, "m.txt", "m\n");
         assert_eq!(act(p, "cherry_pick", json!({ "commits": [sha[..10].to_string()] })).unwrap()["picked"], json!([sha[..10].to_string()]));
         let del = planned(p, "delete_branch", json!({ "branch": "sujet" })).unwrap().action;
         assert_eq!(del, Write::DeleteBranch { branch: "sujet".into(), remote: false, unmerged: 1 });
