@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../lib/api";
 import { mockHistory } from "../lib/mockHistory";
-import type { McpCall, Worktree } from "../lib/types";
+import type { AgentCiAction, AgentCiPlan, AgentForge, McpCall, NewPull, Worktree } from "../lib/types";
 import { REPO_A, REPO_B, REPO_C } from "../test/utils";
 import { allowedRepos, authorized, cancelCall, levelOf, useAgents } from "./agents";
 import { useApp } from "./app";
@@ -330,191 +330,137 @@ describe("agents (serveur MCP)", () => {
     expect(error(await run("show_in_gitgr", {}))).toBe("missing_argument");
   });
 
-  describe("forge (compte du profil)", () => {
-    const seed = () => {
-      const h = mockHistory(REPO_A);
-      h.refs = { ...h.refs, remotes: [{ name: "origin", url: "git@github.com:demo/GitGR.git", pushUrl: null }] };
-      const account = { id: "github|https://github.com|octo", kind: "github" as const, url: "https://github.com", login: "octo", name: null };
-      const profile = { id: "p-perso", name: "Perso", userName: "Demo", userEmail: "demo@exemple.fr", sshKey: "", rules: [], color: 0, accounts: [account] };
-      useProfiles.setState({ profiles: [profile], repoProfiles: { [REPO_A]: { active: "p-perso", remotes: {} } } as never });
-      vi.spyOn(useProfiles.getState(), "confirmIdentity").mockResolvedValue(true);
-    };
-
-    it("sans compte pour le remote : no_account", async () => {
-      useProfiles.setState({ profiles: [], repoProfiles: {} });
-      expect(error(await run("pulls"))).toBe("no_account");
-    });
-
-    it("create_pull : avec le compte du profil, vers la branche par défaut, relecteurs connus seulement", async () => {
-      seed();
-      const create = vi.spyOn(api, "createPull");
-      vi.spyOn(api, "cachedPullOptions").mockResolvedValue({ people: [{ id: 5, login: "Camille" }], labels: [], fetchedAt: 0, fromOwner: false, truncated: false });
-      expect(error(await run("create_pull", { title: "Ajout", reviewers: ["inconnu"] }))).toBe("unknown_reviewer");
-      expect(create).not.toHaveBeenCalled();
-      const r = await run("create_pull", { title: "Ajout", body: "Pourquoi", branch: "feature/profils", reviewers: ["camille"] });
-      expect(error(r)).toBeUndefined();
-      expect(r.structuredContent).toMatchObject({ number: 42, target: "main", source: "feature/profils" });
-      expect(create).toHaveBeenCalledWith("github", "https://github.com", "github|https://github.com|octo", expect.objectContaining({
-        sourceRepo: "demo/gitgr",
-        sourceBranch: "feature/profils",
-        targetBranch: "main",
-        title: "Ajout",
-        body: "Pourquoi",
-        reviewers: [{ id: 5, login: "Camille" }],
-      }));
-    });
-
-    it("ci_runs : les exécutions de la branche courante, avec le compte du profil", async () => {
-      seed();
-      const runs = vi.spyOn(api, "ciRuns");
-      const r = await run("ci_runs");
-      expect(error(r)).toBeUndefined();
-      expect(runs).toHaveBeenCalledWith("github", "https://github.com", "github|https://github.com|octo", "demo/gitgr", "main", undefined);
-      expect(Array.isArray(r.structuredContent?.runs)).toBe(true);
-    });
-
-    it("ci_wait : attend la fin, dit ce qui a échoué, s'arrête à l'annulation", async () => {
-      seed();
-      vi.useFakeTimers();
-      try {
-        const state = vi.spyOn(api, "ciState").mockResolvedValue({ state: "running", name: "CI", url: null });
-        const r = run("ci_wait", { run: 300 });
-        await vi.advanceTimersByTimeAsync(25_000);
-        expect(state).toHaveBeenCalledTimes(2);
-        state.mockResolvedValue({ state: "failure", name: "CI", url: null });
-        await vi.advanceTimersByTimeAsync(25_000);
-        expect((await r).structuredContent).toMatchObject({ run: 300, ended: true, state: "failure", failedJobs: [{ id: 3002, name: "test" }] });
-
-        // Toujours en cours à la fin de l'attente : dit, pas une erreur.
-        state.mockResolvedValue({ state: "running", name: "CI", url: null });
-        const slow = run("ci_wait", { run: 301, timeout: 30 });
-        await vi.advanceTimersByTimeAsync(35_000);
-        expect((await slow).structuredContent).toMatchObject({ ended: false, state: "running" });
-        expect(error(await run("ci_wait", { run: 1, job: 2 }))).toBe("run_or_job");
-
-        const id = 9901;
-        const stopped = useAgents.getState().handle({ id, client: "claude-code", tool: "ci_wait", args: { repo: REPO_A, run: 301 } });
-        await vi.advanceTimersByTimeAsync(5_000);
-        cancelCall(id);
-        await vi.advanceTimersByTimeAsync(100);
-        expect(error(await stopped)).toBe("cancelled");
-
-        // Accès coupé pendant l'attente : rien n'est rendu.
-        const cut = run("ci_wait", { run: 301, timeout: null });
-        await vi.advanceTimersByTimeAsync(5_000);
-        useAgents.getState().revoke(REPO_A);
-        await vi.advanceTimersByTimeAsync(100);
-        expect(error(await cut)).toBe("repo_refused");
-        useApp.getState().updateSettings({ agentRepos: [REPO_A] });
-
-        // Numéro inconnu : erreur tout de suite.
-        state.mockRejectedValue("provider_not_found");
-        expect(error(await run("ci_wait", { run: 12 }))).toBe("provider_not_found");
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    const github = ["github", "https://github.com", "github|https://github.com|octo", "demo/gitgr"] as const;
+  // Remote, compte, branche et arguments : vérifiés par le backend (tests de agent_forge.rs).
+  describe("PR / MR et CI", () => {
+    const forge: AgentForge = { remote: "origin", kind: "github", url: "https://github.com", repo: "demo/gitgr", account: "github|https://github.com|octo" };
+    const plan = (action: AgentCiAction, data: Record<string, unknown> = {}): AgentCiPlan => ({ forge, action, data });
+    const planned = (action: AgentCiAction, data?: Record<string, unknown>) => vi.spyOn(api, "agentCiPlan").mockResolvedValue(plan(action, data));
     const body = async () => {
       await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
       return useDialogs.getState().current!.request as { title: string; body: string };
     };
 
-    it("ci_retry : une exécution ou un job, sans question ; refusé en lecture seule", async () => {
-      seed();
-      const retry = vi.spyOn(api, "ciRetry");
-      const retryJob = vi.spyOn(api, "ciRetryJob");
-      expect(error(await run("ci_retry", { run: 12 }))).toBeUndefined();
-      expect(retry).toHaveBeenCalledWith(...github, 12);
-      expect(error(await run("ci_retry", { job: 34 }))).toBeUndefined();
-      expect(retryJob).toHaveBeenCalledWith(...github, 34);
-      expect(error(await run("ci_retry"))).toBe("run_or_job");
-      expect(error(await run("ci_retry", { run: 12, job: 34 }))).toBe("run_or_job");
-      expect(error(await run("ci_retry", { run: "12" }))).toBe("invalid_argument");
+    it("lecture : l'appel passe au backend ; un refus garde ses précisions", async () => {
+      const read = vi.spyOn(api, "agentForgeRead").mockResolvedValue({ jobs: [] });
+      expect((await run("ci_jobs", { run: 12 })).structuredContent).toEqual({ jobs: [] });
+      expect(read).toHaveBeenCalledWith(REPO_A, "ci_jobs", { repo: REPO_A, run: 12 });
+      read.mockRejectedValue({ error: "no_account" });
+      const refused = await run("pulls");
+      expect(refused.isError).toBe(true);
+      expect(refused.content[0].text).toContain("no_account: No GitHub / GitLab account");
+    });
+
+    it("create_pull : la branche est poussée par la file du dépôt avant l'ouverture", async () => {
+      const pull = { forge, request: { sourceBranch: "sujet", targetBranch: "main", title: "Ajout" } as NewPull, push: { branch: "sujet", current: false, remote: "origin" } };
+      const planPull = vi.spyOn(api, "agentPullPlan").mockResolvedValue(pull);
+      const push = vi.spyOn(api, "pushBranch").mockResolvedValue(undefined);
+      const create = vi.spyOn(api, "agentPullCreate");
+      const identity = vi.spyOn(useProfiles.getState(), "confirmIdentity").mockResolvedValue(false);
+      expect(error(await run("create_pull", { title: "Ajout" }))).toBe("refused_by_user");
+      expect(push).not.toHaveBeenCalled();
+
+      identity.mockResolvedValue(true);
+      push.mockRejectedValueOnce("push_rejected");
+      expect(error(await run("create_pull", { title: "Ajout" }))).toBe("push_rejected");
+      expect(create).not.toHaveBeenCalled();
+
+      const r = await run("create_pull", { title: "Ajout" });
+      expect(r.structuredContent).toMatchObject({ number: 42, source: "sujet", target: "main", pushedFirst: true });
+      expect(push).toHaveBeenLastCalledWith(REPO_A, "sujet", false, "origin");
+      expect(create).toHaveBeenCalledExactlyOnceWith(pull);
+
+      planPull.mockRejectedValue({ error: "unknown_reviewer", extra: { unknown: ["inconnu"] } });
+      expect((await run("create_pull", { title: "Ajout" })).structuredContent).toMatchObject({ error: "unknown_reviewer", unknown: ["inconnu"] });
+    });
+
+    it("create_pull : la branche courante suit son remote, déjà poussée rien ne part", async () => {
+      vi.spyOn(useProfiles.getState(), "confirmIdentity").mockResolvedValue(true);
+      const request = { sourceBranch: "main", targetBranch: "prod", title: "Ajout" } as NewPull;
+      const planPull = vi.spyOn(api, "agentPullPlan").mockResolvedValue({ forge, request, push: { branch: "main", current: true, remote: null } });
+      const push = vi.spyOn(api, "push").mockResolvedValue(undefined);
+      expect(error(await run("create_pull", { title: "Ajout" }))).toBeUndefined();
+      expect(push).toHaveBeenCalledExactlyOnceWith(REPO_A, false, null);
+      planPull.mockResolvedValue({ forge, request, push: null });
+      expect((await run("create_pull", { title: "Ajout" })).structuredContent).toMatchObject({ pushedFirst: false });
+      expect(push).toHaveBeenCalledTimes(1);
+    });
+
+    it("ci_wait : s'arrête à l'annulation et quand l'accès est coupé", async () => {
+      const stops = new Map<number, (v: null) => void>();
+      const wait = vi.spyOn(api, "agentCiWait").mockResolvedValueOnce({ run: 300, ended: true, state: "success" });
+      expect((await run("ci_wait", { run: 300 })).structuredContent).toEqual({ run: 300, ended: true, state: "success" });
+      expect(wait.mock.lastCall?.[3]).toBeGreaterThan(13 * 60_000);
+
+      wait.mockImplementation((id) => new Promise((resolve) => stops.set(id, resolve)));
+      const stop = vi.spyOn(api, "agentCiStop").mockImplementation(async (id) => stops.get(id)?.(null));
+      const id = 9901;
+      const cancelled = useAgents.getState().handle({ id, client: "claude-code", tool: "ci_wait", args: { repo: REPO_A, run: 301 } });
+      await vi.waitFor(() => expect(stops.has(id)).toBe(true));
+      cancelCall(id);
+      expect(error(await cancelled)).toBe("cancelled");
+      expect(stop).toHaveBeenCalledExactlyOnceWith(id);
+
+      const cut = run("ci_wait", { run: 301 });
+      await vi.waitFor(() => expect(stops.size).toBe(2));
+      useAgents.getState().revoke(REPO_A);
+      expect(error(await cut)).toBe("repo_refused");
+    });
+
+    it("ci_retry : sans question ; refusé en lecture seule, sans rien demander au backend", async () => {
+      const make = planned({ do: "retryRun", run: 12 }, { retried: { run: 12 } });
+      const go = vi.spyOn(api, "agentCiRun");
+      expect((await run("ci_retry", { run: 12 })).structuredContent).toEqual({ retried: { run: 12 } });
+      expect(go).toHaveBeenCalledTimes(1);
+      make.mockClear();
       useApp.setState((s) => ({ settings: { ...s.settings, agentsLevel: "read" } }));
       expect(error(await run("ci_retry", { run: 12 }))).toBe("not_allowed");
       expect(error(await run("ci_dispatch", { workflow: "release.yml" }))).toBe("not_allowed");
+      expect(make).not.toHaveBeenCalled();
     });
 
-    it("ci_dispatch : la liste des workflows sans nom, puis une confirmation avec les paramètres", async () => {
-      seed();
-      const dispatch = vi.spyOn(api, "ciDispatch");
+    it("ci_dispatch : confirmé avec ses paramètres, puis lancé tel que confirmé", async () => {
+      const make = vi.spyOn(api, "agentCiPlan").mockRejectedValueOnce({ error: "unknown_workflow", extra: { branch: "main", available: [{ file: "release.yml" }] } });
+      const go = vi.spyOn(api, "agentCiRun");
       const list = await run("ci_dispatch");
-      expect(error(list)).toBe("unknown_workflow");
-      expect(list.structuredContent?.available).toMatchObject([{ file: "release.yml" }]);
-      expect(error(await run("ci_dispatch", { workflow: "release.yml", variables: { A: "1" } }))).toBe("variables_gitlab_only");
+      expect(list.structuredContent).toMatchObject({ error: "unknown_workflow", available: [{ file: "release.yml" }] });
       expect(useDialogs.getState().current).toBeNull();
 
-      const refused = run("ci_dispatch", { workflow: "Nouvelle version", inputs: { level: "minor", dry: true } });
+      const action: AgentCiAction = { do: "dispatch", workflow: "release.yml", name: "Nouvelle version", branch: "main", inputs: {}, variables: {}, params: "level=minor, dry=true" };
+      make.mockResolvedValue(plan(action, { started: {} }));
+      const refused = run("ci_dispatch", { workflow: "release.yml" });
       const asked = await body();
       expect(asked.title).toContain("demande une action sur la CI de");
       expect(asked.body).toContain("« Nouvelle version » sur main, avec level=minor, dry=true");
       useDialogs.getState().answer(null);
       expect(error(await refused)).toBe("refused_by_user");
-      expect(dispatch).not.toHaveBeenCalled();
+      expect(go).not.toHaveBeenCalled();
 
-      const yes = run("ci_dispatch", { workflow: "release.yml", inputs: { level: "minor", dry: true } });
+      make.mockClear();
+      const yes = run("ci_dispatch", { workflow: "release.yml" });
       await answer("allow");
       expect(error(await yes)).toBeUndefined();
-      expect(dispatch).toHaveBeenCalledWith(...github, "release.yml", "main", { level: "minor", dry: "true" }, {});
+      // Un seul plan : ce qui est lancé est ce qui a été montré.
+      expect(make).toHaveBeenCalledTimes(1);
+      expect(go).toHaveBeenCalledExactlyOnceWith(plan(action, { started: {} }));
 
-      const no = run("ci_dispatch", { workflow: "release.yml", inputs: { FAIL: 1 } });
+      go.mockRejectedValue({ error: "ci_dispatch_refused:Paramètre requis" });
+      const no = run("ci_dispatch", { workflow: "release.yml" });
       await answer("allow");
-      expect(error(await no)).toBe("ci_dispatch_refused");
+      expect((await no).structuredContent).toMatchObject({ error: "ci_dispatch_refused", message: expect.stringContaining("Paramètre requis") });
     });
 
-    it("ci_dispatch : lance ce qui a été confirmé, sur le remote que suit la branche", async () => {
-      seed();
-      const h = mockHistory(REPO_A);
-      const refs = h.refs;
-      h.refs = {
-        ...refs,
-        remotes: [...refs.remotes, { name: "amont", url: "git@github.com:equipe/GitGR.git", pushUrl: null }],
-        refs: refs.refs.map((r) => (r.kind === "local" && r.short === "main" ? { ...r, upstream: "amont/main" } : r)),
-      };
-      const dispatch = vi.spyOn(api, "ciDispatch");
-      const r = run("ci_dispatch", { workflow: "release.yml" });
-      expect((await body()).body).toContain("sur main");
-      // La branche courante change pendant que la question est affichée.
-      h.refs = { ...h.refs, headBranch: "feature/profils" };
+    it.each<[string, AgentCiAction, string]>([
+      ["ci_cancel", { do: "cancel", run: 987, name: null, number: null, branch: null }, "annuler l’exécution de CI #987"],
+      ["ci_cancel", { do: "cancel", run: 987, name: "CI", number: 12, branch: "main" }, "annuler l’exécution de CI CI #12 (main)"],
+      ["ci_cancel", { do: "cancel", run: 77, name: "", number: null, branch: "main" }, "annuler l’exécution de CI Pipeline #77 (main)"],
+      ["ci_play", { do: "play", run: 299, job: 2992, name: "deploy" }, "lancer le job manuel « deploy » (Pipeline #299)"],
+      ["ci_dispatch", { do: "dispatch", workflow: "", name: "", branch: "main", inputs: {}, variables: {}, params: "" }, "lancer un pipeline sur main"],
+    ])("%s : confirmation « %s »", async (tool, action, text) => {
+      planned(action);
+      const r = run(tool);
+      expect((await body()).body).toContain(text);
       useDialogs.getState().answer("allow");
       expect(error(await r)).toBeUndefined();
-      expect(dispatch).toHaveBeenLastCalledWith("github", "https://github.com", github[2], "equipe/gitgr", "release.yml", "main", {}, {});
-
-      const named = run("ci_dispatch", { workflow: "release.yml", branch: "main" });
-      await answer("allow");
-      expect(error(await named)).toBeUndefined();
-      expect(dispatch.mock.lastCall?.[3]).toBe("equipe/gitgr");
-    });
-
-    it("ci_cancel : confirmé ; ci_play : réservé à GitLab, sans question pour rien", async () => {
-      seed();
-      const cancel = vi.spyOn(api, "ciCancel");
-      const r = run("ci_cancel", { run: 987 });
-      expect((await body()).body).toContain("annuler l’exécution de CI #987");
-      useDialogs.getState().answer("allow");
-      expect(error(await r)).toBeUndefined();
-      expect(cancel).toHaveBeenCalledWith(...github, 987);
-      expect(error(await run("ci_play", { run: 1, job: 2 }))).toBe("manual_jobs_gitlab_only");
-      expect(error(await run("ci_play", { job: 2 }))).toBe("missing_argument");
-    });
-
-    it("ci_play (GitLab) : seulement un job manuel, nommé dans la confirmation", async () => {
-      seed();
-      const h = mockHistory(REPO_A);
-      h.refs = { ...h.refs, remotes: [{ name: "origin", url: "git@gitlab.com:demo/GitGR.git", pushUrl: null }] };
-      const account = { id: "gitlab|https://gitlab.com|octo", kind: "gitlab" as const, url: "https://gitlab.com", login: "octo", name: null };
-      useProfiles.setState((s) => ({ profiles: s.profiles.map((p) => ({ ...p, accounts: [account] })) }));
-      const play = vi.spyOn(api, "ciPlayJob");
-      expect(error(await run("ci_play", { run: 299, job: 1 }))).toBe("unknown_job");
-      const r = run("ci_play", { run: 299, job: 2992 });
-      expect((await body()).body).toContain("lancer le job manuel « deploy »");
-      useDialogs.getState().answer("allow");
-      expect(error(await r)).toBeUndefined();
-      expect(play).toHaveBeenCalledWith("gitlab", "https://gitlab.com", account.id, "demo/gitgr", 2992);
-      expect(error(await run("ci_play", { run: 299, job: 2992 }))).toBe("job_not_manual");
-      expect(error(await run("ci_dispatch", { workflow: "x.yml" }))).toBe("workflow_github_only");
     });
   });
 });

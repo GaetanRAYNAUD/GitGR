@@ -3,6 +3,7 @@
 //! Les commandes qui lancent git sont `async` : Tauri les exécute hors du
 //! thread principal, l'interface ne gèle donc pas pendant l'appel.
 
+use crate::agent_forge::{CiPlan, PullPlan, Refusal};
 use crate::branches::{self, OpResult};
 use crate::git::{self, GitInfo, RepoSummary};
 use crate::history::{self, Commit, CommitDetails, FileChange, FileDiff, RefsInfo};
@@ -1171,6 +1172,8 @@ fn link_account(store: &StoreState<'_>, profile: &str, connect: impl FnOnce() ->
     if saved.is_err() {
         s.state.profiles = previous;
     }
+    // Compte utilisable tout de suite par git (remotes HTTPS) et par les agents.
+    sync_identities(&s.state);
     // Une fois l'état fixé : le token d'un compte remplacé — ou du compte refusé — ne reste pas.
     forget_tokens(&tokens, &s.state);
     saved.map(|()| account)
@@ -1249,6 +1252,7 @@ pub fn disconnect_account(profile: String, account: String, store: StoreState<'_
         s.state.profiles = previous;
         return Err(e);
     }
+    sync_identities(&s.state);
     forget_tokens(&before, &s.state);
     Ok(())
 }
@@ -1832,6 +1836,59 @@ pub async fn mcp_read(root: String, tool: String, args: serde_json::Value) -> Re
     tauri::async_runtime::spawn_blocking(move || crate::mcp::read_tool(Path::new(&root), &tool, &args))
         .await
         .map_err(|e| e.to_string())?
+}
+
+// Outils PR / CI des agents (cf. agent_forge.rs) : autorisation et confirmation par l'interface.
+
+/// Lance un outil d'agent hors du runtime async (git et requêtes bloquantes).
+async fn agent_blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, Refusal> + Send + 'static) -> Result<T, Refusal> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| Refusal::from(e.to_string()))?
+}
+
+/// `pulls`, `ci_runs`, `ci_jobs`, `ci_log`.
+#[tauri::command]
+pub async fn agent_forge_read(root: String, tool: String, args: serde_json::Value) -> Result<serde_json::Value, Refusal> {
+    agent_blocking(move || crate::agent_forge::read(Path::new(&root), &tool, &args)).await
+}
+
+/// `ci_wait` pour l'appel `id`, à qui il reste `left_ms` ; `None` si arrêté (`agent_ci_stop`).
+#[tauri::command]
+pub async fn agent_ci_wait(id: u64, root: String, args: serde_json::Value, left_ms: u64) -> Result<Option<serde_json::Value>, Refusal> {
+    let left = std::time::Duration::from_millis(left_ms);
+    agent_blocking(move || {
+        crate::agent_forge::wait(id, Path::new(&root), &args, left, |message| {
+            crate::mcp::progress(id, message.to_string());
+        })
+    })
+    .await
+}
+
+/// Arrête l'attente de l'appel `id` (annulé par l'agent, accès coupé).
+#[tauri::command]
+pub fn agent_ci_stop(id: u64) {
+    crate::agent_forge::stop_wait(id);
+}
+
+/// Ce que ferait `ci_retry`, `ci_play`, `ci_cancel` ou `ci_dispatch`, à confirmer.
+#[tauri::command]
+pub async fn agent_ci_plan(root: String, tool: String, args: serde_json::Value) -> Result<CiPlan, Refusal> {
+    agent_blocking(move || crate::agent_forge::ci_plan(Path::new(&root), &tool, &args)).await
+}
+
+#[tauri::command]
+pub async fn agent_ci_run(plan: CiPlan) -> Result<serde_json::Value, Refusal> {
+    agent_blocking(move || crate::agent_forge::run_ci(plan)).await
+}
+
+/// PR / MR que `create_pull` ouvrirait, et le push à faire avant.
+#[tauri::command]
+pub async fn agent_pull_plan(root: String, args: serde_json::Value) -> Result<PullPlan, Refusal> {
+    agent_blocking(move || crate::agent_forge::pull_plan(Path::new(&root), &args)).await
+}
+
+#[tauri::command]
+pub async fn agent_pull_create(plan: PullPlan) -> Result<serde_json::Value, Refusal> {
+    agent_blocking(move || crate::agent_forge::create_pull(&plan)).await
 }
 
 /// Commande à donner à l'agent : cet exécutable, avec l'argument `mcp`.

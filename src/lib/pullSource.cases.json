@@ -1,0 +1,15 @@
+{
+  "//": "Cas partagés par lib/pulls.test.ts et src-tauri/src/agent_forge.rs : la branche source d'une PR / MR est lue des deux côtés (fenêtre de l'app / outils des agents) et doit donner le même résultat.",
+  "cases": [
+    { "name": "branche inconnue", "remotes": ["origin"], "refs": [], "branch": "x", "source": null },
+    { "name": "à jour avec sa branche suivie", "remotes": ["origin"], "refs": [{ "kind": "local", "short": "uat", "upstream": "origin/uat" }], "branch": "uat", "source": { "remote": "origin", "remoteBranch": "uat", "needsPush": false } },
+    { "name": "commits à pousser, autre nom sur le remote", "remotes": ["origin"], "refs": [{ "kind": "local", "short": "uat", "upstream": "origin/recette/uat", "ahead": 2 }], "branch": "uat", "source": { "remote": "origin", "remoteBranch": "recette/uat", "needsPush": true } },
+    { "name": "branche suivie disparue", "remotes": ["origin"], "refs": [{ "kind": "local", "short": "uat", "upstream": "origin/uat", "gone": true }], "branch": "uat", "source": { "remote": "origin", "remoteBranch": "uat", "needsPush": true } },
+    { "name": "remote dont le nom contient un /", "remotes": ["team", "team/fork"], "refs": [{ "kind": "local", "short": "uat", "upstream": "team/fork/uat" }], "branch": "uat", "source": { "remote": "team/fork", "remoteBranch": "uat", "needsPush": false } },
+    { "name": "sans suivi : origin", "remotes": ["amont", "origin"], "refs": [{ "kind": "local", "short": "uat" }], "branch": "uat", "source": { "remote": "origin", "remoteBranch": "uat", "needsPush": true } },
+    { "name": "sans suivi ni origin : le premier", "remotes": ["amont", "fork"], "refs": [{ "kind": "local", "short": "uat" }], "branch": "uat", "source": { "remote": "amont", "remoteBranch": "uat", "needsPush": true } },
+    { "name": "suit une branche locale", "remotes": ["origin"], "refs": [{ "kind": "local", "short": "uat", "upstream": "main" }], "branch": "uat", "source": { "remote": "origin", "remoteBranch": "uat", "needsPush": true } },
+    { "name": "sans remote", "remotes": [], "refs": [{ "kind": "local", "short": "uat" }], "branch": "uat", "source": { "remote": null, "remoteBranch": "uat", "needsPush": true } },
+    { "name": "remote connu par ses seules branches", "remotes": [], "refs": [{ "kind": "local", "short": "uat", "upstream": "vieux/uat" }, { "kind": "remote", "short": "vieux/uat" }], "branch": "uat", "source": { "remote": "vieux", "remoteBranch": "uat", "needsPush": false } }
+  ]
+}

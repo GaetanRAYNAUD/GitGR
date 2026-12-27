@@ -22,7 +22,9 @@ export interface RemoteMarkInfo {
 }
 
 /** Provider reconnu d'après l'hôte du remote, propriétaire du dépôt et compte du profil du remote ;
- *  `null` : provider inconnu (dépôt local, hôte non reconnu). */
+ *  `null` : provider inconnu (dépôt local, hôte non reconnu). Le backend fait la même recherche
+ *  pour les agents (src-tauri/src/remotes.rs) ; les deux côtés partagent les cas de
+ *  remoteForge.cases.json. */
 export function remoteMarkOf(profiles: Profile[], binding: RepoProfiles | undefined, remote: Pick<RemoteInfo, "name" | "url">): RemoteMarkInfo | null {
   const parsed = parseRemote(remote.url);
   const provider = remoteProvider(profiles, parsed);

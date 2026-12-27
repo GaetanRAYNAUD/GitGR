@@ -15,6 +15,7 @@
 //! - `askpass`  : l'exécutable répond à ssh (phrase de passe) quand ssh le lance.
 //! - `credential`: l'exécutable répond à git (token du compte) pour un remote HTTPS.
 //! - `mcp`      : serveur MCP des agents (relais `GitGR mcp`, canal nommé, outils de lecture).
+//! - `agent_forge`: outils PR / MR et CI des agents (remote, compte, requête, réponse).
 //! - `store`    : état persistant de l'app (dépôts connus, onglets, réglages).
 //! - `commands` : fonctions exposées au frontend via `invoke()`.
 
@@ -22,6 +23,7 @@ pub mod askpass;
 pub mod channel;
 pub mod credential;
 pub mod mcp;
+mod agent_forge;
 mod avatars;
 mod bisect;
 mod ci;
@@ -142,6 +144,7 @@ pub fn run() {
         .on_page_load(|_, payload| {
             if payload.event() == tauri::webview::PageLoadEvent::Started {
                 mcp::READY.store(false, std::sync::atomic::Ordering::SeqCst);
+                agent_forge::stop_all_waits();
             }
         })
         .setup(|app| {
@@ -440,6 +443,13 @@ pub fn run() {
             commands::mcp_root,
             commands::mcp_read,
             commands::mcp_command,
+            commands::agent_forge_read,
+            commands::agent_ci_wait,
+            commands::agent_ci_stop,
+            commands::agent_ci_plan,
+            commands::agent_ci_run,
+            commands::agent_pull_plan,
+            commands::agent_pull_create,
             commands::agents_log,
             commands::append_agents_log,
         ])

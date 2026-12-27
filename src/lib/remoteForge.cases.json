@@ -1,0 +1,21 @@
+{
+  "//": "Cas partagés par components/RemoteMark.test.ts et src-tauri/src/remotes.rs : la forge d'un remote et le compte de son profil sont cherchés des deux côtés (écrans de l'app / outils des agents) et doivent donner le même résultat.",
+  "profiles": [
+    { "id": "perso", "rules": ["github.com"], "accounts": [{ "id": "gh", "kind": "github", "url": "https://github.com" }] },
+    { "id": "boulot", "rules": ["git.entreprise.fr"], "accounts": [{ "id": "gl", "kind": "gitlab", "url": "https://git.entreprise.fr:8443/forge" }] },
+    { "id": "vide", "rules": [], "accounts": [] }
+  ],
+  "cases": [
+    { "name": "règle sur l'hôte", "url": "git@github.com:Org/Depot.git", "forge": { "kind": "github", "url": "https://github.com", "repo": "org/depot", "account": "gh" } },
+    { "name": "instance reconnue par un compte", "url": "https://git.entreprise.fr/groupe/sous/depot.git", "forge": { "kind": "gitlab", "url": "https://git.entreprise.fr:8443/forge", "repo": "groupe/sous/depot", "account": "gl" } },
+    { "name": "aucun profil choisi : l'instance reste celle du compte connecté", "url": "git@git.entreprise.fr:g/d.git", "choice": null, "forge": { "kind": "gitlab", "url": "https://git.entreprise.fr:8443/forge", "repo": "g/d", "account": null } },
+    { "name": "profil choisi sans compte sur cet hôte", "url": "git@github.com:org/depot.git", "choice": "boulot", "forge": { "kind": "github", "url": "https://github.com", "repo": "org/depot", "account": null } },
+    { "name": "profil supprimé : comme sans choix", "url": "git@github.com:org/depot.git", "choice": "ancien", "forge": { "kind": "github", "url": "https://github.com", "repo": "org/depot", "account": "gh" } },
+    { "name": "profil du dépôt sans compte", "url": "git@gitlab.com:g/d.git", "active": "vide", "forge": { "kind": "gitlab", "url": "https://gitlab.com", "repo": "g/d", "account": null } },
+    { "name": "nom d'hôte parlant, sans compte", "url": "https://gitlab.exemple.fr/g/d", "forge": { "kind": "gitlab", "url": "https://gitlab.exemple.fr", "repo": "g/d", "account": null } },
+    { "name": "GitHub Enterprise en sous-domaine", "url": "https://code.github.exemple.fr/o/r", "forge": { "kind": "github", "url": "https://code.github.exemple.fr", "repo": "o/r", "account": null } },
+    { "name": "gitlab au milieu d'un mot", "url": "https://mongitlab.fr/g/d", "forge": null },
+    { "name": "hôte inconnu", "url": "git@exemple.fr:o/r.git", "forge": null },
+    { "name": "chemin local", "url": "/srv/git/r.git", "forge": null }
+  ]
+}
