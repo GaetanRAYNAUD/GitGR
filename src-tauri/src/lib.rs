@@ -16,6 +16,7 @@
 //! - `credential`: l'exécutable répond à git (token du compte) pour un remote HTTPS.
 //! - `mcp`      : serveur MCP des agents (relais `GitGR mcp`, canal nommé, outils de lecture).
 //! - `agent_rules`: règles des agents (accès, niveaux, messages, journal).
+//! - `agent_write`: écritures Git des agents (commit, push, pull, merge…).
 //! - `agent_forge`: outils PR / MR et CI des agents (remote, compte, requête, réponse).
 //! - `store`    : état persistant de l'app (dépôts connus, onglets, réglages).
 //! - `commands` : fonctions exposées au frontend via `invoke()`.
@@ -26,6 +27,7 @@ pub mod credential;
 pub mod mcp;
 mod agent_forge;
 mod agent_rules;
+mod agent_write;
 mod avatars;
 mod bisect;
 mod ci;
@@ -461,6 +463,8 @@ pub fn run() {
             commands::agents_log,
             commands::agents_activity,
             commands::agent_check,
+            commands::agent_write_plan,
+            commands::agent_write_run,
         ])
         .run(context)
         .expect("error while running tauri application");

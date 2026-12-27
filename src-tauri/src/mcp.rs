@@ -1160,6 +1160,12 @@ pub fn head_pushed(root: &Path) -> bool {
     run(Some(root), &["branch", "-r", "--contains", "HEAD"]).is_ok_and(|out| out.lines().any(|l| !l.trim().is_empty()))
 }
 
+/// Commit désigné par une révision (`HEAD~1`, `main`, SHA court).
+pub fn resolve(root: &Path, rev: &str) -> Result<String, String> {
+    check_rev(rev)?;
+    run(Some(root), &["rev-parse", "-q", "--verify", &format!("{rev}^{{commit}}")]).map_err(|_| "unknown_ref".into())
+}
+
 /// Exécute un outil de lecture dans le dépôt `root` (sa racine, déjà retrouvée).
 pub fn read_tool(root: &Path, tool: &str, args: &Value) -> Result<Value, String> {
     crate::history::check_dir(root)?;
@@ -1339,33 +1345,8 @@ pub fn read_tool(root: &Path, tool: &str, args: &Value) -> Result<Value, String>
             cmd.extend(["--", file]);
             Ok(page(&run_raw(Some(root), &cmd)?, offset))
         }
-        // Pour les confirmations de l'interface : commits de `branch` absents de HEAD, et si
-        // HEAD est déjà sur un remote (amend d'un commit poussé).
-        "branch_unmerged" => {
-            let branch = arg_str(args, "branch").ok_or("missing_argument")?;
-            check_rev(branch)?;
-            let count = run(Some(root), &["rev-list", "--count", &format!("HEAD..{branch}"), "--"])?;
-            Ok(json!({ "count": count.trim().parse::<u64>().unwrap_or(0) }))
-        }
-        // Commit désigné par une révision (`HEAD~1`, `main`, SHA court) : reset et cherry-pick
-        // n'acceptent qu'un SHA.
-        "resolve" => {
-            let rev = arg_str(args, "rev").ok_or("missing_argument")?;
-            check_rev(rev)?;
-            let sha = run(Some(root), &["rev-parse", "-q", "--verify", &format!("{rev}^{{commit}}")]).map_err(|_| "unknown_ref".to_string())?;
-            Ok(json!({ "sha": sha.trim() }))
-        }
-        // `stage_lines` : lignes `+N` / `-N` / `+N..M` → indices du diff et son empreinte.
-        "line_refs" => {
-            let file = arg_str(args, "path").ok_or("missing_argument")?;
-            let specs = line_specs(args.get("lines").ok_or("missing_argument")?)?;
-            let unstage = args.get("unstage").and_then(Value::as_bool).unwrap_or(false);
-            let (refs, fingerprint) = crate::worktree::line_refs(root, file, &specs, unstage)?;
-            Ok(json!({ "lines": refs, "fingerprint": fingerprint }))
-        }
-        "head_pushed" => {
-            Ok(json!({ "pushed": head_pushed(root) }))
-        }
+        // Pour `show_in_gitgr`.
+        "resolve" => Ok(json!({ "sha": resolve(root, arg_str(args, "rev").ok_or("missing_argument")?)? })),
         _ => Err("unknown_tool".into()),
     }
 }
@@ -1615,14 +1596,12 @@ mod tests {
         for bad in [json!([]), json!(["12"]), json!(["+0"]), json!(["+5..2"]), json!(["+1..99999"])] {
             assert!(line_specs(&bad).is_err(), "{bad}");
         }
-        let out = read_tool(p, "line_refs", &json!({ "path": "a.txt", "lines": ["+2"] })).unwrap();
+        let (refs, fingerprint) = crate::worktree::line_refs(p, "a.txt", &[('+', 2)], false).unwrap();
         // Hunk 0 : `-one`, `+un`, `+two`, `+three` → `+two` est sa ligne 2.
-        assert_eq!(out["lines"], json!([{ "hunk": 0, "line": 2 }]));
-        assert!(out["fingerprint"].as_str().is_some());
-        assert_eq!(read_tool(p, "line_refs", &json!({ "path": "a.txt", "lines": ["+9"] })).unwrap_err(), "line_not_changed");
+        assert_eq!(refs.iter().map(|r| (r.hunk, r.line)).collect::<Vec<_>>(), [(0, 2)]);
+        assert_eq!(crate::worktree::line_refs(p, "a.txt", &[('+', 9)], false).unwrap_err(), "line_not_changed");
         // Le patch construit avec ces indices n'indexe que `two`.
-        let refs: Vec<crate::worktree::LineRef> = serde_json::from_value(out["lines"].clone()).unwrap();
-        crate::worktree::stage_lines(p, "a.txt", None, &refs, out["fingerprint"].as_str().unwrap(), false).unwrap();
+        crate::worktree::stage_lines(p, "a.txt", None, &refs, &fingerprint, false).unwrap();
         assert_eq!(run(Some(p), &["show", ":a.txt"]).unwrap(), "one\ntwo");
     }
 

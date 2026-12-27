@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../lib/api";
 import { mockHistory } from "../lib/mockHistory";
-import type { AgentCiAction, AgentCiPlan, AgentForge, AgentOutcome, McpCall, NewPull, Worktree } from "../lib/types";
+import type { AgentCiAction, AgentCiPlan, AgentForge, AgentOutcome, AgentWrite, McpCall, NewPull, Worktree } from "../lib/types";
 import { REPO_A, REPO_B, REPO_C } from "../test/utils";
 import { allowedRepos, authorized, cancelCall, levelOf, useAgents } from "./agents";
 import { useApp } from "./app";
@@ -218,35 +218,61 @@ describe("agents (serveur MCP)", () => {
     expect(useApp.getState().settings.agentRepos).toEqual([]);
   });
 
-  it("reset : une révision (branche) devient le SHA de son commit, une inconnue est refusée", async () => {
-    const spy = vi.spyOn(api, "resetTo").mockResolvedValue();
-    const main = mockHistory(REPO_A).refs.refs.find((r) => r.kind === "local" && r.short === "main")!;
-    expect(error(await run("reset", { target: "main", mode: "soft" }))).toBeUndefined();
-    expect(spy).toHaveBeenCalledWith(REPO_A, main.target, "soft");
-    expect(error(await run("reset", { target: "absente" }))).toBe("unknown_ref");
-    expect(spy).toHaveBeenCalledTimes(1);
+  // Arguments, révisions et commandes git : tests de agent_write.rs.
+  it("commit : garde-fou du profil, préférences du dépôt, puis le push enchaîné ; un push refusé ne défait rien", async () => {
+    const identity = vi.spyOn(useProfiles.getState(), "confirmIdentity").mockResolvedValue(false);
+    const make = vi.spyOn(api, "agentWritePlan");
+    const go = vi.spyOn(api, "agentWriteRun");
+    expect(error(await run("commit", { message: "ajout\n\ndétail", push: true }))).toBe("refused_by_user");
+    expect(make.mock.lastCall?.[3]).toMatchObject({ autoStash: true, noVerify: false, pushAfterCommit: false });
+    expect(go).not.toHaveBeenCalled();
+
+    // « Passer à Boulot » : la réponse à l'agent nomme le profil du commit, pas celui d'avant.
+    const before = { profiles: useProfiles.getState().profiles, repoProfiles: useProfiles.getState().repoProfiles };
+    identity.mockImplementation(async () => {
+      useProfiles.setState({ profiles: [{ id: "b", name: "Boulot", userName: "C", userEmail: "c@b.fr", sshKey: null, rules: [], color: 1 }], repoProfiles: { [REPO_A]: { active: "b", allowed: ["b"] } } });
+      return true;
+    });
+    const notify = vi.spyOn(useApp.getState(), "notify");
+    go.mockImplementation(async (_, a) => {
+      if (a.do === "push") throw { error: "push_rejected" };
+      return { data: { sha: "abc" }, lines: null };
+    });
+    const r = await run("commit", { message: "ajout\n\ndétail", push: true });
+    expect(data(r)).toEqual({ sha: "abc", pushed: false, pushError: "push_rejected" });
+    expect(go.mock.calls.map(([, a]) => a.do)).toEqual(["commit", "push"]);
+    expect(go.mock.calls[0][1]).toMatchObject({ profile: { name: "Boulot" } });
+    useProfiles.setState(before);
+    await vi.waitFor(() => expect(notify.mock.calls.map((c) => c[0]).join()).toContain("commit « ajout »"), 4000);
   });
 
-  it("push d'un tag : lui seul, jamais en force, jamais la branche à sa place", async () => {
-    const branch = vi.spyOn(api, "push");
-    const tag = vi.spyOn(api, "pushTag").mockResolvedValue("origin");
-    const r = await run("push", { tag: "v1" });
-    expect(data(r)).toEqual({ pushedTag: "v1", remote: "origin" });
-    expect(tag).toHaveBeenCalledWith(REPO_A, "v1", null);
-    // Refusé avant la fenêtre de confirmation du push forcé.
-    expect(error(await run("push", { tag: "v1", force_with_lease: true }))).toBe("tag_force");
-    expect(error(await run("push", { tag: "" }))).toBe("invalid_argument");
-    expect(error(await run("push", { tag: "--all" }))).toBe("invalid_argument");
-    expect(tag).toHaveBeenCalledTimes(1);
-    tag.mockRejectedValue("push_rejected");
-    expect(error(await run("push", { tag: "v1" }))).toBe("remote_tag_differs");
-    expect(branch).not.toHaveBeenCalled();
+  it("un refus du backend garde ses précisions en passant par la file ; un plan refusé ne montre rien", async () => {
+    vi.spyOn(api, "agentWriteRun").mockRejectedValue({ error: "not_fast_forward", extra: { hint: "merge" } });
+    expect(await run("fetch")).toEqual({ error: "not_fast_forward", extra: { hint: "merge" } });
+    useAgents.setState({ active: {} });
+    vi.spyOn(api, "agentWritePlan").mockRejectedValue({ error: "stash_not_found" });
+    expect(error(await run("drop_stash", { stash: "stash@{9}" }))).toBe("stash_not_found");
+    expect(useDialogs.getState().current).toBeNull();
+    expect(useAgents.getState().active[REPO_A]).toBeUndefined();
   });
 
-  it("refuse un nom de branche invalide et un chemin hors du dépôt", async () => {
-    expect(error(await run("create_branch", { name: "-x" }))).toBe("invalid_argument");
-    expect(error(await run("stage", { paths: ["../secret"] }))).toBe("invalid_path");
-    expect(error(await run("status", { repo: "" }))).toBe("missing_argument");
+  it.each<[string, AgentWrite, string]>([
+    ["discard", { do: "discard", paths: ["a", "b", "c", "d"] }, "abandonner les modifications de 4 fichiers (a, b, c…)"],
+    ["delete_branch", { do: "deleteBranch", branch: "x", remote: false, unmerged: 0 }, "supprimer la branche x."],
+    ["delete_branch", { do: "deleteBranch", branch: "origin/x", remote: true, unmerged: 0 }, "supprimer la branche origin/x sur le serveur"],
+    ["drop_stash", { do: "dropStash", name: "stash@{0}", sha: "s", message: "m" }, "supprimer le stash stash@{0}"],
+    ["rebase", { do: "rebase", name: "main", full: "refs/heads/main", branch: "sujet", autoStash: true }, "rebaser sujet sur main"],
+  ])("%s : confirmé, puis lancé tel que montré", async (tool, action, text) => {
+    const make = vi.spyOn(api, "agentWritePlan").mockResolvedValue({ action, identity: false, then: null });
+    const go = vi.spyOn(api, "agentWriteRun").mockResolvedValue({ data: {}, lines: null });
+    const r = run(tool);
+    await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
+    const req = useDialogs.getState().current!.request;
+    expect(req.kind === "choice" && `${req.body}`).toContain(text);
+    useDialogs.getState().answer("allow");
+    expect(error(await r)).toBeUndefined();
+    expect(make).toHaveBeenCalledTimes(1);
+    expect(go).toHaveBeenCalledExactlyOnceWith(REPO_A, action);
   });
 
   it("le niveau propre à un dépôt passe avant le niveau général", async () => {
@@ -304,16 +330,6 @@ describe("agents (serveur MCP)", () => {
     expect(progress).toHaveBeenCalledWith(c.id, "Running fetch in GitGR.");
   });
 
-  it("stage_lines : les lignes du diff passent par le stage par lignes de l'app", async () => {
-    const read = vi.spyOn(api, "mcpRead");
-    const stage = vi.spyOn(api, "stageLines").mockResolvedValue();
-    const r = await run("stage_lines", { path: "src/main.ts", lines: ["+3", "-2..4"] });
-    expect(error(r)).toBeUndefined();
-    expect(read).toHaveBeenCalledWith(REPO_A, "line_refs", { path: "src/main.ts", lines: ["+3", "-2..4"], unstage: false });
-    expect(stage).toHaveBeenCalledWith(REPO_A, "src/main.ts", null, [{ hunk: 0, line: 1 }], "mock", false);
-    expect(error(await run("stage_lines", { path: "../x", lines: ["+1"] }))).toBe("invalid_path");
-  });
-
   it("le journal en ressource : lu par le backend, avec les autorisations en vigueur, sans rien y noter", async () => {
     useAgents.setState({ session: [REPO_B] });
     const read = vi.spyOn(api, "agentsActivity").mockResolvedValue({ entries: [] });
@@ -359,7 +375,7 @@ describe("agents (serveur MCP)", () => {
     });
 
     it("create_pull : la branche est poussée par la file du dépôt avant l'ouverture", async () => {
-      const pull = { forge, request: { sourceBranch: "sujet", targetBranch: "main", title: "Ajout" } as NewPull, push: { branch: "sujet", current: false, remote: "origin" } };
+      const pull = { forge, request: { sourceBranch: "sujet", targetBranch: "main", title: "Ajout" } as NewPull, push: { branch: "sujet", remote: "origin" } };
       const planPull = vi.spyOn(api, "agentPullPlan").mockResolvedValue(pull);
       const push = vi.spyOn(api, "pushBranch").mockResolvedValue(undefined);
       const create = vi.spyOn(api, "agentPullCreate");
@@ -384,10 +400,10 @@ describe("agents (serveur MCP)", () => {
     it("create_pull : la branche courante suit son remote, déjà poussée rien ne part", async () => {
       vi.spyOn(useProfiles.getState(), "confirmIdentity").mockResolvedValue(true);
       const request = { sourceBranch: "main", targetBranch: "prod", title: "Ajout" } as NewPull;
-      const planPull = vi.spyOn(api, "agentPullPlan").mockResolvedValue({ forge, request, push: { branch: "main", current: true, remote: null } });
-      const push = vi.spyOn(api, "push").mockResolvedValue(undefined);
+      const planPull = vi.spyOn(api, "agentPullPlan").mockResolvedValue({ forge, request, push: { branch: "main", remote: null } });
+      const push = vi.spyOn(api, "pushBranch").mockResolvedValue(undefined);
       expect(error(await run("create_pull", { title: "Ajout" }))).toBeUndefined();
-      expect(push).toHaveBeenCalledExactlyOnceWith(REPO_A, false, null);
+      expect(push).toHaveBeenCalledExactlyOnceWith(REPO_A, "main", false, null);
       planPull.mockResolvedValue({ forge, request, push: null });
       expect(data(await run("create_pull", { title: "Ajout" }))).toMatchObject({ pushedFirst: false });
       expect(push).toHaveBeenCalledTimes(1);

@@ -52,7 +52,7 @@ fn local_exists(path: &Path, name: &str) -> bool {
 }
 
 /// Branche courante (`None` si HEAD détachée).
-fn current_branch(path: &Path) -> Option<String> {
+pub(crate) fn current_branch(path: &Path) -> Option<String> {
     run(Some(path), &["symbolic-ref", "-q", "--short", "HEAD"]).ok()
 }
 

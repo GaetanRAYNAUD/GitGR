@@ -143,6 +143,48 @@ test("agent MCP : progression, appels en parallèle, annulation, stage par ligne
   }
 });
 
+test("agent MCP : merge en conflit résolu, branche changée pendant la question, stash", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  const top = sandbox.top(mine);
+  sandbox.commit(mine, "a.txt", "base\n", "base");
+  git(mine, "switch", "-q", "-c", "sujet");
+  sandbox.commit(mine, "a.txt", "sujet\n", "sujet");
+  git(mine, "switch", "-q", "main");
+  sandbox.commit(mine, "a.txt", "main\n", "main");
+
+  const client = new McpClient(sandbox);
+  const app = await launchApp(sandbox, [mine], { settings: { agentsEnabled: true, agentRepos: [top] } });
+  try {
+    const { page } = app;
+    await client.request("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code" }, capabilities: {} });
+
+    expect(await client.call("merge", { repo: mine, branch: "sujet" })).toMatchObject({ merged: "sujet", operation: "merge", conflicts: ["a.txt"] });
+    sandbox.write(mine, "a.txt", "les deux\n");
+    expect((await client.call("mark_resolved", { repo: mine, paths: ["a.txt"] })).conflicts).toEqual([]);
+    expect((await client.call("commit", { repo: mine, message: "merge de sujet", push: false })).branch).toBe("main");
+    expect(git(mine, "rev-list", "--parents", "-1", "HEAD").split(" ")).toHaveLength(3);
+
+    // Reset confirmé après un changement de branche : rien n'est touché.
+    const head = git(mine, "rev-parse", "main");
+    const reset = client.call("reset", { repo: mine, target: "HEAD~1", mode: "hard" });
+    const confirm = page.getByRole("alertdialog", { name: "Claude Code demande une action destructive dans mine" });
+    await expect(confirm).toContainText("ramener main sur HEAD~1");
+    git(mine, "switch", "-q", "-c", "autre");
+    await confirm.getByRole("button", { name: "Reset --hard" }).click();
+    expect((await reset).error).toBe("branch_changed");
+    expect([git(mine, "rev-parse", "main"), git(mine, "rev-parse", "autre")]).toEqual([head, head]);
+
+    sandbox.write(mine, "a.txt", "en cours\n");
+    expect((await client.call("stash", { repo: mine, message: "à part" })).stashed).toBe("all");
+    expect(git(mine, "status", "--porcelain")).toBe("");
+    expect((await client.call("stash_pop", { repo: mine })).popped).toBe(true);
+    expect(git(mine, "diff", "--name-only")).toBe("a.txt");
+  } finally {
+    await app.close();
+    client.close();
+  }
+});
+
 test("agent MCP : tout le groupe et les worktrees à venir autorisés d'un coup", async ({ sandbox }) => {
   const mine = sandbox.clone("mine");
   const other = sandbox.clone("other");

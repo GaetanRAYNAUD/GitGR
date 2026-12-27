@@ -37,7 +37,7 @@ impl From<&str> for Refusal {
     }
 }
 
-fn refuse(error: &str, extra: Value) -> Refusal {
+pub(crate) fn refuse(error: &str, extra: Value) -> Refusal {
     Refusal { error: error.into(), extra: Some(extra) }
 }
 
@@ -48,7 +48,7 @@ type Res<T> = Result<T, Refusal>;
 // ---------------------------------------------------------------------------
 
 /// Chaîne non vide, sans blancs autour.
-fn text<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+pub(crate) fn text<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
     args.get(key).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty())
 }
 
@@ -613,8 +613,6 @@ fn launch(plan: &CiPlan, a: &Access) -> Result<(), String> {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct PullPush {
     pub branch: String,
-    /// C'est la branche courante.
-    pub current: bool,
     /// Remote à nommer ; `None` : celui de la branche suivie.
     pub remote: Option<String>,
 }
@@ -646,7 +644,7 @@ pub fn pull_plan(root: &Path, args: &Value) -> Res<PullPlan> {
     }
     let push = source.needs_push.then(|| {
         let tracked = refs.refs.iter().any(|r| r.kind == "local" && r.short == branch && r.upstream.is_some());
-        PullPush { branch: branch.into(), current: refs.head_branch.as_deref() == Some(branch), remote: (!tracked).then(|| remote.to_string()) }
+        PullPush { branch: branch.into(), remote: (!tracked).then(|| remote.to_string()) }
     });
     let request = NewPull {
         source_repo: f.repo.clone(),
@@ -1001,7 +999,7 @@ mod tests {
             reviewers: vec![],
             labels: vec![],
         };
-        let plan = PullPlan { forge: forge_for("gitlab"), request, push: Some(PullPush { branch: "sujet".into(), current: true, remote: None }) };
+        let plan = PullPlan { forge: forge_for("gitlab"), request, push: Some(PullPush { branch: "sujet".into(), remote: None }) };
         let back: PullPlan = serde_json::from_value(serde_json::to_value(&plan).unwrap()).unwrap();
         assert_eq!(back, plan);
         let data = open_pull(&back, &access_to(Kind::GitLab, &url)).unwrap();
