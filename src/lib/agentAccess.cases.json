@@ -1,0 +1,14 @@
+[
+  { "name": "dépôt inconnu : niveau général", "rules": {}, "root": "C:/r/api", "main": "C:/r/api", "direct": false, "via": null, "level": "common", "fromMain": false },
+  { "name": "dépôt autorisé", "rules": { "repos": ["C:/r/api"], "level": "all" }, "root": "C:/r/api", "main": null, "direct": true, "via": null, "level": "all", "fromMain": false },
+  { "name": "le niveau du dépôt passe avant le général", "rules": { "repos": ["C:/r/api"], "level": "all", "repoLevels": { "C:/r/api": "read" } }, "root": "C:/r/api", "main": null, "direct": true, "via": null, "level": "read", "fromMain": false },
+  { "name": "worktree d'un dépôt dont les worktrees sont autorisés, à son niveau", "rules": { "worktrees": ["C:/r/api"], "level": "all", "repoLevels": { "C:/r/api": "read" } }, "root": "C:/r/api-essai", "main": "C:/r/api", "direct": false, "via": "C:/r/api", "level": "read", "fromMain": true },
+  { "name": "worktree : son propre niveau d'abord", "rules": { "worktrees": ["C:/r/api"], "repoLevels": { "C:/r/api": "read", "C:/r/api-essai": "all" } }, "root": "C:/r/api-essai", "main": "C:/r/api", "direct": false, "via": "C:/r/api", "level": "all", "fromMain": true },
+  { "name": "worktree : dépôt principal sans niveau, le général", "rules": { "worktrees": ["C:/r/api"], "level": "read" }, "root": "C:/r/api-essai", "main": "C:/r/api", "direct": false, "via": "C:/r/api", "level": "read", "fromMain": false },
+  { "name": "les worktrees n'autorisent pas le dépôt principal", "rules": { "worktrees": ["C:/r/api"] }, "root": "C:/r/api", "main": "C:/r/api", "direct": false, "via": null, "level": "common", "fromMain": false },
+  { "name": "le dépôt principal n'autorise pas ses worktrees", "rules": { "repos": ["C:/r/api"], "repoLevels": { "C:/r/api": "all" } }, "root": "C:/r/api-essai", "main": "C:/r/api", "direct": false, "via": null, "level": "common", "fromMain": false },
+  { "name": "worktree autorisé en son nom : pas le niveau du principal", "rules": { "repos": ["C:/r/api-essai"], "worktrees": ["C:/r/api"], "repoLevels": { "C:/r/api": "all" } }, "root": "C:/r/api-essai", "main": "C:/r/api", "direct": true, "via": null, "level": "common", "fromMain": false },
+  { "name": "Windows : casse et séparateurs ignorés", "rules": { "worktrees": ["c:\\R\\Api\\"], "repoLevels": { "C:\\r\\api": "all" } }, "root": "C:/r/api-essai", "main": "C:/r/api", "direct": false, "via": "C:/r/api", "level": "all", "fromMain": true },
+  { "name": "ailleurs : la casse compte", "rules": { "worktrees": ["/r/Api"] }, "root": "/r/api-essai", "main": "/r/api", "direct": false, "via": null, "level": "common", "fromMain": false },
+  { "name": "dépôt principal inconnu (submodule)", "rules": { "worktrees": ["C:/r/api"] }, "root": "C:/r/api/lib", "main": null, "direct": false, "via": null, "level": "common", "fromMain": false }
+]

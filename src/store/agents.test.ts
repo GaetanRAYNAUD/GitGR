@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../lib/api";
 import { mockHistory } from "../lib/mockHistory";
-import type { AgentCiAction, AgentCiPlan, AgentForge, McpCall, NewPull, Worktree } from "../lib/types";
+import type { AgentCiAction, AgentCiPlan, AgentForge, AgentOutcome, McpCall, NewPull, Worktree } from "../lib/types";
 import { REPO_A, REPO_B, REPO_C } from "../test/utils";
 import { allowedRepos, authorized, cancelCall, levelOf, useAgents } from "./agents";
 import { useApp } from "./app";
@@ -12,7 +12,8 @@ import { nextEntry } from "./undo";
 let seq = 0;
 const call = (tool: string, args: Record<string, unknown> = {}): McpCall => ({ id: ++seq, client: "Claude Code", tool, args: { repo: REPO_A, ...args } });
 const run = (tool: string, args: Record<string, unknown> = {}) => useAgents.getState().handle(call(tool, args));
-const error = (r: { structuredContent?: Record<string, unknown> }) => r.structuredContent?.error;
+const error = (r: AgentOutcome) => ("error" in r ? r.error : undefined);
+const data = (r: AgentOutcome) => ("data" in r ? r.data : undefined);
 
 /** Attend la fenêtre de demande, puis y répond ; renvoie son titre. */
 async function answer(value: string | null, checks?: string[]) {
@@ -230,7 +231,7 @@ describe("agents (serveur MCP)", () => {
     const branch = vi.spyOn(api, "push");
     const tag = vi.spyOn(api, "pushTag").mockResolvedValue("origin");
     const r = await run("push", { tag: "v1" });
-    expect(r.structuredContent).toEqual({ pushedTag: "v1", remote: "origin" });
+    expect(data(r)).toEqual({ pushedTag: "v1", remote: "origin" });
     expect(tag).toHaveBeenCalledWith(REPO_A, "v1", null);
     // Refusé avant la fenêtre de confirmation du push forcé.
     expect(error(await run("push", { tag: "v1", force_with_lease: true }))).toBe("tag_force");
@@ -313,15 +314,23 @@ describe("agents (serveur MCP)", () => {
     expect(error(await run("stage_lines", { path: "../x", lines: ["+1"] }))).toBe("invalid_path");
   });
 
-  it("le journal en ressource ne montre que les dépôts autorisés", async () => {
-    useAgents.setState({
-      log: [
-        { at: 1, client: "a", repo: REPO_A, tool: "status", summary: "status", result: "done" },
-        { at: 2, client: "a", repo: "/ailleurs", tool: "status", summary: "status", result: "done" },
-      ],
-    });
+  it("le journal en ressource : lu par le backend, avec les autorisations en vigueur, sans rien y noter", async () => {
+    useAgents.setState({ session: [REPO_B] });
+    const read = vi.spyOn(api, "agentsActivity").mockResolvedValue({ entries: [] });
     const r = await useAgents.getState().handle({ id: ++seq, client: "a", tool: "activity", args: {} });
-    expect((r.structuredContent?.entries as { repo: string }[]).map((e) => e.repo)).toEqual([REPO_A]);
+    expect(data(r)).toEqual({ entries: [] });
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, repos: [REPO_A, REPO_B] }));
+    expect(useAgents.getState().log).toEqual([]);
+  });
+
+  it("l'issue est rendue au backend, même une erreur imprévue ; un « oui » sans effet finit par un refus", async () => {
+    const reply = vi.spyOn(api, "mcpReply");
+    const check = vi.spyOn(api, "agentCheck").mockRejectedValueOnce("boum");
+    const c = call("status");
+    await useAgents.getState().handle(c);
+    expect(reply).toHaveBeenLastCalledWith(c, null, { error: "boum" });
+    check.mockResolvedValue({ state: "ask", root: REPO_A, main: null, mainRoot: null, summary: "status" });
+    expect(error(await run("status"))).toBe("repo_refused");
   });
 
   it("show_in_gitgr : un fichier sans modification est refusé, permis en lecture seule", async () => {
@@ -342,12 +351,11 @@ describe("agents (serveur MCP)", () => {
 
     it("lecture : l'appel passe au backend ; un refus garde ses précisions", async () => {
       const read = vi.spyOn(api, "agentForgeRead").mockResolvedValue({ jobs: [] });
-      expect((await run("ci_jobs", { run: 12 })).structuredContent).toEqual({ jobs: [] });
+      expect(data(await run("ci_jobs", { run: 12 }))).toEqual({ jobs: [] });
       expect(read).toHaveBeenCalledWith(REPO_A, "ci_jobs", { repo: REPO_A, run: 12 });
       read.mockRejectedValue({ error: "no_account" });
       const refused = await run("pulls");
-      expect(refused.isError).toBe(true);
-      expect(refused.content[0].text).toContain("no_account: No GitHub / GitLab account");
+      expect(refused).toEqual({ error: "no_account" });
     });
 
     it("create_pull : la branche est poussée par la file du dépôt avant l'ouverture", async () => {
@@ -365,12 +373,12 @@ describe("agents (serveur MCP)", () => {
       expect(create).not.toHaveBeenCalled();
 
       const r = await run("create_pull", { title: "Ajout" });
-      expect(r.structuredContent).toMatchObject({ number: 42, source: "sujet", target: "main", pushedFirst: true });
+      expect(data(r)).toMatchObject({ number: 42, source: "sujet", target: "main", pushedFirst: true });
       expect(push).toHaveBeenLastCalledWith(REPO_A, "sujet", false, "origin");
       expect(create).toHaveBeenCalledExactlyOnceWith(pull);
 
       planPull.mockRejectedValue({ error: "unknown_reviewer", extra: { unknown: ["inconnu"] } });
-      expect((await run("create_pull", { title: "Ajout" })).structuredContent).toMatchObject({ error: "unknown_reviewer", unknown: ["inconnu"] });
+      expect(await run("create_pull", { title: "Ajout" })).toEqual({ error: "unknown_reviewer", extra: { unknown: ["inconnu"] } });
     });
 
     it("create_pull : la branche courante suit son remote, déjà poussée rien ne part", async () => {
@@ -381,14 +389,14 @@ describe("agents (serveur MCP)", () => {
       expect(error(await run("create_pull", { title: "Ajout" }))).toBeUndefined();
       expect(push).toHaveBeenCalledExactlyOnceWith(REPO_A, false, null);
       planPull.mockResolvedValue({ forge, request, push: null });
-      expect((await run("create_pull", { title: "Ajout" })).structuredContent).toMatchObject({ pushedFirst: false });
+      expect(data(await run("create_pull", { title: "Ajout" }))).toMatchObject({ pushedFirst: false });
       expect(push).toHaveBeenCalledTimes(1);
     });
 
     it("ci_wait : s'arrête à l'annulation et quand l'accès est coupé", async () => {
       const stops = new Map<number, (v: null) => void>();
       const wait = vi.spyOn(api, "agentCiWait").mockResolvedValueOnce({ run: 300, ended: true, state: "success" });
-      expect((await run("ci_wait", { run: 300 })).structuredContent).toEqual({ run: 300, ended: true, state: "success" });
+      expect(data(await run("ci_wait", { run: 300 }))).toEqual({ run: 300, ended: true, state: "success" });
       expect(wait.mock.lastCall?.[3]).toBeGreaterThan(13 * 60_000);
 
       wait.mockImplementation((id) => new Promise((resolve) => stops.set(id, resolve)));
@@ -409,7 +417,7 @@ describe("agents (serveur MCP)", () => {
     it("ci_retry : sans question ; refusé en lecture seule, sans rien demander au backend", async () => {
       const make = planned({ do: "retryRun", run: 12 }, { retried: { run: 12 } });
       const go = vi.spyOn(api, "agentCiRun");
-      expect((await run("ci_retry", { run: 12 })).structuredContent).toEqual({ retried: { run: 12 } });
+      expect(data(await run("ci_retry", { run: 12 }))).toEqual({ retried: { run: 12 } });
       expect(go).toHaveBeenCalledTimes(1);
       make.mockClear();
       useApp.setState((s) => ({ settings: { ...s.settings, agentsLevel: "read" } }));
@@ -422,7 +430,7 @@ describe("agents (serveur MCP)", () => {
       const make = vi.spyOn(api, "agentCiPlan").mockRejectedValueOnce({ error: "unknown_workflow", extra: { branch: "main", available: [{ file: "release.yml" }] } });
       const go = vi.spyOn(api, "agentCiRun");
       const list = await run("ci_dispatch");
-      expect(list.structuredContent).toMatchObject({ error: "unknown_workflow", available: [{ file: "release.yml" }] });
+      expect(list).toMatchObject({ error: "unknown_workflow", extra: { available: [{ file: "release.yml" }] } });
       expect(useDialogs.getState().current).toBeNull();
 
       const action: AgentCiAction = { do: "dispatch", workflow: "release.yml", name: "Nouvelle version", branch: "main", inputs: {}, variables: {}, params: "level=minor, dry=true" };
@@ -446,7 +454,7 @@ describe("agents (serveur MCP)", () => {
       go.mockRejectedValue({ error: "ci_dispatch_refused:Paramètre requis" });
       const no = run("ci_dispatch", { workflow: "release.yml" });
       await answer("allow");
-      expect((await no).structuredContent).toMatchObject({ error: "ci_dispatch_refused", message: expect.stringContaining("Paramètre requis") });
+      expect(error(await no)).toBe("ci_dispatch_refused:Paramètre requis");
     });
 
     it.each<[string, AgentCiAction, string]>([

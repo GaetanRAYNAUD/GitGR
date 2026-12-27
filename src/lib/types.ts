@@ -134,6 +134,30 @@ export interface McpCall {
   args: Record<string, unknown>;
 }
 
+/** Règles des agents données au backend : réglages et autorisations de la session réunis. */
+export interface AgentRules {
+  enabled: boolean;
+  level?: AgentLevel;
+  /** Dépôts autorisés. */
+  repos: string[];
+  /** Dépôts principaux dont les worktrees sont autorisés. */
+  worktrees: string[];
+  repoLevels: Record<string, AgentLevel>;
+}
+
+/** Ce qu'un appel d'agent peut faire (`check` de src-tauri/src/agent_rules.rs). */
+export type AgentGate =
+  | { state: "refused"; root: string | null; error: string }
+  /** À faire autoriser. `main` : son dépôt principal ; `mainRoot` : la racine de celui-ci si
+   *  `root` en est un worktree ; `summary` : l'appel en une ligne. */
+  | { state: "ask"; root: string; main: string | null; mainRoot: string | null; summary: string }
+  /** `via` : dépôt principal qui autorise ce worktree ; `read` : ne change rien au dépôt ;
+   *  `confirm` : action destructive ; `current` : branche courante. */
+  | { state: "ready"; root: string; via: string | null; read: boolean; confirm: boolean; current: string | null };
+
+/** Issue d'un appel, rendue au backend : ses données, ou un refus. */
+export type AgentOutcome = { data: Record<string, unknown> } | AgentRefusal;
+
 /** Entrée du journal des agents (Réglages › Agents › Activité). */
 export interface AgentLogEntry {
   /** Date, en millisecondes. */

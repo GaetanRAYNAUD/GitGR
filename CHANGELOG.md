@@ -9,6 +9,7 @@ site, qu'ouvre l'app.
 
 ### Corrections
 
+- **Agents** : un `reset --hard` demandé par un agent est toujours confirmé au niveau « Actions courantes », même si l'agent écrit mal le mode.
 - **Comptes** : un compte GitHub / GitLab qu'on vient de connecter sert tout de suite aux fetch, pull et push en HTTPS, sans redémarrer GitGR.
 
 ## [1.3.3] — 2026-12-27

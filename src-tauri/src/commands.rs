@@ -4,6 +4,7 @@
 //! thread principal, l'interface ne gèle donc pas pendant l'appel.
 
 use crate::agent_forge::{CiPlan, PullPlan, Refusal};
+use crate::agent_rules::{Ended, Gate, Outcome, Rules};
 use crate::branches::{self, OpResult};
 use crate::git::{self, GitInfo, RepoSummary};
 use crate::history::{self, Commit, CommitDetails, FileChange, FileDiff, RefsInfo};
@@ -1810,10 +1811,23 @@ pub fn mcp_ready() {
     crate::mcp::READY.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// Réponse de l'interface à un appel ; `false` s'il n'est plus attendu.
+/// Ce que l'appel d'un agent peut faire (cf. agent_rules.rs).
 #[tauri::command]
-pub fn mcp_reply(id: u64, result: serde_json::Value) -> bool {
-    crate::mcp::deliver(id, result)
+pub async fn agent_check(rules: Rules, tool: String, args: serde_json::Value) -> Result<Gate, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::agent_rules::check(&rules, &tool, &args)).await.map_err(|e| e.to_string())
+}
+
+/// Issue d'un appel, rendue par l'interface : notée au journal, puis envoyée à l'agent (s'il
+/// l'attend encore). Rend l'entrée du journal.
+#[tauri::command]
+pub async fn mcp_reply(id: u64, call: Ended, root: Option<String>, outcome: Outcome) -> Result<Option<serde_json::Value>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (result, entry) = crate::agent_rules::finish(&call, root.as_deref(), &outcome);
+        crate::mcp::deliver(id, result);
+        entry
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Progression d'un appel en cours, relayée à l'agent (`notifications/progress`).
@@ -1822,15 +1836,7 @@ pub fn mcp_progress(id: u64, message: String) -> bool {
     crate::mcp::progress(id, message)
 }
 
-/// Racine du dépôt qui contient `path` (`not_a_repo`, `path_not_found`).
-#[tauri::command]
-pub async fn mcp_root(path: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || git::toplevel(Path::new(&path)).map(|p| p.to_string_lossy().to_string()))
-        .await
-        .map_err(|e| e.to_string())?
-}
-
-/// Outil de lecture d'un agent, dans le dépôt `root` (autorisation vérifiée par l'interface).
+/// Outil de lecture d'un agent, dans le dépôt `root` (autorisation vérifiée avant, par `agent_check`).
 #[tauri::command]
 pub async fn mcp_read(root: String, tool: String, args: serde_json::Value) -> Result<serde_json::Value, String> {
     tauri::async_runtime::spawn_blocking(move || crate::mcp::read_tool(Path::new(&root), &tool, &args))
@@ -1838,7 +1844,7 @@ pub async fn mcp_read(root: String, tool: String, args: serde_json::Value) -> Re
         .map_err(|e| e.to_string())?
 }
 
-// Outils PR / CI des agents (cf. agent_forge.rs) : autorisation et confirmation par l'interface.
+// Outils PR / CI des agents (cf. agent_forge.rs) : après `agent_check`, et la confirmation s'il en faut une.
 
 /// Lance un outil d'agent hors du runtime async (git et requêtes bloquantes).
 async fn agent_blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, Refusal> + Send + 'static) -> Result<T, Refusal> {
@@ -1903,9 +1909,10 @@ pub async fn agents_log() -> Vec<serde_json::Value> {
     tauri::async_runtime::spawn_blocking(crate::mcp::read_log).await.unwrap_or_default()
 }
 
+/// Journal tel que les agents peuvent le lire (ressource `gitgr://activity`).
 #[tauri::command]
-pub async fn append_agents_log(entry: serde_json::Value) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || crate::mcp::append_log(entry)).await.map_err(|e| e.to_string())?
+pub async fn agents_activity(rules: Rules) -> Result<serde_json::Value, Refusal> {
+    agent_blocking(move || crate::agent_rules::activity(&rules)).await
 }
 
 #[cfg(test)]
