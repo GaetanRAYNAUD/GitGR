@@ -148,6 +148,10 @@ import type { AgentCiPlan, AgentPullPlan, CiJob, CiLog,
   AgentLogEntry,
   AgentOutcome,
   AgentRules,
+  AgentPrefs,
+  AgentWrite,
+  AgentWritePlan,
+  AgentWritten,
   SecretStorageInfo,
   Settings,
   SshKeyInfo,
@@ -251,6 +255,9 @@ export interface Api {
   /** Ce que ferait une action de CI, à confirmer. */
   agentCiPlan(root: string, tool: string, args: Record<string, unknown>): Promise<AgentCiPlan>;
   agentCiRun(plan: AgentCiPlan): Promise<Record<string, unknown>>;
+  /** Écriture Git que ferait un outil d'agent (refus : `AgentRefusal`), puis son exécution. */
+  agentWritePlan(root: string, tool: string, args: Record<string, unknown>, prefs: AgentPrefs): Promise<AgentWritePlan>;
+  agentWriteRun(root: string, action: AgentWrite): Promise<AgentWritten>;
   /** La PR / MR que `create_pull` ouvrirait, et le push à faire avant. */
   agentPullPlan(root: string, args: Record<string, unknown>): Promise<AgentPullPlan>;
   agentPullCreate(plan: AgentPullPlan): Promise<Record<string, unknown>>;
@@ -845,6 +852,8 @@ const tauriApi: Api = {
   agentCiStop: (id) => invoke("agent_ci_stop", { id }),
   agentCiPlan: (root, tool, args) => invoke("agent_ci_plan", { root, tool, args }),
   agentCiRun: (plan) => invoke("agent_ci_run", { plan }),
+  agentWritePlan: (root, tool, args, prefs) => invoke("agent_write_plan", { root, tool, args, prefs }),
+  agentWriteRun: (root, action) => invoke("agent_write_run", { root, action }),
   agentPullPlan: (root, args) => invoke("agent_pull_plan", { root, args }),
   agentPullCreate: (plan) => invoke("agent_pull_create", { plan }),
   mcpCommand: () => invoke("mcp_command"),
@@ -1568,7 +1577,7 @@ const mockApi: Api = {
     const read = MOCK_AGENT_READ.includes(tool);
     if (!read && access.level === "read") return { state: "refused", root, error: "not_allowed" };
     const confirm = access.level === "common" && (MOCK_AGENT_DESTRUCTIVE.includes(tool) || args.mode === "hard" || args.force_with_lease === true);
-    return { state: "ready", root, via: access.via, read, confirm, current: read ? null : mockHistory(root).refs.headBranch };
+    return { state: "ready", root, via: access.via, read, confirm };
   },
   async mcpReply(call, root, outcome) {
     const error = "error" in outcome ? outcome.error : undefined;
@@ -1598,9 +1607,6 @@ const mockApi: Api = {
       const st = mockStatus(root);
       return { branch: refs.headBranch, head: refs.head, staged: st.staged, unstaged: st.unstaged, conflicted: st.conflicted, operation: st.operation };
     }
-    if (tool === "branch_unmerged") return { count: 3 };
-    if (tool === "head_pushed") return { pushed: false };
-    if (tool === "line_refs") return { lines: [{ hunk: 0, line: 1 }], fingerprint: "mock" };
     if (tool === "resolve") {
       const rev = String(args.rev ?? "");
       const sha =
@@ -1627,6 +1633,62 @@ const mockApi: Api = {
   },
   async agentCiRun(plan) {
     return plan.data;
+  },
+  // Écritures : vérifiées et testées en Rust ; ici, celles que montrent les écrans simulés.
+  async agentWritePlan(root, tool, args, prefs) {
+    const branch = mockHistory(root).refs.headBranch;
+    const { autoStash, noVerify, profile } = prefs;
+    const name = (key: string) => String(args[key] ?? "").trim();
+    const push = (force: boolean): AgentWrite => ({ do: "push", branch: branch ?? "", current: true, remote: name("remote") || null, force });
+    const plan = (action: AgentWrite, identity = false, then: AgentWrite | null = null): AgentWritePlan => ({ action, identity, then });
+    switch (tool) {
+      case "stage":
+      case "unstage":
+      case "discard":
+        return plan({ do: tool, paths: args.paths as string[] });
+      case "commit":
+        return plan({ do: "commit", message: name("message"), amend: args.amend === true, noVerify, profile }, true, (args.push ?? prefs.pushAfterCommit) ? push(false) : null);
+      case "fetch":
+        return plan({ do: "fetch" });
+      case "push":
+        return plan(push(args.force_with_lease === true), args.force_with_lease !== true);
+      case "create_branch":
+        return plan({ do: "createBranch", name: name("name"), from: name("from") || null, checkout: args.checkout !== false, autoStash });
+      case "delete_branch":
+        return plan({ do: "deleteBranch", branch: name("branch"), remote: args.remote === true, unmerged: 3 });
+      default:
+        throw { error: "unknown_tool" };
+    }
+  },
+  async agentWriteRun(root, a) {
+    const done = (data: Record<string, unknown>): AgentWritten => ({ data, lines: null });
+    switch (a.do) {
+      case "stage":
+        await api.stageFiles(root, a.paths);
+        return done({ staged: a.paths });
+      case "unstage":
+        await api.unstageFiles(root, a.paths);
+        return done({ unstaged: a.paths });
+      case "discard":
+        await api.discardFiles(root, a.paths, []);
+        return done({ discarded: a.paths });
+      case "commit":
+        return done({ sha: await api.commit(root, a.message, a.amend, a.noVerify), branch: mockHistory(root).refs.headBranch, amended: a.amend, profile: a.profile });
+      case "fetch":
+        await api.fetch(root);
+        return done({ fetched: true });
+      case "push":
+        await api.pushBranch(root, a.branch, a.force, a.remote);
+        return done({ pushed: a.branch, remote: a.remote ?? "upstream", forceWithLease: a.force });
+      case "createBranch":
+        await api.createBranch(root, a.name, a.from, a.checkout, a.autoStash);
+        return done({ created: a.name, checkedOut: a.checkout });
+      case "deleteBranch":
+        await (a.remote ? api.deleteRemoteBranch(root, a.branch) : api.deleteBranch(root, a.branch, true));
+        return done({ deleted: a.branch, remote: a.remote });
+      default:
+        throw { error: "unknown_tool" };
+    }
   },
   async agentPullPlan() {
     throw { error: "no_account" };

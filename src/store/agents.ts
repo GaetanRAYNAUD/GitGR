@@ -4,10 +4,11 @@
 // niveau « Actions courantes ») ou prêt. Les questions sont posées ici, puis l'outil exécuté :
 // - la lecture par le backend (`mcp_read`), ou les stores pour le profil ;
 // - les PR / MR et la CI par le backend (agent_forge.rs) : lui seul choisit le remote, le compte
-//   et la branche ; une action y est d'abord vérifiée (un plan), puis confirmée et lancée ici ;
-// - l'écriture par la file d'opérations du dépôt (`useOps.forAgent`) : comme un clic, avec
-//   l'auto-stash, la stratégie de pull, la confirmation d'identité, la pile d'annulation et la
-//   pastille, au nom de l'agent.
+//   et la branche ;
+// - l'écriture par le backend aussi (agent_write.rs), à son tour dans la file d'opérations du
+//   dépôt (`useOps.forAgent`) : comme un clic, avec la confirmation d'identité, la relecture du
+//   dépôt, la pile d'annulation et la pastille, au nom de l'agent.
+// Une action est d'abord vérifiée par le backend (un plan), puis confirmée s'il le faut et lancée.
 // L'issue de chaque appel est rendue au backend (`api.mcpReply`), qui répond à l'agent et la note
 // au journal (Réglages › Agents › Activité) ; chaque écriture réussie donne un message, regroupé
 // par lot.
@@ -16,9 +17,8 @@ import { create } from "zustand";
 import i18n from "../i18n";
 import { api, errorCode, inTauri } from "../lib/api";
 import { accessOf, mainIn, samePath } from "../lib/agentAccess";
-import { actionText, fail, ok, safeRelative, str, strings } from "../lib/agents";
-import { validBranchName } from "../lib/branchName";
-import type { AgentCiPlan, AgentGate, AgentLevel, AgentLogEntry, AgentOutcome, AgentRefusal, AgentRules, DiffArea, LineRef, McpCall, OpResult, PullStrategy, StatusFile } from "../lib/types";
+import { actionText, fail, ok, safeRelative, str } from "../lib/agents";
+import type { AgentCiPlan, AgentGate, AgentLevel, AgentLogEntry, AgentOutcome, AgentRefusal, AgentRules, AgentWrite, AgentWritePlan, AgentWritten, DiffArea, McpCall, StatusFile } from "../lib/types";
 import { groupOf } from "../lib/groups";
 import { useApp, whenReady } from "./app";
 import { runTitle, useCiDispatch } from "./ciRuns";
@@ -390,83 +390,146 @@ function announce(root: string, agent: string, item: string, undoable: boolean) 
 
 type Args = Record<string, unknown>;
 
-/** Fichiers en conflit et état après une opération qui peut s'arrêter en route. */
-async function after(root: string, r?: OpResult | null): Promise<Record<string, unknown>> {
-  const st = await api.workStatus(root).catch(() => null);
-  const conflicts = st?.conflicted.map((f) => f.path) ?? [];
-  return {
-    ...(r ? { autoStashed: r.stashed, stashKept: r.stashKept } : {}),
-    operation: st?.operation ?? null,
-    conflicts,
-    ...(conflicts.length ? { next: "Resolve the conflicts (edit the files), call mark_resolved, then continue_operation (or abort_operation)." } : {}),
-  };
-}
-
-/** Référence complète d'une branche locale ou distante (`main`, `origin/main`). */
-async function branchRef(root: string, name: string): Promise<{ full: string; kind: "local" | "remote" } | null> {
-  const refs = await api.repoRefs(root);
-  const local = refs.refs.find((r) => r.kind === "local" && r.short === name);
-  if (local) return { full: local.name, kind: "local" };
-  const remote = refs.refs.find((r) => r.kind === "remote" && r.short === name);
-  return remote ? { full: remote.name, kind: "remote" } : null;
-}
-
-/** Description d'une action destructive pour la confirmation (« supprimer la branche x… »). */
-async function describe(root: string, tool: string, args: Args, current: string | null): Promise<string> {
-  const branch = str(args, "branch") ?? "";
-  switch (tool) {
-    case "discard": {
-      const paths = strings(args, "paths") ?? [];
-      return t("agents.do.discard", { count: paths.length, files: paths.slice(0, 3).join(", ") + (paths.length > 3 ? "…" : "") });
-    }
-    case "delete_branch": {
-      if (args.remote === true) return t("agents.do.deleteRemote", { branch });
-      const n = Number((await api.mcpRead(root, "branch_unmerged", { branch }).catch(() => ({ count: 0 }))).count ?? 0);
-      return n > 0 ? t("agents.do.deleteUnmerged", { branch, count: n }) : t("agents.do.deleteBranch", { branch });
-    }
-    case "drop_stash":
-      return t("agents.do.dropStash", { stash: str(args, "stash") });
+/** Description d'une écriture destructive pour la confirmation (« supprimer la branche x… »). */
+function describe(a: AgentWrite): string {
+  switch (a.do) {
+    case "discard":
+      return t("agents.do.discard", { count: a.paths.length, files: a.paths.slice(0, 3).join(", ") + (a.paths.length > 3 ? "…" : "") });
+    case "deleteBranch":
+      if (a.remote) return t("agents.do.deleteRemote", { branch: a.branch });
+      return a.unmerged > 0 ? t("agents.do.deleteUnmerged", { branch: a.branch, count: a.unmerged }) : t("agents.do.deleteBranch", { branch: a.branch });
+    case "dropStash":
+      return t("agents.do.dropStash", { stash: a.name });
     case "rebase":
-      return t("agents.do.rebase", { branch: current ?? "HEAD", onto: str(args, "onto") });
+      return t("agents.do.rebase", { branch: a.branch, onto: a.name });
     case "reset":
-      return t("agents.do.resetHard", { branch: current ?? "HEAD", target: str(args, "target") });
+      return t("agents.do.resetHard", { branch: a.branch ?? "HEAD", target: a.target });
     case "push":
-      return t("agents.do.forcePush", { branch: current ?? "HEAD" });
+      return t("agents.do.forcePush", { branch: a.branch });
     case "commit":
       return t("agents.do.amendPushed");
     default:
-      return tool;
+      return a.do;
   }
 }
 
-/** Ce que l'agent veut faire, pour le message d'après (« push vers origin »). */
-function did(tool: string, args: Args, extra: Record<string, unknown> = {}): string {
-  return t(`agents.did.${tool}`, { ...args, ...extra, defaultValue: tool });
+/** Ce que l'agent a fait, pour le message d'après (« push vers origin »). */
+function did(tool: string, a: AgentWrite, { data, lines }: AgentWritten): string {
+  const said = (extra: Record<string, unknown> = {}, key = tool) => t(`agents.did.${key}`, { ...a, ...extra, defaultValue: tool });
+  switch (a.do) {
+    case "stage":
+    case "unstage":
+    case "markResolved":
+    case "discard":
+      return said({ count: a.paths.length });
+    case "stageLines":
+      return said({ count: lines ?? a.lines.length }, a.unstage ? "unstage_lines" : "stage_lines");
+    case "commit":
+      return said({ subject: a.message.split("\n")[0] });
+    case "pushTag":
+      return said({ remote: data.remote }, "pushTag");
+    case "push":
+      // Sans remote demandé : celui de la branche suivie, qu'on ne nomme pas plutôt que de le deviner.
+      return a.remote ? said() : said({}, "pushUpstream");
+    case "merge":
+      return said({ branch: a.name });
+    case "rebase":
+      return said({ onto: a.name });
+    case "cherryPick":
+      return said({ count: a.commits.length });
+    case "reset":
+      return said({ branch: a.branch ?? "HEAD" });
+    default:
+      return said();
+  }
 }
 
 interface Ctx {
   root: string;
   op: AgentOp;
   args: Args;
-  /** Branche courante (avant l'action). */
-  current: string | null;
   st: CallState;
-  /** Action de CI déjà préparée pour la confirmation : c'est elle qui est lancée. */
-  ci: AgentCiPlan | null;
+}
+
+/** Action préparée par le backend : montrée si elle est à confirmer, puis lancée telle quelle. */
+type Prepared = { ci: AgentCiPlan } | { write: AgentWritePlan } | null;
+
+/** Actions que l'interface mène elle-même : la pile d'annulation est la sienne, et une PR /
+ *  MR enchaîne un push et la forge. */
+const OWN = ["undo", "create_pull"];
+
+async function prepare(tool: string, root: string, args: Args): Promise<Prepared> {
+  if (OWN.includes(tool)) return null;
+  if (tool.startsWith("ci_")) return { ci: await api.agentCiPlan(root, tool, args) };
+  const prefs = {
+    autoStash: autoStash(root),
+    noVerify: noVerify(root),
+    pullStrategy: settings().pullStrategy,
+    pushAfterCommit: !!useApp.getState().repoUi[root]?.pushAfterCommit,
+    profile: profileOf(root),
+  };
+  return { write: await api.agentWritePlan(root, tool, args, prefs) };
+}
+
+/** Profil du dépôt, tel qu'un commit le dit à l'agent. */
+function profileOf(root: string) {
+  const p = activeProfile(root);
+  return p && { name: p.name, signing: p.signing || "git config" };
+}
+
+/** Place d'une écriture dans la file du dépôt : son nom, et son libellé si elle s'annule. */
+function queueOf(a: AgentWrite): OpName | [OpName, string] {
+  switch (a.do) {
+    case "commit":
+      return ["work", a.amend ? "amend" : "commit"];
+    case "fetch":
+      return "fetch";
+    case "pull":
+      return ["pull", "pull"];
+    case "push":
+    case "pushTag":
+      return "push";
+    case "checkout":
+      return ["checkout", "checkout"];
+    case "createBranch":
+      return ["branch", "newBranch"];
+    case "createTag":
+      return "branch";
+    case "deleteBranch":
+      return a.remote ? "push" : ["branch", "deleteBranch"];
+    case "stash":
+    case "dropStash":
+      return "stash";
+    case "stashPop":
+      return "pop";
+    case "merge":
+    case "rebase":
+    case "reset":
+    case "cherryPick":
+      return ["operation", a.do];
+    case "continueOperation":
+    case "abortOperation":
+      return "operation";
+    default:
+      return "work";
+  }
 }
 
 /** Opérations qui passent par le réseau : l'annulation de l'agent les arrête. */
 const NETWORK: OpName[] = ["fetch", "pull", "push"];
 
-/** Lance `fn` dans la file du dépôt au nom de l'agent ; pas lancée si l'appel a été abandonné
- *  (annulé, ou répondu `timeout`) pendant qu'elle attendait son tour. */
-async function run<T>(c: Ctx, op: OpName | [OpName, string], fn: () => Promise<T>, soft = false) {
+/** Fait une écriture dans la file du dépôt au nom de l'agent ; pas lancée si l'appel a été
+ *  abandonné (annulé, ou répondu `timeout`) pendant qu'elle attendait son tour. Rejette avec le
+ *  refus du backend. */
+async function run(c: Ctx, action: AgentWrite): Promise<AgentWritten> {
   const { st, root } = c;
   if (st.cancelled) throw "cancelled";
   if (useOps.getState().running[root]) progress(st, "Waiting for another operation in this repository to finish.");
-  const name = Array.isArray(op) ? op[0] : op;
+  const op = queueOf(action);
+  const network = NETWORK.includes(Array.isArray(op) ? op[0] : op);
   const stop = () => void api.cancelNetwork(root).catch(() => {});
-  return useOps.getState().forAgent(
+  let refusal: unknown;
+  const out = await useOps.getState().forAgent(
     root,
     c.op,
     op,
@@ -474,26 +537,27 @@ async function run<T>(c: Ctx, op: OpName | [OpName, string], fn: () => Promise<T
       if (st.cancelled) throw "cancelled";
       if (Date.now() >= st.deadline) throw "timeout";
       progress(st, `Running ${c.op.tool} in GitGR.`);
-      if (NETWORK.includes(name)) st.stops.add(stop);
+      if (network) st.stops.add(stop);
       try {
-        return await fn();
+        return await api.agentWriteRun(root, action);
+      } catch (e) {
+        // La file ne garde que le code : les précisions du refus sont pour l'agent.
+        refusal = e;
+        throw e;
       } finally {
         st.stops.delete(stop);
       }
     },
-    soft,
+    // Commit annulé : ses modifications restent indexées.
+    action.do === "commit",
   );
-}
-
-/** SHA du commit désigné par `rev` (`HEAD~1`, `main`…) : reset et cherry-pick n'acceptent qu'un
- *  SHA ; `null` : inconnu ou refusé. */
-async function resolve(root: string, rev: string): Promise<string | null> {
-  const out = await api.mcpRead(root, "resolve", { rev }).catch(() => null);
-  return typeof out?.sha === "string" && out.sha ? out.sha : null;
+  if (!out.ok) throw refusal ?? out.error;
+  return out.value;
 }
 
 /** Issue d'une erreur : refus du backend avec ses précisions (`AgentRefusal`), ou code. */
-const asResult = (e: unknown): AgentOutcome => (e && typeof e === "object" && "error" in e ? (e as AgentRefusal) : fail(errorCode(e)));
+const asResult = (e: unknown): AgentRefusal => (e && typeof e === "object" && "error" in e ? (e as AgentRefusal) : fail(errorCode(e)));
+const codeOf = (e: unknown) => asResult(e).error;
 
 /** Une action sur la CI en mots : la confirmation (`text`) et le message d'après (`said`). */
 function ciWords({ action: a }: AgentCiPlan): { text: string; said: Record<string, unknown> } {
@@ -527,245 +591,49 @@ async function createPull(c: Ctx): Promise<[AgentOutcome, string | null]> {
   const { push, forge, request } = plan;
   if (push) {
     if (!(await confirmIdentity(root, c.st))) return [fail("refused_by_user"), null];
-    const out = await run(c, "push", () => (push.current ? api.push(root, false, push.remote) : api.pushBranch(root, push.branch, false, push.remote)));
-    if (!out.ok) return [fail(out.error), null];
+    await run(c, { do: "push", ...push, current: false, force: false });
   }
   if (c.st.cancelled) return [fail("cancelled"), null];
   progress(c.st, "Creating the pull request.");
   const pull = await api.agentPullCreate(plan);
   void usePullList.getState().ensure(forge, true);
   const ref = forge.kind === "gitlab" ? `MR !${pull.number}` : `PR #${pull.number}`;
-  return [ok(pull), pull.existing ? null : did("create_pull", {}, { ref, branch: request.sourceBranch, target: request.targetBranch })];
+  return [ok(pull), pull.existing ? null : t("agents.did.create_pull", { ref, branch: request.sourceBranch, target: request.targetBranch })];
 }
 
-/** Indexe ou retire de l'index des lignes données comme dans un diff (`+12`, `-7`). */
-async function stageLines(c: Ctx): Promise<[AgentOutcome, string | null]> {
-  const { root, args } = c;
-  const path = str(args, "path");
-  const lines = strings(args, "lines");
-  if (!path || !lines) return [fail("missing_argument"), null];
-  if (!safeRelative(path)) return [fail("invalid_path"), null];
-  const unstage = args.unstage === true;
-  const out = await run(c, "work", async () => {
-    // Indices lus dans la file : le diff est celui qui sera modifié.
-    const found = await api.mcpRead(root, "line_refs", { path, lines, unstage });
-    const refs = found.lines as LineRef[];
-    await api.stageLines(root, path, null, refs, String(found.fingerprint), unstage);
-    // Lignes du diff (une plage `+12..20` en compte 9), pas éléments de `lines`.
-    return refs.length;
-  });
-  if (!out.ok) return [fail(out.error), null];
-  return [ok({ [unstage ? "unstaged" : "staged"]: { path, lines } }), did(unstage ? "unstage_lines" : "stage_lines", {}, { path, count: out.value })];
+/** Annule la dernière action, si elle est d'un agent. */
+async function undo(root: string): Promise<[AgentOutcome, string | null]> {
+  const entry = nextEntry(root, "undo");
+  if (!entry?.agent) return [fail("nothing_to_undo"), null];
+  useApp.setState({ error: null });
+  // `replay` affiche son erreur dans l'app : l'agent en reçoit le code.
+  if (!(await useOps.getState().replay(root, "undo"))) return [fail(useApp.getState().error ?? "undo_failed"), null];
+  return [ok({ undone: entry.label }), t("agents.did.undo")];
 }
 
-/** Exécute un outil d'écriture ; `[résultat, message]` (message : écriture réussie). */
-async function write(tool: string, c: Ctx): Promise<[AgentOutcome, string | null]> {
-  const { root, args } = c;
-  const done = (data: Record<string, unknown>, extra: Record<string, unknown> = {}): [AgentOutcome, string] => [ok(data), did(tool, args, extra)];
-  const failed = (error: string): [AgentOutcome, null] => [fail(error), null];
-  const paths = strings(args, "paths");
-  if (paths && !paths.every(safeRelative)) return failed("invalid_path");
-  switch (tool) {
-    case "stage":
-    case "unstage":
-    case "mark_resolved": {
-      if (!paths) return failed("missing_argument");
-      if (tool === "mark_resolved") {
-        const st = await api.workStatus(root);
-        const conflicted = new Set(st.conflicted.map((f) => f.path));
-        if (!paths.every((p) => conflicted.has(p))) return failed("not_conflicted");
-      }
-      const out = await run(c, "work", () => (tool === "unstage" ? api.unstageFiles(root, paths) : api.stageFiles(root, paths)));
-      return out.ok ? done({ [tool === "unstage" ? "unstaged" : "staged"]: paths, ...(tool === "mark_resolved" ? await after(root) : {}) }, { count: paths.length }) : failed(out.error);
-    }
-    case "commit": {
-      const message = str(args, "message");
-      if (!message) return failed("missing_argument");
-      const amend = args.amend === true;
-      if (!(await confirmIdentity(root, c.st))) return failed("refused_by_user");
-      const out = await run(c, ["work", amend ? "amend" : "commit"], () => api.commit(root, message, amend, noVerify(root)), true);
-      if (!out.ok) return failed(out.error);
-      const profile = activeProfile(root);
-      const data: Record<string, unknown> = {
-        sha: out.value,
-        branch: c.current,
-        amended: amend,
-        profile: profile ? { name: profile.name, signing: profile.signing || "git config" } : null,
-      };
-      const push = typeof args.push === "boolean" ? args.push : !!useApp.getState().repoUi[root]?.pushAfterCommit && !!c.current;
-      if (push) {
-        const pushed = await run(c, "push", () => api.push(root, false, null));
-        data.pushed = pushed.ok;
-        if (!pushed.ok) data.pushError = pushed.error;
-      }
-      return done(data, { subject: message.split("\n")[0], sha: out.value.slice(0, 7) });
-    }
-    case "fetch": {
-      const out = await run(c, "fetch", () => api.fetch(root));
-      return out.ok ? done({ fetched: true }) : failed(out.error);
-    }
-    case "pull": {
-      const asked = str(args, "strategy");
-      if (asked && !["ff-only", "merge", "rebase"].includes(asked)) return failed("invalid_argument");
-      const mode = (asked ?? settings().pullStrategy ?? "ff-only") as PullStrategy;
-      const out = await run(c, ["pull", "pull"], () => api.pull(root, mode, autoStash(root), noVerify(root)));
-      if (!out.ok) return out.error === "not_fast_forward" ? [fail(out.error, { hint: "The branches have diverged: pull again with strategy `merge` or `rebase`." }), null] : failed(out.error);
-      return done({ strategy: mode, ...(await after(root, out.value)) }, { branch: c.current });
-    }
-    case "push": {
-      const force = args.force_with_lease === true;
-      const remote = str(args, "remote");
-      const tag = str(args, "tag");
-      // Un tag vide ou mal formé ne doit pas faire pousser la branche à sa place.
-      if (args.tag != null && (!tag || tag.startsWith("-"))) return failed("invalid_argument");
-      if (!force && !(await confirmIdentity(root, c.st))) return failed("refused_by_user");
-      if (tag) {
-        const out = await run(c, "push", () => api.pushTag(root, tag, remote));
-        if (!out.ok) return failed(out.error === "push_rejected" ? "remote_tag_differs" : out.error);
-        return [ok({ pushedTag: tag, remote: out.value }), t("agents.did.pushTag", { tag, remote: out.value })];
-      }
-      const out = await run(c, "push", () => api.push(root, force, remote));
-      // Sans remote demandé : celui de la branche suivie, qu'on ne nomme pas plutôt que de le deviner.
-      if (!out.ok) return failed(out.error);
-      const data = { pushed: c.current, remote: remote ?? "upstream", forceWithLease: force };
-      return remote ? done(data, { branch: c.current, remote }) : [ok(data), t("agents.did.pushUpstream", { branch: c.current })];
-    }
-    case "checkout": {
-      const target = str(args, "target");
-      if (!target || target.startsWith("-")) return failed("missing_argument");
-      const ref = await branchRef(root, target);
-      const out = await run(c, ["checkout", "checkout"], async () => {
-        if (ref?.kind === "local") return api.checkout(root, target, autoStash(root));
-        if (ref?.kind === "remote") return (await api.checkoutRemote(root, target, autoStash(root)))[0];
-        return api.checkoutDetached(root, target, autoStash(root));
-      });
-      if (!out.ok) return failed(out.error);
-      const refs = await api.repoRefs(root).catch(() => null);
-      return done({ branch: refs?.headBranch ?? null, head: refs?.head ?? null, detached: !refs?.headBranch, ...(await after(root, out.value)) });
-    }
-    case "create_branch": {
-      const name = str(args, "name");
-      if (!name || !validBranchName(name)) return failed(name ? "invalid_argument" : "missing_argument");
-      const from = str(args, "from");
-      if (from?.startsWith("-")) return failed("invalid_argument");
-      const checkout = args.checkout !== false;
-      const out = await run(c, ["branch", "newBranch"], () => api.createBranch(root, name, from, checkout, autoStash(root)));
-      return out.ok ? done({ created: name, checkedOut: checkout, ...(await after(root, out.value)) }) : failed(out.error);
-    }
-    case "create_tag": {
-      const name = str(args, "name");
-      const target = str(args, "target");
-      if (!name || name.startsWith("-") || target?.startsWith("-")) return failed(name ? "invalid_argument" : "missing_argument");
-      const out = await run(c, "branch", () => api.createTag(root, name, target, str(args, "message")));
-      return out.ok ? done({ created: name, annotated: !!str(args, "message") }) : failed(out.error);
-    }
-    case "stash": {
-      const message = str(args, "message") ?? "";
-      const out = await run(c, "stash", () => (paths ? api.stashFiles(root, message, paths) : api.stashAll(root, message)));
-      return out.ok ? done({ stashed: paths ?? "all" }) : failed(out.error);
-    }
-    case "stash_pop": {
-      const out = await run(c, "pop", () => api.stashPop(root));
-      return out.ok ? done({ popped: true, ...(await after(root, out.value)) }) : failed(out.error);
-    }
-    case "merge":
-    case "rebase": {
-      const name = str(args, tool === "merge" ? "branch" : "onto");
-      if (!name) return failed("missing_argument");
-      if (!c.current) return failed("detached_head");
-      const ref = await branchRef(root, name);
-      if (!ref) return failed("unknown_ref");
-      const out = await run(c, ["operation", tool], () =>
-        tool === "merge" ? api.mergeBranch(root, ref.full, autoStash(root), noVerify(root)) : api.rebaseOnto(root, ref.full, autoStash(root)),
-      );
-      // Message : « merge de <branche fusionnée> », « <branche courante> rebasée sur <onto> ».
-      return out.ok
-        ? done({ [tool === "merge" ? "merged" : "rebasedOnto"]: name, into: c.current, ...(await after(root, out.value)) }, tool === "rebase" ? { branch: c.current } : {})
-        : failed(out.error);
-    }
-    case "cherry_pick": {
-      const commits = strings(args, "commits");
-      if (!commits) return failed("missing_argument");
-      if (commits.some((x) => x.startsWith("-"))) return failed("invalid_argument");
-      const shas: string[] = [];
-      for (const x of commits) {
-        const sha = await resolve(root, x);
-        if (!sha) return failed("unknown_ref");
-        shas.push(sha);
-      }
-      const out = await run(c, ["operation", "cherryPick"], () => api.cherryPick(root, shas, autoStash(root)));
-      return out.ok ? done({ picked: commits, ...(await after(root, out.value)) }, { count: commits.length }) : failed(out.error);
-    }
-    case "continue_operation": {
-      const out = await run(c, "operation", () => api.continueOperation(root));
-      return out.ok ? done({ continued: true, ...(await after(root, out.value)) }) : failed(out.error);
-    }
-    case "abort_operation": {
-      const out = await run(c, "operation", () => api.abortOperation(root));
-      return out.ok ? done({ aborted: true }) : failed(out.error);
-    }
-    case "undo": {
-      const entry = nextEntry(root, "undo");
-      if (!entry?.agent) return failed("nothing_to_undo");
-      const label = entry.label;
-      useApp.setState({ error: null });
-      const undone = await useOps.getState().replay(root, "undo");
-      // `replay` affiche son erreur dans l'app : l'agent en reçoit le code.
-      if (!undone) return failed(useApp.getState().error ?? "undo_failed");
-      return done({ undone: label });
-    }
-    case "reset": {
-      const target = str(args, "target");
-      if (!target || target.startsWith("-")) return failed("missing_argument");
-      const mode = str(args, "mode") ?? "mixed";
-      if (mode !== "soft" && mode !== "mixed" && mode !== "hard") return failed("invalid_argument");
-      const sha = await resolve(root, target);
-      if (!sha) return failed("unknown_ref");
-      const out = await run(c, ["operation", "reset"], () => api.resetTo(root, sha, mode));
-      return out.ok ? done({ reset: c.current ?? "HEAD", to: target, mode }, { branch: c.current ?? "HEAD", mode }) : failed(out.error);
-    }
-    case "discard": {
-      if (!paths) return failed("missing_argument");
-      const st = await api.workStatus(root);
-      const untracked = new Set(st.unstaged.filter((f) => f.status === "?").map((f) => f.path));
-      const out = await run(c, "work", () => api.discardFiles(root, paths.filter((p) => !untracked.has(p)), paths.filter((p) => untracked.has(p))));
-      return out.ok ? done({ discarded: paths }, { count: paths.length }) : failed(out.error);
-    }
-    case "delete_branch": {
-      const branch = str(args, "branch");
-      if (!branch || branch.startsWith("-")) return failed("missing_argument");
-      const remote = args.remote === true;
-      const out = await run(c, remote ? "push" : ["branch", "deleteBranch"], () => (remote ? api.deleteRemoteBranch(root, branch) : api.deleteBranch(root, branch, true)));
-      return out.ok ? done({ deleted: branch, remote }) : failed(out.error);
-    }
-    case "drop_stash": {
-      const which = str(args, "stash");
-      if (!which) return failed("missing_argument");
-      const list = await api.listStashes(root);
-      const index = /^stash@\{(\d+)\}$/.exec(which);
-      const entry = index ? list[Number(index[1])] : list.find((s) => s.sha === which || (which.length >= 7 && s.sha.startsWith(which)));
-      if (!entry) return failed("stash_not_found");
-      const out = await run(c, "stash", () => api.stashDrop(root, entry.sha));
-      return out.ok ? done({ dropped: entry.sha, message: entry.message }) : failed(out.error);
-    }
-    case "stage_lines":
-      return stageLines(c);
-    case "create_pull":
-      return createPull(c);
-    case "ci_retry":
-    case "ci_play":
-    case "ci_dispatch":
-    case "ci_cancel": {
-      const plan = c.ci ?? (await api.agentCiPlan(root, tool, args));
-      if (c.st.cancelled) return failed("cancelled");
-      const data = await api.agentCiRun(plan);
-      // Listes de CI de l'app relues, comme après un clic.
-      useCiDispatch.getState().launched(root, plan.forge);
-      return [ok(data), t(`agents.did.${tool}`, ciWords(plan).said)];
-    }
-    default:
-      return failed("unknown_tool");
+/** Fait une action d'agent ; `[résultat, message]` (message : action réussie). */
+async function act(tool: string, c: Ctx, prepared: Prepared): Promise<[AgentOutcome, string | null]> {
+  const { root } = c;
+  if (!prepared) return tool === "undo" ? undo(root) : createPull(c);
+  if ("ci" in prepared) {
+    const data = await api.agentCiRun(prepared.ci);
+    // Listes de CI de l'app relues, comme après un clic.
+    useCiDispatch.getState().launched(root, prepared.ci.forge);
+    return [ok(data), t(`agents.did.${tool}`, ciWords(prepared.ci).said)];
   }
+  const { action, identity, then } = prepared.write;
+  if (identity && !(await confirmIdentity(root, c.st))) return [fail("refused_by_user"), null];
+  // Profil relu : le garde-fou a pu le changer.
+  const done = await run(c, action.do === "commit" ? { ...action, profile: profileOf(root) } : action);
+  if (then) {
+    // La première écriture est faite : un push refusé ne la défait pas, l'agent sait pourquoi.
+    const pushed = await run(c, then).then(
+      () => ({ pushed: true }),
+      (e) => ({ pushed: false, pushError: codeOf(e) }),
+    );
+    Object.assign(done.data, pushed);
+  }
+  return [ok(done.data), did(tool, action, done)];
 }
 
 /** Exécute un outil de lecture. */
@@ -823,7 +691,7 @@ async function showInGitgr(root: string, args: Args): Promise<AgentOutcome> {
   const path = str(args, "path");
   if (!commit && !path) return fail("missing_argument");
   if (path && !safeRelative(path)) return fail("invalid_path");
-  const sha = commit ? await resolve(root, commit) : null;
+  const sha = commit ? await api.mcpRead(root, "resolve", { rev: commit }).then((r) => r.sha as string, () => null) : null;
   if (commit && !sha) return fail("unknown_ref");
   let file: StatusFile | null = null;
   let diffArea: DiffArea = "unstaged";
@@ -950,17 +818,16 @@ async function handleCall(call: McpCall, st: CallState): Promise<Handled> {
 
 /** Exécute un appel admis, après la confirmation qu'il demande. */
 async function execute(call: McpCall, args: Args, gate: Extract<AgentGate, { state: "ready" }>, st: CallState): Promise<AgentOutcome> {
-  const { root, via, current } = gate;
+  const { root, via } = gate;
   if (via) {
     // Worktree autorisé à travers son dépôt principal, sans question : les écrans le savent aussi.
     useAgents.setState((s) => ({ mains: { ...s.mains, [root]: via } }));
     await remember(root);
   }
-  let ci: AgentCiPlan | null = null;
-  if (gate.confirm) {
-    // Gardée telle que confirmée : la branche courante peut changer avant la réponse.
-    if (call.tool.startsWith("ci_")) ci = await api.agentCiPlan(root, call.tool, args);
-    const action = ci ? ciWords(ci).text : await describe(root, call.tool, args, current);
+  // Faite telle que confirmée : la branche courante peut changer avant la réponse.
+  const prepared = gate.read ? null : await prepare(call.tool, root, args);
+  if (gate.confirm && prepared) {
+    const action = "ci" in prepared ? ciWords(prepared.ci).text : describe(prepared.write.action);
     if (!(await confirm(call.client, root, call.tool, action, st))) return fail(st.cancelled ? "cancelled" : "refused_by_user");
   }
   if (st.cancelled) return fail("cancelled");
@@ -969,7 +836,7 @@ async function execute(call: McpCall, args: Args, gate: Extract<AgentGate, { sta
   useAgents.setState((s) => ({ active: { ...s.active, [root]: { agent: call.client, at: Date.now() } } }));
   clearTimeout(idleTimers.get(root));
   idleTimers.set(root, setTimeout(() => useAgents.getState().idle(root), ACTIVE_MS));
-  const [outcome, message] = await write(call.tool, { root, args, current, st, ci, op: { agent: call.client, tool: call.tool } });
+  const [outcome, message] = await act(call.tool, { root, args, st, op: { agent: call.client, tool: call.tool } }, prepared);
   if (message) announce(root, call.client, message, !call.tool.startsWith("ci_"));
   return outcome;
 }

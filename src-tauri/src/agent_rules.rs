@@ -7,8 +7,8 @@
 //! l'accès elle-même. Les règles (`Rules`) viennent de l'appelant : seule l'interface connaît
 //! les autorisations « jusqu'à la fermeture » et les réglages qui viennent de changer.
 
-use crate::agent_forge::Refusal;
-use crate::git::{run, toplevel};
+use crate::agent_forge::{Refusal, text};
+use crate::git::toplevel;
 use crate::mcp::Kind;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -108,17 +108,16 @@ pub enum Gate {
         read: bool,
         /// Action destructive, à confirmer.
         confirm: bool,
-        /// Branche courante (absente : HEAD détachée, ou lecture).
-        current: Option<String>,
     },
 }
 
 /// Catégorie d'un appel : selon l'outil, et ses arguments pour ceux qui ne sont destructifs
 /// qu'en partie. L'amend d'un commit déjà poussé est vu par `check` (il faut lire le dépôt).
 fn kind_of(tool: &str, args: &Value) -> Option<Kind> {
-    // Tout mode autre que ceux qui gardent les fichiers : l'interface retire les blancs autour
-    // (`" hard"`), et une orthographe non reconnue ici serait faite sans confirmation.
-    let hard = tool == "reset" && !args["mode"].is_null() && args["mode"] != "soft" && args["mode"] != "mixed";
+    // Tout mode autre que ceux qui gardent les fichiers (vide : `mixed`) : une orthographe non
+    // reconnue ici ne doit pas être faite sans confirmation.
+    let mode = &args["mode"];
+    let hard = tool == "reset" && !mode.is_null() && !mode.as_str().is_some_and(|m| ["", "soft", "mixed"].contains(&m.trim()));
     let force = tool == "push" && args["force_with_lease"] == true;
     if hard || force { Some(Kind::Destructive) } else { crate::mcp::kind(tool) }
 }
@@ -171,9 +170,7 @@ pub fn check(rules: &Rules, tool: &str, args: &Value) -> Gate {
     if verdict == Verdict::Deny {
         return refused(Some(&root), "not_allowed");
     }
-    let read = kind == Kind::Read;
-    let current = if read { None } else { run(Some(dir), &["symbolic-ref", "-q", "--short", "HEAD"]).ok() };
-    Gate::Ready { via: access.via, read, confirm: verdict == Verdict::Confirm, current, root }
+    Gate::Ready { via: access.via, read: kind == Kind::Read, confirm: verdict == Verdict::Confirm, root }
 }
 
 // ---------------------------------------------------------------------------
@@ -239,6 +236,7 @@ fn agent_error(code: &str) -> Option<&'static str> {
         "invalid_argument" => "An argument is not valid.",
         "unknown_tool" => "Unknown tool.",
         "unknown_ref" => "No such branch or commit.",
+        "branch_changed" => "The current branch changed before the action could run: nothing was done. Check with `status`, then call again.",
         "nothing_to_undo" => "The last undoable action in this repository is not an agent's (or there is none).",
         "not_conflicted" => "These files are not in conflict.",
         "cancelled" => "Cancelled by the agent.",
@@ -290,11 +288,6 @@ fn english(error: &str) -> String {
 // ---------------------------------------------------------------------------
 // Journal
 // ---------------------------------------------------------------------------
-
-/// Chaîne non vide, sans blancs autour.
-fn text<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
-    args.get(key).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty())
-}
 
 /// Résumé d'un appel pour le journal et les messages : outil et arguments principaux, jamais un
 /// contenu de fichier (le message de commit, si : c'est ce qu'on veut retrouver) ni les
@@ -395,6 +388,7 @@ fn visible(rules: &Rules, log: Vec<Value>, main_of: impl Fn(&str) -> Option<Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::run;
 
     fn rules(v: Value) -> Rules {
         serde_json::from_value(v).unwrap()
@@ -445,7 +439,10 @@ mod tests {
         for odd in [" hard\n", "\u{feff}hard", "HARD"] {
             assert_eq!(kind_of("reset", &json!({ "mode": odd })), Some(Kind::Destructive), "{odd:?}");
         }
-        assert_eq!(kind_of("reset", &json!({})), Some(Kind::Write));
+        for kept in [json!({}), json!({ "mode": "" }), json!({ "mode": "soft " })] {
+            assert_eq!(kind_of("reset", &kept), Some(Kind::Write), "{kept}");
+        }
+        assert_eq!(kind_of("reset", &json!({ "mode": 1 })), Some(Kind::Destructive));
         assert_eq!(kind_of("push", &json!({})), Some(Kind::Write));
         assert_eq!(kind_of("push", &json!({ "force_with_lease": true })), Some(Kind::Destructive));
         assert_eq!(kind_of("show_in_gitgr", &json!({})), Some(Kind::Read));
@@ -485,7 +482,7 @@ mod tests {
             g => panic!("{g:?}"),
         }
         let at = |level: &str| check(&rules(json!({ "enabled": true, "repos": [root], "level": level })), "delete_branch", &args);
-        let ready = |confirm| Gate::Ready { root: root.clone(), via: None, read: false, confirm, current: Some("main".into()) };
+        let ready = |confirm| Gate::Ready { root: root.clone(), via: None, read: false, confirm };
         assert_eq!(at("common"), ready(true));
         assert_eq!(at("all"), ready(false));
         assert_eq!(at("read"), Gate::Refused { root: Some(root.clone()), error: "not_allowed".into() });

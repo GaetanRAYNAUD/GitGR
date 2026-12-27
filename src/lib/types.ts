@@ -152,11 +152,55 @@ export type AgentGate =
    *  `root` en est un worktree ; `summary` : l'appel en une ligne. */
   | { state: "ask"; root: string; main: string | null; mainRoot: string | null; summary: string }
   /** `via` : dépôt principal qui autorise ce worktree ; `read` : ne change rien au dépôt ;
-   *  `confirm` : action destructive ; `current` : branche courante. */
-  | { state: "ready"; root: string; via: string | null; read: boolean; confirm: boolean; current: string | null };
+   *  `confirm` : action destructive. */
+  | { state: "ready"; root: string; via: string | null; read: boolean; confirm: boolean };
 
 /** Issue d'un appel, rendue au backend : ses données, ou un refus. */
 export type AgentOutcome = { data: Record<string, unknown> } | AgentRefusal;
+
+/** Écriture Git d'un agent, vérifiée (`Write` de src-tauri/src/agent_write.rs). */
+export type AgentWrite =
+  | { do: "stage" | "unstage" | "markResolved" | "discard"; paths: string[] }
+  | { do: "stageLines"; path: string; lines: string[]; unstage: boolean }
+  | { do: "commit"; message: string; amend: boolean; noVerify: boolean; profile: AgentPrefs["profile"] }
+  | { do: "fetch" | "stashPop" | "continueOperation" | "abortOperation" }
+  | { do: "pull"; strategy: string; autoStash: boolean; noVerify: boolean; branch: string | null }
+  | { do: "push"; branch: string; current: boolean; remote: string | null; force: boolean }
+  | { do: "pushTag"; tag: string; remote: string | null }
+  | { do: "checkout"; target: string; autoStash: boolean }
+  | { do: "createBranch"; name: string; from: string | null; checkout: boolean; autoStash: boolean }
+  | { do: "createTag"; name: string; target: string | null; message: string | null }
+  | { do: "stash"; paths: string[] | null; message: string }
+  | { do: "merge"; name: string; full: string; branch: string; autoStash: boolean; noVerify: boolean }
+  | { do: "rebase"; name: string; full: string; branch: string; autoStash: boolean }
+  | { do: "cherryPick"; commits: string[]; shas: string[]; autoStash: boolean }
+  | { do: "reset"; target: string; sha: string; mode: string; branch: string | null }
+  | { do: "deleteBranch"; branch: string; remote: boolean; unmerged: number }
+  | { do: "dropStash"; name: string; sha: string; message: string };
+
+/** Ce qu'un outil d'écriture ferait. `identity` : le garde-fou du profil passe avant ; `then` :
+ *  écriture à enchaîner si la première réussit (push après commit). */
+export interface AgentWritePlan {
+  action: AgentWrite;
+  identity: boolean;
+  then: AgentWrite | null;
+}
+
+/** Écriture faite : réponse à l'agent, et lignes touchées par `stageLines`. */
+export interface AgentWritten {
+  data: Record<string, unknown>;
+  lines: number | null;
+}
+
+/** Préférences du dépôt dont dépend une écriture d'agent. */
+export interface AgentPrefs {
+  autoStash: boolean;
+  noVerify: boolean;
+  pullStrategy?: PullStrategy;
+  pushAfterCommit: boolean;
+  /** Profil actif, dit à l'agent après un commit. */
+  profile: { name: string; signing: string } | null;
+}
 
 /** Entrée du journal des agents (Réglages › Agents › Activité). */
 export interface AgentLogEntry {
@@ -1077,7 +1121,7 @@ export interface AgentPullPlan {
   forge: AgentForge;
   request: NewPull;
   /** Push à faire avant (`remote` : à nommer, sinon celui de la branche suivie). */
-  push: { branch: string; current: boolean; remote: string | null } | null;
+  push: { branch: string; remote: string | null } | null;
 }
 
 /** Refus d'un outil d'agent par le backend. */

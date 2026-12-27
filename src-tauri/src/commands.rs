@@ -5,6 +5,7 @@
 
 use crate::agent_forge::{CiPlan, PullPlan, Refusal};
 use crate::agent_rules::{Ended, Gate, Outcome, Rules};
+use crate::agent_write::{Prefs, Write, WritePlan, Written};
 use crate::branches::{self, OpResult};
 use crate::git::{self, GitInfo, RepoSummary};
 use crate::history::{self, Commit, CommitDetails, FileChange, FileDiff, RefsInfo};
@@ -1849,6 +1850,17 @@ pub async fn mcp_read(root: String, tool: String, args: serde_json::Value) -> Re
 /// Lance un outil d'agent hors du runtime async (git et requêtes bloquantes).
 async fn agent_blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, Refusal> + Send + 'static) -> Result<T, Refusal> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| Refusal::from(e.to_string()))?
+}
+
+/// Écriture Git que ferait un outil d'agent, à confirmer s'il le faut (cf. agent_write.rs).
+#[tauri::command]
+pub async fn agent_write_plan(root: String, tool: String, args: serde_json::Value, prefs: Prefs) -> Result<WritePlan, Refusal> {
+    agent_blocking(move || crate::agent_write::plan(Path::new(&root), &tool, &args, &prefs)).await
+}
+
+#[tauri::command]
+pub async fn agent_write_run(root: String, action: Write) -> Result<Written, Refusal> {
+    agent_blocking(move || crate::agent_write::run(Path::new(&root), &action)).await
 }
 
 /// `pulls`, `ci_runs`, `ci_jobs`, `ci_log`.

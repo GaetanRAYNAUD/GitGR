@@ -3,24 +3,17 @@
 // (src-tauri/src/agent_rules.rs).
 
 import i18n from "../i18n";
-import type { AgentOutcome } from "./types";
+import type { AgentOutcome, AgentRefusal } from "./types";
 
 export const ok = (data: Record<string, unknown>): AgentOutcome => ({ data });
 
 /** Refus ou erreur : un code (le backend en fait une phrase pour l'agent), et des précisions. */
-export const fail = (error: string, extra?: Record<string, unknown>): AgentOutcome => ({ error, ...(extra ? { extra } : {}) });
+export const fail = (error: string, extra?: Record<string, unknown>): AgentRefusal => ({ error, ...(extra ? { extra } : {}) });
 
 /** Chaîne non vide d'un argument, ou `null`. */
 export function str(args: Record<string, unknown>, key: string): string | null {
   const v = args[key];
   return typeof v === "string" && v.trim() !== "" ? v.trim() : null;
-}
-
-/** Liste de chaînes non vides d'un argument (`null` : absente, vide ou mal formée). */
-export function strings(args: Record<string, unknown>, key: string): string[] | null {
-  const v = args[key];
-  if (!Array.isArray(v) || v.length === 0 || !v.every((x) => typeof x === "string" && x.trim() !== "")) return null;
-  return v.map((x: string) => x.trim());
 }
 
 /** Chemin relatif sûr (pas de `..`, pas absolu), avec des `/`. */
