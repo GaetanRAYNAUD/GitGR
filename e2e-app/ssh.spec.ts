@@ -5,7 +5,7 @@
 
 import { execFileSync } from "node:child_process";
 import type { Page } from "@playwright/test";
-import { expect, git, launchApp, test, type Sandbox } from "./app";
+import { expect, git, launchApp, runTool, test, type Sandbox } from "./app";
 import { msys, sshdAvailable, startServer, useSsh, type Server } from "./sshd";
 
 const PASSPHRASE = "une phrase de passe";
@@ -30,13 +30,6 @@ function forgetPassphrase(key: string) {
   }
 }
 
-/** Bouton de la barre d'outils, avec son badge cliquable quand il en a un (enveloppe `.tool-badged`). */
-const tool = (page: Page, name: string) =>
-  page
-    .locator(".tools")
-    .getByRole("button", { name: new RegExp(`^${name}`) })
-    .locator("xpath=(ancestor::*[contains(concat(' ', @class, ' '), ' tool-badged ')] | .)[1]");
-
 test("clé protégée : phrase de passe saisie dans l'app, puis fetch et push par ssh", async ({ sandbox }) => {
   const server = await startServer(sandbox, "sshd", PASSPHRASE);
   const mine = sshClone(sandbox, server, "mine");
@@ -54,8 +47,8 @@ test("clé protégée : phrase de passe saisie dans l'app, puis fetch et push pa
   const { page } = app;
   try {
     // Sans phrase de passe connue : le fetch échoue proprement (pas d'attente sans fin).
-    await tool(page, "Fetch").click();
-    await expect(page.getByRole("alert")).toContainText("Authentification refusée");
+    await runTool(page, "Fetch");
+    await expect(page.getByRole("alert")).toContainText("Authentification refusée", { timeout: 20_000 });
     await page.getByRole("alert").getByRole("button", { name: "Fermer" }).click();
 
     // Phrase de passe saisie dans la page des profils (vérifiée, rangée dans le trousseau).
@@ -71,7 +64,7 @@ test("clé protégée : phrase de passe saisie dans l'app, puis fetch et push pa
     await page.getByRole("button", { name: "Fermer les profils" }).click();
 
     // Fetch par ssh : ssh obtient la phrase de passe de GitGR (askpass).
-    await tool(page, "Fetch").click();
+    await runTool(page, "Fetch");
     await expect
       .poll(async () => [git(mine, "log", "-1", "--format=%s", "origin/main"), ...(await page.getByRole("alert").allTextContents())].join(" | "), { timeout: 20_000 })
       .toBe("distant: b");
@@ -84,7 +77,7 @@ test("clé protégée : phrase de passe saisie dans l'app, puis fetch et push pa
     // Le dépôt relu (le commit dans l'historique) avant le push : sinon, sur une machine chargée
     // (tests en parallèle), le push part avant que l'app voie le commit et n'envoie rien.
     await expect(page.getByText("local: c").first()).toBeVisible();
-    await tool(page, "Push").click();
+    await runTool(page, "Push");
     await expect.poll(async () => [git(sandbox.remote, "log", "-1", "--format=%s", "main"), ...(await page.getByRole("alert").allTextContents())].join(" | "), { timeout: 20_000 }).toBe("local: c");
 
     // Ménage : la phrase de passe quitte le trousseau de Windows.
@@ -123,7 +116,7 @@ test("secrets en mémoire : phrase de passe demandée au premier fetch, gardée,
   try {
     // Premier fetch : la phrase de passe manque, l'app la demande pendant que ssh attend.
     pushFromOther(1);
-    await tool(app.page, "Fetch").click();
+    await runTool(app.page, "Fetch");
     await expect(ask(app.page)).toBeVisible({ timeout: 20_000 });
     await expect(ask(app.page)).toContainText(server.key);
     // Une phrase fausse n'est pas gardée : redemandée aussitôt, le fetch continue avec la bonne.
@@ -137,7 +130,7 @@ test("secrets en mémoire : phrase de passe demandée au premier fetch, gardée,
 
     // Gardée en mémoire : le fetch suivant ne redemande rien.
     pushFromOther(2);
-    await tool(app.page, "Fetch").click();
+    await runTool(app.page, "Fetch");
     await fetched(app.page, "distant: m2");
     await expect(ask(app.page)).toHaveCount(0);
     // Jamais dans le trousseau de Windows.
@@ -148,10 +141,10 @@ test("secrets en mémoire : phrase de passe demandée au premier fetch, gardée,
     // Relancée : oubliée, redemandée ; refusée, le fetch échoue proprement.
     app = await launchApp(sandbox, [mine], extra, { HOME: server.home });
     pushFromOther(3);
-    await tool(app.page, "Fetch").click();
+    await runTool(app.page, "Fetch");
     await expect(ask(app.page)).toBeVisible({ timeout: 20_000 });
     await ask(app.page).getByRole("button", { name: "Retour" }).click();
-    await expect(app.page.getByRole("alert")).toContainText("Authentification refusée");
+    await expect(app.page.getByRole("alert")).toContainText("Authentification refusée", { timeout: 20_000 });
   } finally {
     await app.close();
     server.stop();

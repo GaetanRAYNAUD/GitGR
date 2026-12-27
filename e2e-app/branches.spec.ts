@@ -3,14 +3,8 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, git, launchApp, test } from "./app";
+import { expect, git, launchApp, runTool, test, tool } from "./app";
 
-/** Bouton de la barre d'outils, avec son badge cliquable quand il en a un (enveloppe `.tool-badged`). */
-const tool = (page: Page, name: string) =>
-  page
-    .locator(".tools")
-    .getByRole("button", { name: new RegExp(`^${name}`) })
-    .locator("xpath=(ancestor::*[contains(concat(' ', @class, ' '), ' tool-badged ')] | .)[1]");
 const banner = (page: Page) => page.locator(".autostash-banner");
 
 test("pull avec des modifications locales qui ne gênent pas : rien n'est stashé", async ({ sandbox }) => {
@@ -25,7 +19,7 @@ test("pull avec des modifications locales qui ne gênent pas : rien n'est stash�
   try {
     const { page } = app;
     await expect(tool(page, "Pull")).toContainText("1");
-    await tool(page, "Pull").click();
+    await runTool(page, "Pull");
     await expect(tool(page, "Pull").locator(".badge")).toHaveCount(0);
     expect(git(mine, "log", "-1", "--format=%s")).toBe("distant: b");
     expect(git(mine, "status", "--porcelain")).toBe(" M a.txt");
@@ -43,8 +37,8 @@ test("pull déjà à jour en mode rebase, copie sale : aucun stash", async ({ sa
     const { page } = app;
     await page.getByRole("button", { name: "Mode du pull" }).click();
     await page.getByRole("menuitemradio", { name: "Rebase" }).click();
-    await tool(page, "Pull").click();
-    await expect(tool(page, "Pull")).not.toHaveClass(/running/);
+    await runTool(page, "Pull");
+    await expect(tool(page, "Pull").getByRole("button", { name: /^Pull/ })).toBeEnabled({ timeout: 20_000 });
     await expect(page.getByRole("alert")).toHaveCount(0);
     expect(git(mine, "stash", "list")).toBe("");
     expect(git(mine, "status", "--porcelain")).toBe(" M a.txt");
@@ -111,7 +105,7 @@ test("push d'une nouvelle branche : créée sur origin et suivie", async ({ sand
   const app = await launchApp(sandbox, [mine]);
   try {
     const { page } = app;
-    await tool(page, "Push").click();
+    await runTool(page, "Push");
     await expect(page.getByRole("status").filter({ hasText: "nouvelle poussée." })).toBeVisible();
     expect(git(mine, "rev-parse", "--abbrev-ref", "@{u}")).toBe("origin/nouvelle");
     await expect(page.locator(".statusbar").getByRole("button", { name: "0 commit à pousser" })).toHaveText("↑0");
@@ -129,7 +123,7 @@ test("push refusé par le serveur : la raison s'affiche", async ({ sandbox }) =>
   const app = await launchApp(sandbox, [mine]);
   try {
     const { page } = app;
-    await tool(page, "Push").click();
+    await runTool(page, "Push");
     await expect(page.getByRole("alert")).toContainText("remote rejected");
   } finally {
     await app.close();

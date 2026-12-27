@@ -74,7 +74,7 @@ Avant le premier `test:e2e`, installer le navigateur de Playwright :
 npx playwright install chromium
 ```
 
-`test:app` compile le binaire de debug, puis chaque test lance l'app avec une config et un profil WebView2 isolés (`GITGR_CONFIG_DIR`, dossier temporaire) : vos dépôts et votre `state.json` ne sont jamais touchés. Voir `e2e-app/app.ts`.
+`test:app` compile le binaire de debug, puis chaque test lance l'app avec une config et un profil WebView2 isolés (`GITGR_CONFIG_DIR`, dossier temporaire) : vos dépôts et votre `state.json` ne sont jamais touchés. Les fenêtres restent cachées ; pour les voir (déboguer un test), lancez avec `GITGR_APP_VISIBLE=1`. Voir `e2e-app/app.ts`.
 
 Les tests Rust ont besoin de `git` dans le PATH. Les tests E2E démarrent Vite eux-mêmes, ou réutilisent celui de `npm run tauri dev` s'il tourne déjà.
 

@@ -13,10 +13,11 @@ export default defineConfig({
   // En CI, un lancement de WebView2 raté sur le runner chargé (« Interface absente après
   // 90 s ») ne doit pas faire échouer la PR : un second essai, signalé comme instable.
   retries: process.env.CI ? 1 : 0,
-  timeout: process.env.CI ? 150_000 : 60_000,
+  timeout: process.env.CI ? 150_000 : 90_000,
   // Sur un runner chargé, un push suivi de la relecture du dépôt peut dépasser les 5 s par
   // défaut : le message « poussée » arrivait trop tard (échec intermittent sur main).
-  expect: { timeout: process.env.CI ? 20_000 : 5_000 },
+  // En local aussi : quatre apps à la fois, sur un PC qui sert à autre chose pendant ce temps.
+  expect: { timeout: process.env.CI ? 20_000 : 15_000 },
   // En CI, les échecs deviennent aussi des annotations de la PR (lisibles sans connexion).
   reporter: process.env.CI ? [["github"], ["list"]] : "list",
   // Un clic sans délai attendrait jusqu'à la fin du test sans dire sur quoi : délai par action,
