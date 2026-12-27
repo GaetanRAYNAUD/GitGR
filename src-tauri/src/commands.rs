@@ -1852,6 +1852,18 @@ async fn agent_blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, Refusal
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| Refusal::from(e.to_string()))?
 }
 
+/// Attend qu'un relais d'agent qui écrivait déjà dans ce dépôt avant l'ouverture de l'app ait
+/// fini (cf. agent_alone.rs) ; 2 min au plus, ensuite les verrous de git suffisent.
+#[tauri::command]
+pub async fn agent_repo_free(path: String) -> Result<(), String> {
+    let wait = move || {
+        if let Some(dir) = crate::mcp::config_dir() {
+            crate::locks::wait_free(&dir, Path::new(&path), std::time::Duration::from_secs(120));
+        }
+    };
+    tauri::async_runtime::spawn_blocking(wait).await.map_err(|e| e.to_string())
+}
+
 /// Écriture Git que ferait un outil d'agent, à confirmer s'il le faut (cf. agent_write.rs).
 #[tauri::command]
 pub async fn agent_write_plan(root: String, tool: String, args: serde_json::Value, prefs: Prefs) -> Result<WritePlan, Refusal> {

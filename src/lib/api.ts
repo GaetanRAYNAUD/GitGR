@@ -255,6 +255,8 @@ export interface Api {
   /** Ce que ferait une action de CI, à confirmer. */
   agentCiPlan(root: string, tool: string, args: Record<string, unknown>): Promise<AgentCiPlan>;
   agentCiRun(plan: AgentCiPlan): Promise<Record<string, unknown>>;
+  /** Attend qu'un relais d'agent, lancé quand GitGR était fermé, ait fini d'écrire dans ce dépôt. */
+  agentRepoFree(path: string): Promise<void>;
   /** Écriture Git que ferait un outil d'agent (refus : `AgentRefusal`), puis son exécution. */
   agentWritePlan(root: string, tool: string, args: Record<string, unknown>, prefs: AgentPrefs): Promise<AgentWritePlan>;
   agentWriteRun(root: string, action: AgentWrite): Promise<AgentWritten>;
@@ -852,6 +854,7 @@ const tauriApi: Api = {
   agentCiStop: (id) => invoke("agent_ci_stop", { id }),
   agentCiPlan: (root, tool, args) => invoke("agent_ci_plan", { root, tool, args }),
   agentCiRun: (plan) => invoke("agent_ci_run", { plan }),
+  agentRepoFree: (path) => invoke("agent_repo_free", { path }),
   agentWritePlan: (root, tool, args, prefs) => invoke("agent_write_plan", { root, tool, args, prefs }),
   agentWriteRun: (root, action) => invoke("agent_write_run", { root, action }),
   agentPullPlan: (root, args) => invoke("agent_pull_plan", { root, args }),
@@ -1660,6 +1663,7 @@ const mockApi: Api = {
         throw { error: "unknown_tool" };
     }
   },
+  async agentRepoFree() {},
   async agentWriteRun(root, a) {
     const done = (data: Record<string, unknown>): AgentWritten => ({ data, lines: null });
     switch (a.do) {

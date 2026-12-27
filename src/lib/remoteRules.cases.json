@@ -47,6 +47,16 @@
     { "rule": "*", "url": "git@github.com:mon-org/depot.git", "match": true },
     { "rule": "github.com", "url": "C:/repos/remote.git", "match": false }
   ],
+  "mismatch": [
+    { "profiles": [{ "id": "perso", "rules": ["github.com"] }, { "id": "org", "rules": ["github.com/mon-org"] }], "active": "perso", "repo": "D:/x", "url": "https://github.com/mon-org/api", "other": "org" },
+    { "profiles": [{ "id": "perso", "rules": ["github.com"] }, { "id": "org", "rules": ["github.com/mon-org"] }], "active": "org", "repo": "D:/x", "url": "https://github.com/mon-org/api", "other": null },
+    { "profiles": [{ "id": "perso", "rules": ["github.com"] }, { "id": "boulot", "rules": ["~/work/*"] }], "active": "boulot", "repo": "c:/users/camille/work/x", "url": "git@github.com:a/b.git", "other": null },
+    { "profiles": [{ "id": "perso", "rules": ["github.com"] }, { "id": "boulot", "rules": ["~/work/*"] }], "active": "boulot", "repo": "C:/Users/camille/workshop/x", "url": "git@github.com:a/b.git", "other": "perso" },
+    { "profiles": [{ "id": "perso", "rules": ["github.com"] }, { "id": "boulot", "rules": ["/srv/*/depots"] }], "active": "boulot", "repo": "/srv/a/depots/x", "url": "git@github.com:a/b.git", "other": null },
+    { "profiles": [{ "id": "perso", "rules": ["github.com"] }, { "id": "boulot", "rules": ["/srv/*/depots"] }], "active": "boulot", "repo": "/srv/a/b/depots", "url": "git@github.com:a/b.git", "other": "perso" },
+    { "profiles": [{ "id": "perso", "rules": ["github.com"] }, { "id": "neutre", "rules": [] }], "active": "neutre", "repo": "D:/x", "url": "/srv/git/r.git", "other": null },
+    { "profiles": [{ "id": "perso", "rules": ["github.com"] }, { "id": "neutre", "rules": [] }], "active": "neutre", "repo": "D:/x", "url": "https://bitbucket.org/a/b", "other": null }
+  ],
   "suggest": [
     {
       "profiles": [

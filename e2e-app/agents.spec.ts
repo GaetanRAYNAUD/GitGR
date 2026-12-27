@@ -1,11 +1,14 @@
 // Serveur MCP des agents, dans la vraie app : un client MCP de test lance `gitgr mcp` (le relais
 // stdio) avec le dossier de config du bac à sable, comme Claude Code le ferait.
 
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { expect, git, launchApp, test } from "./app";
 import { McpClient } from "./mcp";
 
-test("agent MCP : refusé GitGR fermé, puis commit avec le profil, refus d'une suppression, annulation, push", async ({ sandbox }) => {
+test("agent MCP : refusé avant le premier lancement, puis commit avec le profil, refus d'une suppression, annulation, push ; GitGR refermé, le relais continue", async ({ sandbox }) => {
   const mine = sandbox.clone("mine");
+  const other = sandbox.clone("autre");
   const top = sandbox.top(mine);
   git(mine, "switch", "-q", "-c", "sujet");
   sandbox.commit(mine, "s.txt", "s\n", "sujet non fusionné");
@@ -17,7 +20,7 @@ test("agent MCP : refusé GitGR fermé, puis commit avec le profil, refus d'une 
     expect((init.result?.serverInfo as { name: string }).name).toBe("gitgr");
     const tools = await client.request("tools/list");
     expect((tools.result?.tools as { name: string }[]).map((t) => t.name)).toContain("commit");
-    // GitGR fermé : rien ne se fait, l'agent est prié de l'ouvrir.
+    // GitGR jamais lancé : aucun dépôt autorisé, l'agent est prié de l'ouvrir.
     expect((await client.call("status", { repo: mine })).error).toBe("app_not_running");
 
     const boulot = { id: "boulot", name: "Boulot", userName: "Camille Boulot", userEmail: "camille@boulot.fr", sshKey: null, rules: [], color: 1 };
@@ -81,8 +84,25 @@ test("agent MCP : refusé GitGR fermé, puis commit avec le profil, refus d'une 
     } finally {
       await app.close();
     }
-    // GitGR refermé : de nouveau refusé.
-    expect((await client.call("status", { repo: mine })).error).toMatch(/^app_(not_running|closed)$/);
+    // GitGR refermé : le relais agit seul dans le dépôt autorisé « Toujours », avec son profil.
+    await expect.poll(async () => (await client.call("status", { repo: mine })).branch).toBe("main");
+    sandbox.write(mine, "ferme.txt", "sans GitGR\n");
+    expect((await client.call("stage", { repo: mine, paths: ["ferme.txt"] })).staged).toEqual(["ferme.txt"]);
+    expect(await client.call("commit", { repo: mine, message: "commit GitGR fermé" })).toMatchObject({ profile: { name: "Boulot" } });
+    expect(git(mine, "log", "-1", "--format=%s|%ae")).toBe("commit GitGR fermé|camille@boulot.fr");
+    expect((await client.call("push", { repo: mine })).error).toBeUndefined();
+    expect(git(mine, "log", "-1", "--format=%s", "origin/main")).toBe("commit GitGR fermé");
+    // Ce qui demande l'utilisateur ou l'interface est refusé, sans effet.
+    expect((await client.call("delete_branch", { repo: mine, branch: "sujet" })).error).toBe("confirm_needs_app");
+    expect(git(mine, "branch", "--list", "sujet")).toContain("sujet");
+    expect((await client.call("undo", { repo: mine })).error).toBe("app_not_running");
+    expect((await client.call("status", { repo: other })).error).toBe("repo_needs_app");
+    // Tout est au journal que GitGR affiche ; aucun GitGR n'a été ouvert pour ça.
+    const config = join(sandbox.root, "config");
+    const log = readFileSync(join(config, "agents.log"), "utf8");
+    expect(log).toContain("ferme.txt");
+    expect(log).toContain("confirm_needs_app");
+    expect(existsSync(join(config, "locks")) && readdirSync(join(config, "locks"))).toHaveLength(1);
   } finally {
     client.close();
   }

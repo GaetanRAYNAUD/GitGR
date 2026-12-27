@@ -8,6 +8,7 @@ import i18n from "../i18n";
 import { api, errorCode } from "../lib/api";
 import { validBranchName } from "../lib/branchName";
 import { type BranchStep, createStep, missingRepo, repoBranches, type RepoBranches, suggestedSwitch, switchStep } from "../lib/groupBranch";
+import { repoFree } from "../lib/repoFree";
 import type { OpResult, WorkStatus } from "../lib/types";
 import { useDialogs } from "./dialogs";
 import { errorMessage } from "../lib/errors";
@@ -49,7 +50,7 @@ async function eachRepo(
           .then((out) => {
             if (!out.ok) throw out.error;
           })
-      : run(p);
+      : repoFree(p).then(() => run(p));
   const app = useApp.getState();
   const g = app.groups.find((x) => x.id === id);
   if (!g || isRunning(g.id, g.name)) return;

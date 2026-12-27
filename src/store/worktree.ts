@@ -6,6 +6,7 @@ import { useUndo } from "./undo";
 import { create } from "zustand";
 import { api, errorCode } from "../lib/api";
 import { mapLines } from "../lib/diffMap";
+import { repoFree } from "../lib/repoFree";
 import type { DiffArea, FileDiff, LineRef, StatusFile, WorkStatus } from "../lib/types";
 import { diffOpts, useApp } from "./app";
 import { useGraph } from "./graph";
@@ -131,6 +132,7 @@ export const useWork = create<WorkStore>((set, get) => {
     if (repo(path).busy) return false;
     patch(path, { busy: true });
     let ok = true;
+    await repoFree(path);
     try {
       await run();
     } catch (e) {

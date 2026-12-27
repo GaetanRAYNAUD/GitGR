@@ -18,6 +18,7 @@ import { useConflictView } from "./range";
 import { AUTOSTASH_PREFIX, validBranchName, validRemoteName } from "../lib/branchName";
 import { errorMessage } from "../lib/errors";
 import { remoteProfile } from "../lib/profiles";
+import { repoFree } from "../lib/repoFree";
 import { shortcutText } from "../lib/useShortcut";
 import { goneBranches, splitRemoteBranch } from "../lib/refs";
 import type { GitRef, OpResult, RebaseStep, ProviderKind, PullStrategy, ResetMode } from "../lib/types";
@@ -282,6 +283,7 @@ export const useOps = create<OpsStore>((set, get) => {
     const [name, label] = Array.isArray(op) ? op : [op, null];
     const run = async (): Promise<Outcome<T>> => {
       set((s) => ({ running: { ...s.running, [path]: name }, agentOps: { ...s.agentOps, [path]: opts.agent } }));
+      await repoFree(path);
       // État avant, relu à l'instant (pas celui de l'interface, qui peut dater).
       const before = label ? await api.repoRefs(path).then(snapshot, () => null) : null;
       const opBefore = useWork.getState().repos[path]?.status?.operation ?? null;

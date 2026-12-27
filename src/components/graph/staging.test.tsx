@@ -175,6 +175,7 @@ describe("<WorkDiffView />", () => {
     expect(menuLabels().slice(0, 4)).toEqual(["Indexer la ligne", "Abandonner la ligne", "Indexer le bloc", "Abandonner le bloc"]);
     expect(screen.queryByText("1 ligne sélectionnée")).toBeNull();
     menuItems()[0].onClick();
+    await vi.waitFor(() => expect(stage).toHaveBeenCalled());
     expect(stage.mock.calls[0][3]).toEqual([{ hunk: 0, line: 3 }]);
     useContextMenu.getState().close();
     view.unmount();
