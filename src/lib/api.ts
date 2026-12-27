@@ -87,7 +87,7 @@ import {
 import { joinPath, validFolderName } from "./clone";
 import { instance, withAccount } from "./providers";
 import { validRepoName } from "./publish";
-import type { CiJob, CiLog,
+import type { AgentCiPlan, AgentPullPlan, CiJob, CiLog,
   DiffOpts,
   Account,
   ReflogEntry,
@@ -238,6 +238,17 @@ export interface Api {
   mcpRoot(path: string): Promise<string>;
   /** Outil de lecture d'un agent dans le dépôt `root`. */
   mcpRead(root: string, tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>>;
+  /** Outils PR / CI des agents (refus : `AgentRefusal`). `pulls`, `ci_runs`, `ci_jobs`, `ci_log`. */
+  agentForgeRead(root: string, tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>>;
+  /** `ci_wait` pour l'appel `id`, à qui il reste `leftMs` ; `null` : arrêté par `agentCiStop`. */
+  agentCiWait(id: number, root: string, args: Record<string, unknown>, leftMs: number): Promise<Record<string, unknown> | null>;
+  agentCiStop(id: number): Promise<void>;
+  /** Ce que ferait une action de CI, à confirmer. */
+  agentCiPlan(root: string, tool: string, args: Record<string, unknown>): Promise<AgentCiPlan>;
+  agentCiRun(plan: AgentCiPlan): Promise<Record<string, unknown>>;
+  /** La PR / MR que `create_pull` ouvrirait, et le push à faire avant. */
+  agentPullPlan(root: string, args: Record<string, unknown>): Promise<AgentPullPlan>;
+  agentPullCreate(plan: AgentPullPlan): Promise<Record<string, unknown>>;
   /** Exécutable de GitGR, à lancer par l'agent avec l'argument `mcp`. */
   mcpCommand(): Promise<string | null>;
   /** Journal des agents, la plus ancienne entrée d'abord. */
@@ -823,6 +834,13 @@ const tauriApi: Api = {
   mcpReply: (id, result) => invoke("mcp_reply", { id, result }),
   mcpRoot: (path) => invoke("mcp_root", { path }),
   mcpRead: (root, tool, args) => invoke("mcp_read", { root, tool, args }),
+  agentForgeRead: (root, tool, args) => invoke("agent_forge_read", { root, tool, args }),
+  agentCiWait: (id, root, args, leftMs) => invoke("agent_ci_wait", { id, root, args, leftMs }),
+  agentCiStop: (id) => invoke("agent_ci_stop", { id }),
+  agentCiPlan: (root, tool, args) => invoke("agent_ci_plan", { root, tool, args }),
+  agentCiRun: (plan) => invoke("agent_ci_run", { plan }),
+  agentPullPlan: (root, args) => invoke("agent_pull_plan", { root, args }),
+  agentPullCreate: (plan) => invoke("agent_pull_create", { plan }),
   mcpCommand: () => invoke("mcp_command"),
   agentsLog: () => invoke("agents_log"),
   appendAgentsLog: (entry) => invoke("append_agents_log", { entry }),
@@ -1557,6 +1575,28 @@ const mockApi: Api = {
     }
     if (tool === "log") return { commits: mockHistory(root).commits.slice(0, Number(args.max_count ?? 100)).map((c) => ({ sha: c.sha, subject: c.subject })) };
     return {};
+  },
+  // Outils PR / CI des agents : leurs règles sont dans le backend (testées en Rust) ; ici, le
+  // dépôt simulé n'a pas de compte. Les tests remplacent ces fonctions.
+  async agentForgeRead() {
+    throw { error: "no_account" };
+  },
+  async agentCiWait() {
+    throw { error: "no_account" };
+  },
+  async agentCiStop() {},
+  async agentCiPlan() {
+    throw { error: "no_account" };
+  },
+  async agentCiRun(plan) {
+    return plan.data;
+  },
+  async agentPullPlan() {
+    throw { error: "no_account" };
+  },
+  async agentPullCreate(plan) {
+    const { sourceBranch: source, targetBranch: target, title } = plan.request;
+    return { number: 42, url: `${plan.forge.url}/${plan.forge.repo}/pull/42`, title, existing: false, pushedFirst: !!plan.push, source, target };
   },
   async mcpCommand() {
     return "C:\\Program Files\\GitGR\\GitGR.exe";

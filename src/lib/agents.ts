@@ -125,23 +125,6 @@ function englishError(code: string): string {
   return errorMessage(i18n.getFixedT("en"), code);
 }
 
-/** Texte long découpé par lignes, au plus `max` caractères à partir de la ligne `offset`
- *  (comme `page` de mcp.rs). */
-export function pageText(text: string, offset: number, max = 40_000): { text: string; totalLines: number; truncated: boolean; nextOffset: number | null } {
-  const lines = text.split("\n");
-  if (lines[lines.length - 1] === "") lines.pop();
-  let out = "";
-  let next: number | null = null;
-  for (let i = offset; i < lines.length; i++) {
-    if (out.length + lines[i].length + 1 > max && out) {
-      next = i;
-      break;
-    }
-    out += lines[i] + "\n";
-  }
-  return { text: out, totalLines: lines.length, truncated: next !== null, nextOffset: next };
-}
-
 /** Chaîne non vide d'un argument, ou `null`. */
 export function str(args: Record<string, unknown>, key: string): string | null {
   const v = args[key];
@@ -156,19 +139,10 @@ export function strings(args: Record<string, unknown>, key: string): string[] | 
 }
 
 /** Identifiant d'exécution ou de job (entier positif), ou `null`. */
-export function idOf(args: Record<string, unknown>, key: string): number | null {
+function idOf(args: Record<string, unknown>, key: string): number | null {
   const n = args[key];
   return typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? n : null;
 }
-
-/** Objet « nom → valeur » d'un argument : vide s'il est absent, `null` s'il est mal formé. */
-export function record(args: Record<string, unknown>, key: string): Record<string, unknown> | null {
-  const v = args[key] ?? {};
-  return typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
-}
-
-/** Valeur d'un paramètre de CI en texte. */
-export const asText = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
 
 /** Chemin relatif sûr (pas de `..`, pas absolu), avec des `/`. */
 export function safeRelative(path: string): boolean {

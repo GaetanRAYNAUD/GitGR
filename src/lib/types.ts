@@ -1023,6 +1023,45 @@ export interface NewPull {
   labels: string[];
 }
 
+/** Un remote reconnu et le compte de son profil, trouvés par le backend pour un agent (un
+ *  `PullContext` qui a toujours un compte). */
+export interface AgentForge {
+  remote: string;
+  kind: ProviderKind;
+  url: string;
+  repo: string;
+  account: string;
+}
+
+/** Action d'un agent sur la CI (cf. src-tauri/src/agent_forge.rs) : de quoi la dire et la faire. */
+export type AgentCiAction =
+  | { do: "retryRun"; run: number }
+  | { do: "retryJob"; job: number }
+  | { do: "play"; run: number; job: number; name: string }
+  | { do: "cancel"; run: number; name: string | null; number: number | null; branch: string | null }
+  | { do: "dispatch"; workflow: string; name: string; branch: string; inputs: Record<string, unknown>; variables: Record<string, string>; params: string };
+
+/** Action vérifiée, à confirmer puis à renvoyer telle quelle à `agentCiRun`. */
+export interface AgentCiPlan {
+  forge: AgentForge;
+  action: AgentCiAction;
+  data: Record<string, unknown>;
+}
+
+/** PR / MR vérifiée, à ouvrir par `agentPullCreate` une fois le push fait. */
+export interface AgentPullPlan {
+  forge: AgentForge;
+  request: NewPull;
+  /** Push à faire avant (`remote` : à nommer, sinon celui de la branche suivie). */
+  push: { branch: string; current: boolean; remote: string | null } | null;
+}
+
+/** Refus d'un outil d'agent par le backend. */
+export interface AgentRefusal {
+  error: string;
+  extra?: Record<string, unknown>;
+}
+
 /** PR / MR créée, ou celle qui existait déjà pour ces branches (`existing`). */
 export interface Pull {
   number: number;

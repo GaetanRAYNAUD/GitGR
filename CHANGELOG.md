@@ -7,6 +7,10 @@ site, qu'ouvre l'app.
 
 ## Non publié
 
+### Corrections
+
+- **Comptes** : un compte GitHub / GitLab qu'on vient de connecter sert tout de suite aux fetch, pull et push en HTTPS, sans redémarrer GitGR.
+
 ## [1.3.3] — 2026-12-27
 
 ### Nouveautés et améliorations

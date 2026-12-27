@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionText, AGENT_TOOLS, decide, fail, ok, pageText, safeRelative, summarize, toolKind, toolLabel } from "./agents";
+import { actionText, AGENT_TOOLS, decide, fail, ok, safeRelative, summarize, toolKind, toolLabel } from "./agents";
 
 describe("outils des agents", () => {
   it("classe chaque outil, selon ses arguments pour reset et push", () => {
@@ -77,15 +77,5 @@ describe("outils des agents", () => {
     expect(r.structuredContent?.error).toBe("ci_dispatch_refused");
     expect(r.content[0].text).toContain("Required input 'level' not provided");
     expect(fail("unknown_workflow", { available: ["release.yml"] }).content[0].text).toContain("release.yml");
-  });
-
-  it("découpe un long texte par lignes, avec la suite", () => {
-    const text = Array.from({ length: 1000 }, (_, i) => `ligne ${i}`).join("\n") + "\n";
-    const first = pageText(text, 0, 100);
-    expect(first.truncated).toBe(true);
-    expect(first.text.length).toBeLessThanOrEqual(100);
-    const next = pageText(text, first.nextOffset!, 100);
-    expect(next.text.startsWith(`ligne ${first.nextOffset}\n`)).toBe(true);
-    expect(pageText("a\nb\n", 0)).toEqual({ text: "a\nb\n", totalLines: 2, truncated: false, nextOffset: null });
   });
 });

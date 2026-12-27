@@ -19,6 +19,8 @@ export interface PullSource {
   needsPush: boolean;
 }
 
+/** Le backend fait la même lecture pour les agents (src-tauri/src/agent_forge.rs) ; les deux
+ *  côtés partagent les cas de pullSource.cases.json. */
 export function pullSource(refs: RefsInfo, branch: string): PullSource | null {
   const local = refs.refs.find((r) => r.kind === "local" && r.short === branch);
   if (!local) return null;

@@ -235,7 +235,7 @@ pub fn repo_parent(kind: Kind, api: &str, repo: &str, token: &str) -> Result<Opt
 }
 
 /// Demande de création, telle que l'interface la remplit.
-#[derive(Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct NewPull {
     /// Dépôt où est poussée la branche source (un fork : différent de la cible).

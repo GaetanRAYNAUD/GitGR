@@ -3,6 +3,8 @@
 // premier appel) et que le niveau d'accès permet l'outil (destructif : confirmé par
 // l'utilisateur au niveau « Actions courantes »), puis l'exécute :
 // - la lecture par le backend (`mcp_read`), ou les stores pour le profil ;
+// - les PR / MR et la CI par le backend (agent_forge.rs) : lui seul choisit le remote, le compte
+//   et la branche ; une action y est d'abord vérifiée (un plan), puis confirmée et lancée ici ;
 // - l'écriture par la file d'opérations du dépôt (`useOps.forAgent`) : comme un clic, avec
 //   l'auto-stash, la stratégie de pull, la confirmation d'identité, la pile d'annulation et la
 //   pastille, au nom de l'agent.
@@ -12,20 +14,17 @@
 import { create } from "zustand";
 import i18n from "../i18n";
 import { api, errorCode, inTauri } from "../lib/api";
-import { actionText, asText, decide, fail, idOf, ok, pageText, record, safeRelative, str, strings, summarize, toolKind, type ToolResult } from "../lib/agents";
+import { actionText, decide, fail, ok, safeRelative, str, strings, summarize, toolKind, type ToolResult } from "../lib/agents";
 import { validBranchName } from "../lib/branchName";
-import { pullSource } from "../lib/pulls";
-import type { AgentLevel, AgentLogEntry, DiffArea, LineRef, McpCall, OpResult, Person, PullStrategy, RefsInfo, StatusFile, Worktree } from "../lib/types";
-import { remoteMarkOf } from "../components/RemoteMark";
+import type { AgentCiPlan, AgentLevel, AgentLogEntry, AgentRefusal, DiffArea, LineRef, McpCall, OpResult, PullStrategy, StatusFile, Worktree } from "../lib/types";
 import { groupOf } from "../lib/groups";
 import { useApp, whenReady } from "./app";
-import { isLive, runTitle, useCiDispatch } from "./ciRuns";
-import { waitCi } from "./ciWatch";
+import { runTitle, useCiDispatch } from "./ciRuns";
 import { useDialogs, type ChoiceRequest } from "./dialogs";
 import { useGraph } from "./graph";
 import { useOps, type AgentOp, type OpName } from "./ops";
 import { activeProfile, useProfiles } from "./profiles";
-import { usePullList, type PullContext } from "./pullList";
+import { usePullList } from "./pullList";
 import { nextEntry } from "./undo";
 import { areaOf, useWork } from "./worktree";
 import { useWorktrees } from "./worktrees";
@@ -462,7 +461,7 @@ interface Ctx {
   current: string | null;
   st: CallState;
   /** Action de CI déjà préparée pour la confirmation : c'est elle qui est lancée. */
-  ci: CiAction | null;
+  ci: AgentCiPlan | null;
 }
 
 /** Opérations qui passent par le réseau : l'annulation de l'agent les arrête. */
@@ -502,175 +501,53 @@ async function resolve(root: string, rev: string): Promise<string | null> {
   return typeof out?.sha === "string" && out.sha ? out.sha : null;
 }
 
-/** Forge (GitHub / GitLab) d'un remote du dépôt (par défaut origin, sinon le premier), avec
- *  le compte de son profil : jamais montré à l'agent, il sert aux requêtes. */
-async function forge(root: string, remote: string | null, refs?: RefsInfo): Promise<PullContext> {
-  const info = refs ?? (await api.repoRefs(root));
-  const name = remote ?? (info.remotes.some((r) => r.name === "origin") ? "origin" : info.remotes[0]?.name);
-  const r = info.remotes.find((x) => x.name === name);
-  if (!r) throw remote ? "unknown_remote" : "no_remote";
-  const { profiles, repoProfiles } = useProfiles.getState();
-  const m = remoteMarkOf(profiles, repoProfiles[root], r);
-  if (!m?.url) throw "no_forge";
-  if (!m.account) throw "no_account";
-  return { remote: r.name, kind: m.provider, url: m.url, repo: m.repo, account: m.account };
-}
+/** Résultat d'une erreur : refus du backend avec ses précisions (`AgentRefusal`), ou code. */
+const asResult = (e: unknown): ToolResult => {
+  const refusal = e && typeof e === "object" && "error" in e ? (e as AgentRefusal) : null;
+  return refusal ? fail(refusal.error, refusal.extra) : fail(errorCode(e));
+};
 
-/** Personnes connues pour ce dépôt (relecteurs possibles), par login. */
-async function people(ctx: PullContext): Promise<Person[]> {
-  const cached = await api.cachedPullOptions(ctx.kind, ctx.url, ctx.repo).catch(() => null);
-  if (cached && !cached.fromOwner) return cached.people;
-  return (await api.refreshPullOptions(ctx.kind, ctx.url, ctx.repo, ctx.account)).people;
-}
-
-/** Appel refusé avec une réponse déjà écrite (précisions pour l'agent). */
-class Refusal {
-  constructor(readonly result: ToolResult) {}
-}
-
-const asResult = (e: unknown): ToolResult => (e instanceof Refusal ? e.result : fail(errorCode(e)));
-
-interface CiAction {
-  ctx: PullContext;
-  /** Ce qui va se passer, pour la confirmation. */
-  text: string;
-  go(): Promise<void>;
-  /** Réponse à l'agent, et valeurs du message d'après. */
-  data: Record<string, unknown>;
-  said: Record<string, unknown>;
-}
-
-/** Action sur la CI, vérifiée avant d'être demandée à l'utilisateur ou lancée. */
-async function ciAction(root: string, tool: string, args: Args): Promise<CiAction> {
-  if (tool === "ci_dispatch") return ciDispatch(root, args);
-  const run = idOf(args, "run");
-  const job = idOf(args, "job");
-  if ((args.run !== undefined && !run) || (args.job !== undefined && !job)) throw "invalid_argument";
-  if (tool === "ci_retry" ? !run === !job : !run || (tool === "ci_play" && !job)) throw tool === "ci_retry" ? "run_or_job" : "missing_argument";
-  const ctx = await forge(root, str(args, "remote"));
-  const on = [ctx.kind, ctx.url, ctx.account, ctx.repo] as const;
-  if (tool === "ci_retry") {
-    const what = run ? `#${run}` : `job ${job}`;
-    return { ctx, text: what, go: () => (run ? api.ciRetry(...on, run) : api.ciRetryJob(...on, job!)), data: { retried: run ? { run } : { job } }, said: { what } };
+/** Une action sur la CI en mots : la confirmation (`text`) et le message d'après (`said`). */
+function ciWords({ action: a }: AgentCiPlan): { text: string; said: Record<string, unknown> } {
+  switch (a.do) {
+    case "retryRun":
+    case "retryJob": {
+      const what = a.do === "retryRun" ? `#${a.run}` : `job ${a.job}`;
+      return { text: what, said: { what } };
+    }
+    case "play": {
+      const said = { job: a.name, run: t("ci.pipeline", { id: a.run }) };
+      return { text: t("agents.do.ciPlay", said), said };
+    }
+    case "cancel": {
+      const name = a.name === null ? `#${a.run}` : runTitle(i18n.t, { id: a.run, name: a.name, number: a.number });
+      const said = { run: a.branch ? `${name} (${a.branch})` : name };
+      return { text: t("agents.do.ciCancel", said), said };
+    }
+    case "dispatch": {
+      const what = a.workflow ? t("agents.do.ciWorkflow", { name: a.name }) : t("agents.do.ciPipeline");
+      const said = { what, branch: a.branch, params: a.params };
+      return { text: t(a.params ? "agents.do.ciDispatchWith" : "agents.do.ciDispatch", said), said };
+    }
   }
-  if (tool === "ci_play") {
-    if (ctx.kind !== "gitlab") throw "manual_jobs_gitlab_only";
-    const found = (await api.ciJobs(...on, run!)).find((j) => j.id === job);
-    if (!found) throw "unknown_job";
-    if (found.state !== "manual") throw "job_not_manual";
-    const said = { job: found.name, run: t("ci.pipeline", { id: run }) };
-    return { ctx, text: t("agents.do.ciPlay", said), go: () => api.ciPlayJob(...on, job!), data: { started: { run, job, name: found.name } }, said };
-  }
-  // Nom et branche si l'exécution est parmi les dernières : le numéro seul ne dit rien.
-  const known = (await api.ciRuns(...on, null).catch(() => [])).find((r) => r.id === run);
-  const name = known ? runTitle(i18n.t, known) : `#${run}`;
-  const said = { run: known?.branch ? `${name} (${known.branch})` : name };
-  return { ctx, text: t("agents.do.ciCancel", said), go: () => api.ciCancel(...on, run!), data: { canceled: run }, said };
-}
-
-/** Valeur montrée dans une confirmation : coupée, pour que ses boutons restent visibles. */
-const short = (v: string) => (v.length > 200 ? `${v.slice(0, 200)}…` : v);
-
-/** Workflow GitHub ou pipeline GitLab à lancer sur une branche, telle qu'elle est sur le remote. */
-async function ciDispatch(root: string, args: Args): Promise<CiAction> {
-  const inputs = record(args, "inputs");
-  const variables = record(args, "variables");
-  if (!inputs || !variables) throw "invalid_argument";
-  const refs = await api.repoRefs(root);
-  const source = refs.headBranch ? pullSource(refs, refs.headBranch) : null;
-  const asked = str(args, "branch");
-  const branch = asked ?? source?.remoteBranch;
-  if (!branch) throw "detached_head";
-  if (!validBranchName(branch)) throw "invalid_branch_name";
-  // Branche donnée : le remote que suit la locale du même nom, s'il y en a une.
-  const own = asked ? pullSource(refs, asked) : source;
-  const remote = str(args, "remote") ?? (own?.remoteBranch === branch ? own.remote : null);
-  const ctx = await forge(root, remote, refs);
-  const workflow = str(args, "workflow");
-  let file = "";
-  let what = t("agents.do.ciPipeline");
-  if (ctx.kind === "github") {
-    if (Object.keys(variables).length) throw "variables_gitlab_only";
-    const available = await api.ciDispatchWorkflows(root, ctx.remote, branch, ctx.kind);
-    const found = available.find((w) => w.file === workflow) ?? available.find((w) => w.name === workflow);
-    if (!found) throw new Refusal(fail("unknown_workflow", { branch, available }));
-    file = found.file;
-    what = t("agents.do.ciWorkflow", { name: found.name });
-  } else if (workflow) throw "workflow_github_only";
-  // GitHub ne prend que du texte ; GitLab, des valeurs typées.
-  const values = ctx.kind === "github" ? Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, asText(v)])) : inputs;
-  const vars = Object.fromEntries(Object.entries(variables).map(([k, v]) => [k, asText(v)]));
-  const params = [...Object.entries(values), ...Object.entries(vars)].map(([k, v]) => `${k}=${short(asText(v))}`).join(", ");
-  // Commits locaux que la forge ne verra pas.
-  const local = refs.refs.find((r) => r.kind === "local" && r.upstream === `${ctx.remote}/${branch}`);
-  const said = { what, branch, params };
-  return {
-    ctx,
-    text: t(params ? "agents.do.ciDispatchWith" : "agents.do.ciDispatch", said),
-    go: () => api.ciDispatch(ctx.kind, ctx.url, ctx.account, ctx.repo, file, branch, values, vars),
-    data: {
-      started: { ...(file ? { workflow: file } : {}), branch, remote: ctx.remote },
-      ...(local?.ahead ? { warning: `${local.ahead} local commit(s) of ${branch} are not pushed: the run does not include them.` } : {}),
-      next: "The run appears in `ci_runs` after a few seconds.",
-    },
-    said,
-  };
 }
 
 /** Ouvre une PR / MR pour une branche du dépôt, poussée d'abord si besoin. */
 async function createPull(c: Ctx): Promise<[ToolResult, string | null]> {
   const { root, args } = c;
-  const title = str(args, "title");
-  if (!title) return [fail("missing_argument"), null];
-  const refs = await api.repoRefs(root);
-  const branch = str(args, "branch") ?? refs.headBranch;
-  if (!branch) return [fail("detached_head"), null];
-  const source = pullSource(refs, branch);
-  if (!source) return [fail("unknown_ref"), null];
-  if (!source.remote) return [fail("no_remote"), null];
-  const ctx = await forge(root, source.remote, refs);
-  // Relecteurs : parmi les personnes connues du dépôt (GitLab veut leur identifiant).
-  const logins = strings(args, "reviewers") ?? [];
-  let reviewers: Person[] = [];
-  if (logins.length) {
-    const known = await people(ctx);
-    reviewers = logins.map((l) => known.find((p) => p.login.toLowerCase() === l.toLowerCase())).filter((p): p is Person => !!p);
-    const unknown = logins.filter((l) => !known.some((p) => p.login.toLowerCase() === l.toLowerCase()));
-    if (unknown.length) return [fail("unknown_reviewer", { unknown }), null];
-  }
-  const target = str(args, "target") ?? (await api.remoteDefaultBranch(ctx.kind, ctx.url, ctx.repo, ctx.account).catch(() => null));
-  if (!target) return [fail("missing_argument", { hint: "Give `target`: the remote's default branch could not be read." }), null];
-  if (target === source.remoteBranch) return [fail("same_branch"), null];
-  let pushed = false;
-  if (source.needsPush) {
+  const plan = await api.agentPullPlan(root, args);
+  const { push, forge, request } = plan;
+  if (push) {
     if (!(await confirmIdentity(root, c.st))) return [fail("refused_by_user"), null];
-    const tracked = !!refs.refs.find((r) => r.kind === "local" && r.short === branch && r.upstream);
-    const out = await run(c, "push", () =>
-      branch === refs.headBranch ? api.push(root, false, tracked ? null : source.remote) : api.pushBranch(root, branch, false, tracked ? null : source.remote),
-    );
+    const out = await run(c, "push", () => (push.current ? api.push(root, false, push.remote) : api.pushBranch(root, push.branch, false, push.remote)));
     if (!out.ok) return [fail(out.error), null];
-    pushed = true;
   }
   if (c.st.cancelled) return [fail("cancelled"), null];
   progress(c.st, "Creating the pull request.");
-  const pull = await api.createPull(ctx.kind, ctx.url, ctx.account, {
-    sourceRepo: ctx.repo,
-    sourceBranch: source.remoteBranch,
-    targetRepo: ctx.repo,
-    targetBranch: target,
-    title,
-    body: str(args, "body") ?? "",
-    draft: args.draft === true,
-    assignees: [],
-    reviewers,
-    labels: [],
-  });
-  void usePullList.getState().ensure(ctx, true);
-  const ref = ctx.kind === "gitlab" ? `MR !${pull.number}` : `PR #${pull.number}`;
-  return [
-    ok({ number: pull.number, url: pull.url, title: pull.title, existing: pull.existing, pushedFirst: pushed, source: source.remoteBranch, target, ...(pull.warnings.length ? { warnings: pull.warnings } : {}) }),
-    pull.existing ? null : did("create_pull", {}, { ref, branch: source.remoteBranch, target }),
-  ];
+  const pull = await api.agentPullCreate(plan);
+  void usePullList.getState().ensure(forge, true);
+  const ref = forge.kind === "gitlab" ? `MR !${pull.number}` : `PR #${pull.number}`;
+  return [ok(pull), pull.existing ? null : did("create_pull", {}, { ref, branch: request.sourceBranch, target: request.targetBranch })];
 }
 
 /** Indexe ou retire de l'index des lignes données comme dans un diff (`+12`, `-7`). */
@@ -891,12 +768,12 @@ async function write(tool: string, c: Ctx): Promise<[ToolResult, string | null]>
     case "ci_play":
     case "ci_dispatch":
     case "ci_cancel": {
-      const action = c.ci ?? (await ciAction(root, tool, args));
+      const plan = c.ci ?? (await api.agentCiPlan(root, tool, args));
       if (c.st.cancelled) return failed("cancelled");
-      await action.go();
+      const data = await api.agentCiRun(plan);
       // Listes de CI de l'app relues, comme après un clic.
-      useCiDispatch.getState().launched(root, action.ctx);
-      return [ok(action.data), t(`agents.did.${tool}`, action.said)];
+      useCiDispatch.getState().launched(root, plan.forge);
+      return [ok(data), t(`agents.did.${tool}`, ciWords(plan).said)];
     }
     default:
       return failed("unknown_tool");
@@ -914,66 +791,13 @@ async function read(tool: string, root: string, args: Args, st: CallState): Prom
     });
   }
   switch (tool) {
-    case "pulls": {
-      const ctx = await forge(root, str(args, "remote"));
-      const list = await api.listPulls(ctx.kind, ctx.url, ctx.repo, ctx.account);
-      return ok({
-        remote: ctx.remote,
-        pulls: list.pulls.map((p) => ({
-          number: p.number,
-          title: p.title,
-          url: p.url,
-          state: p.state,
-          author: p.author?.login ?? null,
-          source: p.sourceBranch,
-          fork: p.fork,
-          target: p.targetBranch,
-          headSha: p.headSha,
-          review: p.review,
-          checks: p.checks,
-          reviewers: p.reviewers.map((x) => x.login),
-          labels: p.labels.map((l) => l.name),
-        })),
-        truncated: list.truncated,
-      });
-    }
-    case "ci_runs": {
-      const refs = await api.repoRefs(root);
-      const sha = str(args, "sha");
-      let branch = str(args, "branch");
-      let remote = str(args, "remote");
-      // Par défaut : la branche courante, telle qu'elle est sur son remote.
-      if (!branch && !sha) {
-        const source = refs.headBranch ? pullSource(refs, refs.headBranch) : null;
-        if (!source) return fail("detached_head");
-        branch = source.remoteBranch;
-        remote ??= source.remote;
-      }
-      const ctx = await forge(root, remote, refs);
-      const runs = await api.ciRuns(ctx.kind, ctx.url, ctx.account, ctx.repo, branch, sha ?? undefined);
-      return ok({
-        remote: ctx.remote,
-        branch,
-        runs: runs.map((r) => ({ id: r.id, name: r.name, title: r.title, state: r.state, branch: r.branch, sha: r.sha, event: r.event, url: r.url, updated: new Date(r.updated * 1000).toISOString() })),
-      });
-    }
-    case "ci_jobs": {
-      const id = Number(args.run);
-      if (!Number.isSafeInteger(id) || id <= 0) return fail("invalid_argument");
-      const ctx = await forge(root, str(args, "remote"));
-      const jobs = await api.ciJobs(ctx.kind, ctx.url, ctx.account, ctx.repo, id);
-      return ok({ jobs: jobs.map((j) => ({ id: j.id, name: j.name, stage: j.stage, state: j.state, url: j.url, steps: j.steps.map((st) => ({ name: st.name, state: st.state })) })) });
-    }
+    case "pulls":
+    case "ci_runs":
+    case "ci_jobs":
+    case "ci_log":
+      return ok(await api.agentForgeRead(root, tool, args));
     case "ci_wait":
       return ciWait(root, args, st);
-    case "ci_log": {
-      const id = Number(args.job);
-      if (!Number.isSafeInteger(id) || id <= 0) return fail("invalid_argument");
-      const ctx = await forge(root, str(args, "remote"));
-      const log = await api.ciJobLog(ctx.kind, ctx.url, ctx.account, ctx.repo, id);
-      const offset = Math.max(0, Math.floor(Number(args.offset ?? 0)) || 0);
-      return ok(pageText((log.truncated ? "[only the end of a very long log]\n" : "") + log.text, offset));
-    }
     case "show_in_gitgr":
       return showInGitgr(root, args);
     default:
@@ -981,42 +805,26 @@ async function read(tool: string, root: string, args: Args, st: CallState): Prom
   }
 }
 
-/** Attente par défaut et au plus (secondes) : la réponse part avant `CALL_TIMEOUT_MS`. */
-const WAIT_SECONDS = { default: 600, max: 780 };
-
 /** Attend la fin d'une exécution ou d'un job de CI, et dit ce qui a échoué. */
 async function ciWait(root: string, args: Args, st: CallState): Promise<ToolResult> {
-  const run = idOf(args, "run");
-  const job = idOf(args, "job");
-  const seconds = args.timeout == null ? WAIT_SECONDS.default : Number(args.timeout);
-  if ((args.run !== undefined && !run) || (args.job !== undefined && !job) || !(seconds >= 0)) return fail("invalid_argument");
-  if (!run === !job) return fail("run_or_job");
-  const ctx = await forge(root, str(args, "remote"));
-  const stop = new AbortController();
-  const abort = () => stop.abort();
-  st.stops.add(abort);
-  if (st.cancelled) abort();
+  let stopped = st.cancelled;
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    void api.agentCiStop(st.id).catch(() => {});
+  };
+  st.stops.add(stop);
   // Accès coupé (ou agents désactivés) pendant l'attente : plus rien n'est lu ni rendu.
   const allowed = () => !!settings().agentsEnabled && authorized(root);
-  const check = () => allowed() || abort();
+  const check = () => allowed() || stop();
   const unsubscribe = [useApp.subscribe(check), useAgents.subscribe(check)];
   try {
-    const status = await waitCi(ctx, run ? { run } : { job: job! }, {
-      signal: stop.signal,
-      // Marge sur la limite de l'appel : la demande d'autorisation a pu en prendre une part.
-      until: Math.min(Date.now() + Math.min(seconds, WAIT_SECONDS.max) * 1000, st.deadline - 30_000),
-      strict: true,
-      onTick: (s) => progress(st, `CI is still ${s.state}.`),
-    });
-    if (!status) return fail(allowed() ? "cancelled" : settings().agentsEnabled ? "repo_refused" : "disabled");
-    const ended = !isLive(status.state);
-    // L'état est connu : une lecture des jobs ratée ne le fait pas perdre.
-    const jobs = run && status.state === "failure" ? await api.ciJobs(ctx.kind, ctx.url, ctx.account, ctx.repo, run).catch(() => []) : [];
-    const failed = jobs.filter((j) => j.state === "failure").map((j) => ({ id: j.id, name: j.name }));
-    return ok({ ...(run ? { run } : { job }), ...(status.name ? { name: status.name } : {}), ended, state: status.state, url: status.url, ...(failed.length ? { failedJobs: failed } : {}) });
+    const result = stopped ? null : await api.agentCiWait(st.id, root, args, Math.max(0, st.deadline - Date.now()));
+    if (!result || stopped) return fail(allowed() ? "cancelled" : settings().agentsEnabled ? "repo_refused" : "disabled");
+    return ok(result);
   } finally {
-    for (const stop of unsubscribe) stop();
-    st.stops.delete(abort);
+    for (const off of unsubscribe) off();
+    st.stops.delete(stop);
   }
 }
 
@@ -1187,13 +995,13 @@ async function handleCall(call: McpCall, st: CallState): Promise<ToolResult> {
   const verdict = decide(levelOf(root), kind);
   if (verdict === "deny") return finish(fail("not_allowed"));
   const current = (await api.repoRefs(root).catch(() => null))?.headBranch ?? null;
-  let ci: CiAction | null = null;
+  let ci: AgentCiPlan | null = null;
   if (verdict === "confirm") {
     let action: string;
     try {
       // Gardée telle que confirmée : la branche courante peut changer avant la réponse.
-      if (call.tool.startsWith("ci_")) ci = await ciAction(root, call.tool, args);
-      action = ci ? ci.text : await describe(root, call.tool, args, current);
+      if (call.tool.startsWith("ci_")) ci = await api.agentCiPlan(root, call.tool, args);
+      action = ci ? ciWords(ci).text : await describe(root, call.tool, args, current);
     } catch (e) {
       return finish(asResult(e));
     }
@@ -1204,7 +1012,7 @@ async function handleCall(call: McpCall, st: CallState): Promise<ToolResult> {
     try {
       return finish(await read(call.tool, root, args, st));
     } catch (e) {
-      return finish(fail(errorCode(e)));
+      return finish(asResult(e));
     }
   }
   // Écriture : bandeau du dépôt, pendant l'action et un moment après.

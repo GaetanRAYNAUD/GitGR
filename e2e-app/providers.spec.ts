@@ -8,6 +8,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { expect, git, launchApp, test } from "./app";
+import { McpClient } from "./mcp";
 
 const TOKEN = "glpat-test-0123456789";
 const KEYGEN = "C:/Program Files/Git/usr/bin/ssh-keygen.exe";
@@ -342,6 +343,56 @@ test("créer une merge request de la branche courante : cible par défaut lue su
     expect(gitlab.requests).toContain("GET /api/v4/projects/groupe%2Fprojet");
   } finally {
     // Token retiré du trousseau à la fin du test, même interrompu (`Sandbox.dispose`).
+    await app.close();
+    gitlab.server.close();
+  }
+});
+
+test("agent MCP : merge request ouverte avec le compte du profil, branche poussée d'abord", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  const gitlab = await fakeGitlabWithMergeRequests();
+  // Lu sur le faux GitLab, poussé vers un vrai dépôt local (le faux serveur ne parle pas git).
+  git(mine, "remote", "rename", "origin", "gitlab");
+  git(mine, "remote", "set-url", "gitlab", `${gitlab.url}/groupe/projet.git`);
+  git(mine, "remote", "set-url", "--push", "gitlab", sandbox.remote);
+  git(mine, "switch", "-q", "-c", "feature/mr");
+  sandbox.commit(mine, "b.txt", "b\n", "Ajoute b");
+  const app = await launchApp(sandbox, [mine], {
+    profiles: [boulot],
+    repoProfiles: { [sandbox.top(mine)]: { active: "boulot", allowed: ["boulot"] } },
+    settings: { agentsEnabled: true, agentRepos: [sandbox.top(mine)] },
+  });
+  const client = new McpClient(sandbox);
+  const { page } = app;
+  try {
+    await client.request("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code", version: "1" }, capabilities: {} });
+    // Instance inconnue tant qu'aucun compte n'y est connecté ; utilisable dès sa connexion.
+    expect((await client.call("create_pull", { repo: mine, title: "Ajoute b" })).error).toBe("no_forge");
+
+    await page.getByRole("button", { name: "Profils et comptes" }).click();
+    await page.getByRole("navigation", { name: "Sections du profil" }).getByRole("button", { name: "Comptes" }).click();
+    await page.getByRole("form", { name: "Comptes GitHub / GitLab" }).getByRole("button", { name: "Connecter un compte…" }).click();
+    const connect = page.getByRole("dialog", { name: "Connecter un compte au profil « Boulot »" });
+    await connect.getByRole("radio", { name: "GitLab" }).click();
+    await connect.getByLabel("Instance").fill(gitlab.url);
+    await connect.getByLabel("Token personnel").fill(TOKEN);
+    await connect.getByRole("button", { name: "Connecter", exact: true }).click();
+    await expect(connect).toBeHidden();
+    await page.getByRole("button", { name: "Fermer les profils" }).click();
+
+    // Refusée avant de pousser quoi que ce soit.
+    expect(await client.call("create_pull", { repo: mine, title: "Ajoute b", reviewers: ["inconnu"] })).toMatchObject({ error: "unknown_reviewer", unknown: ["inconnu"] });
+    expect(git(sandbox.remote, "branch", "--list", "feature/mr")).toBe("");
+
+    const opened = await client.call("create_pull", { repo: mine, title: "Ajoute b", body: "Pourquoi", reviewers: ["MAX"] });
+    expect(opened).toMatchObject({ number: 5, source: "feature/mr", target: "main", pushedFirst: true, existing: false });
+    expect(git(sandbox.remote, "rev-parse", "feature/mr")).toBe(git(mine, "rev-parse", "HEAD"));
+    expect(gitlab.created).toMatchObject([{ source_branch: "feature/mr", target_branch: "main", title: "Ajoute b", description: "Pourquoi", reviewer_ids: [8] }]);
+    await expect(page.getByText(/MR !5 ouverte/)).toBeVisible();
+
+    expect(await client.call("pulls", { repo: mine })).toMatchObject({ remote: "gitlab", pulls: [{ number: 5, title: "Ajoute b", author: "camille", source: "feature/mr", target: "main" }] });
+  } finally {
+    client.close();
     await app.close();
     gitlab.server.close();
   }

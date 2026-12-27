@@ -685,18 +685,22 @@ fn account_for<'a>(profile: &'a KeyProfile, origin: &str) -> Option<&'a crate::p
     profile.accounts.iter().find(|a| http_origin(&a.url).as_deref() == Some(origin))
 }
 
+/// Profil d'un remote, celui du dépôt compris (`None` : aucun).
+fn profile_of<'a>(table: &'a Table, repo: &str, remote: &Remote) -> Option<&'a KeyProfile> {
+    match remote_profile(table, repo, remote) {
+        RemoteProfile::None => None,
+        RemoteProfile::Profile(p) => Some(p),
+        RemoteProfile::Repo => table.active.get(repo).and_then(|id| table.profiles.iter().find(|p| &p.id == id)),
+    }
+}
+
 /// Compte de chaque origine HTTPS des remotes (URL de fetch et de push) : celui du profil du
 /// remote (cf. [`remote_profile`]) pour l'instance de l'URL. Une origine commune à deux remotes
 /// prend le compte du premier qui en a un.
 fn https_for_remotes(table: &Table, repo: &str, remotes: &[Remote]) -> Vec<HttpsAccount> {
     let mut out: Vec<HttpsAccount> = Vec::new();
     for remote in remotes {
-        let profile = match remote_profile(table, repo, remote) {
-            RemoteProfile::None => continue,
-            RemoteProfile::Profile(p) => Some(p),
-            RemoteProfile::Repo => table.active.get(repo).and_then(|id| table.profiles.iter().find(|p| &p.id == id)),
-        };
-        let Some(profile) = profile else { continue };
+        let Some(profile) = profile_of(table, repo, remote) else { continue };
         for origin in [&remote.url, &remote.push_url].into_iter().flatten().filter_map(|u| http_origin(u)) {
             if out.iter().any(|a| a.origin == origin) {
                 continue;
@@ -707,6 +711,67 @@ fn https_for_remotes(table: &Table, repo: &str, remotes: &[Remote]) -> Vec<Https
         }
     }
     out
+}
+
+// ---------------------------------------------------------------------------
+// Forge d'un remote (outils PR / CI des agents)
+// ---------------------------------------------------------------------------
+
+/// Forge d'un remote, et le compte de son profil. Même recherche que `remoteMarkOf`
+/// (components/RemoteMark.tsx) ; les deux côtés partagent les cas de remoteForge.cases.json.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RemoteForge {
+    pub kind: crate::providers::Kind,
+    /// Adresse de l'instance : celle du compte, sinon d'un compte connecté sur cet hôte, sinon
+    /// `https://<hôte>`.
+    pub url: String,
+    /// `propriétaire/nom`, en minuscules.
+    pub repo: String,
+    /// Compte du profil du remote sur cette instance.
+    pub account: Option<String>,
+}
+
+/// Hôte d'une adresse d'instance, sans port ni chemin.
+fn instance_host(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    rest.split([':', '/']).next().unwrap_or_default().to_lowercase()
+}
+
+/// Provider d'après l'hôte : github.com / gitlab.com, sinon l'instance d'un compte connecté,
+/// sinon un nom d'hôte parlant (`gitlab.exemple.fr`).
+fn host_kind(host: &str, connected: Option<&crate::providers::Account>) -> Option<crate::providers::Kind> {
+    use crate::providers::Kind;
+    let named = |label: &str| host.starts_with(label) || host.contains(&format!(".{label}"));
+    match host {
+        "github.com" => Some(Kind::GitHub),
+        "gitlab.com" => Some(Kind::GitLab),
+        _ => match connected {
+            Some(a) => Kind::parse(&a.kind).ok(),
+            None if named("github.") => Some(Kind::GitHub),
+            None if named("gitlab.") => Some(Kind::GitLab),
+            None => None,
+        },
+    }
+}
+
+fn forge_in(table: &Table, repo: &str, remote: &Remote) -> Option<RemoteForge> {
+    let url = parse_url(remote.url.as_deref()?)?;
+    let on_host = |a: &&crate::providers::Account| instance_host(&a.url) == url.host;
+    let connected = table.profiles.iter().flat_map(|p| &p.accounts).find(on_host);
+    let kind = host_kind(&url.host, connected)?;
+    let account = profile_of(table, repo, remote).and_then(|p| p.accounts.iter().find(on_host));
+    let instance = account.or(connected).map_or_else(|| format!("https://{}", url.host), |a| a.url.clone());
+    Some(RemoteForge { kind, url: instance, repo: url.path, account: account.map(|a| a.id.clone()) })
+}
+
+/// Forge du remote `remote` du dépôt `root`.
+pub fn forge_of(root: &Path, remote: &Remote) -> Option<RemoteForge> {
+    forge_in(&TABLE.read().unwrap(), &repo_key(root), remote)
+}
+
+/// Compte connecté, par identifiant.
+pub fn account(id: &str) -> Option<crate::providers::Account> {
+    TABLE.read().unwrap().profiles.iter().flat_map(|p| &p.accounts).find(|a| a.id == id).cloned()
 }
 
 /// Comptes des remotes HTTPS d'un dépôt, pour une commande réseau lancée dans `cwd`.
@@ -818,6 +883,42 @@ pub(crate) mod tests {
         remove(p, "client").unwrap();
         assert_eq!(list(p).len(), 1);
         assert_eq!(remove(p, "client").unwrap_err(), "remote_not_found");
+    }
+
+    /// Ajoute un profil et son compte sur l'instance `host` : les tests tournent en parallèle,
+    /// remplacer toute la table effacerait ceux des autres (un hôte par test).
+    pub(crate) fn add_test_account(kind: &str, host: &str) {
+        let account = crate::providers::Account { id: format!("{kind}|{host}"), kind: kind.into(), url: format!("https://{host}"), ..Default::default() };
+        TABLE.write().unwrap().profiles.push(KeyProfile { id: host.into(), rules: vec![host.into()], ssh_key: None, accounts: vec![account] });
+    }
+
+    /// Cas partagés avec l'interface (components/RemoteMark.test.ts) : mêmes résultats des deux côtés.
+    #[test]
+    fn forges_are_found_like_the_interface() {
+        let cases: serde_json::Value = serde_json::from_str(include_str!("../../src/lib/remoteForge.cases.json")).unwrap();
+        let profiles: Vec<KeyProfile> = cases["profiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| KeyProfile {
+                id: p["id"].as_str().unwrap().into(),
+                rules: serde_json::from_value(p["rules"].clone()).unwrap(),
+                ssh_key: None,
+                accounts: serde_json::from_value(p["accounts"].clone()).unwrap(),
+            })
+            .collect();
+        for case in cases["cases"].as_array().unwrap() {
+            let mut table = Table { profiles: profiles.clone(), ..Default::default() };
+            if let Some(choice) = case.get("choice") {
+                table.choices.insert("/r".into(), HashMap::from([("origin".to_string(), choice.as_str().map(str::to_string))]));
+            }
+            if let Some(active) = case["active"].as_str() {
+                table.active.insert("/r".into(), active.into());
+            }
+            let remote = Remote { name: "origin".into(), url: case["url"].as_str().map(str::to_string), push_url: None };
+            let got = forge_in(&table, "/r", &remote).map(|f| serde_json::json!({ "kind": f.kind.as_str(), "url": f.url, "repo": f.repo, "account": f.account }));
+            assert_eq!(got.unwrap_or(serde_json::Value::Null), case["forge"], "{}", case["name"]);
+        }
     }
 
     /// Cas partagés avec l'interface (lib/profiles.test.ts) : mêmes résultats des deux côtés.

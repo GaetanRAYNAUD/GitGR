@@ -104,6 +104,11 @@ test("exécutions de CI : pipelines lus sur GitLab, échec relancé", async ({ s
     expect((await client.call("ci_retry", { repo: mine, run: 77 })).error).toBeUndefined();
     expect(posts("pipelines/77/retry")).toBe(2);
 
+    // Lire : la branche courante sur son remote, avec le compte de son profil.
+    expect(await client.call("ci_runs", { repo: mine })).toMatchObject({ remote: "gitlab", branch: "main", runs: [{ id: 77, state: "failure", updated: "2026-11-28T08:01:00.000Z" }, { id: 76 }] });
+    expect(await client.call("ci_jobs", { repo: mine, run: 77 })).toMatchObject({ jobs: [{ id: 771, name: "test", state: "failure" }] });
+    expect((await client.call("ci_runs", { repo: mine, remote: "absent" })).error).toBe("unknown_remote");
+
     // Attendre : un échec et ses jobs, une attente qui expire, un numéro inconnu.
     expect(await client.call("ci_wait", { repo: mine, run: 77 })).toMatchObject({ ended: true, state: "failure", failedJobs: [{ id: 771, name: "test" }] });
     expect(await client.call("ci_wait", { repo: mine, job: 761, timeout: 0 })).toMatchObject({ ended: false, state: "running", name: "deploy" });

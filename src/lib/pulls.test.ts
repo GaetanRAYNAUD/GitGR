@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { branchTitle, draftText, orderTargets, pullSource, pullTargetOf } from "./pulls";
+import cases from "./pullSource.cases.json";
 import type { GitRef, RefsInfo } from "./types";
 
 const ref = (kind: GitRef["kind"], short: string, extra: Partial<GitRef> = {}): GitRef => ({
@@ -38,6 +39,12 @@ describe("pullSource", () => {
     expect(pullSource(refs([ref("local", "x")], ["amont"]), "x")?.remote).toBe("amont");
     expect(pullSource(refs([ref("local", "x")], []), "x")?.remote).toBeNull();
     expect(pullSource(info, "absente")).toBeNull();
+  });
+
+  // Cas partagés avec le backend (agent_forge.rs) : mêmes résultats des deux côtés.
+  it.each(cases.cases)("$name", ({ refs: list, remotes, branch, source }) => {
+    const info = refs(list.map(({ kind, short, ...extra }) => ref(kind as GitRef["kind"], short, extra)), remotes);
+    expect(pullSource(info, branch)).toEqual(source && { branch, ...source });
   });
 });
 
