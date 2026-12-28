@@ -347,6 +347,57 @@ mod tests {
     }
 
     #[test]
+    fn every_kind_of_notification_is_read() {
+        let a = account("github", "https://github.com");
+        let read = |reason: &str, kind: &str, url: Value| {
+            let json = serde_json::json!([{ "id": "1", "reason": reason, "subject": { "title": "T", "type": kind, "url": url }, "repository": { "full_name": "o/r", "html_url": "https://github.com/o/r" } }]);
+            let n = github_items(&a, &a.url, &json).remove(0);
+            (n.reason, n.subject, n.number, n.web_url.unwrap_or_default())
+        };
+        let issue = |n: u64| Value::from(format!("https://api.github.com/repos/o/r/issues/{n}"));
+        let row = |reason: &str, subject: &str, number: Option<u64>, path: &str| (reason.to_string(), subject.to_string(), number, format!("https://github.com/o/r{path}"));
+        assert_eq!(read("team_mention", "Issue", issue(3)), row("mention", "issue", Some(3), "/issues/3"));
+        assert_eq!(read("comment", "Issue", issue(3)), row("comment", "issue", Some(3), "/issues/3"));
+        assert_eq!(read("assign", "Issue", issue(3)), row("assigned", "issue", Some(3), "/issues/3"));
+        assert_eq!(read("author", "Issue", issue(3)), row("author", "issue", Some(3), "/issues/3"));
+        assert_eq!(read("state_change", "Issue", issue(3)), row("state", "issue", Some(3), "/issues/3"));
+        assert_eq!(read("ci_activity", "WorkflowRun", Value::Null), row("ci_failed", "ci", None, "/actions"));
+        // Inconnus (GitHub en ajoute) : montrés quand même, vers la page du dépôt.
+        assert_eq!(read("nouveauté", "Discussion", Value::Null), row("other", "other", None, ""));
+
+        let a = account("gitlab", "https://gitlab.com");
+        let read = |action: &str, kind: &str| {
+            let json = serde_json::json!([{ "id": 7, "action_name": action, "target_type": kind, "target": { "iid": 5 }, "body": "Texte", "project": { "path_with_namespace": "g/p" } }]);
+            let n = gitlab_items(&a, &a.url, &json).remove(0);
+            // Sans titre : le texte de la To-Do.
+            assert_eq!(n.title, "Texte");
+            (n.reason, n.subject)
+        };
+        for (action, reason) in [
+            ("directly_addressed", "mention"),
+            ("assigned", "assigned"),
+            ("approval_required", "approval"),
+            ("build_failed", "ci_failed"),
+            ("unmergeable", "state"),
+            ("marked", "other"),
+        ] {
+            assert_eq!(read(action, "Issue"), (reason.to_string(), "issue".to_string()), "{action}");
+        }
+        assert_eq!(read("mentioned", "Epic").1, "other");
+    }
+
+    #[test]
+    fn a_refused_mark_as_read_says_why() {
+        let (url, requests) = crate::providers::tests::serve(vec![(205, ""), (401, "{}"), (403, "{}"), (404, "{}"), (500, "{}")]);
+        let a = account("github", &url);
+        mark_read(&a, "ghp", None).unwrap();
+        assert!(requests.recv().unwrap().starts_with("PUT /api/v3/notifications "));
+        for code in ["token_invalid", "token_forbidden", "notification_invalid", "provider_error"] {
+            assert_eq!(mark_read(&a, "ghp", Some("1")).unwrap_err(), code);
+        }
+    }
+
+    #[test]
     fn mark_read_endpoints() {
         let (url, requests) = crate::providers::tests::serve(vec![(205, ""), (201, "{}"), (204, "")]);
         mark_read(&account("github", &url), "ghp", Some("101")).unwrap();

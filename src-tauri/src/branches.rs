@@ -151,6 +151,35 @@ pub(crate) fn run_signing(path: &Path, args: &[&str], env: &[(&str, &str)]) -> R
     res
 }
 
+/// Les commits du dépôt sont-ils signés (profil ou configuration Git) ?
+fn signs_commits(path: &Path) -> bool {
+    run(Some(path), &["config", "--type=bool", "--get", "commit.gpgsign"]).is_ok_and(|v| v == "true")
+}
+
+/// `git commit-tree` (`args` : l'arbre et les parents) avec `message` ; renvoie le SHA du commit.
+/// Cette commande ignore `commit.gpgsign` : la signature est demandée par `sign`. gpg-agent pas
+/// prêt : deux nouveaux essais au plus, comme `run_signing`.
+fn commit_tree(path: &Path, sign: bool, args: &[&str], message: &str, author: &[(&str, &str)]) -> Result<String, String> {
+    let mut all = vec!["-c", "i18n.commitEncoding=UTF-8", "commit-tree"];
+    all.extend(args);
+    if sign {
+        all.push("-S");
+    }
+    all.extend(["-F", "-"]);
+    let create = || crate::git::run_input_env(Some(path), &all, message, author);
+    let mut new = create();
+    for _ in 0..2 {
+        if !matches!(&new, Err(e) if crate::signing::is_transient_gpg_error(e)) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        new = create();
+    }
+    let new = new.map_err(|e| classify(&e))?;
+    check_sha(&new)?;
+    Ok(new)
+}
+
 /// Annule l'opération en cours (retour à l'état d'avant).
 pub fn abort_operation(path: &Path) -> Result<(), String> {
     check_dir(path)?;
@@ -1160,13 +1189,13 @@ pub fn squash(path: &Path, shas: &[String], message: &str, allow_pushed: bool, a
     let mut who = who.splitn(3, '\x1f');
     let (name, email, date) = (who.next().unwrap_or(""), who.next().unwrap_or(""), who.next().unwrap_or(""));
     let tree = format!("{tip}^{{tree}}");
-    let new = run_env(
-        Some(path),
-        &["commit-tree", &tree, "-p", &base, "-m", message],
+    let new = commit_tree(
+        path,
+        signs_commits(path),
+        &[&tree, "-p", &base],
+        message,
         &[("GIT_AUTHOR_NAME", name), ("GIT_AUTHOR_EMAIL", email), ("GIT_AUTHOR_DATE", date)],
-    )
-    .map_err(|e| classify(&e))?;
-    check_sha(&new)?;
+    )?;
     let label = current_branch(path).unwrap_or_else(|| "HEAD".into());
     if *tip == head {
         // Même arbre : l'index et la copie de travail ne bougent pas.
@@ -1225,7 +1254,7 @@ pub fn reword(path: &Path, sha: &str, message: &str, allow_pushed: bool) -> Resu
         log.push('\0');
         log.push_str(&read("%B", &["--reverse", "--topo-order", "--ancestry-path", &format!("{sha}..{head}")])?);
     }
-    let sign = run(Some(path), &["config", "--type=bool", "--get", "commit.gpgsign"]).is_ok_and(|v| v == "true");
+    let sign = signs_commits(path);
     let mut renamed = std::collections::HashMap::<String, String>::new();
     for entry in log.split('\0').filter(|e| !e.trim().is_empty()) {
         let fields: Vec<&str> = entry.splitn(7, '\x1f').collect();
@@ -1233,28 +1262,13 @@ pub fn reword(path: &Path, sha: &str, message: &str, allow_pushed: bool) -> Resu
             return Err("git_unexpected_output".into());
         };
         let old = old.trim();
-        let mut args = vec!["-c", "i18n.commitEncoding=UTF-8", "commit-tree", tree];
+        let mut args = vec![tree];
         for p in parents.split_whitespace() {
             args.extend(["-p", renamed.get(p).map_or(p, String::as_str)]);
         }
-        if sign {
-            args.push("-S");
-        }
-        args.extend(["-F", "-"]);
         let text = if old == sha { message } else { body };
         let date = format!("@{date}");
-        let create = || crate::git::run_input_env(Some(path), &args, text, &[("GIT_AUTHOR_NAME", name), ("GIT_AUTHOR_EMAIL", email), ("GIT_AUTHOR_DATE", &date)]);
-        let mut new = create();
-        // gpg-agent pas prêt : deux nouveaux essais au plus, comme `run_signing`.
-        for _ in 0..2 {
-            if !matches!(&new, Err(e) if crate::signing::is_transient_gpg_error(e)) {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_secs(1));
-            new = create();
-        }
-        let new = new.map_err(|e| classify(&e))?;
-        check_sha(&new)?;
+        let new = commit_tree(path, sign, &args, text, &[("GIT_AUTHOR_NAME", name), ("GIT_AUTHOR_EMAIL", email), ("GIT_AUTHOR_DATE", &date)])?;
         renamed.insert(old.to_string(), new);
     }
     let tip = renamed.get(&head).ok_or("git_unexpected_output")?;
@@ -1291,6 +1305,7 @@ pub fn cherry_pick_to_branch(path: &Path, branch: &str, shas: &[String]) -> Resu
         return Err("needs_checkout".into());
     }
     let old = run(Some(path), &["rev-parse", "--verify", &full])?;
+    let sign = signs_commits(path);
     let mut tip = old.clone();
     let mut added = 0;
     for sha in shas {
@@ -1314,14 +1329,13 @@ pub fn cherry_pick_to_branch(path: &Path, branch: &str, shas: &[String]) -> Resu
         let mut who = who.splitn(3, '\x1f');
         let (name, email, date) = (who.next().unwrap_or(""), who.next().unwrap_or(""), who.next().unwrap_or(""));
         let message = run_raw(Some(path), &["log", "-1", "--format=%B", sha])?;
-        let new = crate::git::run_input_env(
-            Some(path),
-            &["commit-tree", &tree, "-p", &tip, "-F", "-"],
+        let new = commit_tree(
+            path,
+            sign,
+            &[&tree, "-p", &tip],
             &message,
             &[("GIT_AUTHOR_NAME", name), ("GIT_AUTHOR_EMAIL", email), ("GIT_AUTHOR_DATE", date)],
-        )
-        .map_err(|e| classify(&e))?;
-        check_sha(&new)?;
+        )?;
         tip = new;
         added += 1;
     }
@@ -1529,6 +1543,126 @@ mod tests {
         assert_eq!(cherry_pick(p, &[b], false).unwrap(), OpResult::default());
         assert_eq!(operation(p), None);
         assert_eq!(run(Some(p), &["show", "HEAD:b.txt"]).unwrap(), "b");
+    }
+
+    /// Squash, cherry-pick sans checkout et nouveau message créent leurs commits par `commit-tree`,
+    /// qui ignore `commit.gpgsign` : ils sont signés quand même, y compris quand gpg-agent n'est
+    /// pas prêt au premier essai.
+    #[test]
+    fn commits_made_without_git_commit_are_signed_too() {
+        let repo = temp_repo();
+        let p = repo.path();
+        commit_file(p, "a.txt", "a\n");
+        git(p, &["branch", "cible"]);
+        commit_file(p, "b.txt", "b\n");
+        let b = git(p, &["rev-parse", "HEAD"]);
+        commit_file(p, "c.txt", "c\n");
+        let c = git(p, &["rev-parse", "HEAD"]);
+        let signed = |rev: &str| git(p, &["cat-file", "commit", rev]).contains("-----BEGIN PGP SIGNATURE-----");
+        assert!(!signed(&c));
+        let tools = tempfile::tempdir().unwrap();
+        let gpg = flaky_gpg(tools.path());
+        for (k, v) in [("commit.gpgSign", "true"), ("user.signingKey", "X"), ("gpg.program", gpg.to_str().unwrap())] {
+            git(p, &["config", k, v]);
+        }
+        assert_eq!(cherry_pick_to_branch(p, "cible", std::slice::from_ref(&b)).unwrap(), 1);
+        assert!(signed("cible"));
+        squash(p, &[c, b], "b et c", false, true).unwrap();
+        assert!(signed("HEAD"));
+        assert_eq!(git(p, &["log", "-1", "--format=%B"]), "b et c");
+        let sha = git(p, &["rev-parse", "HEAD"]);
+        reword(p, &sha, "autre message", false).unwrap();
+        assert!(signed("HEAD"));
+        // Signature coupée : rien n'est signé.
+        git(p, &["config", "commit.gpgSign", "false"]);
+        let sha = git(p, &["rev-parse", "HEAD"]);
+        reword(p, &sha, "sans signature", false).unwrap();
+        assert!(!signed("HEAD"));
+    }
+
+    #[test]
+    fn squash_refuses_what_it_would_damage() {
+        let (_remote, a) = with_remote();
+        let p = a.path();
+        let head = || git(p, &["rev-parse", "HEAD"]);
+        let root = head();
+        commit_file(p, "b.txt", "b\n");
+        let b = head();
+        // Le premier commit n'a pas de parent sur lequel poser le résultat.
+        assert_eq!(squash(p, &[b.clone(), root.clone()], "x", true, true).unwrap_err(), "squash_root");
+        assert_eq!(squash(p, std::slice::from_ref(&b), "x", true, true).unwrap_err(), "no_commits");
+        commit_file(p, "c.txt", "c\n");
+        let c = head();
+        // Déjà poussés : refusé, sauf accord.
+        git(p, &["push", "-q"]);
+        assert_eq!(squash(p, &[c.clone(), b.clone()], "x", false, true).unwrap_err(), "squash_pushed");
+        // D'une autre branche que la courante.
+        git(p, &["switch", "-q", "-c", "autre", &root]);
+        assert_eq!(squash(p, &[c.clone(), b.clone()], "x", true, true).unwrap_err(), "squash_not_on_branch");
+        // Un merge dans la sélection, ou après elle.
+        commit_file(p, "d.txt", "d\n");
+        git(p, &["switch", "-q", "main"]);
+        git(p, &["merge", "-q", "--no-edit", "autre"]);
+        let merge = head();
+        assert_eq!(squash(p, &[merge.clone(), c.clone()], "x", true, true).unwrap_err(), "squash_merge");
+        assert_eq!(squash(p, &[c.clone(), b.clone()], "x", true, true).unwrap_err(), "squash_merges_after");
+        assert_eq!(head(), merge);
+        assert_eq!(git(p, &["status", "--porcelain"]), "");
+        // Avec l'accord, les commits déjà poussés sont réunis.
+        git(p, &["reset", "-q", "--hard", &c]);
+        squash(p, &[c, b], "b et c", true, true).unwrap();
+        assert_eq!(git(p, &["rev-parse", "HEAD~1"]), root);
+    }
+
+    #[test]
+    fn fetch_of_one_remote_leaves_the_others() {
+        let (_remote, a) = with_remote();
+        let p = a.path();
+        let other = tempfile::tempdir().unwrap();
+        git(other.path(), &["init", "-q", "--bare", "-b", "main"]);
+        git(p, &["remote", "add", "autre", &other.path().to_string_lossy()]);
+        // Les deux remotes ont une branche que ce clone ne connaît pas encore.
+        git(p, &["push", "-q", "autre", "main:nouvelle"]);
+        git(p, &["push", "-q", "origin", "main:nouvelle"]);
+        for r in ["autre", "origin"] {
+            git(p, &["update-ref", "-d", &format!("refs/remotes/{r}/nouvelle")]);
+        }
+        let known = |r: &str| run(Some(p), &["rev-parse", "-q", "--verify", &format!("refs/remotes/{r}/nouvelle")]).is_ok();
+        fetch_remote(p, "autre").unwrap();
+        assert_eq!((known("autre"), known("origin")), (true, false));
+        // Supprimée là-bas : retirée ici.
+        git(p, &["push", "-q", "autre", "--delete", "nouvelle"]);
+        git(p, &["update-ref", "refs/remotes/autre/nouvelle", "HEAD"]);
+        fetch_remote(p, "autre").unwrap();
+        assert!(!known("autre"));
+        assert_eq!(fetch_remote(p, "absent").unwrap_err(), "remote_not_found");
+        assert_eq!(fetch_remote(p, "--all").unwrap_err(), "remote_not_found");
+    }
+
+    #[test]
+    fn a_stash_that_does_not_apply_is_never_lost() {
+        let repo = temp_repo();
+        let p = repo.path();
+        commit_file(p, "a.txt", "a\n");
+        std::fs::write(p.join("a.txt"), "stash\n").unwrap();
+        git(p, &["stash", "push", "-q"]);
+        let sha = git(p, &["rev-parse", "refs/stash"]);
+        // Le même fichier modifié ici : rien n'est écrasé.
+        std::fs::write(p.join("a.txt"), "local\n").unwrap();
+        assert_eq!(stash_apply(p, &sha, true).unwrap_err(), "stash_would_overwrite");
+        assert_eq!(stash_pop(p).unwrap_err(), "stash_would_overwrite");
+        assert_eq!((read(p, "a.txt").as_str(), stash_count(p)), ("local\n", 1));
+        // Modification commitée : conflit, annoncé d'avance ; le stash reste, même avec « retirer ».
+        git(p, &["commit", "-qam", "local"]);
+        assert_eq!(stash_conflicts(p, Some(&sha)).unwrap(), ["a.txt"]);
+        let r = stash_apply(p, &sha, true).unwrap();
+        assert!(r.stash_kept);
+        assert!(has_conflicts(p));
+        assert_eq!(stash_count(p), 1);
+        // Conflit pas encore résolu : aucun autre stash par-dessus.
+        assert_eq!(stash_apply(p, &sha, true).unwrap_err(), "unresolved_conflicts");
+        assert_eq!(stash_pop(p).unwrap_err(), "unresolved_conflicts");
+        assert_eq!(stash_count(p), 1);
     }
 
     #[test]

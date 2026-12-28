@@ -220,6 +220,110 @@ describe("branches", () => {
   });
 });
 
+describe("suppressions qui touchent plusieurs branches ou le serveur", () => {
+  /** Branches dont la distante a disparu. */
+  const withGone = (names: string[]) => {
+    const g = useGraph.getState().graphs[REPO_A];
+    const one = g.refs!.refs.find((r) => r.kind === "local")!;
+    const gone = names.map((short) => ({ ...one, name: `refs/heads/${short}`, short, upstream: `origin/${short}`, gone: true }));
+    useGraph.setState((st) => ({ graphs: { ...st.graphs, [REPO_A]: { ...g, refs: { ...g.refs!, refs: [...g.refs!.refs, ...gone] } } } }));
+  };
+
+  it("branches disparues : les non fusionnées gardées sauf confirmation, un échec est nommé", async () => {
+    await open(REPO_A);
+    withGone(["a", "b", "c"]);
+    const del = vi.spyOn(api, "deleteBranch").mockImplementation(async (_p, b, force) => {
+      if (b === "c") throw "branch_checked_out";
+      if (b === "b" && !force) throw "branch_not_merged";
+    });
+    const run = ops().deleteGoneBranches(REPO_A);
+    await answer({ value: "", checked: false, picked: ["a", "b", "c"] });
+    await answer("keep");
+    expect(await run).toBe(true);
+    expect(del.mock.calls.map(([, b, force]) => [b, force])).toEqual([
+      ["a", false],
+      ["b", false],
+      ["c", false],
+    ]);
+
+    withGone(["a", "b"]);
+    del.mockClear();
+    const again = ops().deleteGoneBranches(REPO_A);
+    await answer({ value: "", checked: false, picked: ["b"] });
+    await answer("force");
+    expect(await again).toBe(true);
+    expect(del.mock.calls.map(([, b, force]) => [b, force])).toEqual([
+      ["b", false],
+      ["b", true],
+    ]);
+  });
+
+  it("branches disparues : aucune, ou rien de coché — rien n'est supprimé", async () => {
+    await open(REPO_A);
+    const del = vi.spyOn(api, "deleteBranch");
+    const g = useGraph.getState().graphs[REPO_A];
+    useGraph.setState((st) => ({ graphs: { ...st.graphs, [REPO_A]: { ...g, refs: { ...g.refs!, refs: g.refs!.refs.map((r) => ({ ...r, gone: false })) } } } }));
+    expect(await ops().deleteGoneBranches(REPO_A)).toBe(false);
+    expect(useApp.getState().notice?.text).toBe("Aucune branche locale ne suit une branche disparue du serveur.");
+    withGone(["a"]);
+    const run = ops().deleteGoneBranches(REPO_A);
+    await answer({ value: "", checked: false, picked: [] });
+    expect(await run).toBe(false);
+    expect(del).not.toHaveBeenCalled();
+  });
+
+  it("locale et distante : la distante n'est pas touchée si la locale est gardée", async () => {
+    await open(REPO_A);
+    const del = vi.spyOn(api, "deleteBranch").mockImplementation(async (_p, _b, force) => {
+      if (!force) throw "branch_not_merged";
+    });
+    const remote = vi.spyOn(api, "deleteRemoteBranch").mockResolvedValue(undefined as never);
+    let run = ops().deleteBoth(REPO_A, "feature/x", "origin/feature/x");
+    await answer("delete");
+    await answer(null);
+    expect(await run).toBe(false);
+    expect(remote).not.toHaveBeenCalled();
+    run = ops().deleteBoth(REPO_A, "feature/x", "origin/feature/x");
+    await answer("delete");
+    await answer("force");
+    expect(await run).toBe(true);
+    expect(del).toHaveBeenLastCalledWith(REPO_A, "feature/x", true);
+    expect(remote.mock.calls).toEqual([[REPO_A, "origin/feature/x"]]);
+  });
+
+  it("tag : seulement là-bas, des deux côtés, ou ici ; refusé par le serveur, il reste ici", async () => {
+    await open(REPO_A);
+    const here = vi.spyOn(api, "deleteTag").mockResolvedValue(undefined as never);
+    const there = vi.spyOn(api, "deleteRemoteTag").mockResolvedValue("origin" as never);
+    const del = async (choice: string | null) => {
+      here.mockClear();
+      there.mockClear();
+      const run = ops().deleteTag(REPO_A, "v1");
+      await answer(choice);
+      return [await run, there.mock.calls.length, here.mock.calls.length];
+    };
+    expect(await del("remote")).toEqual([true, 1, 0]);
+    expect(await del("both")).toEqual([true, 1, 1]);
+    expect(await del("local")).toEqual([true, 0, 1]);
+    expect(await del(null)).toEqual([false, 0, 0]);
+    there.mockRejectedValueOnce("auth_failed");
+    expect(await del("both")).toEqual([false, 1, 0]);
+  });
+
+  it("annuler une opération en cours : seulement après confirmation", async () => {
+    await open(REPO_A);
+    const abort = vi.spyOn(api, "abortOperation").mockResolvedValue(undefined as never);
+    let run = ops().abortOperation(REPO_A);
+    await answer(null);
+    expect(await run).toBe(false);
+    expect(abort).not.toHaveBeenCalled();
+    run = ops().abortOperation(REPO_A);
+    await answer("abort");
+    expect(await run).toBe(true);
+    expect(abort).toHaveBeenCalledWith(REPO_A);
+  });
+});
+
 describe("réseau", () => {
   it("push : la branche distante est mise à jour, plus rien à pousser", async () => {
     await open(REPO_A);
