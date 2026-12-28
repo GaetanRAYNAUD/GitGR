@@ -2094,6 +2094,10 @@ h2 {
   overflow-wrap: anywhere;
 }
 
+.message-tip.passive {
+  pointer-events: none;
+}
+
 .commit-link:hover {
   text-decoration: underline;
 }

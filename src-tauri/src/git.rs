@@ -756,13 +756,107 @@ pub(crate) fn run_lines(
     }
 }
 
-/// Arrête un processus et tous ceux qu'il a lancés (git → ssh, git-remote-https…).
+/// Arrête un processus et tous ceux qu'il a lancés (git → ssh, git-remote-https…), les parents
+/// d'abord : git ne voit jamais échouer ce qu'il a lancé. Dans l'autre ordre (`taskkill /T`), un
+/// `git bisect run` interrompu marquait « mauvais » le commit en cours, et pouvait être arrêté en
+/// l'écrivant (`refs/bisect/bad.lock` laissé : plus moyen de terminer le bisect).
 pub(crate) fn kill_tree(pid: u32) {
     #[cfg(windows)]
-    let _ = quiet_command("taskkill").args(["/T", "/F", "/PID", &pid.to_string()]).output();
+    win_tree::kill(pid);
     // Sous Unix, le processus est chef de son groupe (`process_group(0)`).
     #[cfg(unix)]
     let _ = Command::new("kill").args(["-KILL", "--", &format!("-{pid}")]).output();
+}
+
+#[cfg(windows)]
+mod win_tree {
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+    use windows_sys::Win32::System::Threading::{GetProcessTimes, OpenProcess, TerminateProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE};
+
+    /// Processus ouvert : tant qu'il l'est, son numéro n'est pas redonné à un autre.
+    struct Process {
+        handle: HANDLE,
+        pid: u32,
+        created: u64,
+    }
+
+    impl Process {
+        fn open(pid: u32) -> Option<Self> {
+            // SAFETY : handle vérifié, fermé par `drop`.
+            let handle = unsafe { OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+            if handle.is_null() {
+                return None;
+            }
+            let mut p = Process { handle, pid, created: 0 };
+            let mut times = [FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 }; 4];
+            let [created, exited, kernel, user] = &mut times;
+            // SAFETY : handle valide, quatre dates à remplir.
+            if unsafe { GetProcessTimes(handle, created, exited, kernel, user) } == 0 {
+                return None;
+            }
+            p.created = (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime);
+            Some(p)
+        }
+    }
+
+    impl Drop for Process {
+        fn drop(&mut self) {
+            // SAFETY : handle ouvert par `open`, fermé une seule fois.
+            unsafe { CloseHandle(self.handle) };
+        }
+    }
+
+    /// Tous les processus du système : (numéro, celui du parent).
+    fn all() -> Vec<(u32, u32)> {
+        let mut list = Vec::new();
+        // SAFETY : handle vérifié puis fermé ; structure à la taille annoncée.
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snapshot == INVALID_HANDLE_VALUE {
+                return list;
+            }
+            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+            while more {
+                list.push((entry.th32ProcessID, entry.th32ParentProcessID));
+                more = Process32NextW(snapshot, &mut entry) != 0;
+            }
+            CloseHandle(snapshot);
+        }
+        list
+    }
+
+    pub fn kill(root: u32) {
+        let Some(root) = Process::open(root) else { return };
+        let mut tree = vec![root];
+        let mut killed = 0;
+        // Relu après chaque passage : un parent a pu lancer un processus juste avant d'être arrêté.
+        loop {
+            let list = all();
+            let mut i = 0;
+            while i < tree.len() {
+                let (parent, since) = (tree[i].pid, tree[i].created);
+                for &(pid, _) in list.iter().filter(|(_, p)| *p == parent) {
+                    if tree.iter().any(|t| t.pid == pid) {
+                        continue;
+                    }
+                    // Plus vieux que son parent : celui d'un ancien processus du même numéro.
+                    tree.extend(Process::open(pid).filter(|c| c.created >= since));
+                }
+                i += 1;
+            }
+            if killed == tree.len() {
+                return;
+            }
+            for p in &tree[killed..] {
+                // SAFETY : handle ouvert avec le droit d'arrêter.
+                unsafe { TerminateProcess(p.handle, 1) };
+            }
+            killed = tree.len();
+        }
+    }
 }
 
 /// Outil livré avec Git pour Windows (`ssh-keygen`, `gpg`…) : `<Git>/usr/bin/<nom>.exe`, hors

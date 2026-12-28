@@ -548,7 +548,7 @@ pub fn refs(path: &Path) -> Result<RefsInfo, String> {
     let (stashes, autostash) = crate::branches::stash_info(path);
     Ok(RefsInfo {
         head: run(Some(path), &["rev-parse", "-q", "--verify", "HEAD"]).ok(),
-        head_branch: run(Some(path), &["symbolic-ref", "-q", "--short", "HEAD"]).ok(),
+        head_branch: crate::branches::current_branch(path),
         refs: parse_refs(&out),
         stashes,
         autostash,

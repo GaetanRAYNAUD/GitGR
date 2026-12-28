@@ -194,6 +194,17 @@ test.describe("dépôt propre", () => {
     await expect(current(page)).toHaveText("feature/profils");
   });
 
+  test("l'infobulle d'un titre sans lien laisse cliquer la ligne qu'elle couvre", async ({ page }) => {
+    const row = (n: number) => graph(page).getByRole("option").nth(n);
+    await page.mouse.move(5, 5);
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await row(2).locator(".commit-msg").hover();
+    await expect(page.getByRole("tooltip")).toBeVisible();
+    const under = (await row(3).locator(".commit-msg").boundingBox())!;
+    await page.mouse.click(under.x + 20, under.y + under.height / 2);
+    await expect(row(3)).toHaveAttribute("aria-selected", "true");
+  });
+
   test("glisser un commit sur une branche : déplacer la branche, cherry-pick dessus", async ({ page }) => {
     const row = graph(page).getByRole("option").nth(3);
     const sha = (await row.getAttribute("id"))!.replace("commit-", "").slice(0, 7);
