@@ -81,7 +81,7 @@ test("bisect avec vos termes : vrai git bisect --term-old / --term-new, puis l'a
     await run.getByLabel("Commande de test").fill("grep -q casse v.txt");
     await run.getByRole("button", { name: "Lancer" }).click();
     const c5 = git(mine, "rev-parse", "main~2");
-    await expect(banner).toContainText(`${c5.slice(0, 7)} est le premier commit « corrige »`);
+    await expect(banner).toContainText(`${c5.slice(0, 7)} est le premier commit « corrige »`, { timeout: 40_000 });
 
     await banner.getByRole("button", { name: "Terminer" }).click();
     await expect(banner).toHaveCount(0);

@@ -25,9 +25,11 @@ interface Tip {
 /** Place à garder sous le titre pour y ouvrir l'infobulle (sinon : au-dessus). */
 const ROOM_BELOW = 120;
 
+const hasLink = (text: string) => commitSegments(text).some((s) => s.t !== "text");
+
 /** Le titre mérite une infobulle : coupé, ou avec un lien. */
 export function needsTip(el: HTMLElement, text: string): boolean {
-  return el.scrollWidth > el.clientWidth || commitSegments(text).some((s) => s.t !== "text");
+  return el.scrollWidth > el.clientWidth || hasLink(text);
 }
 
 export function useMessageTip(path: string) {
@@ -87,7 +89,8 @@ export function useMessageTip(path: string) {
     ? createPortal(
         <div
           ref={boxRef}
-          className="message-tip"
+          // Sans lien à cliquer, elle laisse passer la souris : elle couvre la ligne du dessous.
+          className={hasLink(tip.text) ? "message-tip" : "message-tip passive"}
           role="tooltip"
           style={{ left: left || tip.left, top: tip.top, bottom: tip.bottom }}
           onMouseEnter={clear}

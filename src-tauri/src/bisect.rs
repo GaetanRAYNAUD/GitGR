@@ -339,6 +339,7 @@ mod tests {
         }
         mark(&p, "bad", Some(&shas[3]), true, None).unwrap();
         mark(&p, "good", Some(&shas[0]), true, None).unwrap();
+        let verdicts = run(Some(&p), &["bisect", "log"]).unwrap();
         let started = std::time::Instant::now();
         let (tx, rx) = std::sync::mpsc::channel();
         let dir = p.clone();
@@ -351,6 +352,8 @@ mod tests {
         // Le bisect reste en cours (les verdicts déjà donnés aussi), et rien d'autre ne tourne.
         assert!(in_progress(&p));
         assert!(!cancel_run(&p));
+        // Le commit dont l'essai est interrompu n'est pas pris pour un mauvais.
+        assert_eq!(run(Some(&p), &["bisect", "log"]).unwrap(), verdicts);
         reset(&p, true).unwrap();
     }
 

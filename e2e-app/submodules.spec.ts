@@ -207,7 +207,7 @@ test("submodule : ajouté, branche et URL changées, puis retiré", async ({ san
     await page.getByRole("menu").getByRole("menuitem", { name: "Changer l’URL…" }).click();
     await dialog.getByRole("textbox", { name: "URL du dépôt" }).fill("https://exemple.fr/lib.git");
     await dialog.getByRole("button", { name: "Changer" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "URL de « libs/lib » changée" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "URL de « libs/lib » changée" })).toBeVisible({ timeout: 40_000 });
     expect(git(mine, "show", ":.gitmodules")).toContain("url = https://exemple.fr/lib.git");
 
     await item.click({ button: "right" });

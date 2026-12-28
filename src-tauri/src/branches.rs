@@ -51,9 +51,11 @@ fn local_exists(path: &Path, name: &str) -> bool {
     ref_exists(path, &format!("refs/heads/{name}"))
 }
 
-/// Branche courante (`None` si HEAD détachée).
+/// Branche courante (`None` si HEAD détachée). Un échec est vérifié par un second essai : git qui
+/// n'a pas pu être lancé une fois ne doit pas passer pour une HEAD détachée.
 pub(crate) fn current_branch(path: &Path) -> Option<String> {
-    run(Some(path), &["symbolic-ref", "-q", "--short", "HEAD"]).ok()
+    let read = || run(Some(path), &["symbolic-ref", "-q", "--short", "HEAD"]);
+    read().or_else(|_| read()).ok()
 }
 
 /// Copie de travail sale (fichiers non suivis compris, ignorés exclus).

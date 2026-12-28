@@ -616,7 +616,7 @@ mod win {
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::io::FromRawHandle;
     use std::path::Path;
-    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_NO_DATA, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX};
     use windows_sys::Win32::System::Pipes::{
         ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
@@ -638,10 +638,12 @@ mod win {
         if h == INVALID_HANDLE_VALUE { Err(std::io::Error::last_os_error()) } else { Ok(Pipe(h)) }
     }
 
-    /// Attend un client sur cette instance ; la connexion, en fichier.
+    /// Attend un client sur cette instance ; la connexion, en fichier. Un client déjà reparti
+    /// (`ERROR_NO_DATA`) en est un aussi : ce qu'il a écrit reste à lire (une annulation est
+    /// envoyée sans attendre de réponse, elle serait perdue).
     pub fn accept(pipe: Pipe) -> Option<File> {
         // SAFETY : handle valide, appel bloquant sans OVERLAPPED.
-        let ok = unsafe { ConnectNamedPipe(pipe.0, std::ptr::null_mut()) } != 0 || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED;
+        let ok = unsafe { ConnectNamedPipe(pipe.0, std::ptr::null_mut()) } != 0 || [ERROR_PIPE_CONNECTED, ERROR_NO_DATA].contains(&unsafe { GetLastError() });
         if ok {
             // SAFETY : le fichier prend possession du handle (fermé avec lui).
             Some(unsafe { File::from_raw_handle(pipe.0 as _) })
@@ -1478,6 +1480,19 @@ mod tests {
         git(p, &["add", "."]);
         git(p, &["commit", "-q", "-m", "premier"]);
         dir
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_client_gone_before_being_accepted_is_still_read() {
+        let name = std::path::PathBuf::from(format!(r"\\.\pipe\gitgr-test-{}", new_key()));
+        let pipe = win::create(&name, true).unwrap();
+        let mut client = std::fs::OpenOptions::new().read(true).write(true).open(&name).unwrap();
+        client.write_all(b"{\"cancel\":\"k\"}\n").unwrap();
+        drop(client);
+        let mut line = String::new();
+        BufReader::new(win::accept(pipe).unwrap()).read_line(&mut line).unwrap();
+        assert_eq!(line, "{\"cancel\":\"k\"}\n");
     }
 
     /// Sortie du relais partagée entre ses fils, relue après coup.
