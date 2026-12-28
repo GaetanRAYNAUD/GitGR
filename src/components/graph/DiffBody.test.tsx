@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { DiffLine, FileDiff } from "../../lib/types";
 import { useApp } from "../../store/app";
-import { DiffBody, DiffViewToggle, diffItems, hunkJump, lineOrder, rowAt, selectedCode, splitRows } from "./DiffBody";
+import { DiffBody, DiffViewToggle, diffItems, hunkJump, lineOrder, rowAt, selectedCode, splitRows, VIRTUAL_FROM } from "./DiffBody";
 import { mockIgnoreWs } from "../../lib/mockHistory";
 import { searchMark } from "./SearchView";
 
@@ -295,8 +295,8 @@ describe("<DiffBody mark />", () => {
 });
 
 describe("<DiffBody /> très long", () => {
-  const lines = Array.from({ length: 5001 }, (_, i) => ({ kind: "+" as const, old: null, new: i + 1, text: `l${i}` }));
-  const big: FileDiff = { binary: false, truncated: false, fingerprint: "b", hunks: [{ header: "@@ -0,0 +1,5001 @@", lines }] };
+  const lines = Array.from({ length: VIRTUAL_FROM + 1 }, (_, i) => ({ kind: "+" as const, old: null, new: i + 1, text: `l${i}` }));
+  const big: FileDiff = { binary: false, truncated: false, fingerprint: "b", hunks: [{ header: `@@ -0,0 +1,${VIRTUAL_FROM + 1} @@`, lines }] };
 
   it("affiché d'office, seules les rangées proches de la vue rendues, une cale pour le reste", () => {
     useApp.setState((s) => ({ settings: { ...s.settings, diffView: "inline" } }));
@@ -314,7 +314,7 @@ describe("<DiffBody /> très long", () => {
 
   it("hors d'une zone de diff qui défile : tout est rendu", () => {
     const { container } = render(<DiffBody data={big} resetKey="g" />);
-    expect(container.querySelectorAll("tr[data-item]").length).toBe(5002);
+    expect(container.querySelectorAll("tr[data-item]").length).toBe(VIRTUAL_FROM + 2);
   });
 
   it("un petit diff n'est pas virtualisé", () => {

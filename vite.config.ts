@@ -40,5 +40,7 @@ export default defineConfig(() => ({
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.test.{ts,tsx}", "scripts/**/*.test.mjs"],
     css: false,
+    // Large : une machine chargée (E2E en parallèle) ralentit un test plus de dix fois.
+    testTimeout: 20_000,
   },
 }));
