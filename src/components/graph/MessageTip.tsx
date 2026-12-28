@@ -51,10 +51,14 @@ export function useMessageTip(path: string) {
       timer.current = window.setTimeout(() => setTip(null), CLOSE_MS);
       return;
     }
-    const r = el.getBoundingClientRect();
-    const below = window.innerHeight - r.bottom >= ROOM_BELOW;
-    const place = below ? { top: r.bottom + 2 } : { bottom: window.innerHeight - r.top + 2 };
-    timer.current = window.setTimeout(() => setTip({ sha, text, left: r.left, ...place }), OPEN_MS);
+    timer.current = window.setTimeout(() => {
+      // Mesuré à l'ouverture : la liste a pu défiler pendant l'attente.
+      if (!el.isConnected) return setTip(null);
+      const r = el.getBoundingClientRect();
+      const below = window.innerHeight - r.bottom >= ROOM_BELOW;
+      const place = below ? { top: r.bottom + 2 } : { bottom: window.innerHeight - r.top + 2 };
+      setTip({ sha, text, left: r.left, ...place });
+    }, OPEN_MS);
   }, []);
   const leave = useCallback(() => {
     clear();
@@ -65,14 +69,16 @@ export function useMessageTip(path: string) {
     setTip(null);
   }, []);
 
-  // Défilement, clic ailleurs, Échap : l'infobulle n'a plus sa place.
+  // Défilement, Échap : l'infobulle n'a plus sa place. Un défilement n'annule pas celle qui
+  // attend : la ligne arrivée sous la souris est survolée juste avant l'événement `scroll`.
   useEffect(() => {
     if (!tip) return;
+    const onScroll = () => setTip(null);
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && hide();
-    window.addEventListener("scroll", hide, true);
+    window.addEventListener("scroll", onScroll, true);
     window.addEventListener("keydown", onKey);
     return () => {
-      window.removeEventListener("scroll", hide, true);
+      window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("keydown", onKey);
     };
   }, [tip, hide]);
