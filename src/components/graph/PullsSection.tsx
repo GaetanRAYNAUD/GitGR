@@ -180,6 +180,15 @@ export function PullsSection({ path, contexts, query, ui }: { path: string; cont
           {groups.map(({ ctx, entry, pulls }) => (
             <div key={pullCtxKey(ctx)} className="pull-group">
               {several && <div className="pull-group-h">{ctx.remote}</div>}
+              {/* Au-dessus de la liste déjà lue, qui reste affichée. */}
+              {ctx.account && entry?.error && (
+                <p className="side-empty" role="alert">
+                  {errorMessage(t, entry.error)}{" "}
+                  <button className="link" onClick={() => void ensure(ctx, true)}>
+                    {t("prv.retry")}
+                  </button>
+                </p>
+              )}
               {!ctx.account ? (
                 <p className="side-empty">
                   {t("prv.noAccount", { provider: PROVIDER_NAMES[ctx.kind], remote: ctx.remote })}{" "}
@@ -187,12 +196,8 @@ export function PullsSection({ path, contexts, query, ui }: { path: string; cont
                     {t("pr.manageAccounts")}
                   </button>
                 </p>
-              ) : entry?.error && !entry.list ? (
-                <p className="side-empty" role="alert">
-                  {errorMessage(t, entry.error)}
-                </p>
               ) : !entry?.list ? (
-                <p className="side-empty">{t("prv.loading")}</p>
+                !entry?.error && <p className="side-empty">{t("prv.loading")}</p>
               ) : pulls.length === 0 ? (
                 <p className="side-empty">{t(`prv.empty.${filter}_${ctx.kind === "gitlab" ? "mr" : "pr"}`)}</p>
               ) : (

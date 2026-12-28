@@ -246,15 +246,17 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
           {groups.map(({ ctx, entry, issues }) => (
             <div key={pullCtxKey(ctx)} className="pull-group">
               {withAccount.length > 1 && <div className="pull-group-h">{ctx.remote}</div>}
-              {entry?.error && !entry.list ? (
+              {/* Au-dessus de la liste déjà lue, qui reste affichée. */}
+              {entry?.error && (
                 <p className="side-empty" role="alert">
                   {errorMessage(t, entry.error)}{" "}
                   <button className="link" onClick={() => void ensure(ctx, filter, true, closed)}>
                     {t("prv.retry")}
                   </button>
                 </p>
-              ) : !entry?.list ? (
-                <p className="side-empty">{t("issues.loading")}</p>
+              )}
+              {!entry?.list ? (
+                !entry?.error && <p className="side-empty">{t("issues.loading")}</p>
               ) : issues.length === 0 ? (
                 <p className="side-empty">
                   {label || milestone
