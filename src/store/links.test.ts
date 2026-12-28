@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { api } from "../lib/api";
 import { REPO_A, REPO_B, REPO_C } from "../test/utils";
 import { useApp } from "./app";
+import { useGraph } from "./graph";
 import { useIssues } from "./issues";
 import { findRepos, linkContextOf, openLink, useLinkClone } from "./links";
 import { usePullList } from "./pullList";
@@ -51,6 +52,20 @@ describe("liens GitGR reçus", () => {
     expect(s().notice?.text).toBe("Le dépôt github.com/quelquun/ailleurs n’est pas dans GitGR.");
     s().notice!.actions![0].onClick();
     expect(useLinkClone.getState()).toEqual({ url: "https://github.com/quelquun/ailleurs.git", link: url });
+  });
+
+  it("ouvre un commit une fois le graphe lu ; absent du dépôt : dit quoi faire", async () => {
+    useApp.setState({ repos: [{ path: REPO_B, name: "api-backend" }] as never });
+    const sha = (await api.repoRefs(REPO_B)).refs.find((r) => r.kind === "local")!.target;
+    const open = openLink(link(`gitlab/gitlab.exemple.fr/demo/api-backend/-/commit/${sha}`));
+    // Le graphe n'est lu que lorsque le dépôt s'affiche : le lien l'attend.
+    await vi.waitFor(() => expect(s().active).toBe(REPO_B));
+    await useGraph.getState().refresh(REPO_B);
+    await open;
+    expect(useGraph.getState().graphs[REPO_B].selected).toBe(sha);
+
+    await openLink(link(`gitlab/gitlab.exemple.fr/demo/api-backend/-/commit/${"0".repeat(40)}`));
+    expect(s().notice?.text).toBe("Le commit 00000000 n’est pas dans ce dépôt : faites un fetch de origin.");
   });
 
   it("lien mal formé : un message, rien d'ouvert", async () => {

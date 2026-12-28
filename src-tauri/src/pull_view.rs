@@ -1537,6 +1537,91 @@ mod tests {
         assert_eq!(act(Kind::GitHub, "http://127.0.0.1:9", "ghp", "o/r", 1, &PullAction::Review { event: "changes".into(), body: "".into(), comments: vec![], sha: None }).unwrap_err(), "comment_empty");
     }
 
+    /// Une branche de fork porte souvent le nom d'une branche du dépôt cible (`main`) : fusionner
+    /// la PR avec « supprimer la branche » ne doit rien supprimer là.
+    #[test]
+    fn merging_a_fork_never_deletes_a_branch_of_the_target() {
+        let (url, requests) = serve(vec![
+            (200, r#"{"data":{"repository":{"pullRequest":{"id":"PR_1","headRefName":"main","isCrossRepository":true}}}}"#),
+            (200, r#"{"merged":true}"#),
+            (204, ""),
+        ]);
+        act(Kind::GitHub, &url, "ghp", "o/r", 12, &PullAction::Merge { method: "merge".into(), delete_branch: true, auto: false }).unwrap();
+        requests.recv().unwrap();
+        assert!(requests.recv().unwrap().starts_with("PUT /repos/o/r/pulls/12/merge "));
+        assert!(requests.try_recv().is_err());
+    }
+
+    #[test]
+    fn github_state_changes_send_the_right_request() {
+        const NODE: &str = r#"{"data":{"repository":{"pullRequest":{"id":"PR_1","headRefName":"x","isCrossRepository":false}}}}"#;
+        let merge = |method: &str, auto| PullAction::Merge { method: method.into(), delete_branch: false, auto };
+        let resolve = |resolved| PullAction::Resolve { thread: "T1".into(), resolved };
+        // Action, lit d'abord l'identifiant GraphQL, début de la requête, contenu attendu.
+        let cases: Vec<(PullAction, bool, &str, &str)> = vec![
+            (PullAction::SetOpen { open: false }, false, "PATCH /repos/o/r/pulls/12 ", r#""state":"closed""#),
+            (PullAction::SetOpen { open: true }, false, "PATCH /repos/o/r/pulls/12 ", r#""state":"open""#),
+            (PullAction::SetDraft { draft: true }, true, "POST /graphql ", "convertPullRequestToDraft("),
+            (PullAction::SetDraft { draft: false }, true, "POST /graphql ", "markPullRequestReadyForReview("),
+            (merge("squash", true), true, "POST /graphql ", r#""mergeMethod":"SQUASH""#),
+            (resolve(true), false, "POST /graphql ", " resolveReviewThread("),
+            (resolve(false), false, "POST /graphql ", " unresolveReviewThread("),
+            (PullAction::Reply { thread: "T1".into(), body: "ok".into() }, false, "POST /graphql ", r#""pullRequestReviewThreadId":"T1""#),
+            (PullAction::UpdateBranch, false, "PUT /repos/o/r/pulls/12/update-branch ", ""),
+        ];
+        for (action, node, start, content) in cases {
+            let done = (200, r#"{"data":{}}"#);
+            let (url, requests) = serve(if node { vec![(200, NODE), done] } else { vec![done] });
+            act(Kind::GitHub, &url, "ghp", "o/r", 12, &action).unwrap();
+            if node {
+                requests.recv().unwrap();
+            }
+            let r = requests.recv().unwrap();
+            assert!(r.starts_with(start) && r.contains(content), "{r}");
+        }
+        assert_eq!(act(Kind::GitHub, "http://127.0.0.1:9", "ghp", "o/r", 1, &merge("octopus", false)).unwrap_err(), "merge_method_invalid");
+    }
+
+    #[test]
+    fn gitlab_state_changes_send_the_right_request() {
+        let review = |event: &str, body: &str| PullAction::Review { event: event.into(), body: body.into(), comments: vec![], sha: None };
+        let cases: Vec<(PullAction, &str, &str)> = vec![
+            (PullAction::Comment { body: " Salut ".into() }, "POST /projects/g%2Fp/merge_requests/5/notes ", r#""body":"Salut""#),
+            (PullAction::Reply { thread: "d1".into(), body: "ok".into() }, "POST /projects/g%2Fp/merge_requests/5/discussions/d1/notes ", r#""body":"ok""#),
+            (PullAction::Resolve { thread: "d1".into(), resolved: false }, "PUT /projects/g%2Fp/merge_requests/5/discussions/d1?resolved=false ", ""),
+            (PullAction::SetOpen { open: false }, "PUT /projects/g%2Fp/merge_requests/5 ", r#""state_event":"close""#),
+            (PullAction::SetOpen { open: true }, "PUT /projects/g%2Fp/merge_requests/5 ", r#""state_event":"reopen""#),
+            (review("approve", ""), "POST /projects/g%2Fp/merge_requests/5/approve ", ""),
+            (review("comment", "vu"), "POST /projects/g%2Fp/merge_requests/5/notes ", r#""body":"vu""#),
+            (PullAction::Unapprove, "POST /projects/g%2Fp/merge_requests/5/unapprove ", ""),
+            (PullAction::UpdateBranch, "PUT /projects/g%2Fp/merge_requests/5/rebase ", ""),
+            (PullAction::Merge { method: "squash".into(), delete_branch: true, auto: true }, "PUT /projects/g%2Fp/merge_requests/5/merge ", r#""merge_when_pipeline_succeeds":true"#),
+        ];
+        for (action, start, content) in cases {
+            let (url, requests) = serve(vec![(200, "{}")]);
+            act(Kind::GitLab, &url, "glpat", "g/p", 5, &action).unwrap();
+            let r = requests.recv().unwrap();
+            assert!(r.starts_with(start) && r.contains(content), "{r}");
+        }
+        // GitLab n'a pas de « demande de changements » dans son API REST.
+        assert_eq!(act(Kind::GitLab, "http://127.0.0.1:9", "t", "g/p", 5, &review("changes", "non")).unwrap_err(), "review_invalid");
+    }
+
+    #[test]
+    fn github_refusals_are_explained() {
+        let review = PullAction::Review { event: "approve".into(), body: String::new(), comments: vec![], sha: None };
+        let refused = |status, body, action: &PullAction| {
+            let (url, _requests) = serve(vec![(status, body)]);
+            act(Kind::GitHub, &url, "ghp", "o/r", 12, action).unwrap_err()
+        };
+        assert_eq!(refused(422, r#"{"message":"Can not approve your own pull request"}"#, &review), "review_own_pull");
+        assert_eq!(refused(404, "{}", &PullAction::UpdateBranch), "pull_not_found");
+        assert_eq!(refused(409, "{}", &PullAction::UpdateBranch), "pull_head_changed");
+        // PR disparue entre-temps : rien n'est fusionné.
+        let gone = r#"{"data":{"repository":{"pullRequest":null}}}"#;
+        assert_eq!(refused(200, gone, &PullAction::Merge { method: "merge".into(), delete_branch: true, auto: false }), "pull_not_found");
+    }
+
     fn pos(old: Option<u32>, new: Option<u32>, old_pos: u32, new_pos: u32) -> LinePos {
         LinePos { old, new, old_pos, new_pos }
     }

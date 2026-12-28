@@ -563,6 +563,40 @@ mod tests {
         assert_eq!(tool_fail("fatal: bad object", None)["content"][0]["text"], "fatal: bad object");
     }
 
+    /// Un code d'erreur sans texte s'afficherait tel quel (`operation_running`) à l'utilisateur ou
+    /// à l'agent : chacun a le sien, dans `errors.*` ou dans `agent_error`.
+    #[test]
+    fn every_error_code_has_a_text() {
+        // Jamais montrés : arguments que l'interface ne peut pas envoyer, avertissements
+        // d'une release (textes à part) et code repris par l'interface (`bisect_run_failed`).
+        const HIDDEN: &[&str] = &[
+            "bisect_run_failed", "invalid_area", "invalid_choice", "invalid_secret_storage", "invalid_side", "no_files", "panic",
+            "release_draft_unsupported", "release_prerelease_unsupported", "unsupported",
+        ];
+        let is_code = |s: &str| s.contains('_') && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+        let mut missing = std::collections::BTreeSet::new();
+        let mut seen = 0;
+        for file in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap() {
+            let text = std::fs::read_to_string(file.unwrap().path()).unwrap().replace("\r\n", "\n");
+            // Les tests sont à la fin de chaque fichier ; `cfg(test)` seul marque aussi des fonctions.
+            let code = text.split("#[cfg(test)]\nmod ").next().unwrap().split("#[cfg(test)]\npub(crate) mod ").next().unwrap();
+            let parts: Vec<&str> = code.split('"').collect();
+            for w in parts.windows(3) {
+                let (before, word, after) = (w[0], w[1], w[2]);
+                let error = ["Err(", "ok_or(", "ok_or_else(|| ", "|_| "].iter().any(|s| before.ends_with(s)) || after.starts_with(".into()") || after.starts_with(".to_string()");
+                if !error || !is_code(word) {
+                    continue;
+                }
+                seen += 1;
+                if !HIDDEN.contains(&word) && agent_error(word).is_none() && !locale()["errors"][word].is_string() {
+                    missing.insert(word.to_string());
+                }
+            }
+        }
+        assert!(seen > 200, "{seen} codes lus : la lecture des sources ne marche plus");
+        assert!(missing.is_empty(), "sans texte : {missing:?}");
+    }
+
     #[test]
     fn a_forge_refusal_and_its_details_are_in_the_text() {
         let r = tool_fail("ci_dispatch_refused:Required input 'level' not provided", None);

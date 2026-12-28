@@ -23,6 +23,8 @@ site, qu'ouvre l'app.
 - **Agents** : le stash supprimé est toujours celui que l'agent désignait, même si un autre a été créé pendant la confirmation.
 - **Graphe** : l'infobulle d'un titre de commit s'affiche aussi quand on arrive dessus en faisant défiler la liste, et n'empêche plus de cliquer ou de glisser le commit qu'elle recouvre.
 - **Bisect** : interrompre un bisect automatique ne marque plus « mauvais » le commit en cours de test, et le bisect peut toujours être terminé ensuite.
+- **Signature** : un squash, et un cherry-pick vers une autre branche sans basculer dessus, signent leurs commits quand le profil ou Git le demande.
+- **Messages d'erreur** : une branche ou un tag disparu, un stash introuvable et un bisect déjà en cours sont expliqués, au lieu d'un code technique.
 - **Agents** : quand un agent annule sa demande, la fenêtre de confirmation se ferme toujours.
 - **Comptes** : un compte GitHub / GitLab qu'on vient de connecter sert tout de suite aux fetch, pull et push en HTTPS, sans redémarrer GitGR.
 
