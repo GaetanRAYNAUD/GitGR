@@ -3,6 +3,7 @@
 // Clic : vue de suivi à la place du graphe ; double-clic : checkout de leur branche.
 
 import { useState } from "react";
+import { personLabel } from "../../lib/format";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { api } from "../../lib/api";
@@ -217,7 +218,7 @@ export function PullsSection({ path, contexts, query, ui }: { path: string; cont
                           onClick={() => usePullList.getState().show(path, ctx, p.number)}
                           onDoubleClick={() => checkoutPull(path, ctx, p)}
                           onContextMenu={(e) => openContextMenu(e, pullMenu(t, path, ctx, p))}
-                          title={`${pullRef(ctx.kind, p.number)} ${p.title}\n${p.sourceBranch} → ${p.targetBranch}${p.author ? `\n${p.author.name ?? p.author.login}` : ""}\n${t("prv.dblClick")}`}
+                          title={`${pullRef(ctx.kind, p.number)} ${p.title}\n${p.sourceBranch} → ${p.targetBranch}${p.author ? `\n${personLabel(p.author)}` : ""}\n${t("prv.dblClick")}`}
                         >
                           {p.author && <PersonAvatar ctx={{ kind: ctx.kind, url: ctx.url, account: ctx.account }} person={p.author} size={16} />}
                           <span className="pull-num mono">{pullRef(ctx.kind, p.number)}</span>

@@ -530,6 +530,39 @@ pub fn run_input(cwd: Option<&Path>, args: &[&str], input: &str) -> Result<Strin
     run_with_input(cwd, args, Some(input), &[]).map(|s| s.trim_end().to_string())
 }
 
+/// Sortie gardée au plus pour une commande réseau, par flux.
+const NETWORK_OUTPUT_MAX: u64 = 64 * 1024 * 1024;
+
+/// Comme `wait_with_output`, pour une commande réseau : au-delà de `max`, elle est
+/// arrêtée. Un serveur peut envoyer des messages (`remote: …`) ou des références sans fin.
+fn output_capped(child: &mut std::process::Child, max: u64) -> std::io::Result<std::process::Output> {
+    use std::io::Read;
+    let pid = child.id();
+    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
+    let read = |out: Option<Box<dyn Read + Send>>| -> (Vec<u8>, bool) {
+        let mut bytes = Vec::new();
+        let Some(out) = out else { return (bytes, false) };
+        let _ = out.take(max + 1).read_to_end(&mut bytes);
+        let over = bytes.len() as u64 > max;
+        if over {
+            kill_tree(pid);
+        }
+        (bytes, over)
+    };
+    let ((stdout, a), (stderr, b)) = std::thread::scope(|s| {
+        let err = s.spawn(|| read(stderr.map(|o| Box::new(o) as _)));
+        (read(stdout.map(|o| Box::new(o) as _)), err.join().unwrap_or_default())
+    });
+    if a || b {
+        let _ = child.kill();
+    }
+    let status = child.wait()?;
+    if a || b {
+        return Err(std::io::Error::other("output_too_large"));
+    }
+    Ok(std::process::Output { status, stdout, stderr })
+}
+
 fn run_with_input(cwd: Option<&Path>, args: &[&str], input: Option<&str>, env: &[(&str, &str)]) -> Result<String, String> {
     use std::io::Write;
     use std::process::Stdio;
@@ -573,7 +606,11 @@ fn run_with_input(cwd: Option<&Path>, args: &[&str], input: Option<&str>, env: &
                     let _ = stdin.write_all(text.as_bytes());
                 });
             }
-            child.wait_with_output()
+            if network {
+                output_capped(&mut child, NETWORK_OUTPUT_MAX)
+            } else {
+                child.wait_with_output()
+            }
         })
     });
     let out = spawned.map_err(|e| {
@@ -656,6 +693,10 @@ pub fn run_streaming(
                                 flush(&mut pending, &mut kept);
                             } else {
                                 pending.push(b);
+                                // Ligne sans fin : coupée.
+                                if pending.len() >= 64 * 1024 {
+                                    flush(&mut pending, &mut kept);
+                                }
                             }
                         }
                     }
@@ -1135,6 +1176,19 @@ fn parse_status(out: &str) -> RepoSummary {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    #[test]
+    fn a_network_command_is_stopped_past_its_output_limit() {
+        let start = || {
+            let mut cmd = git_command();
+            cmd.args(["help", "-a"]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+            #[cfg(unix)]
+            std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+            cmd.spawn().unwrap()
+        };
+        assert_eq!(output_capped(&mut start(), 100).unwrap_err().to_string(), "output_too_large");
+        assert!(output_capped(&mut start(), 1024 * 1024).unwrap().stdout.len() > 100);
+    }
+
     #[test]
     fn user_network_settings_are_kept() {
         let none = UserNetConfig::from_config("", false, false);

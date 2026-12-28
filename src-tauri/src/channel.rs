@@ -37,6 +37,8 @@ static ENDPOINT: OnceLock<SocketAddr> = OnceLock::new();
 pub struct Grant {
     pub keys: String,
     pub accounts: Vec<String>,
+    /// Phrase de passe donnée telle quelle à `ssh-keygen` (cf. [`grant_once`]).
+    pub secret: Option<String>,
 }
 
 /// Jetons tirés, chacun avec ce qu'il permet. Un même ensemble de clés et de comptes garde son
@@ -120,7 +122,11 @@ fn serve(stream: TcpStream, answer: Answer) {
 /// et les comptes du jeton.
 pub fn answer_from_app(grant: &Grant, request: Request) -> Option<String> {
     match request {
-        Request::Askpass { prompt } => crate::askpass::answer_with(&prompt, &grant.keys, crate::secrets::passphrase, crate::secrets::passphrase_or_ask),
+        Request::Askpass { prompt } => match &grant.secret {
+            // `ssh-keygen` seul a ce jeton : aucun serveur ne peut poser la question.
+            Some(secret) => prompt.contains("passphrase").then(|| secret.clone()),
+            None => crate::askpass::answer_with(&prompt, &grant.keys, crate::secrets::passphrase, crate::secrets::passphrase_or_ask),
+        },
         Request::Credential { account, input } => {
             grant.accounts.contains(&account).then(|| crate::credential::answer(&account, &input, crate::secrets::token)).flatten()
         }
@@ -138,7 +144,7 @@ pub fn grant(keys: &[String], accounts: &[String]) -> Option<(&'static str, Stri
     let mut accounts = accounts.to_vec();
     accounts.sort();
     accounts.dedup();
-    let wanted = Grant { keys: keys.join("\n"), accounts };
+    let wanted = Grant { keys: keys.join("\n"), accounts, secret: None };
     let mut list = grants();
     let token = match list.iter().find(|(_, g)| *g == wanted) {
         Some((t, _)) => t.clone(),
@@ -149,6 +155,24 @@ pub fn grant(keys: &[String], accounts: &[String]) -> Option<(&'static str, Stri
         }
     };
     Some((VAR, format!("{addr} {token}")))
+}
+
+/// Jeton d'une seule commande, retiré avec elle.
+pub struct Once(String);
+
+impl Drop for Once {
+    fn drop(&mut self) {
+        grants().retain(|(t, _)| *t != self.0);
+    }
+}
+
+/// Variable à poser sur un `ssh-keygen` qui doit recevoir `secret` (clé à créer, phrase de passe
+/// à vérifier) : sur la ligne de commande, les autres programmes de la session la liraient.
+pub fn grant_once(secret: &str) -> Option<((&'static str, String), Once)> {
+    let addr = ENDPOINT.get()?;
+    let token = new_token()?;
+    grants().push((token.clone(), Grant { secret: Some(secret.to_string()), ..Grant::default() }));
+    Some(((VAR, format!("{addr} {token}")), Once(token)))
 }
 
 /// Côté copie (askpass, gestionnaire d'identifiants) : demande au processus principal.
@@ -200,6 +224,14 @@ mod tests {
         assert_eq!(ask(&endpoint, Request::Credential { account: "moi".into(), input: String::new() }), Some(Some("MOI".into())));
         // Un compte que le jeton ne cite pas : pas de token.
         assert_eq!(ask(&other, Request::Credential { account: "moi".into(), input: String::new() }), Some(None));
+        // Jeton d'une seule commande : connu tant qu'elle dure.
+        let ((_, once), held) = grant_once("secret").unwrap();
+        let (_, auth) = once.split_once(' ').unwrap();
+        let given = granted(auth).unwrap();
+        assert_eq!(answer_from_app(&given, Request::Askpass { prompt: "Enter same passphrase again: ".into() }).as_deref(), Some("secret"));
+        assert_eq!(answer_from_app(&given, Request::Askpass { prompt: "Are you sure (yes/no)? ".into() }), None);
+        drop(held);
+        assert_eq!(granted(auth), None);
         // Mauvais jeton : pas de réponse.
         let wrong = format!("{addr} {}", "0".repeat(64));
         assert_eq!(ask(&wrong, Request::Askpass { prompt: "p".into() }), None);
@@ -215,10 +247,10 @@ mod tests {
         let key = format!("/gitgr-tests/channel-{}/id", std::process::id());
         crate::secrets::set_passphrase(&key, "en mémoire").unwrap();
         let prompt = format!("Enter passphrase for key '{key}': ");
-        let mine = Grant { keys: key.clone(), accounts: Vec::new() };
+        let mine = Grant { keys: key.clone(), ..Grant::default() };
         assert_eq!(answer_from_app(&mine, Request::Askpass { prompt: prompt.clone() }).as_deref(), Some("en mémoire"));
         assert_eq!(answer_from_app(&mine, Request::Askpass { prompt: "Are you sure (yes/no)? ".into() }), None);
-        let other = Grant { keys: "/gitgr-tests/autre/id".into(), accounts: Vec::new() };
+        let other = Grant { keys: "/gitgr-tests/autre/id".into(), ..Grant::default() };
         assert_eq!(answer_from_app(&other, Request::Askpass { prompt }), None, "clé hors du jeton");
         assert_eq!(answer_from_app(&other, Request::Credential { account: "github|https://github.com|moi".into(), input: String::new() }), None);
         crate::secrets::delete_passphrase(&key).unwrap();

@@ -2440,6 +2440,7 @@
     "auth_failed": "Authentification refusée par le serveur (clé SSH ou identifiants). Remote en SSH : vérifiez la clé SSH du profil de ce remote (clic droit sur le remote, dans la barre latérale) et, si elle est protégée, sa phrase de passe. En HTTPS : vérifiez que ce profil a un compte de cette instance, et que son token a accès au dépôt.",
     "host_key_unknown": "Clé d’hôte SSH inconnue : connectez-vous une première fois au serveur en ligne de commande (ssh) pour l’accepter.",
     "network_stalled": "Le serveur ne répond plus depuis une minute : commande abandonnée. Vérifiez la connexion, puis réessayez.",
+    "output_too_large": "La commande a été arrêtée : le serveur envoie beaucoup trop de données.",
     "cancelled": "Commande arrêtée.",
     "ci_log_pending": "Journal pas encore disponible : le job n’est pas fini.",
     "ci_not_running": "L’exécution est déjà finie.",
@@ -2926,6 +2927,8 @@
     },
     "reviewState": {
       "approved": "a approuvé",
+      "approvedOutside": "a approuvé, sans droit d’écriture",
+      "approvedOutsideHint": "Cette personne ne peut pas écrire dans le dépôt : son approbation ne compte pas pour la fusion.",
       "changes": "demande des changements",
       "commented": "a commenté",
       "pending": "relecture attendue"
@@ -2995,6 +2998,7 @@
     "commentCount_one": "{{count}} commentaire",
     "commentCount_other": "{{count}} commentaires",
     "ready": "Prête à être fusionnée.",
+    "partial": "Des relectures, des discussions ou des checks ne sont pas affichés ici : vérifiez sur {{host}} avant de fusionner.",
     "blocker": {
       "not_open": "La demande n’est plus ouverte.",
       "draft": "C’est un brouillon : marquez-la comme prête d’abord.",

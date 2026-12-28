@@ -231,6 +231,10 @@
     "state": {
       "merged": "Mergée"
     },
+    "reviewState": {
+      "approvedOutsideHint": "Cette personne ne peut pas écrire dans le dépôt : son approbation ne compte pas pour le merge."
+    },
+    "partial": "Des relectures, des discussions ou des checks ne sont pas affichés ici : vérifiez sur {{host}} avant de merger.",
     "ready": "Prête à être mergée.",
     "blocker": {
       "forbidden": "Votre compte ne peut pas merger sur ce dépôt."

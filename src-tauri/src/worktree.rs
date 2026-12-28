@@ -755,7 +755,7 @@ pub struct ConflictVersions {
 pub fn conflict_versions(path: &Path, file: &str) -> Result<ConflictVersions, String> {
     check_dir(path)?;
     check_relative(file)?;
-    let out = run_raw(Some(path), &["ls-files", "-u", "-z", "--", file])?;
+    let out = run_raw(Some(path), &["--literal-pathspecs", "ls-files", "-u", "-z", "--", file])?;
     // Submodule (gitlink) en conflit : deux commits, pas de texte ; réglé en entier.
     if unmerged(&out, file).iter().any(|(mode, _, _)| mode == "160000") {
         return Err("conflict_submodule".into());
@@ -840,7 +840,7 @@ fn unmerged(out: &str, file: &str) -> Vec<(String, String, String)> {
 pub fn conflict_sides(path: &Path, file: &str) -> Result<ConflictSides, String> {
     check_dir(path)?;
     check_relative(file)?;
-    let out = run_raw(Some(path), &["ls-files", "-u", "-z", "--", file])?;
+    let out = run_raw(Some(path), &["--literal-pathspecs", "ls-files", "-u", "-z", "--", file])?;
     let entries = unmerged(&out, file);
     if entries.is_empty() {
         return Err("not_conflicted".into());
@@ -908,7 +908,7 @@ pub fn resolve_conflict_with(path: &Path, file: &str, choice: &str) -> Result<()
         };
         return match sha {
             Some(sha) => run(Some(path), &["update-index", "--cacheinfo", &format!("160000,{sha},{file}")]).map(|_| ()),
-            None => run(Some(path), &["rm", "-q", "--cached", "--ignore-unmatch", "--", file]).map(|_| ()),
+            None => run(Some(path), &["--literal-pathspecs", "rm", "-q", "--cached", "--ignore-unmatch", "--", file]).map(|_| ()),
         };
     }
     let keep = match choice {
@@ -919,10 +919,10 @@ pub fn resolve_conflict_with(path: &Path, file: &str, choice: &str) -> Result<()
     };
     match keep {
         Some(flag) => {
-            run(Some(path), &["checkout", flag, "--", file])?;
-            run(Some(path), &["add", "--", file]).map(|_| ())
+            run(Some(path), &["--literal-pathspecs", "checkout", flag, "--", file])?;
+            run(Some(path), &["--literal-pathspecs", "add", "--", file]).map(|_| ())
         }
-        None => run(Some(path), &["rm", "-q", "-f", "--ignore-unmatch", "--", file]).map(|_| ()),
+        None => run(Some(path), &["--literal-pathspecs", "rm", "-q", "-f", "--ignore-unmatch", "--", file]).map(|_| ()),
     }
 }
 
@@ -1034,6 +1034,28 @@ fn parse_ident(line: &str) -> Option<CommitIdentity> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn resolving_a_file_named_like_a_pattern_leaves_the_others() {
+        let repo = temp_repo();
+        let p = repo.path();
+        let write = |a: &str| {
+            for f in ["[ab].txt", "a.txt"] {
+                std::fs::write(p.join(f), a).unwrap();
+            }
+            run(Some(p), &["add", "-A"]).unwrap();
+            run(Some(p), &["commit", "-q", "-m", a]).unwrap();
+        };
+        write("base\n");
+        run(Some(p), &["switch", "-q", "-c", "autre"]).unwrap();
+        write("autre\n");
+        run(Some(p), &["switch", "-q", "main"]).unwrap();
+        write("ici\n");
+        run(Some(p), &["merge", "autre"]).unwrap_err();
+        resolve_conflict_with(p, "[ab].txt", "theirs").unwrap();
+        assert_eq!(std::fs::read_to_string(p.join("[ab].txt")).unwrap().trim(), "autre");
+        assert_eq!(run(Some(p), &["diff", "--name-only", "--diff-filter=U"]).unwrap(), "a.txt", "l'autre fichier reste en conflit");
+    }
+
     #[test]
     fn binary_and_deleted_conflicts_are_resolved_whole() {
         let repo = temp_repo();

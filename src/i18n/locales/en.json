@@ -2440,6 +2440,7 @@
     "auth_failed": "The server refused authentication (SSH key or credentials). SSH remote: check the SSH key of this remote’s profile (right-click the remote in the sidebar) and, if it is protected, its passphrase. HTTPS remote: check that this profile has an account on this instance, and that its token can access the repository.",
     "host_key_unknown": "Unknown SSH host key: connect to the server once from the command line (ssh) to accept it.",
     "network_stalled": "The server stopped responding for a minute: command abandoned. Check the connection, then try again.",
+    "output_too_large": "The command was stopped: the server sends far too much data.",
     "cancelled": "Command stopped.",
     "ci_log_pending": "Log not available yet: the job has not finished.",
     "ci_not_running": "The run has already finished.",
@@ -2926,6 +2927,8 @@
     },
     "reviewState": {
       "approved": "approved",
+      "approvedOutside": "approved, without write access",
+      "approvedOutsideHint": "This person cannot write to the repository: their approval does not count towards the merge.",
       "changes": "requested changes",
       "commented": "commented",
       "pending": "review pending"
@@ -2995,6 +2998,7 @@
     "commentCount_one": "{{count}} comment",
     "commentCount_other": "{{count}} comments",
     "ready": "Ready to merge.",
+    "partial": "Some reviews, discussions or checks are not shown here: check on {{host}} before merging.",
     "blocker": {
       "not_open": "The request is no longer open.",
       "draft": "It is a draft: mark it as ready first.",

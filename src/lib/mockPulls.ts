@@ -51,6 +51,7 @@ function seed(path: string, kind: ProviderKind, url: string, repo: string): Pull
     body: "",
     reviews: [],
     threads: [],
+    partial: false,
     checksList: [],
     merge: { canMerge: false, blockers: [], methods: kind === "github" ? ["merge", "squash", "rebase"] : ["merge", "squash"], deleteBranch: true, autoMerge: false },
     canUpdate: true,
@@ -67,7 +68,7 @@ function seed(path: string, kind: ProviderKind, url: string, repo: string): Pull
       reviewers: [MAX],
       labels: [{ name: "enhancement", color: "a2eeef" }],
       body: "<!-- Décrivez le changement. -->\n## Contexte\n\nDessine le graphe sur un **canvas** limité à la zone visible (`drawVisible`).\n\n- [x] lanes stables\n- [ ] 8 couleurs\n\n```ts\nctx.drawImage(lane, 0, y);\n```\n\n<details>\n<summary>Mesures</summary>\n\n```diff\n-120 ms par image\n+16 ms par image\n```\n</details>\n\nVoir [la doc](https://example.com/canvas), et !13 pour le SSH.",
-      reviews: [{ author: MAX, state: "pending", at: null }],
+      reviews: [{ author: MAX, state: "pending", at: null, counts: true }],
       threads: [
         { id: "t1", resolvable: false, resolved: false, replyable: false, path: null, line: null, comments: [{ id: "c1", author: ZOE, body: "Super, j'ai hâte !", at: t - 7200 }] },
         {
@@ -101,8 +102,8 @@ function seed(path: string, kind: ProviderKind, url: string, repo: string): Pull
       labels: [{ name: "bug", color: "d73a4a" }],
       body: "La phrase de passe était redemandée à chaque fetch.",
       reviews: [
-        { author: me, state: "pending", at: null },
-        { author: ZOE, state: "approved", at: t - 1800 },
+        { author: me, state: "pending", at: null, counts: true },
+        { author: ZOE, state: "approved", at: t - 1800, counts: true },
       ],
       // Un statut d'une autre application : pas de journal dans GitGR.
       checksList: [{ name: "qualité (sonar)", state: "success", url: "https://sonar.exemple.fr/p/gitgr" }],
@@ -192,7 +193,7 @@ export function mockPullAct(kind: ProviderKind, url: string, repo: string, numbe
       const state = action.event === "approve" ? "approved" : action.event === "changes" ? "changes" : "commented";
       const r = p.reviews.find((x) => x.author.login === me.login);
       if (r) r.state = state;
-      else p.reviews.push({ author: me, state, at: t });
+      else p.reviews.push({ author: me, state, at: t, counts: true });
       if (action.comments?.length && action.sha !== p.headSha) throw "pull_head_changed";
       for (const c of action.comments ?? []) p.threads.push(lineThread(c, comment(c.body)));
       if (action.body.trim()) p.threads.push({ id: `r${t}`, resolvable: false, resolved: false, replyable: false, path: null, line: null, comments: [comment(action.body)] });
@@ -236,7 +237,7 @@ export function mockPullAct(kind: ProviderKind, url: string, repo: string, numbe
       p.reviewers = action.reviewers;
       p.assignees = action.assignees;
       p.labels = action.labels.map((name) => ({ name }));
-      p.reviews = [...p.reviews.filter((r) => r.state !== "pending"), ...action.reviewers.filter((x) => !p.reviews.some((r) => r.author.login === x.login && r.state !== "pending")).map((author) => ({ author, state: "pending" as const, at: null }))];
+      p.reviews = [...p.reviews.filter((r) => r.state !== "pending"), ...action.reviewers.filter((x) => !p.reviews.some((r) => r.author.login === x.login && r.state !== "pending")).map((author) => ({ author, state: "pending" as const, at: null, counts: true }))];
       break;
   }
   p.updatedAt = t;

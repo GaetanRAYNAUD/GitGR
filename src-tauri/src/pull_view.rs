@@ -68,6 +68,9 @@ pub struct Review {
     /// "approved", "changes", "commented" ou "pending" (relecture demandée, pas encore faite).
     pub state: String,
     pub at: Option<i64>,
+    /// Son auteur peut écrire dans le dépôt : sinon son approbation ne compte pas pour le merge
+    /// (n'importe qui peut approuver une PR d'un dépôt public).
+    pub counts: bool,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -135,6 +138,8 @@ pub struct PullDetail {
     pub body: String,
     pub reviews: Vec<Review>,
     pub threads: Vec<Thread>,
+    /// Il manque des relectures, des discussions ou des checks (trop nombreux, ou pas pu être lus).
+    pub partial: bool,
     pub checks_list: Vec<Check>,
     pub merge: MergeInfo,
     /// Le compte peut modifier la PR / MR (titre, état…).
@@ -438,10 +443,11 @@ fn github_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
   pullRequest(number: $number) {{
     ...P body mergeable mergeStateStatus viewerCanUpdate
     autoMergeRequest {{ enabledAt }}
-    reviews(last: 100) {{ nodes {{ id state submittedAt body author {{ ...A }} }} }}
-    comments(first: 100) {{ nodes {{ id body createdAt author {{ ...A }} }} }}
-    reviewThreads(first: 100) {{ nodes {{ id isResolved path line originalLine startLine originalStartLine diffSide comments(first: 50) {{ nodes {{ id body createdAt author {{ ...A }} }} }} }} }}
-    lastCommit: commits(last: 1) {{ nodes {{ commit {{ statusCheckRollup {{ state contexts(first: 100) {{ nodes {{
+    reviews(last: 100) {{ pageInfo {{ hasPreviousPage }} nodes {{ id state submittedAt body authorCanPushToRepository author {{ ...A }} }} }}
+    latestOpinionatedReviews(first: 100, writersOnly: false) {{ pageInfo {{ hasNextPage }} nodes {{ state submittedAt authorCanPushToRepository author {{ ...A }} }} }}
+    comments(last: 100) {{ pageInfo {{ hasPreviousPage }} nodes {{ id body createdAt author {{ ...A }} }} }}
+    reviewThreads(first: 100) {{ pageInfo {{ hasNextPage }} nodes {{ id isResolved path line originalLine startLine originalStartLine diffSide comments(first: 50) {{ pageInfo {{ hasNextPage }} nodes {{ id body createdAt author {{ ...A }} }} }} }} }}
+    lastCommit: commits(last: 1) {{ nodes {{ commit {{ statusCheckRollup {{ state contexts(first: 100) {{ pageInfo {{ hasNextPage }} nodes {{
       __typename
       ... on CheckRun {{ databaseId name status conclusion detailsUrl checkSuite {{ workflowRun {{ databaseId }} }} }}
       ... on StatusContext {{ context state targetUrl }}
@@ -493,14 +499,32 @@ fn github_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
                 x.state = state.into();
                 x.at = at;
             }
-            None => reviews.push(Review { author, state: state.into(), at }),
+            None => reviews.push(Review { author, state: state.into(), at, counts: rv["authorCanPushToRepository"].as_bool().unwrap_or(true) }),
+        }
+    }
+    // L'avis en cours de chacun, d'après GitHub : une demande de changements suivie de plus de cent
+    // commentaires n'est plus dans la liste ci-dessus.
+    for rv in v["latestOpinionatedReviews"]["nodes"].as_array().into_iter().flatten() {
+        let Some(author) = gh_person(&rv["author"]) else { continue };
+        let state = match rv["state"].as_str() {
+            Some("APPROVED") => "approved",
+            Some("CHANGES_REQUESTED") => "changes",
+            _ => continue,
+        };
+        let at = rv["submittedAt"].as_str().and_then(iso_time);
+        match reviews.iter_mut().find(|x| x.author.login.eq_ignore_ascii_case(&author.login)) {
+            Some(x) => {
+                x.state = state.into();
+                x.at = at;
+            }
+            None => reviews.push(Review { author, state: state.into(), at, counts: rv["authorCanPushToRepository"].as_bool().unwrap_or(true) }),
         }
     }
     for p in &pull.reviewers {
         match reviews.iter_mut().find(|x| x.author.login.eq_ignore_ascii_case(&p.login)) {
             // Relecture demandée à nouveau : attendue.
             Some(x) => x.state = "pending".into(),
-            None => reviews.push(Review { author: p.clone(), state: "pending".into(), at: None }),
+            None => reviews.push(Review { author: p.clone(), state: "pending".into(), at: None, counts: true }),
         }
     }
 
@@ -534,7 +558,11 @@ fn github_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
     threads.extend(general);
     threads.sort_by_key(|t| t.comments.first().map_or(0, |c| c.at));
 
-    let contexts = &v["lastCommit"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["nodes"];
+    let rollup = &v["lastCommit"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"];
+    let contexts = &rollup["nodes"];
+    let cut = |list: &Value| ["hasNextPage", "hasPreviousPage"].iter().any(|k| list["pageInfo"][k] == true);
+    let partial = [&v["reviews"], &v["latestOpinionatedReviews"], &v["comments"], &v["reviewThreads"], rollup].into_iter().any(cut)
+        || v["reviewThreads"]["nodes"].as_array().into_iter().flatten().any(|t| cut(&t["comments"]));
     let checks_list: Vec<Check> = contexts
         .as_array()
         .into_iter()
@@ -622,6 +650,7 @@ fn github_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
         body: v["body"].as_str().unwrap_or_default().into(),
         reviews,
         threads,
+        partial,
         checks_list,
         merge: MergeInfo {
             can_merge: blockers.is_empty(),
@@ -697,6 +726,24 @@ fn get_ok(kind: Kind, api: &str, path: &str, token: &str) -> Result<Value, Strin
     Ok(r.json)
 }
 
+/// Pages lues au plus d'une liste GitLab (100 éléments chacune).
+const MAX_PAGES: u32 = 10;
+
+/// Liste GitLab lue page par page ; `false` : il en manque (page refusée, ou trop de pages).
+fn get_pages(api: &str, path: &str, token: &str) -> (Vec<Value>, bool) {
+    let mut all = Vec::new();
+    for page in 1..=MAX_PAGES {
+        let path = if page == 1 { path.to_string() } else { format!("{path}&page={page}") };
+        let Ok(r) = request(Kind::GitLab, api, &path, token, Method::Get) else { return (all, false) };
+        let (true, Value::Array(items)) = ((200..300).contains(&r.status), r.json) else { return (all, false) };
+        all.extend(items);
+        if !r.more {
+            return (all, true);
+        }
+    }
+    (all, false)
+}
+
 fn gitlab_list(api: &str, token: &str, repo: &str) -> Result<PullList, String> {
     check_repo(repo)?;
     let base = project(Kind::GitLab, repo);
@@ -743,7 +790,7 @@ fn gitlab_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
                 "reviewed" => "commented",
                 _ => "pending",
             };
-            reviews.push(Review { author, state: state.into(), at: None });
+            reviews.push(Review { author, state: state.into(), at: None, counts: true });
         }
     }
     if let Ok(approvals) = get_ok(kind, api, &format!("{base}/approvals"), token) {
@@ -751,19 +798,17 @@ fn gitlab_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
             let Some(author) = parse_person(kind, &a["user"]) else { continue };
             match reviews.iter_mut().find(|x| x.author.id == author.id) {
                 Some(x) => x.state = "approved".into(),
-                None => reviews.push(Review { author, state: "approved".into(), at: None }),
+                None => reviews.push(Review { author, state: "approved".into(), at: None, counts: true }),
             }
         }
     }
     if reviews.is_empty() {
-        reviews = pull.reviewers.iter().map(|p| Review { author: p.clone(), state: "pending".into(), at: None }).collect();
+        reviews = pull.reviewers.iter().map(|p| Review { author: p.clone(), state: "pending".into(), at: None, counts: true }).collect();
     }
 
-    let discussions = get_ok(kind, api, &format!("{base}/discussions?per_page=100"), token).unwrap_or(Value::Null);
+    let (discussions, all_discussions) = get_pages(api, &format!("{base}/discussions?per_page=100"), token);
     let threads: Vec<Thread> = discussions
-        .as_array()
-        .into_iter()
-        .flatten()
+        .iter()
         .filter_map(|d| {
             let notes: Vec<&Value> = d["notes"].as_array()?.iter().filter(|n| n["system"].as_bool() != Some(true)).collect();
             let first = *notes.first()?;
@@ -793,12 +838,14 @@ fn gitlab_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
         })
         .collect();
 
-    let checks_list = match pipeline["id"].as_u64() {
-        Some(id) => get_ok(kind, api, &format!("{}/pipelines/{id}/jobs?per_page=100", project(kind, repo)), token)
-            .unwrap_or(Value::Null)
-            .as_array()
-            .into_iter()
-            .flatten()
+    let (jobs, all_jobs) = match pipeline["id"].as_u64() {
+        Some(id) => get_pages(api, &format!("{}/pipelines/{id}/jobs?per_page=100", project(kind, repo)), token),
+        None => (Vec::new(), true),
+    };
+    let partial = !all_discussions || !all_jobs;
+    let checks_list: Vec<Check> = match pipeline["id"].as_u64() {
+        Some(id) => jobs
+            .iter()
             .filter_map(|j| Some(Check { name: text(j, "name")?, state: gl_job_status(j["status"].as_str().unwrap_or("")), url: text(j, "web_url"), run: Some(id), job: j["id"].as_u64() }))
             .collect(),
         None => Vec::new(),
@@ -849,6 +896,7 @@ fn gitlab_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
         body: mr["description"].as_str().unwrap_or_default().into(),
         reviews,
         threads,
+        partial,
         checks_list,
         merge: MergeInfo {
             can_merge: blockers.is_empty(),
@@ -1387,6 +1435,18 @@ mod tests {
     use crate::providers::tests::serve;
 
     #[test]
+    fn gitlab_lists_are_read_page_by_page() {
+        let page = |body: &str, next: &str| format!("HTTP/1.1 200 X\r\nContent-Type: application/json\r\nX-Next-Page: {next}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        let (url, requests) = crate::providers::tests::serve_raw(vec![page("[1,2]", "2"), page("[3]", "")]);
+        assert_eq!(get_pages(&url, "/d?per_page=100", "glpat-x"), (vec![json!(1), json!(2), json!(3)], true));
+        requests.recv().unwrap();
+        assert!(requests.recv().unwrap().starts_with("GET /d?per_page=100&page=2 "));
+        // Une page refusée : ce qui a été lu, et c'est dit.
+        let (url, _r) = serve(vec![(403, "{}")]);
+        assert_eq!(get_pages(&url, "/d?per_page=100", "glpat-x"), (vec![], false));
+    }
+
+    #[test]
     fn iso_dates() {
         assert_eq!(iso_time("1970-01-01T00:00:00Z"), Some(0));
         assert_eq!(iso_time("2026-11-17T09:30:00Z"), Some(1_794_907_800));
@@ -1442,9 +1502,10 @@ mod tests {
           "reviews":{{"nodes":[
             {{"id":"R1","state":"CHANGES_REQUESTED","submittedAt":"2026-11-17T10:00:00Z","body":"À revoir","author":{{"login":"max"}}}},
             {{"id":"R2","state":"COMMENTED","submittedAt":"2026-11-17T11:00:00Z","body":"","author":{{"login":"max"}}}},
-            {{"id":"R3","state":"APPROVED","submittedAt":"2026-11-17T11:00:00Z","body":"","author":{{"login":"zoe"}}}}]}},
+            {{"id":"R3","state":"APPROVED","submittedAt":"2026-11-17T11:00:00Z","body":"","authorCanPushToRepository":false,"author":{{"login":"zoe"}}}}]}},
+          "latestOpinionatedReviews":{{"pageInfo":{{"hasNextPage":false}},"nodes":[{{"state":"CHANGES_REQUESTED","submittedAt":"2026-11-10T10:00:00Z","authorCanPushToRepository":true,"author":{{"login":"ana"}}}}]}},
           "comments":{{"nodes":[{{"id":"C1","body":"Merci","createdAt":"2026-11-17T09:40:00Z","author":{{"login":"zoe"}}}}]}},
-          "reviewThreads":{{"nodes":[{{"id":"T1","isResolved":false,"path":"src/a.rs","line":null,"originalLine":4,"comments":{{"nodes":[{{"id":"TC1","body":"Ici","createdAt":"2026-11-17T09:50:00Z","author":{{"login":"max"}}}}]}}}}]}},
+          "reviewThreads":{{"pageInfo":{{"hasNextPage":true}},"nodes":[{{"id":"T1","isResolved":false,"path":"src/a.rs","line":null,"originalLine":4,"comments":{{"nodes":[{{"id":"TC1","body":"Ici","createdAt":"2026-11-17T09:50:00Z","author":{{"login":"max"}}}}]}}}}]}},
           "lastCommit":{{"nodes":[{{"commit":{{"statusCheckRollup":{{"state":"SUCCESS","contexts":{{"nodes":[
             {{"__typename":"CheckRun","databaseId":51,"name":"build","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://ci/1","checkSuite":{{"workflowRun":{{"databaseId":5}}}}}},
             {{"__typename":"CheckRun","name":"e2e","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":null,"checkSuite":{{"workflowRun":{{"databaseId":6}}}}}},
@@ -1460,7 +1521,10 @@ mod tests {
         assert!(requests.recv().unwrap().starts_with("GET /repos/o/r/pulls/12/requested_reviewers "));
         assert_eq!(d.pull.reviewers.iter().map(|x| x.login.as_str()).collect::<Vec<_>>(), ["@o/devs"]);
         // max : la demande de changements reste (un commentaire ne la remplace pas) ; zoe : approuvé ; l'équipe attendue.
-        assert_eq!(d.reviews.iter().map(|r| (r.author.login.as_str(), r.state.as_str())).collect::<Vec<_>>(), [("max", "changes"), ("zoe", "approved"), ("@o/devs", "pending")]);
+        assert_eq!(d.reviews.iter().map(|r| (r.author.login.as_str(), r.state.as_str())).collect::<Vec<_>>(), [("max", "changes"), ("zoe", "approved"), ("ana", "changes"), ("@o/devs", "pending")]);
+        // zoe n'a pas accès au dépôt : son approbation ne compte pas. Plus de cent fils : signalé.
+        assert_eq!(d.reviews.iter().map(|r| r.counts).collect::<Vec<_>>(), [true, false, true, true]);
+        assert!(d.partial);
         // Fils triés par date : commentaire, fil sur le code, corps de la relecture.
         assert_eq!(d.threads.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["C1", "T1", "R1"]);
         assert_eq!((d.threads[1].path.as_deref(), d.threads[1].line, d.threads[1].resolvable), (Some("src/a.rs"), Some(4), true));

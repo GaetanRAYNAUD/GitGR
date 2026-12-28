@@ -5,6 +5,7 @@
 // masquée (le parent ne la monte pas).
 
 import { useEffect, useState } from "react";
+import { personLabel } from "../../lib/format";
 import { useTranslation } from "react-i18next";
 import { PROVIDER_NAMES } from "../../lib/providers";
 import type { TFunction } from "i18next";
@@ -282,7 +283,7 @@ export function IssuesSection({ path, contexts, query, ui }: { path: string; con
                           data-ti-parent={`section:${ISSUES_SECTION}`}
                           onClick={() => useIssues.getState().show(path, ctx, i.number)}
                           onContextMenu={(e) => openContextMenu(e, issueMenu(t, path, ctx, i))}
-                          title={`#${i.number} ${i.title}${i.author ? `\n${i.author.name ?? i.author.login}` : ""}`}
+                          title={`#${i.number} ${i.title}${i.author ? `\n${personLabel(i.author)}` : ""}`}
                         >
                           {i.author && <PersonAvatar ctx={{ kind: ctx.kind, url: ctx.url, account: ctx.account }} person={i.author} size={16} />}
                           <span className="pull-num mono">#{i.number}</span>

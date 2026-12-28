@@ -1219,6 +1219,8 @@ export interface PullReview {
   author: Person;
   state: "approved" | "changes" | "commented" | "pending";
   at: number | null;
+  /** Son auteur peut écrire dans le dépôt ; sinon son approbation ne compte pas pour le merge. */
+  counts: boolean;
 }
 
 export interface PullComment {
@@ -1282,6 +1284,8 @@ export interface PullDetail extends PullSummary {
   body: string;
   reviews: PullReview[];
   threads: PullThread[];
+  /** Il manque des relectures, des discussions ou des checks (trop nombreux, ou pas pu être lus). */
+  partial: boolean;
   checksList: PullCheck[];
   merge: MergeInfo;
   canUpdate: boolean;

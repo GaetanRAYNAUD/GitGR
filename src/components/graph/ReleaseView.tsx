@@ -6,6 +6,7 @@
 // retire la release de la forge, le tag reste.
 
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
+import { personLabel } from "../../lib/format";
 import { useTranslation } from "react-i18next";
 import { api, errorCode } from "../../lib/api";
 import { errorMessage } from "../../lib/errors";
@@ -121,7 +122,7 @@ export function ReleaseView({ path, open }: { path: string; open: OpenRelease })
   const files = d?.assets.filter((a) => !a.source) ?? [];
   const sources = d?.assets.filter((a) => a.source) ?? [];
   const text = (v: string, k: number) => <CommitText key={k} path={path} text={v} />;
-  const by = d?.author?.name ?? d?.author?.login;
+  const by = d?.author ? personLabel(d.author) : undefined;
   const assetKeys = useRoving();
 
   return (
