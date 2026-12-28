@@ -104,8 +104,13 @@ fn host_of(url: &str) -> String {
 /// Télécharge l'image en data URL. Le token n'est joint que pour l'hôte de l'instance (avatar
 /// d'un groupe d'une instance privée) ; les redirections ne sont suivies que sans token.
 fn download(url: &str, instance_url: &str, kind: Kind, token: Option<&str>) -> Result<Option<String>, String> {
-    let same_host = host_of(url) == host_of(instance_url);
-    let response = match token.filter(|_| same_host) {
+    // Une instance derrière un proxy HTTPS donne parfois ses images en `http://` : en HTTPS aussi,
+    // sinon le token passerait en clair.
+    let secure = url.strip_prefix("http://").filter(|_| instance_url.starts_with("https://") && host_of(url) == host_of(instance_url)).map(|rest| format!("https://{rest}"));
+    let url = secure.as_deref().unwrap_or(url);
+    let origin = crate::remotes::http_origin(url);
+    let same_origin = origin.is_some() && origin == crate::remotes::http_origin(instance_url);
+    let response = match token.filter(|_| same_origin) {
         Some(token) => crate::providers::headers(kind, agent().get(url), token).call(),
         None => ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(20)))

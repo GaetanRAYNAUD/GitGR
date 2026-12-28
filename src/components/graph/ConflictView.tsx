@@ -364,7 +364,7 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
       setSaving(false);
     }
   };
-  const whole = error === "conflict_binary" || error === "conflict_deleted" || error === "conflict_submodule";
+  const whole = error === "conflict_binary" || error === "conflict_deleted" || error === "conflict_submodule" || error === "conflict_symlink";
   const ready = !!data && conflictsLeft + changesLeft === 0 && !saving;
   const save = async () => {
     if (!data || conflictsLeft + changesLeft > 0 || saving) return;

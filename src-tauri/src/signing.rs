@@ -27,8 +27,11 @@ pub struct GpgKey {
 fn gpg_candidates() -> Vec<PathBuf> {
     let mut list = Vec::new();
     if let Ok(p) = crate::git::run(None, &["config", "--get", "gpg.program"]) {
-        if !p.trim().is_empty() {
-            list.push(PathBuf::from(p.trim()));
+        let program = PathBuf::from(p.trim());
+        // Un nom (cherché dans le PATH) ou un chemin complet, pas un chemin relatif au dossier
+        // où GitGR a été lancé.
+        if program.is_absolute() || program.components().count() == 1 {
+            list.push(program);
         }
     }
     list.push(PathBuf::from("gpg"));

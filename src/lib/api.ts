@@ -671,8 +671,8 @@ export interface Api {
    *  `no_update` : rien à installer. */
   installUpdate(onProgress: (downloaded: number, total: number | null) => void, restart?: boolean): Promise<void>;
   /** Fichier `file` (relatif au dépôt) : ouvert avec le programme par défaut du système, ou
-   *  montré dans l'explorateur (son dossier s'il n'existe plus). `file_missing` : rien à ouvrir. */
-  openRepoFile(path: string, file: string, how: "open" | "reveal"): Promise<void>;
+   *  montré dans l'explorateur (son dossier s'il n'existe plus). `file_missing` : rien à ouvrir. `file_runs` : un programme, lancé seulement avec `run`. */
+  openRepoFile(path: string, file: string, how: "open" | "reveal", run?: boolean): Promise<void>;
   /** Ouvre un fichier du dépôt avec l'éditeur des réglages (ligne de commande). */
   openInEditor(path: string, file: string, editor: string, line?: number): Promise<void>;
   window: {
@@ -1133,7 +1133,7 @@ const tauriApi: Api = {
       await relaunch();
     }
   },
-  openRepoFile: (path, file, how) => invoke("open_repo_file", { path, file, how }),
+  openRepoFile: (path, file, how, run) => invoke("open_repo_file", { path, file, how, run }),
   openInEditor: (path, file, editor, line) => invoke("open_in_editor", { path, file, editor, line: line ?? null }),
   window: {
     minimize: async () => (await currentWindow()).minimize(),
@@ -2842,7 +2842,8 @@ const mockApi: Api = {
     (window as unknown as { __mockOpened?: unknown[] }).__mockOpened ??= [];
     (window as unknown as { __mockOpened: unknown[] }).__mockOpened.push({ path, file, how: `editor:${editor}`, line });
   },
-  async openRepoFile(path, file, how) {
+  async openRepoFile(path, file, how, run) {
+    if (how === "open" && !run && /\.(bat|cmd|exe)$/i.test(file)) throw "file_runs";
     (window as unknown as { __mockOpened?: unknown[] }).__mockOpened ??= [];
     (window as unknown as { __mockOpened: unknown[] }).__mockOpened.push({ path, file, how });
   },

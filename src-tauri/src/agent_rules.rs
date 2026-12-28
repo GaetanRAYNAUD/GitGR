@@ -158,6 +158,19 @@ fn decide(level: Level, kind: Kind) -> Verdict {
     }
 }
 
+/// Chemin réseau ou de périphérique de Windows (`\\hôte\partage`, `//hôte/partage`, `\\?\…`).
+fn is_network_path(path: &str) -> bool {
+    let p = path.trim_start().replace('/', "\\");
+    cfg!(windows) && (p.starts_with("\\\\") || p.starts_with("\\??\\"))
+}
+
+/// `path` est-il `root`, ou dedans ? Comparés comme du texte (aucun accès au disque), sans `..`.
+fn is_under(path: &str, root: &str) -> bool {
+    let norm = |p: &str| p.trim().replace('\\', "/").trim_end_matches('/').to_lowercase();
+    let (p, r) = (norm(path), norm(root));
+    !p.split('/').any(|c| c == "..") && p.strip_prefix(&r).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
 /// Vérifie un appel : agents activés, outil et arguments connus, dépôt autorisé, niveau.
 pub fn check(rules: &Rules, tool: &str, args: &Value) -> Gate {
     let refused = |root: Option<&str>, error: &str| Gate::Refused { root: root.map(str::to_string), error: error.into() };
@@ -169,6 +182,11 @@ pub fn check(rules: &Rules, tool: &str, args: &Value) -> Gate {
     // Avant toute confirmation : un tag ne se pousse jamais en force.
     if tool == "push" && !args["tag"].is_null() && args["force_with_lease"] == true {
         return refused(None, "tag_force");
+    }
+    // Avant tout accès au disque : ouvrir `\\hôte\partage` enverrait à cet hôte l'empreinte du mot
+    // de passe Windows. Seulement sous un dépôt déjà autorisé.
+    if is_network_path(repo) && !rules.repos.iter().chain(&rules.worktrees).any(|r| is_under(repo, r)) {
+        return refused(None, "repo_network_path");
     }
     let root = match toplevel(Path::new(repo)) {
         Ok(p) => p.to_string_lossy().to_string(),
@@ -256,6 +274,7 @@ fn agent_error(code: &str) -> Option<&'static str> {
         "repo_busy" => "Another agent is still working in this repository: nothing was done, try again later.",
         "refused_by_user" => "The user refused this action in GitGR.",
         "repo_refused" => "The user did not allow agents in this repository.",
+        "repo_network_path" => "This is a network path: GitGR only opens one for an agent once the user has allowed that repository.",
         "not_allowed" => "GitGR's agent access level does not allow this action (read only). The user can change it in Settings › Agents.",
         "missing_argument" => "A required argument is missing or empty.",
         "invalid_argument" => "An argument is not valid.",
@@ -497,6 +516,13 @@ mod tests {
         assert_eq!(error(check(&on, "status", &json!({ "repo": " " }))), "missing_argument");
         assert_eq!(error(check(&on, "push", &json!({ "repo": ".", "tag": "", "force_with_lease": true }))), "tag_force");
         assert_eq!(error(check(&on, "status", &json!({ "repo": "/nulle/part" }))), "path_not_found");
+        if cfg!(windows) {
+            for repo in [r"\\hote.invalid\p\r", "//hote.invalid/p/r", r"\/hote.invalid/p", r"\\?\UNC\hote.invalid\p"] {
+                assert_eq!(error(check(&on, "status", &json!({ "repo": repo }))), "repo_network_path", "{repo}");
+            }
+        }
+        assert!(is_under(r"\\srv\p\Depot\src", "//srv/p/depot") && is_under("//srv/p/depot/", "//srv/p/depot"));
+        assert!(!is_under("//srv/p/depot2", "//srv/p/depot") && !is_under("//srv/p/depot/../autre", "//srv/p/depot"));
     }
 
     #[test]

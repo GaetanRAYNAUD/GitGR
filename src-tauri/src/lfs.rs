@@ -179,6 +179,8 @@ pub fn track(path: &Path, pattern: &str) -> Result<(), String> {
     if !installed() {
         return Err("lfs_missing".into());
     }
+    // `git lfs` écrirait à travers un `.gitattributes` posé en lien par le dépôt.
+    crate::worktree::writable_file(path, ".gitattributes")?;
     run(Some(path), &["lfs", "track", "--", pattern])?;
     run(Some(path), &["add", "--", ".gitattributes"])?;
     // Fichiers déjà indexés que le motif désigne (d'après le `.gitattributes` qu'on vient
@@ -214,6 +216,8 @@ pub fn untrack(path: &Path, pattern: &str) -> Result<(), String> {
     if !installed() {
         return Err("lfs_missing".into());
     }
+    // `git lfs` écrirait à travers un `.gitattributes` posé en lien par le dépôt.
+    crate::worktree::writable_file(path, ".gitattributes")?;
     run(Some(path), &["lfs", "untrack", "--", pattern])?;
     run(Some(path), &["add", "--", ".gitattributes"])?;
     Ok(())

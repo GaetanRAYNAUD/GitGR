@@ -80,7 +80,7 @@ export function FinishReview({
       return;
     }
     setError(null);
-    const ok = await act(ctx, d.number, { type: "review", event, body, ...reviewPayload(pending) });
+    const ok = await act(ctx, d.number, { type: "review", event, body, sha: d.headSha ?? undefined, ...reviewPayload(pending) });
     const failure = detailEntry(usePullList.getState(), ctx, d.number)?.actionError ?? null;
     // Commentaires publiés (même si la suite a échoué) : plus rien en attente.
     if (ok || failure?.startsWith("review_comments_published")) useReviewDrafts.getState().clear(ctx, d.number);

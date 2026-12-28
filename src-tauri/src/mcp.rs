@@ -489,9 +489,14 @@ pub fn connect(endpoint: &Path) -> Option<Box<dyn Conn>> {
     {
         // Toutes les instances occupées (un autre agent se connecte au même instant) : l'app
         // en recrée une aussitôt, on réessaie un peu.
+        use std::os::windows::fs::OpenOptionsExt;
+        const SECURITY_IDENTIFICATION: u32 = 1 << 16;
         for _ in 0..20 {
-            match std::fs::OpenOptions::new().read(true).write(true).open(endpoint) {
-                Ok(f) => return Some(Box::new(f)),
+            // `security_qos_flags` : le serveur ne peut pas agir au nom de l'utilisateur.
+            match std::fs::OpenOptions::new().read(true).write(true).security_qos_flags(SECURITY_IDENTIFICATION).open(endpoint) {
+                // Le nom du canal se devine : un autre utilisateur du PC a pu le prendre avant GitGR.
+                Ok(f) if win::is_ours(&f) => return Some(Box::new(f)),
+                Ok(_) => break,
                 Err(e) if e.raw_os_error() == Some(231) => std::thread::sleep(Duration::from_millis(50)),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
                 Err(_) => break,
@@ -621,6 +626,40 @@ mod win {
     use windows_sys::Win32::System::Pipes::{
         ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
     };
+
+    /// Le canal ouvert appartient-il à l'utilisateur de ce programme ? (Ou au propriétaire par
+    /// défaut de ce qu'il crée : les administrateurs, pour un programme élevé.)
+    pub fn is_ours(pipe: &File) -> bool {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Foundation::LocalFree;
+        use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_KERNEL_OBJECT};
+        use windows_sys::Win32::Security::{EqualSid, GetTokenInformation, TokenOwner, TokenUser, OWNER_SECURITY_INFORMATION, PSID, TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER};
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+        let mut owner: PSID = std::ptr::null_mut();
+        let mut descriptor = std::ptr::null_mut();
+        let mut token: HANDLE = std::ptr::null_mut();
+        // SAFETY : handles valides ; `owner` pointe dans `descriptor`, libéré à la fin ; les SID du
+        // jeton pointent dans leur tampon (aligné sur 8 octets), gardé jusqu'à la comparaison.
+        unsafe {
+            if GetSecurityInfo(pipe.as_raw_handle() as _, SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION, &mut owner, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), &mut descriptor) != 0 {
+                return false;
+            }
+            let mut ours = false;
+            if !owner.is_null() && OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) != 0 {
+                for class in [TokenUser, TokenOwner] {
+                    let mut buffer = [0u64; 32];
+                    let mut len = 0;
+                    if GetTokenInformation(token, class, buffer.as_mut_ptr() as _, std::mem::size_of_val(&buffer) as u32, &mut len) != 0 {
+                        let sid = if class == TokenUser { (*(buffer.as_ptr() as *const TOKEN_USER)).User.Sid } else { (*(buffer.as_ptr() as *const TOKEN_OWNER)).Owner };
+                        ours |= EqualSid(owner, sid) != 0;
+                    }
+                }
+                CloseHandle(token);
+            }
+            LocalFree(descriptor as _);
+            ours
+        }
+    }
 
     pub struct Pipe(HANDLE);
     // Le handle n'est utilisé que par le fil qui le possède.
@@ -1223,6 +1262,20 @@ pub fn resolve(root: &Path, rev: &str) -> Result<String, String> {
     run(Some(root), &["rev-parse", "-q", "--verify", &format!("{rev}^{{commit}}")]).map_err(|_| "unknown_ref".into())
 }
 
+/// Révision ou intervalle (`a..b`, `a...b`) d'un diff, en SHA : tel quel, un chemin absolu ferait
+/// comparer à git deux fichiers quelconques du disque (`--no-index`).
+fn diff_rev(root: &Path, rev: &str) -> Result<String, String> {
+    check_rev(rev)?;
+    let side = |r: &str| resolve(root, if r.is_empty() { "HEAD" } else { r });
+    for sep in ["...", ".."] {
+        if let Some((a, b)) = rev.split_once(sep) {
+            return Ok(format!("{}{sep}{}", side(a)?, side(b)?));
+        }
+    }
+    // Un arbre (`HEAD:dossier`, `HEAD^{tree}`) se compare aussi.
+    resolve(root, rev).or_else(|e| run(Some(root), &["rev-parse", "-q", "--verify", "--end-of-options", &format!("{rev}^{{tree}}")]).map_err(|_| e))
+}
+
 /// Exécute un outil de lecture dans le dépôt `root` (sa racine, déjà retrouvée).
 pub fn read_tool(root: &Path, tool: &str, args: &Value) -> Result<Value, String> {
     crate::history::check_dir(root)?;
@@ -1287,11 +1340,11 @@ pub fn read_tool(root: &Path, tool: &str, args: &Value) -> Result<Value, String>
         "show_commit" => {
             let rev = arg_str(args, "rev").ok_or("missing_argument")?;
             check_rev(rev)?;
-            let out = run_raw(Some(root), &["show", "--format=fuller", "--stat", "--patch", "--no-color", "--end-of-options", rev, "--"])?;
+            let out = run_raw(Some(root), &["show", "--format=fuller", "--stat", "--patch", "--no-color", "--no-ext-diff", "--no-textconv", "--end-of-options", rev, "--"])?;
             Ok(page(&out, offset))
         }
         "diff" => {
-            let mut cmd: Vec<String> = vec!["diff".into(), "--no-color".into(), "--no-ext-diff".into()];
+            let mut cmd: Vec<String> = vec!["diff".into(), "--no-color".into(), "--no-ext-diff".into(), "--no-textconv".into()];
             if args.get("staged").and_then(Value::as_bool).unwrap_or(false) {
                 cmd.push("--cached".into());
             }
@@ -1302,8 +1355,7 @@ pub fn read_tool(root: &Path, tool: &str, args: &Value) -> Result<Value, String>
             }
             cmd.push("--end-of-options".into());
             for r in [from, to].into_iter().flatten() {
-                check_rev(r)?;
-                cmd.push(r.into());
+                cmd.push(diff_rev(root, r)?);
             }
             cmd.push("--".into());
             cmd.extend(arg_paths(args)?);
@@ -1754,6 +1806,16 @@ mod tests {
         assert_eq!(read_tool(p, "diff", &json!({ "paths": ["../etc/passwd"] })).unwrap_err(), "invalid_path");
         assert_eq!(read_tool(p, "blame", &json!({ "path": "/etc/passwd" })).unwrap_err(), "invalid_path");
         assert_eq!(read_tool(p, "diff", &json!({ "to": "HEAD" })).unwrap_err(), "missing_argument");
+        // Un fichier hors du dépôt n'est pas une révision.
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("secret.txt"), "secret").unwrap();
+        let secret = outside.path().join("secret.txt").to_string_lossy().replace('\\', "/");
+        for args in [json!({ "from": &secret }), json!({ "from": &secret, "to": &secret }), json!({ "from": "/dev/null", "to": &secret })] {
+            assert_eq!(read_tool(p, "diff", &args).unwrap_err(), "unknown_ref", "{args}");
+        }
+        for args in [json!({ "from": "HEAD" }), json!({ "from": "HEAD..HEAD" }), json!({ "from": "HEAD...HEAD" }), json!({ "from": "HEAD^{tree}" })] {
+            assert!(read_tool(p, "diff", &args).is_ok(), "{args}");
+        }
     }
 
     #[test]

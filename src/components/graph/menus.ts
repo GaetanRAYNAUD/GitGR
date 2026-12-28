@@ -698,6 +698,29 @@ export function absolutePath(repo: string, file: string): string {
   return `${repo.replace(/[\\/]+$/, "")}${sep}${file.split("/").join(sep)}`;
 }
 
+/** Ouvre ou montre un fichier. Un programme (ou un script) serait lancé, pas affiché : la question
+ *  est posée, le dossier d'abord. */
+async function openFile(t: TFunction, repo: string, file: string, how: "open" | "reveal"): Promise<void> {
+  try {
+    await api.openRepoFile(repo, file, how).catch(async (e) => {
+      if (errorCode(e) !== "file_runs") throw e;
+      const pick = await useDialogs.getState().choose({
+        title: t("runFile.title", { name: file.split("/").pop() ?? file }),
+        body: t("runFile.body"),
+        code: file,
+        choices: [
+          { id: "reveal", label: t("menu.revealFile") },
+          { id: "run", label: t("runFile.run"), danger: true },
+        ],
+      });
+      if (pick === "reveal") await api.openRepoFile(repo, file, "reveal");
+      if (pick === "run") await api.openRepoFile(repo, file, "open", true);
+    });
+  } catch (e) {
+    useApp.setState({ error: errorCode(e) });
+  }
+}
+
 /** Clic droit sur un dossier : l'ouvrir dans l'explorateur, copier son chemin. */
 export function dirMenu(t: TFunction, repo: string, dir: string): MenuItem[] {
   const run = (how: "open" | "reveal") => () =>
@@ -776,8 +799,7 @@ export function fileMenu(
         },
       ]
     : [];
-  const run = (how: "open" | "reveal") => () =>
-    void api.openRepoFile(repo, file, how).catch((e) => useApp.setState({ error: errorCode(e) }));
+  const run = (how: "open" | "reveal") => () => void openFile(t, repo, file, how);
   // Éditeur des réglages : en premier, le programme du système reste à côté.
   const editor = useApp.getState().settings.editor?.trim();
   const inEditor: MenuItem[] = editor

@@ -534,9 +534,9 @@ fn run_with_input(cwd: Option<&Path>, args: &[&str], input: Option<&str>, env: &
     use std::io::Write;
     use std::process::Stdio;
     let mut cmd = git_command();
-    if let Some(dir) = cwd {
-        cmd.current_dir(dir);
-    }
+    // Sans dépôt : hors de tout dépôt. Le dossier où GitGR a été lancé peut en être un, dont la
+    // configuration (`gpg.program`…) serait suivie sans que personne l'ait ouvert.
+    cmd.current_dir(cwd.map_or_else(std::env::temp_dir, Path::to_path_buf));
     let network = is_network(args);
     let (identity_args, identity_env) = injected(cwd, network);
     cmd.args(identity_args).args(args);

@@ -305,7 +305,7 @@ function Conversation({
   const pending = useDrafts(ctx, d.number);
   // Brouillons écrits sur une version précédente (poussée depuis) : à reprendre.
   const stale = pending.some((c) => c.sha !== d.headSha);
-  const review = (event: "approve" | "changes") => void run({ type: "review", event, body: text });
+  const review = (event: "approve" | "changes") => void run({ type: "review", event, body: text, sha: d.headSha ?? undefined });
   const open = d.state === "open" || d.state === "draft";
 
   return (
@@ -737,7 +737,7 @@ function MergeBox({ path, ctx, d, term }: { path: string; ctx: PullContext; d: P
       label,
     );
     if (!ok) return;
-    if (!(await act(ctx, d.number, { type: "merge", method: chosen, deleteBranch: deleting, auto })) || auto) return;
+    if (!(await act(ctx, d.number, { type: "merge", method: chosen, deleteBranch: deleting, auto, sha: d.headSha ?? undefined })) || auto) return;
     // Fusionnée : récupérer la cible, et proposer d'y revenir si on était sur la branche de la PR.
     const ops = useOps.getState();
     await ops.fetch(path, true);

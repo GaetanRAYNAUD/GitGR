@@ -1921,6 +1921,11 @@
     "untrackedCount_other": "{{count}} untracked files",
     "noFiles": "This stash contains no files."
   },
+  "runFile": {
+    "title": "Run “{{name}}”?",
+    "body": "This file is a program, a script or a shortcut: opening it runs it, with your rights. It comes from the repository.",
+    "run": "Run"
+  },
   "trust": {
     "title": "Trust “{{name}}”?",
     "body": "This folder’s Git configuration runs the commands below, some of them as soon as it opens. A clone never brings any: they come from you, from one of the project’s tools or from whoever sent you the folder. Open it only if you recognise them.",
@@ -2547,6 +2552,10 @@
     "submodule_not_found": "This submodule is not in .gitmodules.",
     "invalid_pattern": "This pattern is not valid.",
     "submodule_dirty": "The submodule has uncommitted changes: commit or stash them inside the submodule first.",
+    "conflict_symlink": "Symbolic link in conflict: keep the one from either side.",
+    "path_is_link": "This path goes through a symbolic link: GitGR does not write there, the link may lead outside the repository.",
+    "worktree_list_unreadable": "The worktree list cannot be read with this version of Git: update Git (2.36 or later).",
+    "file_runs": "This file is a program: it would be run.",
     "conflict_submodule": "Submodule in conflict: keep the commit of one side.",
     "already_a_repo": "This folder is already a Git repository: open it instead.",
     "reword_pushed": "This commit is already on the server.",

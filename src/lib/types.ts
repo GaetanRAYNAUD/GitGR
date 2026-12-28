@@ -1306,7 +1306,7 @@ export type PullAction =
   | { type: "unapprove" }
   | { type: "setOpen"; open: boolean }
   | { type: "setDraft"; draft: boolean }
-  | { type: "merge"; method: MergeMethod; deleteBranch: boolean; auto: boolean }
+  | { type: "merge"; method: MergeMethod; deleteBranch: boolean; auto: boolean; sha?: string }
   | { type: "updateBranch" }
   | { type: "retryFailed"; runs: number[] }
   | { type: "edit"; title: string; body: string; reviewers: Person[]; assignees: Person[]; labels: string[] };

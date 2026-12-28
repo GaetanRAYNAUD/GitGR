@@ -2,7 +2,7 @@
 //! supprimer, nettoyer ceux dont le dossier a disparu.
 
 use crate::branches::classify;
-use crate::git::run;
+use crate::git::{run, run_raw};
 use crate::history::check_dir;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -32,16 +32,16 @@ fn norm(p: &str) -> String {
     if cfg!(windows) { s.to_lowercase() } else { s }
 }
 
-/// Sortie de `git worktree list --porcelain` → worktrees (le principal en premier).
+/// Sortie de `git worktree list --porcelain -z` → worktrees (le principal en premier).
 fn parse_list(out: &str, here: &str) -> Vec<Worktree> {
     let mut list: Vec<Worktree> = Vec::new();
-    for block in out.split("\n\n") {
+    for block in out.split("\0\0") {
         let mut w = Worktree::default();
         let mut seen = false;
-        for line in block.lines() {
+        for line in block.split('\0') {
             let (key, value) = line.split_once(' ').unwrap_or((line, ""));
             match key {
-                "worktree" => {
+                "worktree" if !seen => {
                     w.path = value.replace('\\', "/");
                     seen = true;
                 }
@@ -65,7 +65,20 @@ fn parse_list(out: &str, here: &str) -> Vec<Worktree> {
 pub fn list(path: &Path) -> Result<Vec<Worktree>, String> {
     check_dir(path)?;
     let here = crate::git::toplevel(path)?;
-    let out = run(Some(path), &["worktree", "list", "--porcelain"])?;
+    let out = match run_raw(Some(path), &["worktree", "list", "--porcelain", "-z"]) {
+        Ok(out) => out,
+        // git d'avant 2.36, sans `-z`. Un nom de dossier peut contenir un saut de ligne, et s'y
+        // faire passer pour le chemin d'un autre dépôt : liste refusée au moindre doute.
+        Err(e) if e.contains("unknown switch") => {
+            let out = run_raw(Some(path), &["worktree", "list", "--porcelain"])?;
+            let known = |l: &str| ["worktree", "HEAD", "branch", "detached", "bare", "locked", "prunable", ""].contains(&l.split(' ').next().unwrap_or(""));
+            if out.split("\n\n").any(|b| b.lines().filter(|l| l.starts_with("worktree ")).count() > 1 || !b.lines().all(known)) {
+                return Err("worktree_list_unreadable".into());
+            }
+            out.replace('\n', "\0")
+        }
+        Err(e) => return Err(e),
+    };
     Ok(parse_list(&out, &here.to_string_lossy()))
 }
 
@@ -189,7 +202,7 @@ mod tests {
     #[test]
     fn parses_porcelain_list() {
         let out = "worktree C:/r/main\nHEAD 1111111111111111111111111111111111111111\nbranch refs/heads/main\n\nworktree C:/r/main-x\nHEAD 2222222222222222222222222222222222222222\ndetached\nlocked en voyage\n\nworktree C:/r/gone\nHEAD 3333333333333333333333333333333333333333\nbranch refs/heads/feature/a\nprunable gitdir file points to non-existent location\n";
-        let l = parse_list(out, "C:/r/main-x/");
+        let l = parse_list(&out.replace('\n', "\0"), "C:/r/main-x/");
         assert_eq!(l.len(), 3);
         assert!(l[0].main && !l[0].current);
         assert_eq!(l[0].branch.as_deref(), Some("main"));
@@ -197,6 +210,9 @@ mod tests {
         assert_eq!(l[1].locked.as_deref(), Some("en voyage"));
         assert_eq!(l[2].branch.as_deref(), Some("feature/a"));
         assert!(l[2].prunable.is_some());
+        // Un saut de ligne dans un nom de dossier ne désigne pas un autre dépôt.
+        let l = parse_list("worktree /tmp/x\nworktree /depot/autorise\0HEAD 1\0\0worktree /tmp/w\0detached\0\0", "/tmp/w");
+        assert_eq!((l.len(), l[0].path.as_str(), l[1].current), (2, "/tmp/x\nworktree /depot/autorise", true));
     }
 
     #[test]

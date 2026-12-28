@@ -579,8 +579,21 @@ const MAX_PAGES: usize = 10;
 /// Une page de 100 dépôts GitLab complets dépasse le Mo.
 const MAX_LIST_BODY: u64 = 16 * 1024 * 1024;
 
+/// Adresse SSH d'un dépôt (`ssh://…`, `git@hôte:chemin`) : ni chemin local ou réseau, ni
+/// `transport::…`, que git ouvrirait ou lancerait.
+fn is_ssh_url(url: &str) -> bool {
+    let plain = |host: &str| host.len() > 1 && !host.starts_with('-') && host.chars().all(|c| c.is_ascii_alphanumeric() || "@.-_[]:".contains(c));
+    match url.strip_prefix("ssh://") {
+        Some(rest) => plain(rest.split('/').next().unwrap_or("")),
+        None => url.split_once(':').is_some_and(|(host, path)| plain(host) && !path.starts_with(':') && !path.starts_with("//")),
+    }
+}
+
+/// Dépôt décrit par l'instance ; `None` s'il manque l'essentiel, ou si son adresse n'est pas en
+/// HTTP(S) : elle devient un remote sans que l'utilisateur la voie.
 fn parse_repo(kind: Kind, v: &serde_json::Value) -> Option<ProviderRepo> {
     let text = |key: &str| v[key].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    let http = |key: &str| text(key).filter(|u| crate::remotes::http_origin(u).is_some());
     let repo = match kind {
         Kind::GitHub => ProviderRepo {
             full_name: text("full_name")?,
@@ -589,8 +602,8 @@ fn parse_repo(kind: Kind, v: &serde_json::Value) -> Option<ProviderRepo> {
             private: v["private"].as_bool().unwrap_or(false),
             fork: v["fork"].as_bool().unwrap_or(false),
             archived: v["archived"].as_bool().unwrap_or(false),
-            http_url: text("clone_url")?,
-            ssh_url: text("ssh_url"),
+            http_url: http("clone_url")?,
+            ssh_url: text("ssh_url").filter(|u| is_ssh_url(u)),
             updated_at: text("pushed_at").or_else(|| text("updated_at")),
         },
         Kind::GitLab => ProviderRepo {
@@ -600,8 +613,8 @@ fn parse_repo(kind: Kind, v: &serde_json::Value) -> Option<ProviderRepo> {
             private: text("visibility").is_some_and(|vis| vis != "public"),
             fork: v["forked_from_project"].is_object(),
             archived: v["archived"].as_bool().unwrap_or(false),
-            http_url: text("http_url_to_repo")?,
-            ssh_url: text("ssh_url_to_repo"),
+            http_url: http("http_url_to_repo")?,
+            ssh_url: text("ssh_url_to_repo").filter(|u| is_ssh_url(u)),
             updated_at: text("last_activity_at"),
         },
     };
@@ -1038,6 +1051,18 @@ pub(crate) mod tests {
     }
 
     /// Cas partagés avec l'interface (lib/providers.test.ts) : mêmes résultats des deux côtés.
+    #[test]
+    fn a_repository_address_is_never_a_local_or_network_path() {
+        let repo = |http: &str, ssh: &str| parse_repo(Kind::GitLab, &serde_json::json!({ "path_with_namespace": "g/p", "name": "p", "http_url_to_repo": http, "ssh_url_to_repo": ssh }));
+        for bad in [r"\\evil\s\p.git", "//evil/s/p.git", "file:///c/x", "ext::sh -c x", "C:/x"] {
+            assert!(repo(bad, "git@h.fr:g/p.git").is_none(), "{bad}");
+            assert_eq!(repo("https://h.fr/g/p.git", bad).unwrap().ssh_url, None, "{bad}");
+        }
+        for ssh in ["git@h.fr:g/p.git", "ssh://git@h.fr:2222/g/p.git", "gitlab:g/p.git"] {
+            assert_eq!(repo("http://h.fr/g/p.git", ssh).unwrap().ssh_url.as_deref(), Some(ssh));
+        }
+    }
+
     #[test]
     fn instances_are_read_like_the_interface() {
         let cases: serde_json::Value = serde_json::from_str(include_str!("../../src/lib/providerUrls.cases.json")).unwrap();

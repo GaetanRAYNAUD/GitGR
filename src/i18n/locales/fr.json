@@ -1921,6 +1921,11 @@
     "untrackedCount_other": "{{count}} fichiers non suivis",
     "noFiles": "Ce stash ne contient aucun fichier."
   },
+  "runFile": {
+    "title": "Lancer « {{name}} » ?",
+    "body": "Ce fichier est un programme, un script ou un raccourci : l’ouvrir le lance, avec vos droits. Il vient du dépôt.",
+    "run": "Lancer"
+  },
   "trust": {
     "title": "Faire confiance à « {{name}} » ?",
     "body": "La configuration Git de ce dossier lance les commandes ci-dessous, certaines dès l’ouverture. Un clone n’en apporte jamais : elles viennent de vous, d’un outil du projet ou de la personne qui vous a transmis le dossier. Ne l’ouvrez que si vous les reconnaissez.",
@@ -2547,6 +2552,10 @@
     "submodule_not_found": "Ce submodule n’existe pas dans .gitmodules.",
     "invalid_pattern": "Ce motif n’est pas valide.",
     "submodule_dirty": "Le submodule a des modifications en cours : commitez-les ou mettez-les de côté dans le submodule d’abord.",
+    "conflict_symlink": "Lien symbolique en conflit : gardez celui d’un des deux côtés.",
+    "path_is_link": "Ce chemin passe par un lien symbolique : GitGR n’y écrit pas, le lien peut mener hors du dépôt.",
+    "worktree_list_unreadable": "La liste des worktrees est illisible avec cette version de Git : mettez Git à jour (2.36 ou plus).",
+    "file_runs": "Ce fichier est un programme : il serait lancé.",
     "conflict_submodule": "Submodule en conflit : gardez le commit d’un des deux côtés.",
     "already_a_repo": "Ce dossier est déjà un dépôt Git : ouvrez-le plutôt.",
     "reword_pushed": "Ce commit est déjà sur le serveur.",

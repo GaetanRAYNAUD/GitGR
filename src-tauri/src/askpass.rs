@@ -27,6 +27,16 @@ pub fn answer(prompt: &str, keys: &str) -> Option<String> {
     answer_with(prompt, keys, crate::secrets::passphrase, crate::secrets::passphrase)
 }
 
+/// Question posée par ssh / ssh-keygen eux-mêmes pour ouvrir une clé. Celles d'un serveur
+/// (`(moi@hôte) …`, `Password for 'https://…'`) portent un texte qu'il choisit, « passphrase »
+/// compris : y répondre lui enverrait la phrase de passe.
+fn is_key_prompt(prompt: &str) -> bool {
+    let p = prompt.trim();
+    let one_line = !p.contains(['\n', '\r']);
+    let named = |q: char| p.strip_prefix("Enter passphrase for ").map(|r| r.strip_prefix("key ").unwrap_or(r)).is_some_and(|r| r.starts_with(q) && r.ends_with(&format!("{q}:")) && r.matches(q).count() == 2);
+    one_line && (["Enter passphrase:", "Enter passphrase for key:"].contains(&p) || named('\'') || named('"'))
+}
+
 /// Réponse à la question `prompt` (`None` : refus) : la clé citée par la question
 /// (`… for key '/c/x/id':`) ; à défaut, la première dont la phrase de passe est connue
 /// (`known`). `ask` donne la phrase de passe de la clé retenue, au besoin en la demandant à
@@ -34,7 +44,7 @@ pub fn answer(prompt: &str, keys: &str) -> Option<String> {
 /// clé hors des candidates (`IdentityFile` de la config ssh…) : rien n'est demandé, la
 /// fenêtre nommerait une autre clé que celle que ssh essaie.
 pub fn answer_with(prompt: &str, keys: &str, known: impl Fn(&str) -> Option<String>, ask: impl Fn(&str) -> Option<String>) -> Option<String> {
-    if !prompt.to_lowercase().contains("passphrase") {
+    if !is_key_prompt(prompt) {
         return None;
     }
     let keys: Vec<&str> = keys.lines().map(str::trim).filter(|k| !k.is_empty()).collect();
@@ -114,6 +124,24 @@ mod tests {
         crate::secrets::delete_passphrase(&a).unwrap();
         assert_eq!(answer("Enter passphrase: ", &both).as_deref(), Some("pb"));
         crate::secrets::delete_passphrase(&b).unwrap();
+    }
+
+    #[test]
+    fn a_server_never_gets_a_passphrase() {
+        let known = |_: &str| Some("secret".to_string());
+        for prompt in [
+            "(git@evil.fr) Enter passphrase for key '/a': ",
+            "Password for 'https://passphrase@evil.fr': ",
+            "Username for 'https://evil.fr/passphrase': ",
+            "Your passphrase: ",
+            "Enter passphrase for key '/a' on evil.fr: ",
+            "Bonjour\nEnter passphrase: ",
+        ] {
+            assert_eq!(answer_with(prompt, "/a", known, known), None, "{prompt}");
+        }
+        for prompt in ["Enter passphrase for key '/a': ", "Enter passphrase for \"/a\": ", "Enter passphrase: "] {
+            assert_eq!(answer_with(prompt, "/a", known, known).as_deref(), Some("secret"), "{prompt}");
+        }
     }
 
     #[test]
