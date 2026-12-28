@@ -400,7 +400,7 @@ test("agent MCP : merge request ouverte avec le compte du profil, branche pouss�
 
 /** Faux GitLab qui crée des projets : `GET /api/v4/namespaces`, `POST /api/v4/projects`. Le
  *  projet créé a pour adresse `bare` (un dépôt nu local, qui reçoit le push). */
-async function fakeGitlabCreatingProjects(bare: string) {
+async function fakeGitlabCreatingProjects(address: string) {
   const created: Record<string, unknown>[] = [];
   const server = createServer((req, res) => {
     let body = "";
@@ -421,7 +421,7 @@ async function fakeGitlabCreatingProjects(bare: string) {
       if (req.url === "/api/v4/projects" && req.method === "POST") {
         const p = JSON.parse(body);
         created.push(p);
-        return json(201, { path_with_namespace: `equipe/${p.path}`, name: p.name, visibility: p.visibility, http_url_to_repo: bare, ssh_url_to_repo: null });
+        return json(201, { path_with_namespace: `equipe/${p.path}`, name: p.name, visibility: p.visibility, http_url_to_repo: address, ssh_url_to_repo: null });
       }
       json(404, { message: "404 Not Found" });
     });
@@ -439,7 +439,10 @@ test("publier un dépôt sans remote dans un groupe GitLab : projet créé, bran
   sandbox.commit(mine, "a.txt", "a\n", "premier commit");
   const bare = join(sandbox.root, "publie.git").replace(/\\/g, "/");
   git(sandbox.root, "init", "-q", "--bare", "-b", "main", bare);
-  const gitlab = await fakeGitlabCreatingProjects(bare);
+  // L'instance donne une adresse HTTP (GitGR refuse un chemin local) ; git la mène au dépôt nu.
+  const address = "http://gitlab.exemple.fr/equipe/local-seul.git";
+  git(mine, "config", `url.${bare}.insteadOf`, address);
+  const gitlab = await fakeGitlabCreatingProjects(address);
 
   const app = await launchApp(sandbox, [mine], {
     profiles: [boulot],
@@ -470,7 +473,7 @@ test("publier un dépôt sans remote dans un groupe GitLab : projet créé, bran
 
     await expect(page.locator(".toast", { hasText: "Dépôt equipe/local-seul publié." })).toBeVisible();
     expect(gitlab.created).toEqual([{ name: "local-seul", path: "local-seul", description: "Publié depuis GitGR", visibility: "private", namespace_id: 12 }]);
-    expect(git(mine, "remote", "get-url", "origin")).toBe(bare);
+    expect(git(mine, "config", "remote.origin.url")).toBe(address);
     // Poussée, et suivie : ahead / behind tout de suite (pas de `branch -u` à faire à la main).
     expect(git(mine, "rev-parse", "--abbrev-ref", "main@{u}")).toBe("origin/main");
     expect(git(bare, "log", "-1", "--format=%s", "main")).toBe("premier commit");

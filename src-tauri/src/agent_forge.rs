@@ -7,6 +7,7 @@
 //! puis son exécution (`run_ci`, `create_pull`), qui fait exactement ce qui a été montré même si la
 //! branche courante a changé.
 
+use crate::agent_rules::explicit;
 use crate::history::RefsInfo;
 use crate::providers::{self, Kind};
 use crate::pulls::{NewPull, Person};
@@ -87,14 +88,6 @@ fn record(args: &Value, key: &str) -> Res<Map<String, Value>> {
 /// Valeur d'un paramètre de CI en texte.
 fn as_text(v: &Value) -> String {
     v.as_str().map_or_else(|| v.to_string(), str::to_string)
-}
-
-/// Valeur montrée dans une confirmation : coupée, pour que ses boutons restent visibles.
-fn short(v: &str) -> String {
-    match v.char_indices().nth(200) {
-        Some((cut, _)) => format!("{}…", &v[..cut]),
-        None => v.to_string(),
-    }
 }
 
 /// Date UTC au format ISO 8601 d'un instant Unix.
@@ -464,13 +457,14 @@ fn ci_wait(f: &Forge, access: impl Fn() -> Res<Access>, target: Target, time: Du
 #[serde(tag = "do", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum CiAction {
     RetryRun { run: u64 },
-    RetryJob { job: u64 },
+    /// Job en échec ou annulé, nommé par la forge.
+    RetryJob { job: u64, name: String },
     /// Job manuel de GitLab.
     Play { run: u64, job: u64, name: String },
     /// `name`, `number`, `branch` : si l'exécution est parmi les dernières.
     Cancel { run: u64, name: Option<String>, number: Option<u64>, branch: Option<String> },
     /// Workflow GitHub (`workflow` : son fichier, `name` : son nom) ou pipeline GitLab (vides).
-    /// `params` : paramètres et variables, coupés pour la confirmation.
+    /// `params` : paramètres et variables pour la confirmation, un par ligne et en entier.
     Dispatch { workflow: String, name: String, branch: String, inputs: BTreeMap<String, Value>, variables: BTreeMap<String, String>, params: String },
 }
 
@@ -491,7 +485,10 @@ pub fn ci_plan(root: &Path, tool: &str, args: &Value) -> Res<CiPlan> {
     let f = forge(root, &crate::remotes::list(root), text(args, "remote"))?;
     match action {
         CiAction::RetryRun { run } => Ok(CiPlan { forge: f, action, data: json!({ "retried": { "run": run } }) }),
-        CiAction::RetryJob { job } => Ok(CiPlan { forge: f, action, data: json!({ "retried": { "job": job } }) }),
+        CiAction::RetryJob { job, .. } => {
+            let a = access(&f)?;
+            retry_job_plan(f, &a, job)
+        }
         CiAction::Play { run, job, .. } => {
             if f.kind != "gitlab" {
                 return Err("manual_jobs_gitlab_only".into());
@@ -512,13 +509,23 @@ fn ci_args(tool: &str, args: &Value) -> Res<CiAction> {
     let (run, job) = (id(args, "run")?, id(args, "job")?);
     match (tool, run, job) {
         ("ci_retry", Some(run), None) => Ok(CiAction::RetryRun { run }),
-        ("ci_retry", None, Some(job)) => Ok(CiAction::RetryJob { job }),
+        ("ci_retry", None, Some(job)) => Ok(CiAction::RetryJob { job, name: String::new() }),
         ("ci_retry", ..) => Err("run_or_job".into()),
         ("ci_play", Some(run), Some(job)) => Ok(CiAction::Play { run, job, name: String::new() }),
         ("ci_cancel", Some(run), _) => Ok(CiAction::Cancel { run, name: None, number: None, branch: None }),
         ("ci_play" | "ci_cancel", ..) => Err("missing_argument".into()),
         _ => Err("unknown_tool".into()),
     }
+}
+
+/// Seulement un job qui n'a pas abouti : en relancer un réussi referait un vieux déploiement.
+fn retry_job_plan(f: Forge, a: &Access, job: u64) -> Res<CiPlan> {
+    let found = crate::ci::state(a.kind, &a.api, &a.token, &f.repo, job, true)?;
+    if !["failure", "canceled"].contains(&found.state.as_str()) {
+        return Err("job_not_failed".into());
+    }
+    let data = json!({ "retried": { "job": job, "name": found.name } });
+    Ok(CiPlan { forge: f, action: CiAction::RetryJob { job, name: found.name }, data })
 }
 
 fn play_plan(f: Forge, a: &Access, run: u64, job: u64) -> Res<CiPlan> {
@@ -546,8 +553,9 @@ fn dispatch_plan(root: &Path, args: &Value) -> Res<CiPlan> {
     // Branche donnée : le remote que suit la locale du même nom, s'il y en a une.
     let source = asked.or(refs.head_branch.as_deref()).and_then(|b| source_of(&refs, b));
     let branch = asked.map(str::to_string).or_else(|| source.as_ref().map(|s| s.remote_branch.clone())).ok_or("detached_head")?;
-    // `@{-1}` est un nom que git accepte et remplace par une autre branche.
-    if branch.contains("@{") {
+    // `@{-1}` est un nom que git accepte et remplace par une autre branche ; `refs/heads/x` serait
+    // lu autrement ici et par la forge.
+    if branch.contains("@{") || branch.starts_with("refs/") {
         return Err("invalid_branch_name".into());
     }
     crate::branches::check_branch_name(root, &branch)?;
@@ -558,6 +566,10 @@ fn dispatch_plan(root: &Path, args: &Value) -> Res<CiPlan> {
     let (file, name) = if github {
         if !variables.is_empty() {
             return Err("variables_gitlab_only".into());
+        }
+        // Sans elle, les workflows seraient lus ailleurs que sur la branche qui sera lancée.
+        if crate::git::run(Some(root), &["show-ref", "--verify", "-q", &format!("refs/remotes/{}/{branch}", f.remote)]).is_err() {
+            return Err(refuse("unknown_ref", json!({ "branch": branch, "hint": "This branch is not known on the remote: `fetch` first, or push it." })));
         }
         let available = crate::ci::dispatch_workflows(root, &f.remote, &branch);
         let found = available.iter().find(|w| Some(w.file.as_str()) == workflow).or_else(|| available.iter().find(|w| Some(w.name.as_str()) == workflow));
@@ -571,8 +583,8 @@ fn dispatch_plan(root: &Path, args: &Value) -> Res<CiPlan> {
     // GitHub ne prend que du texte ; GitLab, des valeurs typées.
     let inputs: BTreeMap<String, Value> = inputs.into_iter().map(|(k, v)| if github { (k, json!(as_text(&v))) } else { (k, v) }).collect();
     let variables: BTreeMap<String, String> = variables.iter().map(|(k, v)| (k.clone(), as_text(v))).collect();
-    let shown = inputs.iter().map(|(k, v)| (k, as_text(v))).chain(variables.iter().map(|(k, v)| (k, v.clone())));
-    let params = shown.map(|(k, v)| format!("{k}={}", short(&v))).collect::<Vec<_>>().join(", ");
+    let shown = inputs.iter().map(|(k, v)| (k, v.clone())).chain(variables.iter().map(|(k, v)| (k, json!(v))));
+    let params = shown.map(|(k, v)| format!("{} = {}", explicit(k), explicit(&v.to_string()))).collect::<Vec<_>>().join("\n");
 
     let mut started = json!({ "branch": branch, "remote": f.remote });
     if !file.is_empty() {
@@ -598,7 +610,7 @@ fn launch(plan: &CiPlan, a: &Access) -> Result<(), String> {
     let (kind, api, token, repo) = (a.kind, a.api.as_str(), a.token.as_str(), plan.forge.repo.as_str());
     match &plan.action {
         CiAction::RetryRun { run } => crate::ci::retry(kind, api, token, repo, *run),
-        CiAction::RetryJob { job } => crate::ci::retry_job(kind, api, token, repo, *job),
+        CiAction::RetryJob { job, .. } => crate::ci::retry_job(kind, api, token, repo, *job),
         CiAction::Play { job, .. } => crate::ci::play_job(kind, api, token, repo, *job),
         CiAction::Cancel { run, .. } => crate::ci::cancel(kind, api, token, repo, *run),
         CiAction::Dispatch { workflow, branch, inputs, variables, .. } => crate::ci::dispatch(kind, api, token, repo, workflow, branch, inputs, variables),
@@ -809,7 +821,7 @@ mod tests {
     fn ci_arguments_are_checked_before_any_request() {
         let check = |tool: &str, args: Value| ci_args(tool, &args);
         assert_eq!(check("ci_retry", json!({ "run": 12 })), Ok(CiAction::RetryRun { run: 12 }));
-        assert_eq!(check("ci_retry", json!({ "job": 34 })), Ok(CiAction::RetryJob { job: 34 }));
+        assert_eq!(check("ci_retry", json!({ "job": 34 })), Ok(CiAction::RetryJob { job: 34, name: String::new() }));
         assert_eq!(code(check("ci_retry", json!({}))), "run_or_job");
         assert_eq!(code(check("ci_retry", json!({ "run": 12, "job": 34 }))), "run_or_job");
         assert_eq!(code(check("ci_retry", json!({ "run": "12" }))), "invalid_argument");
@@ -844,8 +856,16 @@ mod tests {
     fn manual_jobs_are_for_gitlab_only() {
         let dir = repo_on("github", "github.agent-play.test");
         assert_eq!(code(ci_plan(dir.path(), "ci_play", &json!({ "run": 1, "job": 2 }))), "manual_jobs_gitlab_only");
-        let plan = ci_plan(dir.path(), "ci_retry", &json!({ "job": 2 })).unwrap();
-        assert_eq!(plan.data, json!({ "retried": { "job": 2 } }));
+        let plan = ci_plan(dir.path(), "ci_retry", &json!({ "run": 2 })).unwrap();
+        assert_eq!(plan.data, json!({ "retried": { "run": 2 } }));
+    }
+
+    #[test]
+    fn retries_only_a_job_that_did_not_succeed() {
+        let (url, _r) = serve(vec![(200, r#"{"id":5,"name":"deploy","status":"success"}"#), (200, r#"{"id":5,"name":"deploy","status":"failed"}"#)]);
+        let a = access_to(Kind::GitLab, &url);
+        assert_eq!(code(retry_job_plan(forge_for("gitlab"), &a, 5)), "job_not_failed");
+        assert_eq!(retry_job_plan(forge_for("gitlab"), &a, 5).unwrap().action, CiAction::RetryJob { job: 5, name: "deploy".into() });
     }
 
     #[test]
@@ -878,14 +898,18 @@ mod tests {
         assert_eq!(code(dispatch_plan(p, &json!({ "inputs": [1] }))), "invalid_argument");
         assert_eq!(code(dispatch_plan(p, &json!({ "branch": "a..b" }))), "invalid_branch_name");
         assert_eq!(code(dispatch_plan(p, &json!({ "branch": "@{-1}" }))), "invalid_branch_name");
+        assert_eq!(code(dispatch_plan(p, &json!({ "branch": "refs/heads/main" }))), "invalid_branch_name");
+        // Pas sur le remote : jamais lue dans la copie locale.
+        assert_eq!(code(dispatch_plan(p, &json!({ "branch": "locale", "workflow": "release.yml" }))), "unknown_ref");
 
         let long = "x".repeat(300);
         let plan = dispatch_plan(p, &json!({ "workflow": "Nouvelle version", "inputs": { "dry": true, "level": "minor", "note": long } })).unwrap();
         let CiAction::Dispatch { workflow, name, branch, inputs, params, .. } = &plan.action else { panic!("{plan:?}") };
         assert_eq!((workflow.as_str(), name.as_str(), branch.as_str()), ("release.yml", "Nouvelle version", "main"));
-        // GitHub ne prend que du texte ; la valeur entière part, la confirmation la coupe.
+        // GitHub ne prend que du texte ; la confirmation montre la valeur entière, qui part.
         assert_eq!((&inputs["dry"], &inputs["note"]), (&json!("true"), &json!(long)));
-        assert_eq!(params, &format!("dry=true, level=minor, note={}…", "x".repeat(200)));
+        assert_eq!(params, &format!("dry = \"true\"\nlevel = \"minor\"\nnote = \"{long}\""));
+        assert_eq!(explicit("a\u{202e}b"), "a\\u{202e}b");
         assert_eq!(plan.data["started"], json!({ "workflow": "release.yml", "branch": "main", "remote": "origin" }));
         assert!(plan.data["warning"].as_str().unwrap().starts_with("1 local commit(s) of main"));
     }
@@ -907,7 +931,7 @@ mod tests {
         // GitLab garde les valeurs typées.
         let plan = dispatch_plan(p, &json!({ "inputs": { "n": 4 }, "variables": { "V": true } })).unwrap();
         let CiAction::Dispatch { inputs, variables, params, .. } = &plan.action else { panic!("{plan:?}") };
-        assert_eq!((&inputs["n"], variables["V"].as_str(), params.as_str()), (&json!(4), "true", "n=4, V=true"));
+        assert_eq!((&inputs["n"], variables["V"].as_str(), params.as_str()), (&json!(4), "true", "n = 4\nV = \"true\""));
     }
 
     #[test]

@@ -607,19 +607,24 @@ pub async fn add_to_gitignore(path: String, pattern: String) -> Result<bool, Str
 
 /// Fichier de la copie de travail : ouvert avec le programme par défaut du système
 /// (`how = "open"`), ou montré dans l'explorateur de fichiers (`"reveal"` ; fichier
-/// disparu : son dossier, ou le plus proche qui existe).
+/// disparu : son dossier, ou le plus proche qui existe). Un programme ou un script serait lancé,
+/// pas montré : `file_runs`, tant que `run` ne dit pas que l'utilisateur le veut.
 #[tauri::command]
-pub async fn open_repo_file(app: AppHandle, path: String, file: String, how: String) -> Result<(), String> {
+pub async fn open_repo_file(app: AppHandle, path: String, file: String, how: String, run: Option<bool>) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let full = worktree::repo_file(Path::new(&path), &file)?;
+    // macOS lance un dossier `x.app` au lieu de le montrer : toujours avec le Finder.
+    let explorer = cfg!(target_os = "macos").then_some("Finder");
     match how.as_str() {
         // Un fichier avec son programme ; un dossier (`file` vide : la racine du dépôt) dans
         // l'explorateur.
-        "open" if full.is_file() || full.is_dir() => app.opener().open_path(full.to_string_lossy(), None::<&str>).map_err(|e| e.to_string()),
+        "open" if full.is_dir() => app.opener().open_path(full.to_string_lossy(), explorer).map_err(|e| e.to_string()),
+        "open" if full.is_file() && run != Some(true) && worktree::runs_when_opened(&full) => Err("file_runs".into()),
+        "open" if full.is_file() => app.opener().open_path(full.to_string_lossy(), None::<&str>).map_err(|e| e.to_string()),
         "open" => Err("file_missing".into()),
         "reveal" if full.exists() => app.opener().reveal_item_in_dir(&full).map_err(|e| e.to_string()),
         "reveal" => {
-            app.opener().open_path(worktree::existing_dir(&full, Path::new(&path)).to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+            app.opener().open_path(worktree::existing_dir(&full, Path::new(&path)).to_string_lossy(), explorer).map_err(|e| e.to_string())
         }
         _ => Err(format!("unknown action: {how}")),
     }

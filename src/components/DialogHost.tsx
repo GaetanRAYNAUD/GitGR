@@ -75,7 +75,7 @@ function ChoiceDialog({ request }: { request: ChoiceRequest }) {
         )}
         {/* Sortie d'une commande : atteinte au clavier (elle défile) et lue. */}
         {request.output && (
-          <pre className="dialog-output" tabIndex={0} role="region" aria-label={t("dialog.output")}>
+          <pre className="dialog-output" tabIndex={0} role="region" aria-label={request.outputLabel ?? t("dialog.output")}>
             {request.output}
           </pre>
         )}

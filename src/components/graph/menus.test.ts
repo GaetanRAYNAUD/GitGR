@@ -1,11 +1,12 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TFunction } from "i18next";
 import type { GitRef } from "../../lib/types";
 import { useApp } from "../../store/app";
 import { useBranchColorPopover } from "../BranchColorPopover";
 import { type MenuAction, type MenuItem, useContextMenu } from "../ContextMenu";
 import { useWork } from "../../store/worktree";
-import { absolutePath, branchColorItems, commitMenu, refMenu } from "./menus";
+import { useDialogs } from "../../store/dialogs";
+import { absolutePath, branchColorItems, commitMenu, fileMenu, refMenu } from "./menus";
 
 const t = ((key: string) => key) as unknown as TFunction;
 const ref = (kind: GitRef["kind"], short: string): GitRef => ({
@@ -85,5 +86,26 @@ describe("rebase interactif pendant une opération", () => {
     const free = entry(commitMenu(t, "/r", "abc", refs), "rebase.fromHere");
     expect(free.disabled).toBe(false);
     expect(free.title).toBe("rebase.fromHereHint");
+  });
+});
+
+describe("ouvrir un programme du dépôt", () => {
+  it("est demandé : le dossier d'abord, le lancer seulement sur demande", async () => {
+    const opened: { file: string; how: string }[] = [];
+    (window as unknown as { __mockOpened: unknown[] }).__mockOpened = opened;
+    const open = () => (fileMenu(t, "/r", "outils/installer.bat").find((i) => i !== "sep" && "label" in i && i.label === "menu.openFile") as MenuAction).onClick();
+    const answer = async (id: string | null) => {
+      await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
+      useDialogs.getState().answer(id);
+    };
+    open();
+    await answer(null);
+    expect(opened).toEqual([]);
+    open();
+    await answer("reveal");
+    await vi.waitFor(() => expect(opened.map((o) => o.how)).toEqual(["reveal"]));
+    open();
+    await answer("run");
+    await vi.waitFor(() => expect(opened.map((o) => o.how)).toEqual(["reveal", "open"]));
   });
 });

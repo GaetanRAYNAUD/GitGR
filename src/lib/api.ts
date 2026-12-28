@@ -671,8 +671,8 @@ export interface Api {
    *  `no_update` : rien à installer. */
   installUpdate(onProgress: (downloaded: number, total: number | null) => void, restart?: boolean): Promise<void>;
   /** Fichier `file` (relatif au dépôt) : ouvert avec le programme par défaut du système, ou
-   *  montré dans l'explorateur (son dossier s'il n'existe plus). `file_missing` : rien à ouvrir. */
-  openRepoFile(path: string, file: string, how: "open" | "reveal"): Promise<void>;
+   *  montré dans l'explorateur (son dossier s'il n'existe plus). `file_missing` : rien à ouvrir. `file_runs` : un programme, lancé seulement avec `run`. */
+  openRepoFile(path: string, file: string, how: "open" | "reveal", run?: boolean): Promise<void>;
   /** Ouvre un fichier du dépôt avec l'éditeur des réglages (ligne de commande). */
   openInEditor(path: string, file: string, editor: string, line?: number): Promise<void>;
   window: {
@@ -1133,7 +1133,7 @@ const tauriApi: Api = {
       await relaunch();
     }
   },
-  openRepoFile: (path, file, how) => invoke("open_repo_file", { path, file, how }),
+  openRepoFile: (path, file, how, run) => invoke("open_repo_file", { path, file, how, run }),
   openInEditor: (path, file, editor, line) => invoke("open_in_editor", { path, file, editor, line: line ?? null }),
   window: {
     minimize: async () => (await currentWindow()).minimize(),
@@ -1328,7 +1328,7 @@ const mockMcpWaiting = new Map<number, (result: unknown) => void>();
 const mockMcpCancelListeners = new Set<(id: number) => void>();
 const mockAgentsLog: AgentLogEntry[] = [];
 const MOCK_AGENT_READ = ["status", "log", "show_commit", "diff", "branches", "pulls", "ci_runs", "ci_jobs", "ci_wait", "ci_log", "show_in_gitgr"];
-const MOCK_AGENT_DESTRUCTIVE = ["discard", "delete_branch", "drop_stash", "rebase", "ci_play", "ci_dispatch", "ci_cancel"];
+const MOCK_AGENT_DESTRUCTIVE = ["discard", "delete_branch", "drop_stash", "rebase", "abort_operation", "ci_play", "ci_dispatch", "ci_cancel"];
 const mockAgentSummary = (tool: string, args: Record<string, unknown>) =>
   [tool, ...["message", "path", "branch", "name", "target"].map((k) => args[k]).filter((v) => typeof v === "string")].join(" ");
 /** Progressions envoyées, par appel (lues par les tests : `__mockMcpProgress`). */
@@ -1594,7 +1594,7 @@ const mockApi: Api = {
     if (!access.direct && !access.via) return { state: "ask", root, main, mainRoot: main && !samePath(main, root) ? main : null, summary: mockAgentSummary(tool, args) };
     const read = MOCK_AGENT_READ.includes(tool);
     if (!read && access.level === "read") return { state: "refused", root, error: "not_allowed" };
-    const confirm = access.level === "common" && (MOCK_AGENT_DESTRUCTIVE.includes(tool) || args.mode === "hard" || args.force_with_lease === true);
+    const confirm = access.level === "common" && (MOCK_AGENT_DESTRUCTIVE.includes(tool) || args.mode === "hard" || args.force_with_lease === true || (tool === "ci_retry" && args.job != null));
     return { state: "ready", root, via: access.via, read, confirm };
   },
   async mcpReply(call, root, outcome) {
@@ -1657,23 +1657,24 @@ const mockApi: Api = {
     const branch = mockHistory(root).refs.headBranch;
     const { autoStash, noVerify, profile } = prefs;
     const name = (key: string) => String(args[key] ?? "").trim();
-    const push = (force: boolean): AgentWrite => ({ do: "push", branch: branch ?? "", current: true, remote: name("remote") || null, force });
+    const push = (force: boolean): AgentWrite => ({ do: "push", branch: branch ?? "", current: true, remote: name("remote") || null, force, forced: force ? { sha: mockHistory(root).refs.head ?? "", to: `origin/${branch}` } : null });
     const plan = (action: AgentWrite, identity = false, then: AgentWrite | null = null): AgentWritePlan => ({ action, identity, then });
     switch (tool) {
       case "stage":
       case "unstage":
-      case "discard":
         return plan({ do: tool, paths: args.paths as string[] });
+      case "discard":
+        return plan({ do: "discard", files: args.paths as string[], deleted: [] });
       case "commit":
         return plan({ do: "commit", message: name("message"), amend: args.amend === true, noVerify, profile }, true, (args.push ?? prefs.pushAfterCommit) ? push(false) : null);
       case "fetch":
         return plan({ do: "fetch" });
       case "push":
-        return plan(push(args.force_with_lease === true), args.force_with_lease !== true);
+        return plan(push(args.force_with_lease === true), true);
       case "create_branch":
         return plan({ do: "createBranch", name: name("name"), from: name("from") || null, checkout: args.checkout !== false, autoStash });
       case "delete_branch":
-        return plan({ do: "deleteBranch", branch: name("branch"), remote: args.remote === true, unmerged: 3 });
+        return plan({ do: "deleteBranch", branch: name("branch"), remote: args.remote === true, sha: "", unmerged: 3 });
       default:
         throw { error: "unknown_tool" };
     }
@@ -1689,8 +1690,8 @@ const mockApi: Api = {
         await api.unstageFiles(root, a.paths);
         return done({ unstaged: a.paths });
       case "discard":
-        await api.discardFiles(root, a.paths, []);
-        return done({ discarded: a.paths });
+        await api.discardFiles(root, a.files, a.deleted);
+        return done({ discarded: a.files, deleted: a.deleted });
       case "commit":
         return done({ sha: await api.commit(root, a.message, a.amend, a.noVerify), branch: mockHistory(root).refs.headBranch, amended: a.amend, profile: a.profile });
       case "fetch":
@@ -2842,7 +2843,8 @@ const mockApi: Api = {
     (window as unknown as { __mockOpened?: unknown[] }).__mockOpened ??= [];
     (window as unknown as { __mockOpened: unknown[] }).__mockOpened.push({ path, file, how: `editor:${editor}`, line });
   },
-  async openRepoFile(path, file, how) {
+  async openRepoFile(path, file, how, run) {
+    if (how === "open" && !run && /\.(bat|cmd|exe)$/i.test(file)) throw "file_runs";
     (window as unknown as { __mockOpened?: unknown[] }).__mockOpened ??= [];
     (window as unknown as { __mockOpened: unknown[] }).__mockOpened.push({ path, file, how });
   },

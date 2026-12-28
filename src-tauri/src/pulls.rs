@@ -63,7 +63,7 @@ pub(crate) struct Reply {
     pub json: Value,
     pages: Option<usize>,
     /// Une page suivante est annoncée (`rel="next"`, `X-Next-Page`).
-    more: bool,
+    pub(crate) more: bool,
 }
 
 /// Dernière page annoncée par l'en-tête `Link` de GitHub (`<…&page=34>; rel="last"`).
@@ -155,7 +155,13 @@ pub(crate) fn request(kind: Kind, api: &str, path: &str, token: &str, method: Me
         return Ok(Reply { status: 200, json, pages: *pages, more: *more });
     }
     let etag = header("etag");
-    let text = response.body_mut().with_config().limit(MAX_BODY).read_to_string().unwrap_or_default();
+    // Réponse coupée ou trop grosse : une erreur, jamais une réponse vide (un fil de discussion ou
+    // un check en échec manquerait sans que rien ne le dise).
+    let text = match response.body_mut().with_config().limit(MAX_BODY).read_to_vec() {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(_) if (200..300).contains(&status) => return Err("provider_unexpected".into()),
+        Err(_) => String::new(),
+    };
     if let (Some(key), Some(etag), 200) = (key, etag, status)
         && text.len() <= VALIDATED_BODY_MAX
     {
@@ -783,19 +789,25 @@ fn template(path: &Path, rev: &str, kind: Option<Kind>) -> Option<String> {
 pub fn draft(path: &Path, source: &str, target: &str, kind: Option<Kind>) -> Result<PullDraft, String> {
     check_ref(source)?;
     check_ref(target)?;
-    let exists = |r: &str| run(Some(path), &["rev-parse", "--verify", "-q", &format!("{r}^{{commit}}")]).is_ok();
-    if !exists(source) {
-        return Err("pull_branch_not_found".into());
-    }
-    let has_target = exists(target);
+    // Noms complets : un tag du même nom passerait avant la branche.
+    let full = |r: &str, places: [&str; 2]| {
+        places.iter().map(|p| format!("refs/{p}/{r}")).find(|r| run(Some(path), &["rev-parse", "--verify", "-q", &format!("{r}^{{commit}}")]).is_ok())
+    };
+    let source = &full(source, ["heads", "remotes"]).ok_or("pull_branch_not_found")?;
+    let found = full(target, ["remotes", "heads"]);
+    let has_target = found.is_some();
+    let target = &found.unwrap_or_default();
     let commits = if has_target {
         let range = format!("{target}..{source}");
         let max = format!("-{MAX_DRAFT_COMMITS}");
-        let out = run(Some(path), &["log", "--no-merges", "--reverse", &max, "--format=%s%x1f%b%x1e", &range])?;
-        out.split('\x1e')
-            .filter_map(|e| {
-                let (subject, body) = e.trim_start_matches('\n').split_once('\x1f')?;
-                Some(DraftCommit { subject: subject.trim().into(), body: body.trim().into() })
+        let out = run(Some(path), &["log", "--no-merges", "--reverse", &max, "-z", "--format=%s%n%b", &range])?;
+        // Sujet sur une ligne, puis le corps ; les commits séparés par un octet nul, qu'un message
+        // ne peut pas contenir.
+        out.split('\0')
+            .filter(|e| !e.trim().is_empty())
+            .map(|e| {
+                let (subject, body) = e.split_once('\n').unwrap_or((e, ""));
+                DraftCommit { subject: subject.trim().into(), body: body.trim().into() }
             })
             .collect()
     } else {
@@ -1244,6 +1256,12 @@ mod tests {
         let none = draft(p, "feature/x", "origin/main", None).unwrap();
         assert!(none.commits.is_empty());
         assert!(none.template.is_some());
+        // Un tag du même nom que la branche ne change rien ; un séparateur dans un message non plus.
+        git(p, &["tag", "feature/x", "main"]);
+        git(p, &["commit", "-q", "--allow-empty", "-m", "Troi\u{1f}sième\u{1e}\n\nCorps"]);
+        let d = draft(p, "feature/x", "main", None).unwrap();
+        assert_eq!(d.commits.len(), 3);
+        assert_eq!(d.commits[2], DraftCommit { subject: "Troi\u{1f}sième\u{1e}".into(), body: "Corps".into() });
         assert_eq!(draft(p, "absente", "main", None).unwrap_err(), "pull_branch_not_found");
         assert_eq!(draft(p, "--output=x", "main", None).unwrap_err(), "pull_branch_invalid");
     }

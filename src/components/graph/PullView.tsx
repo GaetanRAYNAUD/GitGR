@@ -10,7 +10,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { api, errorCode } from "../../lib/api";
 import { errorMessage } from "../../lib/errors";
-import { relativeTime } from "../../lib/format";
+import { personLabel, relativeTime } from "../../lib/format";
 import { pullRef } from "../../lib/pulls";
 import type { CiJob, FileChange, FileDiff, Hunk, MergeMethod, PullAction, PullCheck, PullDetail, PullThread } from "../../lib/types";
 import { hunkOf, noteKey, numberOf, rangeStarts, sideOf, type LineAt } from "../../lib/diffPos";
@@ -181,7 +181,7 @@ export function PullView({ path, ctx, number }: { path: string; ctx: PullContext
       {entry?.error && <RetryNotice error={entry.error} onRetry={() => void load(ctx, number)} />}
       <div className="pull-view-meta">
         {d.author && <PersonAvatar ctx={people} person={d.author} size={18} />}
-        <span>{t("prv.openedBy", { name: d.author?.name ?? d.author?.login ?? t("prv.ghost"), ago: ago(d.createdAt) })}</span>
+        <span>{t("prv.openedBy", { name: d.author ? personLabel(d.author) : t("prv.ghost"), ago: ago(d.createdAt) })}</span>
         <span className="mono pull-route">
           {d.fork && (
             <span className="pull-fork" title={d.sourceRepo ? t("prv.forkOf", { repo: d.sourceRepo }) : undefined}>
@@ -305,7 +305,7 @@ function Conversation({
   const pending = useDrafts(ctx, d.number);
   // Brouillons écrits sur une version précédente (poussée depuis) : à reprendre.
   const stale = pending.some((c) => c.sha !== d.headSha);
-  const review = (event: "approve" | "changes") => void run({ type: "review", event, body: text });
+  const review = (event: "approve" | "changes") => void run({ type: "review", event, body: text, sha: d.headSha ?? undefined });
   const open = d.state === "open" || d.state === "draft";
 
   return (
@@ -331,7 +331,7 @@ function Conversation({
               {d.assignees.map((a) => (
                 <span key={a.login} className="pull-person">
                   <PersonAvatar ctx={people} person={a} size={16} />
-                  {a.name ?? a.login}
+                  {personLabel(a)}
                 </span>
               ))}
             </p>
@@ -346,8 +346,14 @@ function Conversation({
             {d.reviews.map((r) => (
               <li key={r.author.login}>
                 <PersonAvatar ctx={people} person={r.author} size={18} />
-                <span>{r.author.name ?? r.author.login}</span>
-                <span className={`review-state ${r.state}`}>{t(`prv.reviewState.${r.state}`)}</span>
+                <span>{personLabel(r.author)}</span>
+                {r.state === "approved" && !r.counts ? (
+                  <span className="review-state" title={t("prv.reviewState.approvedOutsideHint")}>
+                    {t("prv.reviewState.approvedOutside")}
+                  </span>
+                ) : (
+                  <span className={`review-state ${r.state}`}>{t(`prv.reviewState.${r.state}`)}</span>
+                )}
                 {r.at && <span className="muted">{ago(r.at)}</span>}
               </li>
             ))}
@@ -471,7 +477,7 @@ function ThreadCard({
           <div key={c.id} className="pull-comment">
             <div className="pull-comment-head">
               {c.author && <PersonAvatar ctx={people} person={c.author} size={18} />}
-              <strong>{c.author?.name ?? c.author?.login ?? t("prv.ghost")}</strong>
+              <strong>{c.author ? personLabel(c.author) : t("prv.ghost")}</strong>
               <span className="muted">{ago(c.at)}</span>
             </div>
             <Body path={path} text={c.body} />
@@ -503,7 +509,7 @@ function DiffThread({ path, ctx, d, th }: { path: string; ctx: PullContext; d: P
         <>
           {th.comments.map((c) => (
             <div key={c.id} className="diff-thread-comment">
-              <strong>{c.author?.name ?? c.author?.login ?? t("prv.ghost")}</strong> <span className="muted diff-thread-when">{ago(c.at)}</span>
+              <strong>{c.author ? personLabel(c.author) : t("prv.ghost")}</strong> <span className="muted diff-thread-when">{ago(c.at)}</span>
               <Markdown text={c.body} className="pull-text" />
             </div>
           ))}
@@ -737,7 +743,7 @@ function MergeBox({ path, ctx, d, term }: { path: string; ctx: PullContext; d: P
       label,
     );
     if (!ok) return;
-    if (!(await act(ctx, d.number, { type: "merge", method: chosen, deleteBranch: deleting, auto })) || auto) return;
+    if (!(await act(ctx, d.number, { type: "merge", method: chosen, deleteBranch: deleting, auto, sha: d.headSha ?? undefined })) || auto) return;
     // Fusionnée : récupérer la cible, et proposer d'y revenir si on était sur la branche de la PR.
     const ops = useOps.getState();
     await ops.fetch(path, true);
@@ -773,6 +779,12 @@ function MergeBox({ path, ctx, d, term }: { path: string; ctx: PullContext; d: P
               )}
             </div>
           </div>
+          {d.partial && (
+            <div className="pull-merge-status">
+              <Icon name="alert" size={16} className="warn" />
+              <span>{t("prv.partial", { host: ctx.kind === "github" ? "GitHub" : "GitLab" })}</span>
+            </div>
+          )}
           <div className="pull-merge-actions">
             {m.methods.length > 1 && (
               <select className="pf-input" value={chosen} onChange={(e) => setMethod(e.target.value as MergeMethod)} aria-label={t("prv.methodLabel")} disabled={!!busy}>

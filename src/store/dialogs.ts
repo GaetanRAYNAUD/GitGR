@@ -41,6 +41,8 @@ export interface ChoiceRequest extends ForRepo {
   checks?: { id: string; label: string; hint: string }[];
   /** Sortie d'une commande, en bloc à chasse fixe sous le texte (fin d'un bisect automatique…). */
   output?: string;
+  /** Nom de ce bloc pour les lecteurs d'écran (défaut : « Sortie »). */
+  outputLabel?: string;
   /** Identifiant Git (chemin d'un dépôt…) sur une ligne à chasse fixe, sous le texte. */
   code?: string;
   /** Icône de la fenêtre (défaut : alerte) ; `agent` pour une demande d'un agent. */

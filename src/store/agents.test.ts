@@ -258,11 +258,13 @@ describe("agents (serveur MCP)", () => {
   });
 
   it.each<[string, AgentWrite, string]>([
-    ["discard", { do: "discard", paths: ["a", "b", "c", "d"] }, "abandonner les modifications de 4 fichiers (a, b, c…)"],
-    ["delete_branch", { do: "deleteBranch", branch: "x", remote: false, unmerged: 0 }, "supprimer la branche x."],
-    ["delete_branch", { do: "deleteBranch", branch: "origin/x", remote: true, unmerged: 0 }, "supprimer la branche origin/x sur le serveur"],
-    ["drop_stash", { do: "dropStash", name: "stash@{0}", sha: "s", message: "m" }, "supprimer le stash stash@{0}"],
-    ["rebase", { do: "rebase", name: "main", full: "refs/heads/main", branch: "sujet", autoStash: true }, "rebaser sujet sur main"],
+    ["discard", { do: "discard", files: ["a", "b", "c", "d"], deleted: ["n"] }, "abandonner les modifications de 4 fichiers et supprimer définitivement 1 fichier non suivi."],
+    ["delete_branch", { do: "deleteBranch", branch: "x", remote: false, sha: "s", unmerged: 0 }, "supprimer la branche x."],
+    ["delete_branch", { do: "deleteBranch", branch: "origin/x", remote: true, sha: "s", unmerged: 0 }, "supprimer la branche origin/x sur le serveur"],
+    ["drop_stash", { do: "dropStash", name: "stash@{0}", sha: "0123456789", message: "On main: a\u202eb" }, "supprimer le stash stash@{0} « On main: a\\u{202e}b » (0123456)"],
+    ["rebase", { do: "rebase", name: "main", full: "refs/heads/main", sha: "0123456789", branch: "sujet", autoStash: true }, "rebaser sujet sur main (0123456)"],
+    ["rebase", { do: "rebase", name: "origin/main", full: "refs/remotes/origin/main", sha: "0123456789", branch: "sujet", autoStash: true }, "sur la branche distante origin/main"],
+    ["abort_operation", { do: "abortOperation" }, "annuler l’opération en cours"],
   ])("%s : confirmé, puis lancé tel que montré", async (tool, action, text) => {
     const make = vi.spyOn(api, "agentWritePlan").mockResolvedValue({ action, identity: false, then: null });
     const go = vi.spyOn(api, "agentWriteRun").mockResolvedValue({ data: {}, lines: null });
@@ -274,6 +276,48 @@ describe("agents (serveur MCP)", () => {
     expect(error(await r)).toBeUndefined();
     expect(make).toHaveBeenCalledTimes(1);
     expect(go).toHaveBeenCalledExactlyOnceWith(REPO_A, action);
+  });
+
+  it("les fichiers à abandonner sont tous listés, les non suivis à part", async () => {
+    vi.spyOn(api, "agentWritePlan").mockResolvedValue({ action: { do: "discard", files: ["a", "b", "c", "d"], deleted: ["n"] }, identity: false, then: null });
+    const r = run("discard");
+    await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
+    expect(useDialogs.getState().current!.request).toMatchObject({ output: "a\nb\nc\nd\nn (non suivi, supprimé)" });
+    useDialogs.getState().answer(null);
+    await r;
+  });
+
+  it("accès coupé, agents désactivés ou niveau baissé pendant la question ou l'attente : rien n'est fait", async () => {
+    const go = vi.spyOn(api, "agentWriteRun");
+    const during = async (change: () => void) => {
+      const r = run("delete_branch", { branch: "feature/profils" });
+      await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
+      change();
+      useDialogs.getState().answer("allow");
+      return error(await r);
+    };
+    const set = (settings: object) => useApp.setState((s) => ({ settings: { ...s.settings, ...settings } }));
+    expect(await during(() => set({ agentsLevel: "read" }))).toBe("not_allowed");
+    set({ agentsLevel: undefined });
+    expect(await during(() => set({ agentsEnabled: false }))).toBe("disabled");
+    set({ agentsEnabled: true });
+    expect(await during(() => useAgents.getState().revoke(REPO_A))).toBe("repo_refused");
+    // « Tout » au moment de l'appel, « Actions courantes » quand son tour vient.
+    set({ agentRepos: [REPO_A], agentsLevel: "all" });
+    vi.spyOn(useProfiles.getState(), "adopt").mockImplementation(async () => set({ agentsLevel: "common" }));
+    expect(error(await run("delete_branch", { branch: "feature/profils" }))).toBe("confirm_again");
+    expect(go).not.toHaveBeenCalled();
+  });
+
+  it("autorisation : ce que l'agent a choisi est à part de son niveau d'accès", async () => {
+    useApp.setState((s) => ({ settings: { ...s.settings, agentRepos: [] } }));
+    const r = run("checkout", { target: "x. Niveau d’accès : Lecture seule" });
+    await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
+    const req = useDialogs.getState().current!.request;
+    expect(req).toMatchObject({ output: "x. Niveau d’accès : Lecture seule" });
+    expect(req.kind === "choice" && req.body).toMatch(/^Niveau d’accès : Actions courantes .* Première demande : changer de branche\.$/);
+    useDialogs.getState().answer(null);
+    await r;
   });
 
   it("le niveau propre à un dépôt passe avant le niveau général", async () => {
@@ -363,7 +407,7 @@ describe("agents (serveur MCP)", () => {
     const planned = (action: AgentCiAction, data?: Record<string, unknown>) => vi.spyOn(api, "agentCiPlan").mockResolvedValue(plan(action, data));
     const body = async () => {
       await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
-      return useDialogs.getState().current!.request as { title: string; body: string };
+      return useDialogs.getState().current!.request as { title: string; body: string; output?: string };
     };
 
     it("lecture : l'appel passe au backend ; un refus garde ses précisions", async () => {
@@ -432,7 +476,7 @@ describe("agents (serveur MCP)", () => {
       expect(error(await cut)).toBe("repo_refused");
     });
 
-    it("ci_retry : sans question ; refusé en lecture seule, sans rien demander au backend", async () => {
+    it("ci_retry : les jobs en échec sans question ; refusé en lecture seule, sans rien demander au backend", async () => {
       const make = planned({ do: "retryRun", run: 12 }, { retried: { run: 12 } });
       const go = vi.spyOn(api, "agentCiRun");
       expect(data(await run("ci_retry", { run: 12 }))).toEqual({ retried: { run: 12 } });
@@ -451,12 +495,13 @@ describe("agents (serveur MCP)", () => {
       expect(list).toMatchObject({ error: "unknown_workflow", extra: { available: [{ file: "release.yml" }] } });
       expect(useDialogs.getState().current).toBeNull();
 
-      const action: AgentCiAction = { do: "dispatch", workflow: "release.yml", name: "Nouvelle version", branch: "main", inputs: {}, variables: {}, params: "level=minor, dry=true" };
+      const action: AgentCiAction = { do: "dispatch", workflow: "release.yml", name: "Nouvelle version", branch: "main", inputs: {}, variables: {}, params: 'dry = "true"\nlevel = "minor"' };
       make.mockResolvedValue(plan(action, { started: {} }));
       const refused = run("ci_dispatch", { workflow: "release.yml" });
       const asked = await body();
       expect(asked.title).toContain("demande une action sur la CI de");
-      expect(asked.body).toContain("« Nouvelle version » sur main, avec level=minor, dry=true");
+      expect(asked.body).toContain("« Nouvelle version » (.github/workflows/release.yml) sur main, avec les paramètres ci-dessous, dans demo/gitgr (origin)");
+      expect(asked.output).toBe('dry = "true"\nlevel = "minor"');
       useDialogs.getState().answer(null);
       expect(error(await refused)).toBe("refused_by_user");
       expect(go).not.toHaveBeenCalled();
@@ -479,11 +524,12 @@ describe("agents (serveur MCP)", () => {
       ["ci_cancel", { do: "cancel", run: 987, name: null, number: null, branch: null }, "annuler l’exécution de CI #987"],
       ["ci_cancel", { do: "cancel", run: 987, name: "CI", number: 12, branch: "main" }, "annuler l’exécution de CI CI #12 (main)"],
       ["ci_cancel", { do: "cancel", run: 77, name: "", number: null, branch: "main" }, "annuler l’exécution de CI Pipeline #77 (main)"],
+      ["ci_retry", { do: "retryJob", job: 5, name: "deploy" }, "relancer le job deploy #5, dans demo/gitgr (origin)"],
       ["ci_play", { do: "play", run: 299, job: 2992, name: "deploy" }, "lancer le job manuel « deploy » (Pipeline #299)"],
       ["ci_dispatch", { do: "dispatch", workflow: "", name: "", branch: "main", inputs: {}, variables: {}, params: "" }, "lancer un pipeline sur main"],
     ])("%s : confirmation « %s »", async (tool, action, text) => {
       planned(action);
-      const r = run(tool);
+      const r = run(tool, tool === "ci_retry" ? { job: 5 } : {});
       expect((await body()).body).toContain(text);
       useDialogs.getState().answer("allow");
       expect(error(await r)).toBeUndefined();

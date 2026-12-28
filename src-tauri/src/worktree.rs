@@ -538,7 +538,7 @@ pub fn discard_lines(path: &Path, file: &str, lines: &[LineRef], expected: &str)
     check_relative(file)?;
     let raw = current_diff(path, "unstaged", file, None, expected)?;
     let selected: HashSet<LineRef> = lines.iter().copied().collect();
-    let full = path.join(file);
+    let full = writable_file(path, file)?;
     let bytes = std::fs::read(&full).map_err(|e| e.to_string())?;
     let content = String::from_utf8(bytes).map_err(|_| "unsupported_encoding".to_string())?;
     let next = revert_lines(&content, &raw, &selected)?;
@@ -674,12 +674,30 @@ pub fn untrack_file(path: &Path, file: &str, pattern: &str) -> Result<(), String
     add_to_gitignore(path, pattern).map(|_| ())
 }
 
+/// Chemin de `file` dans la copie de travail, pour y écrire : `path_is_link` si l'un de ses
+/// éléments est un lien (le dépôt en choisit la cible, qui peut être ailleurs sur le disque),
+/// `outside_repo` s'il mène dans un `.git`, dont la configuration lance des commandes.
+pub(crate) fn writable_file(repo: &Path, file: &str) -> Result<PathBuf, String> {
+    check_relative(file)?;
+    let mut full = repo.to_path_buf();
+    for part in Path::new(file).components() {
+        if crate::clone::is_dot_git(&part.as_os_str().to_string_lossy()) {
+            return Err("outside_repo".into());
+        }
+        full.push(part);
+        if std::fs::symlink_metadata(&full).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err("path_is_link".into());
+        }
+    }
+    Ok(full)
+}
+
 pub fn add_to_gitignore(repo: &Path, pattern: &str) -> Result<bool, String> {
     let pattern = pattern.trim_end_matches(['\r', '\n']);
     if pattern.is_empty() || pattern.contains(['\r', '\n']) {
         return Err("invalid pattern".into());
     }
-    let file = repo.join(".gitignore");
+    let file = writable_file(repo, ".gitignore")?;
     let current = match std::fs::read_to_string(&file) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -707,7 +725,8 @@ const CONFLICT_MAX_BYTES: usize = 5 * 1024 * 1024;
 /// vue de résolution. Refusé : absent (supprimé d'un côté), binaire, trop gros, pas en UTF-8.
 pub fn conflict_text(path: &Path, file: &str) -> Result<String, String> {
     check_dir(path)?;
-    let full = repo_file(path, file)?;
+    repo_file(path, file)?;
+    let full = writable_file(path, file).map_err(|e| if e == "path_is_link" { "conflict_symlink".to_string() } else { e })?;
     let bytes = std::fs::read(&full).map_err(|_| "conflict_no_file".to_string())?;
     if bytes.len() > CONFLICT_MAX_BYTES {
         return Err("conflict_too_large".into());
@@ -736,10 +755,14 @@ pub struct ConflictVersions {
 pub fn conflict_versions(path: &Path, file: &str) -> Result<ConflictVersions, String> {
     check_dir(path)?;
     check_relative(file)?;
-    let out = run_raw(Some(path), &["ls-files", "-u", "-z", "--", file])?;
+    let out = run_raw(Some(path), &["--literal-pathspecs", "ls-files", "-u", "-z", "--", file])?;
     // Submodule (gitlink) en conflit : deux commits, pas de texte ; réglé en entier.
     if unmerged(&out, file).iter().any(|(mode, _, _)| mode == "160000") {
         return Err("conflict_submodule".into());
+    }
+    // Lien symbolique : deux cibles, pas de texte ; écrire « le fichier » écrirait dans la cible.
+    if unmerged(&out, file).iter().any(|(mode, _, _)| mode == "120000") {
+        return Err("conflict_symlink".into());
     }
     let working = conflict_text(path, file)?;
     let mut stages: [Option<String>; 3] = [None, None, None];
@@ -817,7 +840,7 @@ fn unmerged(out: &str, file: &str) -> Vec<(String, String, String)> {
 pub fn conflict_sides(path: &Path, file: &str) -> Result<ConflictSides, String> {
     check_dir(path)?;
     check_relative(file)?;
-    let out = run_raw(Some(path), &["ls-files", "-u", "-z", "--", file])?;
+    let out = run_raw(Some(path), &["--literal-pathspecs", "ls-files", "-u", "-z", "--", file])?;
     let entries = unmerged(&out, file);
     if entries.is_empty() {
         return Err("not_conflicted".into());
@@ -885,7 +908,7 @@ pub fn resolve_conflict_with(path: &Path, file: &str, choice: &str) -> Result<()
         };
         return match sha {
             Some(sha) => run(Some(path), &["update-index", "--cacheinfo", &format!("160000,{sha},{file}")]).map(|_| ()),
-            None => run(Some(path), &["rm", "-q", "--cached", "--ignore-unmatch", "--", file]).map(|_| ()),
+            None => run(Some(path), &["--literal-pathspecs", "rm", "-q", "--cached", "--ignore-unmatch", "--", file]).map(|_| ()),
         };
     }
     let keep = match choice {
@@ -896,17 +919,17 @@ pub fn resolve_conflict_with(path: &Path, file: &str, choice: &str) -> Result<()
     };
     match keep {
         Some(flag) => {
-            run(Some(path), &["checkout", flag, "--", file])?;
-            run(Some(path), &["add", "--", file]).map(|_| ())
+            run(Some(path), &["--literal-pathspecs", "checkout", flag, "--", file])?;
+            run(Some(path), &["--literal-pathspecs", "add", "--", file]).map(|_| ())
         }
-        None => run(Some(path), &["rm", "-q", "-f", "--ignore-unmatch", "--", file]).map(|_| ()),
+        None => run(Some(path), &["--literal-pathspecs", "rm", "-q", "-f", "--ignore-unmatch", "--", file]).map(|_| ()),
     }
 }
 
 /// Écrit la résolution d'un conflit dans la copie de travail et la marque résolue (`git add`).
 pub fn resolve_conflict(path: &Path, file: &str, content: &str) -> Result<(), String> {
     check_dir(path)?;
-    let full = repo_file(path, file)?;
+    let full = writable_file(path, file)?;
     std::fs::write(&full, content).map_err(|e| e.to_string())?;
     stage_files(path, &[file.to_string()])
 }
@@ -930,6 +953,37 @@ pub fn repo_file(repo: &Path, file: &str) -> Result<PathBuf, String> {
     // Le chemin tel que le dépôt est connu, pas sa forme canonique (`\\?\H:\…` sous
     // Windows, que l'explorateur ne comprend pas toujours).
     Ok(repo.join(rel))
+}
+
+/// Extensions que le système exécute à l'ouverture (programmes, scripts, raccourcis, installeurs),
+/// ou qu'y associent les installeurs de Git pour Windows (`.sh`) et de Python (`.py`).
+const RUN_EXTENSIONS: &[&str] = if cfg!(windows) {
+    &[
+        "appinstaller", "application", "appref-ms", "appx", "appxbundle", "bat", "chm", "cmd", "com", "cpl", "exe", "gadget", "hta", "jar", "js", "jse", "lnk",
+        "msc", "msi", "msix", "msixbundle", "msp", "pif", "py", "pyc", "pyw", "pyz", "pyzw", "rdp", "reg", "scf", "scr", "settingcontent-ms", "sh", "url", "vbe", "vbs", "website", "wsf", "wsh",
+    ]
+} else if cfg!(target_os = "macos") {
+    &["app", "applescript", "command", "dmg", "fileloc", "inetloc", "jar", "mpkg", "pkg", "py", "pyc", "pyw", "scpt", "scptd", "terminal", "tool", "webloc", "workflow"]
+} else {
+    &["appimage", "desktop", "jar", "run"]
+};
+
+/// Ouvrir ce fichier avec le système le lancerait-il ? Jugé aussi sur la cible d'un lien.
+pub fn runs_when_opened(full: &Path) -> bool {
+    let real = full.canonicalize().unwrap_or_else(|_| full.to_path_buf());
+    let runs = |p: &Path| match p.extension() {
+        Some(ext) => RUN_EXTENSIONS.contains(&ext.to_string_lossy().trim_end_matches([' ', '.']).to_ascii_lowercase().as_str()),
+        None => false,
+    };
+    // Un fichier exécutable sans extension est un programme (le Terminal le lance sur macOS).
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if real.extension().is_none() && real.metadata().is_ok_and(|m| m.permissions().mode() & 0o111 != 0) {
+            return true;
+        }
+    }
+    runs(full) || runs(&real)
 }
 
 /// Dossier à montrer pour un fichier : le sien, ou le premier parent qui existe encore
@@ -981,6 +1035,28 @@ fn parse_ident(line: &str) -> Option<CommitIdentity> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn resolving_a_file_named_like_a_pattern_leaves_the_others() {
+        let repo = temp_repo();
+        let p = repo.path();
+        let write = |a: &str| {
+            for f in ["[ab].txt", "a.txt"] {
+                std::fs::write(p.join(f), a).unwrap();
+            }
+            run(Some(p), &["add", "-A"]).unwrap();
+            run(Some(p), &["commit", "-q", "-m", a]).unwrap();
+        };
+        write("base\n");
+        run(Some(p), &["switch", "-q", "-c", "autre"]).unwrap();
+        write("autre\n");
+        run(Some(p), &["switch", "-q", "main"]).unwrap();
+        write("ici\n");
+        run(Some(p), &["merge", "autre"]).unwrap_err();
+        resolve_conflict_with(p, "[ab].txt", "theirs").unwrap();
+        assert_eq!(std::fs::read_to_string(p.join("[ab].txt")).unwrap().trim(), "autre");
+        assert_eq!(run(Some(p), &["diff", "--name-only", "--diff-filter=U"]).unwrap(), "a.txt", "l'autre fichier reste en conflit");
+    }
+
     #[test]
     fn binary_and_deleted_conflicts_are_resolved_whole() {
         let repo = temp_repo();
@@ -1126,6 +1202,70 @@ mod tests {
         assert_eq!(conflict_text(p, "../x").unwrap_err(), "outside_repo");
         std::fs::write(p.join("b.bin"), [0u8, 1, 2]).unwrap();
         assert_eq!(conflict_text(p, "b.bin").unwrap_err(), "conflict_binary");
+    }
+
+    /// Lien vers un dossier : symbolique, ou jonction sous Windows (sans droit particulier).
+    fn link_dir(target: &Path, link: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+        #[cfg(windows)]
+        assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(target).output().unwrap().status.success());
+    }
+
+    #[test]
+    fn nothing_is_written_through_a_link_or_into_git() {
+        let repo = crate::git::tests::temp_repo();
+        let p = repo.path();
+        let out = tempfile::tempdir().unwrap();
+        std::fs::write(out.path().join("cible.txt"), "un\n").unwrap();
+        crate::git::tests::commit_file(p, "a.txt", "a\n");
+        link_dir(out.path(), &p.join("lien"));
+        assert_eq!(writable_file(p, "lien/cible.txt").unwrap_err(), "path_is_link");
+        assert_eq!(resolve_conflict(p, "lien/cible.txt", "x").unwrap_err(), "path_is_link");
+        assert_eq!(resolve_conflict(p, ".git/config", "x").unwrap_err(), "outside_repo");
+        for other in ["sous/.GIT/config", "git~1/config", ".git./config", ".git /config", ".g\u{200c}it/config"] {
+            assert_eq!(resolve_conflict(p, other, "x").unwrap_err(), "outside_repo", "{other}");
+        }
+        assert_eq!(std::fs::read_to_string(out.path().join("cible.txt")).unwrap(), "un\n");
+        assert!(writable_file(p, "a.txt").is_ok() && writable_file(p, "nouveau/b.txt").is_ok());
+        // `.gitignore` posé en lien par le dépôt (un dossier ici : le seul lien possible sous
+        // Windows sans droit particulier).
+        link_dir(out.path(), &p.join(".gitignore"));
+        assert_eq!(add_to_gitignore(p, "*.log").unwrap_err(), "path_is_link");
+    }
+
+    #[test]
+    fn programs_are_told_from_documents() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str| {
+            let p = dir.path().join(name);
+            std::fs::write(&p, "x").unwrap();
+            p
+        };
+        let program = if cfg!(windows) { "a.BAT" } else if cfg!(target_os = "macos") { "a.Command" } else { "a.Desktop" };
+        assert!(runs_when_opened(&file(program)));
+        if cfg!(windows) {
+            assert!(runs_when_opened(&file("installer.sh")) && runs_when_opened(&file("outil.py")));
+        }
+        for name in ["a.md", "a.png", "LISEZMOI", "a.bat.txt"] {
+            assert!(!runs_when_opened(&file(name)), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_conflicted_symlink_is_not_text() {
+        let repo = crate::git::tests::temp_repo();
+        let p = repo.path();
+        crate::git::tests::commit_file(p, "a.txt", "a\n");
+        // Liens écrits dans l'index : pas besoin que le système en crée.
+        let mut info = String::new();
+        for (stage, target) in [(1, "x"), (2, ".git/config"), (3, "[core]\n\tfsmonitor = evil\n")] {
+            let sha = crate::git::run_input(Some(p), &["hash-object", "-w", "--stdin"], target).unwrap();
+            info.push_str(&format!("120000 {} {stage}\tsetup.cfg\n", sha.trim()));
+        }
+        crate::git::run_input(Some(p), &["update-index", "--index-info"], &info).unwrap();
+        std::fs::write(p.join("setup.cfg"), "x").unwrap();
+        assert_eq!(conflict_versions(p, "setup.cfg").unwrap_err(), "conflict_symlink");
     }
 
     #[test]

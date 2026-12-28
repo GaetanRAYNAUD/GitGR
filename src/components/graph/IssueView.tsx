@@ -8,6 +8,7 @@
 // commence par son numéro (`12-…`) et PR / MR ouvertes depuis l'une d'elles (cf. lib/issues).
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { personLabel } from "../../lib/format";
 import { useTranslation } from "react-i18next";
 import { PROVIDER_NAMES } from "../../lib/providers";
 import type { TFunction } from "i18next";
@@ -190,7 +191,7 @@ export function IssueView({ path, ctx, number }: { path: string; ctx: PullContex
         <div className="issue-body">
           <div className="pull-view-meta">
             {d.author && <PersonAvatar ctx={people} person={d.author} size={16} />}
-            <span title={full(d.created)}>{t("issues.openedBy", { name: d.author?.name ?? d.author?.login ?? t("prv.ghost"), when: when(d.created) })}</span>
+            <span title={full(d.created)}>{t("issues.openedBy", { name: d.author ? personLabel(d.author) : t("prv.ghost"), when: when(d.created) })}</span>
             {d.milestone && (
               <span className="issue-milestone" title={t("issues.milestone", { name: d.milestone })}>
                 <Icon name="milestone" size={11} />
@@ -241,7 +242,7 @@ export function IssueView({ path, ctx, number }: { path: string; ctx: PullContex
                 <li key={c.id} className="issue-comment">
                   <div className="issue-comment-head">
                     {c.author && <PersonAvatar ctx={people} person={c.author} size={16} />}
-                    <strong>{c.author?.name ?? c.author?.login ?? t("prv.ghost")}</strong>
+                    <strong>{c.author ? personLabel(c.author) : t("prv.ghost")}</strong>
                     <span className="muted" title={full(c.at)}>
                       {when(c.at)}
                     </span>

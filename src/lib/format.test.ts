@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { commitDate, initials, relativeTime, remoteHost, remoteWebUrl } from "./format";
+import { commitDate, initials, personLabel, relativeTime, remoteHost, remoteWebUrl } from "./format";
+
+describe("personLabel", () => {
+  it("montre toujours le compte derrière un nom choisi librement", () => {
+    expect(personLabel({ name: "octocat", login: "evil" })).toBe("octocat (@evil)");
+    expect(personLabel({ name: null, login: "octocat" })).toBe("octocat");
+    expect(personLabel({ name: "Développeurs", login: "@o/devs" })).toBe("Développeurs (@o/devs)");
+  });
+});
 
 describe("remoteHost", () => {
   it.each([

@@ -101,21 +101,36 @@ fn host_of(url: &str) -> String {
     url.split_once("://").map_or(url, |(_, rest)| rest).split(['/', '?', '#']).next().unwrap_or("").to_ascii_lowercase()
 }
 
+/// Adresse d'où une image peut venir : l'instance elle-même et, pour GitHub, son serveur
+/// d'avatars (`*.githubusercontent.com`, `avatars.<instance>` d'un GitHub Enterprise). Une autre,
+/// que l'API rendrait, ferait appeler par GitGR un service du réseau local.
+fn allowed_image(url: &str, instance_url: &str, kind: Kind) -> bool {
+    let origin = crate::remotes::http_origin(url);
+    if origin.is_some() && origin == crate::remotes::http_origin(instance_url) {
+        return true;
+    }
+    let host = host_of(url);
+    kind == Kind::GitHub
+        && url.starts_with("https://")
+        && !host.contains(['@', ':', '\\'])
+        && (host.ends_with(".githubusercontent.com") || host == format!("avatars.{}", host_of(instance_url)))
+}
+
 /// Télécharge l'image en data URL. Le token n'est joint que pour l'hôte de l'instance (avatar
-/// d'un groupe d'une instance privée) ; les redirections ne sont suivies que sans token.
+/// d'un groupe d'une instance privée) ; aucune redirection n'est suivie.
 fn download(url: &str, instance_url: &str, kind: Kind, token: Option<&str>) -> Result<Option<String>, String> {
-    let same_host = host_of(url) == host_of(instance_url);
-    let response = match token.filter(|_| same_host) {
+    // Une instance derrière un proxy HTTPS donne parfois ses images en `http://` : en HTTPS aussi,
+    // sinon le token passerait en clair.
+    let secure = url.strip_prefix("http://").filter(|_| instance_url.starts_with("https://") && host_of(url) == host_of(instance_url)).map(|rest| format!("https://{rest}"));
+    let url = secure.as_deref().unwrap_or(url);
+    if !allowed_image(url, instance_url, kind) {
+        return Ok(None);
+    }
+    let origin = crate::remotes::http_origin(url);
+    let same_origin = origin.is_some() && origin == crate::remotes::http_origin(instance_url);
+    let response = match token.filter(|_| same_origin) {
         Some(token) => crate::providers::headers(kind, agent().get(url), token).call(),
-        None => ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(20)))
-            .http_status_as_error(false)
-            .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
-            .user_agent(concat!("GitGR/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .new_agent()
-            .get(url)
-            .call(),
+        None => agent().get(url).call(),
     };
     let mut response = response.map_err(|_| "provider_unreachable".to_string())?;
     if !response.status().is_success() {
@@ -379,6 +394,18 @@ mod tests {
         assert_eq!(host_of("https://GitLab.exemple.fr:8443/uploads/x.png"), "gitlab.exemple.fr:8443");
         assert_eq!(host_of("https://avatars.githubusercontent.com/u/1?v=4"), "avatars.githubusercontent.com");
         assert_ne!(host_of("https://avatars.githubusercontent.com/u/1"), host_of("https://github.com"));
+    }
+
+    #[test]
+    fn images_come_from_the_instance_or_github() {
+        let gh = "https://github.com";
+        assert!(allowed_image("https://avatars.githubusercontent.com/u/1", gh, Kind::GitHub));
+        assert!(allowed_image("https://avatars.ghe.exemple.fr/u/1", "https://ghe.exemple.fr", Kind::GitHub));
+        assert!(allowed_image("https://gitlab.exemple.fr/uploads/a.png", "https://gitlab.exemple.fr", Kind::GitLab));
+        for bad in ["http://avatars.githubusercontent.com/u/1", "http://127.0.0.1:8080/x", "https://x.githubusercontent.com@evil.fr/a", "https://evilgithubusercontent.com/a", "http://169.254.169.254/"] {
+            assert!(!allowed_image(bad, gh, Kind::GitHub), "{bad}");
+        }
+        assert!(!allowed_image("https://avatars.githubusercontent.com/u/1", "https://gitlab.exemple.fr", Kind::GitLab));
     }
 
     #[test]

@@ -29,7 +29,39 @@ pub struct SshKeyInfo {
 /// `ssh-keygen` du PATH, sinon celui de Git pour Windows (`<git>/usr/bin`, hors du PATH en
 /// général). Renvoie la sortie de la première qui a pu être lancée.
 fn ssh_keygen(args: &[&str]) -> Result<Output, String> {
-    let launch = |program: &Path| quiet_command(program).args(args).stdin(std::process::Stdio::null()).output();
+    ssh_keygen_env(args, &[])
+}
+
+/// Comme [`ssh_keygen`], pour une commande qui demande une phrase de passe : `pass` lui est
+/// donnée par l'askpass de GitGR, jamais sur la ligne de commande (lisible des autres programmes).
+fn ssh_keygen_asking(args: &[&str], pass: &str) -> Result<Output, String> {
+    #[cfg(not(test))]
+    {
+        let (var, _held) = crate::channel::grant_once(pass).ok_or("askpass: local channel unavailable")?;
+        let mut env = crate::git::askpass_env(&[]);
+        env.push(var);
+        ssh_keygen_env(args, &env)
+    }
+    // Le programme des tests n'est pas GitGR : un script répond à sa place.
+    #[cfg(test)]
+    {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let script = dir.path().join(if cfg!(windows) { "askpass.cmd" } else { "askpass.sh" });
+        let text = if cfg!(windows) { format!("@echo {pass}\r\n") } else { format!("#!/bin/sh\nprintf '%s\\n' '{pass}'\n") };
+        std::fs::write(&script, text).map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o700)).map_err(|e| e.to_string())?;
+        let mut env = crate::git::askpass_env(&[]);
+        env[0].1 = script.to_string_lossy().replace('\\', "/");
+        ssh_keygen_env(args, &env)
+    }
+}
+
+fn ssh_keygen_env(args: &[&str], env: &[(&'static str, String)]) -> Result<Output, String> {
+    let launch = |program: &Path| {
+        let mut cmd = quiet_command(program);
+        cmd.args(args).envs(env.iter().map(|(k, v)| (*k, v))).stdin(std::process::Stdio::null()).output()
+    };
     let missing = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
     match launch(Path::new("ssh-keygen")) {
         Err(e) if missing(&e) => {}
@@ -121,9 +153,7 @@ pub fn set_passphrase(path: &str, passphrase: Option<&str>) -> Result<SshKeyInfo
 /// `pass` ouvre-t-elle la clé `file` ? `wrong_passphrase` sinon, autre erreur de ssh-keygen
 /// telle quelle.
 fn check_passphrase(file: &Path, pass: &str) -> Result<(), String> {
-    // Passée en argument le temps de la vérification (ssh-keygen ne la lit autrement que sur
-    // un terminal) : visible des seuls processus de l'utilisateur, un instant.
-    let out = ssh_keygen(&["-y", "-P", pass, "-f", &file.to_string_lossy()])?;
+    let out = ssh_keygen_asking(&["-y", "-f", &file.to_string_lossy()], pass)?;
     if !out.status.success() {
         let err = text(&out.stderr);
         let wrong = err.is_empty() || err.to_lowercase().contains("passphrase");
@@ -161,7 +191,10 @@ pub fn generate_key(path: &str, comment: &str, passphrase: Option<&str>) -> Resu
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let f = file.to_string_lossy();
-    let out = ssh_keygen(&["-q", "-t", "ed25519", "-N", passphrase.unwrap_or(""), "-C", comment.trim(), "-f", &f])?;
+    let out = match passphrase.filter(|p| !p.is_empty()) {
+        Some(pass) => ssh_keygen_asking(&["-q", "-t", "ed25519", "-C", comment.trim(), "-f", &f], pass)?,
+        None => ssh_keygen(&["-q", "-t", "ed25519", "-N", "", "-C", comment.trim(), "-f", &f])?,
+    };
     if !out.status.success() {
         let err = text(&out.stderr);
         return Err(if err.is_empty() { text(&out.stdout) } else { err });

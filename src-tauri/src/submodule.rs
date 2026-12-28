@@ -383,21 +383,29 @@ fn add_env(path: &Path, url: &str, sub: &str, branch: Option<&str>, env: &[(&str
 pub fn remove(path: &Path, sub: &str) -> Result<(), String> {
     check_dir(path)?;
     check_paths(&[sub.to_string()])?;
-    let name = run(Some(path), &["config", "-f", ".gitmodules", "--get-regexp", r"^submodule\..*\.path$"])
-        .unwrap_or_default()
+    let listed = run(Some(path), &["config", "-f", ".gitmodules", "--get-regexp", r"^submodule\..*\.path$"]).unwrap_or_default();
+    let entries: Vec<(&str, &str)> = listed
         .lines()
-        .find_map(|l| {
+        .filter_map(|l| {
             let (key, value) = l.split_once(' ')?;
-            (value == sub).then(|| key.strip_prefix("submodule.")?.strip_suffix(".path").map(str::to_string)).flatten()
+            Some((key.strip_prefix("submodule.")?.strip_suffix(".path")?, value))
         })
-        .ok_or("submodule_not_found")?;
-    run(Some(path), &["submodule", "deinit", "-q", "-f", "--", sub])?;
-    run(Some(path), &["rm", "-q", "-f", "--", sub])?;
+        .collect();
+    let name = entries.iter().find(|(_, p)| *p == sub).ok_or("submodule_not_found")?.0;
+    // Chemin pris tel quel : écrit comme un motif, il viserait aussi d'autres submodules.
+    run(Some(path), &["--literal-pathspecs", "submodule", "deinit", "-q", "-f", "--", sub])?;
+    run(Some(path), &["--literal-pathspecs", "rm", "-q", "-f", "--", sub])?;
     let git_dir = run(Some(path), &["rev-parse", "--absolute-git-dir"])?;
     let modules = Path::new(&git_dir).join("modules");
-    let dir = modules.join(&name);
-    // Le nom vient de `.gitmodules` : on ne supprime que sous `.git/modules`.
-    if !name.split(['/', '\\']).any(|c| c == ".." || c.is_empty()) && dir.starts_with(&modules) && dir.is_dir() {
+    let dir = modules.join(name);
+    // Le nom vient de `.gitmodules` : on ne supprime qu'un vrai dépôt rangé sous `.git/modules`,
+    // et jamais celui d'un autre submodule (même nom, ou rangé dessous : `lib` et `lib/b`).
+    let parts = |n: &str| n.split(['/', '\\']).map(str::to_lowercase).collect::<Vec<_>>();
+    let mine = parts(name);
+    let plain = !mine.iter().any(|c| c.is_empty() || c.trim_end_matches(['.', ' ']).is_empty() || c.contains(':'));
+    let shared = entries.iter().any(|(n, p)| *p != sub && parts(n).starts_with(&mine));
+    let real = std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) && dir.join("HEAD").is_file() && dir.join("objects").is_dir();
+    if plain && !shared && real && dir.starts_with(&modules) {
         let _ = std::fs::remove_dir_all(&dir);
     }
     Ok(())
@@ -456,6 +464,25 @@ mod tests {
 
     fn sha(dir: &Path) -> String {
         run(Some(dir), &["rev-parse", "HEAD"]).unwrap()
+    }
+
+    #[test]
+    fn removing_a_submodule_keeps_the_repository_of_another() {
+        let (lib, top) = (crate::git::tests::temp_repo(), crate::git::tests::temp_repo());
+        let (lib, top) = (lib.path(), top.path());
+        commit_file(lib, "a.txt", "1");
+        commit_file(top, "a.txt", "1");
+        let url = lib.to_string_lossy().replace('\\', "/");
+        let add = |name: &str, at: &str| run_env(Some(top), &["submodule", "add", "-q", "--name", name, &url, at], &FILE_OK).unwrap();
+        add("x", "a");
+        add("z", "c");
+        // Git refuse de ranger lui-même un dépôt dans un autre ; `.gitmodules` peut l'écrire.
+        run(Some(top), &["config", "-f", ".gitmodules", "submodule.x/y.path", "b"]).unwrap();
+        run(Some(top), &["add", ".gitmodules"]).unwrap();
+        remove(top, "a").unwrap();
+        assert!(top.join(".git/modules/x/HEAD").is_file(), "un autre submodule est rangé dessous");
+        remove(top, "c").unwrap();
+        assert!(!top.join(".git/modules/z").exists());
     }
 
     #[test]

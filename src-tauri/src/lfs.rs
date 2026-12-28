@@ -52,9 +52,18 @@ pub fn parse_pointer(bytes: &[u8]) -> Option<Pointer> {
     Some(Pointer { oid: oid?, size: size? })
 }
 
-/// Le texte d'une ligne de diff est-il une ligne de pointeur LFS ?
-pub fn is_pointer_line(text: &str) -> bool {
-    text.starts_with(SPEC) || text.starts_with("oid sha256:") || text.starts_with("size ") || text.starts_with("ext-")
+/// Texte d'un `.gitattributes` de la copie de travail. Un vrai fichier seulement (le dépôt peut
+/// y mettre un lien vers un tube ou un périphérique, dont la lecture ne finirait pas), et de la
+/// taille au plus que Git accepte lui-même (100 Mo) ramenée à 1 Mo.
+fn attributes_text(file: &Path) -> Option<String> {
+    use std::io::Read;
+    const MAX: u64 = 1024 * 1024;
+    if !std::fs::symlink_metadata(file).is_ok_and(|m| m.is_file()) {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(file).ok()?.take(MAX).read_to_end(&mut bytes).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Fichier de l'objet dans le stockage local (`<git-common-dir>/lfs/objects/ab/cd/<oid>`).
@@ -126,7 +135,7 @@ pub fn info(path: &Path) -> Result<LfsInfo, String> {
         if crate::worktree::check_relative(f).is_err() {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(path.join(f)) else { continue };
+        let Some(text) = attributes_text(&path.join(f)) else { continue };
         let dir = f.strip_suffix(".gitattributes").unwrap_or("").trim_end_matches('/');
         patterns.extend(patterns_of(&text, dir));
     }
@@ -179,6 +188,8 @@ pub fn track(path: &Path, pattern: &str) -> Result<(), String> {
     if !installed() {
         return Err("lfs_missing".into());
     }
+    // `git lfs` écrirait à travers un `.gitattributes` posé en lien par le dépôt.
+    crate::worktree::writable_file(path, ".gitattributes")?;
     run(Some(path), &["lfs", "track", "--", pattern])?;
     run(Some(path), &["add", "--", ".gitattributes"])?;
     // Fichiers déjà indexés que le motif désigne (d'après le `.gitattributes` qu'on vient
@@ -214,6 +225,8 @@ pub fn untrack(path: &Path, pattern: &str) -> Result<(), String> {
     if !installed() {
         return Err("lfs_missing".into());
     }
+    // `git lfs` écrirait à travers un `.gitattributes` posé en lien par le dépôt.
+    crate::worktree::writable_file(path, ".gitattributes")?;
     run(Some(path), &["lfs", "untrack", "--", pattern])?;
     run(Some(path), &["add", "--", ".gitattributes"])?;
     Ok(())
@@ -327,7 +340,6 @@ mod tests {
         assert!(parse_pointer(PTR.replace("8d23", "zz23").as_bytes()).is_none());
         assert!(parse_pointer(PTR.replace("size 8\n", "").as_bytes()).is_none());
         assert!(parse_pointer(format!("{PTR}{}", "x".repeat(2000)).as_bytes()).is_none());
-        assert!(is_pointer_line("oid sha256:abc") && !is_pointer_line("fn main() {}"));
     }
 
     #[test]

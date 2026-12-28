@@ -97,7 +97,7 @@ test("exécutions de CI : pipelines lus sur GitLab, échec relancé", async ({ s
     await expect(page.getByText("deploy : Réussi — mine · Pipeline #76 · main")).toBeVisible({ timeout: 30_000 });
     deploy = "";
 
-    // Les mêmes actions par un agent : relancer sans question, le reste confirmé.
+    // Les mêmes actions par un agent : relancer les jobs en échec sans question, le reste confirmé.
     await client.request("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code", version: "1" }, capabilities: {} });
     const posts = (path: string) => requests.filter((r) => r === `POST /api/v4/projects/groupe%2Fprojet/${path}`).length;
     const confirm = page.getByRole("alertdialog", { name: "Claude Code demande une action sur la CI de mine" });
@@ -128,7 +128,8 @@ test("exécutions de CI : pipelines lus sur GitLab, échec relancé", async ({ s
     expect(posts("pipelines/77/cancel")).toBe(0);
 
     const dispatch = client.call("ci_dispatch", { repo: mine, branch: "main", variables: { CIBLE: "recette" } });
-    await expect(confirm).toContainText("lancer un pipeline sur main, avec CIBLE=recette");
+    await expect(confirm).toContainText("lancer un pipeline sur main, avec les paramètres ci-dessous, dans groupe/projet (gitlab)");
+    await expect(confirm.locator(".dialog-output")).toHaveText('CIBLE = "recette"');
     await confirm.getByRole("button", { name: "Lancer", exact: true }).click();
     expect((await dispatch).error).toBeUndefined();
     expect(launched).toEqual([{ ref: "main", variables: [{ key: "CIBLE", value: "recette" }] }]);

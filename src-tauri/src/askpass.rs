@@ -27,6 +27,25 @@ pub fn answer(prompt: &str, keys: &str) -> Option<String> {
     answer_with(prompt, keys, crate::secrets::passphrase, crate::secrets::passphrase)
 }
 
+/// Question posée par ssh / ssh-keygen eux-mêmes pour ouvrir une clé. Celles d'un serveur
+/// (`(moi@hôte) …`, `Password for 'https://…'`) portent un texte qu'il choisit, « passphrase »
+/// compris : y répondre lui enverrait la phrase de passe.
+///
+/// `Some(clé)` : la question est de ssh ; la clé qu'elle cite, s'il y en a une. Le chemin va du
+/// premier au dernier guillemet : il peut contenir une apostrophe (`/c/Users/O'Brien/id`).
+fn key_prompt(prompt: &str) -> Option<Option<&str>> {
+    let p = prompt.trim();
+    if p.contains(['\n', '\r']) {
+        return None;
+    }
+    if ["Enter passphrase:", "Enter passphrase for key:"].contains(&p) {
+        return Some(None);
+    }
+    let rest = p.strip_prefix("Enter passphrase for ")?;
+    let rest = rest.strip_prefix("key ").unwrap_or(rest);
+    [('\'', "':"), ('"', "\":")].iter().find_map(|(open, close)| rest.strip_prefix(*open)?.strip_suffix(*close)).map(Some)
+}
+
 /// Réponse à la question `prompt` (`None` : refus) : la clé citée par la question
 /// (`… for key '/c/x/id':`) ; à défaut, la première dont la phrase de passe est connue
 /// (`known`). `ask` donne la phrase de passe de la clé retenue, au besoin en la demandant à
@@ -34,11 +53,9 @@ pub fn answer(prompt: &str, keys: &str) -> Option<String> {
 /// clé hors des candidates (`IdentityFile` de la config ssh…) : rien n'est demandé, la
 /// fenêtre nommerait une autre clé que celle que ssh essaie.
 pub fn answer_with(prompt: &str, keys: &str, known: impl Fn(&str) -> Option<String>, ask: impl Fn(&str) -> Option<String>) -> Option<String> {
-    if !prompt.to_lowercase().contains("passphrase") {
-        return None;
-    }
+    let cited = key_prompt(prompt)?;
     let keys: Vec<&str> = keys.lines().map(str::trim).filter(|k| !k.is_empty()).collect();
-    let quoted = prompt.split('\'').nth(1).map(|p| crate::git::repo_key(std::path::Path::new(&from_msys(p))));
+    let quoted = cited.map(|p| crate::git::repo_key(std::path::Path::new(&from_msys(p))));
     let named = keys.iter().find(|k| {
         let k = crate::git::repo_key(&crate::git::expand_home(k));
         quoted.as_deref().is_some_and(|q| q == k || q == format!("{k}.pub"))
@@ -117,6 +134,24 @@ mod tests {
     }
 
     #[test]
+    fn a_server_never_gets_a_passphrase() {
+        let known = |_: &str| Some("secret".to_string());
+        for prompt in [
+            "(git@evil.fr) Enter passphrase for key '/a': ",
+            "Password for 'https://passphrase@evil.fr': ",
+            "Username for 'https://evil.fr/passphrase': ",
+            "Your passphrase: ",
+            "Enter passphrase for key '/a' on evil.fr: ",
+            "Bonjour\nEnter passphrase: ",
+        ] {
+            assert_eq!(answer_with(prompt, "/a", known, known), None, "{prompt}");
+        }
+        for prompt in ["Enter passphrase for key '/a': ", "Enter passphrase for \"/a\": ", "Enter passphrase: "] {
+            assert_eq!(answer_with(prompt, "/a", known, known).as_deref(), Some("secret"), "{prompt}");
+        }
+    }
+
+    #[test]
     fn asks_only_for_a_key_the_prompt_can_mean() {
         let none = |_: &str| None;
         let ask = |k: &str| Some(format!("demandée:{k}"));
@@ -126,5 +161,7 @@ mod tests {
         assert_eq!(answer_with("Enter passphrase for key '/b': ", "/a\n/b", none, ask).as_deref(), Some("demandée:/b"));
         // Clé citée hors des candidates : rien n'est demandé (la fenêtre nommerait une autre clé).
         assert_eq!(answer_with("Enter passphrase for key '/autre': ", "/a", none, ask), None);
+        // Un chemin peut contenir une apostrophe.
+        assert_eq!(answer_with("Enter passphrase for key '/cles/O'Brien/id': ", "/a\n/cles/O'Brien/id", none, ask).as_deref(), Some("demandée:/cles/O'Brien/id"));
     }
 }

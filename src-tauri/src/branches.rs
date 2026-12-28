@@ -850,8 +850,17 @@ pub fn push(path: &Path, force: bool, to: Option<&str>) -> Result<(), String> {
     push_branch(path, &branch, force, to)
 }
 
-/// Pousse la branche locale `branch`, courante ou non, avec les mêmes règles que `push`.
-pub fn push_branch(path: &Path, branch: &str, force: bool, to: Option<&str>) -> Result<(), String> {
+/// Où part une branche poussée.
+pub struct PushTarget {
+    pub remote: String,
+    /// Branche distante, par son nom complet (`refs/heads/main`).
+    pub branch: String,
+    /// À suivre ensuite (`-u`).
+    track: bool,
+}
+
+/// Destination du push de la branche locale `branch` : `to`, sinon le remote qu'elle suit.
+pub fn push_target(path: &Path, branch: &str, to: Option<&str>) -> Result<PushTarget, String> {
     check_dir(path)?;
     if branch.starts_with('-') || !local_exists(path, branch) {
         return Err("branch_not_found".into());
@@ -860,11 +869,6 @@ pub fn push_branch(path: &Path, branch: &str, force: bool, to: Option<&str>) -> 
     if to.is_some_and(|r| !all.iter().any(|x| x == r)) {
         return Err("remote_not_found".into());
     }
-    let mut args = vec!["push", "-q"];
-    if force {
-        args.push("--force-with-lease");
-    }
-    let local = format!("refs/heads/{branch}");
     // Branche qui suit une branche locale (remote « . ») : ce n'est pas une destination de
     // push — on y écraserait l'autre branche. Elle part vers le remote, sans changer ce suivi.
     let upstream = upstream_of(path, branch);
@@ -876,15 +880,26 @@ pub fn push_branch(path: &Path, branch: &str, force: bool, to: Option<&str>) -> 
         (None, None) if all.iter().any(|r| r == "origin") => "origin".to_string(),
         (None, None) => all.first().cloned().ok_or("no_remote")?,
     };
-    let refspec = match &upstream {
-        Some((r, merge)) if *r == remote => format!("{local}:{merge}"),
-        _ => format!("{local}:{local}"),
+    let track = upstream.is_none() && !tracks_local;
+    let branch = match upstream {
+        Some((r, merge)) if r == remote => merge,
+        _ => format!("refs/heads/{branch}"),
     };
-    if upstream.is_none() && !tracks_local {
+    Ok(PushTarget { remote, branch, track })
+}
+
+/// Pousse la branche locale `branch`, courante ou non, avec les mêmes règles que `push`.
+pub fn push_branch(path: &Path, branch: &str, force: bool, to: Option<&str>) -> Result<(), String> {
+    let target = push_target(path, branch, to)?;
+    let mut args = vec!["push", "-q"];
+    if force {
+        args.push("--force-with-lease");
+    }
+    if target.track {
         args.push("-u");
     }
-    args.push(&remote);
-    args.push(&refspec);
+    let refspec = format!("refs/heads/{branch}:{}", target.branch);
+    args.extend([target.remote.as_str(), &refspec]);
     run(Some(path), &args).map(|_| ()).map_err(|e| classify(&e))
 }
 

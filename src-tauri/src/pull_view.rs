@@ -68,6 +68,9 @@ pub struct Review {
     /// "approved", "changes", "commented" ou "pending" (relecture demandée, pas encore faite).
     pub state: String,
     pub at: Option<i64>,
+    /// Son auteur peut écrire dans le dépôt : sinon son approbation ne compte pas pour le merge
+    /// (n'importe qui peut approuver une PR d'un dépôt public).
+    pub counts: bool,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -135,6 +138,8 @@ pub struct PullDetail {
     pub body: String,
     pub reviews: Vec<Review>,
     pub threads: Vec<Thread>,
+    /// Il manque des relectures, des discussions ou des checks (trop nombreux, ou pas pu être lus).
+    pub partial: bool,
     pub checks_list: Vec<Check>,
     pub merge: MergeInfo,
     /// Le compte peut modifier la PR / MR (titre, état…).
@@ -215,6 +220,9 @@ pub enum PullAction {
         delete_branch: bool,
         /// Quand les checks passeront (auto-merge / merge when pipeline succeeds).
         auto: bool,
+        /// Tête de la PR / MR affichée : un commit poussé depuis n'est pas fusionné sans être vu.
+        #[serde(default)]
+        sha: Option<String>,
     },
     /// Met la branche à jour avec la cible (GitHub : merge de la cible ; GitLab : rebase).
     UpdateBranch,
@@ -435,10 +443,11 @@ fn github_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
   pullRequest(number: $number) {{
     ...P body mergeable mergeStateStatus viewerCanUpdate
     autoMergeRequest {{ enabledAt }}
-    reviews(last: 100) {{ nodes {{ id state submittedAt body author {{ ...A }} }} }}
-    comments(first: 100) {{ nodes {{ id body createdAt author {{ ...A }} }} }}
-    reviewThreads(first: 100) {{ nodes {{ id isResolved path line originalLine startLine originalStartLine diffSide comments(first: 50) {{ nodes {{ id body createdAt author {{ ...A }} }} }} }} }}
-    lastCommit: commits(last: 1) {{ nodes {{ commit {{ statusCheckRollup {{ state contexts(first: 100) {{ nodes {{
+    reviews(last: 100) {{ pageInfo {{ hasPreviousPage }} nodes {{ id state submittedAt body authorCanPushToRepository author {{ ...A }} }} }}
+    latestOpinionatedReviews(first: 100, writersOnly: false) {{ pageInfo {{ hasNextPage }} nodes {{ state submittedAt authorCanPushToRepository author {{ ...A }} }} }}
+    comments(last: 100) {{ pageInfo {{ hasPreviousPage }} nodes {{ id body createdAt author {{ ...A }} }} }}
+    reviewThreads(first: 100) {{ pageInfo {{ hasNextPage }} nodes {{ id isResolved path line originalLine startLine originalStartLine diffSide comments(first: 50) {{ pageInfo {{ hasNextPage }} nodes {{ id body createdAt author {{ ...A }} }} }} }} }}
+    lastCommit: commits(last: 1) {{ nodes {{ commit {{ statusCheckRollup {{ state contexts(first: 100) {{ pageInfo {{ hasNextPage }} nodes {{
       __typename
       ... on CheckRun {{ databaseId name status conclusion detailsUrl checkSuite {{ workflowRun {{ databaseId }} }} }}
       ... on StatusContext {{ context state targetUrl }}
@@ -490,14 +499,32 @@ fn github_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
                 x.state = state.into();
                 x.at = at;
             }
-            None => reviews.push(Review { author, state: state.into(), at }),
+            None => reviews.push(Review { author, state: state.into(), at, counts: rv["authorCanPushToRepository"].as_bool().unwrap_or(true) }),
+        }
+    }
+    // L'avis en cours de chacun, d'après GitHub : une demande de changements suivie de plus de cent
+    // commentaires n'est plus dans la liste ci-dessus.
+    for rv in v["latestOpinionatedReviews"]["nodes"].as_array().into_iter().flatten() {
+        let Some(author) = gh_person(&rv["author"]) else { continue };
+        let state = match rv["state"].as_str() {
+            Some("APPROVED") => "approved",
+            Some("CHANGES_REQUESTED") => "changes",
+            _ => continue,
+        };
+        let at = rv["submittedAt"].as_str().and_then(iso_time);
+        match reviews.iter_mut().find(|x| x.author.login.eq_ignore_ascii_case(&author.login)) {
+            Some(x) => {
+                x.state = state.into();
+                x.at = at;
+            }
+            None => reviews.push(Review { author, state: state.into(), at, counts: rv["authorCanPushToRepository"].as_bool().unwrap_or(true) }),
         }
     }
     for p in &pull.reviewers {
         match reviews.iter_mut().find(|x| x.author.login.eq_ignore_ascii_case(&p.login)) {
             // Relecture demandée à nouveau : attendue.
             Some(x) => x.state = "pending".into(),
-            None => reviews.push(Review { author: p.clone(), state: "pending".into(), at: None }),
+            None => reviews.push(Review { author: p.clone(), state: "pending".into(), at: None, counts: true }),
         }
     }
 
@@ -531,7 +558,11 @@ fn github_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
     threads.extend(general);
     threads.sort_by_key(|t| t.comments.first().map_or(0, |c| c.at));
 
-    let contexts = &v["lastCommit"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["nodes"];
+    let rollup = &v["lastCommit"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"];
+    let contexts = &rollup["nodes"];
+    let cut = |list: &Value| ["hasNextPage", "hasPreviousPage"].iter().any(|k| list["pageInfo"][k] == true);
+    let partial = [&v["reviews"], &v["latestOpinionatedReviews"], &v["comments"], &v["reviewThreads"], rollup].into_iter().any(cut)
+        || v["reviewThreads"]["nodes"].as_array().into_iter().flatten().any(|t| cut(&t["comments"]));
     let checks_list: Vec<Check> = contexts
         .as_array()
         .into_iter()
@@ -619,6 +650,7 @@ fn github_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
         body: v["body"].as_str().unwrap_or_default().into(),
         reviews,
         threads,
+        partial,
         checks_list,
         merge: MergeInfo {
             can_merge: blockers.is_empty(),
@@ -694,6 +726,24 @@ fn get_ok(kind: Kind, api: &str, path: &str, token: &str) -> Result<Value, Strin
     Ok(r.json)
 }
 
+/// Pages lues au plus d'une liste GitLab (100 éléments chacune).
+const MAX_PAGES: u32 = 10;
+
+/// Liste GitLab lue page par page ; `false` : il en manque (page refusée, ou trop de pages).
+fn get_pages(api: &str, path: &str, token: &str) -> (Vec<Value>, bool) {
+    let mut all = Vec::new();
+    for page in 1..=MAX_PAGES {
+        let path = if page == 1 { path.to_string() } else { format!("{path}&page={page}") };
+        let Ok(r) = request(Kind::GitLab, api, &path, token, Method::Get) else { return (all, false) };
+        let (true, Value::Array(items)) = ((200..300).contains(&r.status), r.json) else { return (all, false) };
+        all.extend(items);
+        if !r.more {
+            return (all, true);
+        }
+    }
+    (all, false)
+}
+
 fn gitlab_list(api: &str, token: &str, repo: &str) -> Result<PullList, String> {
     check_repo(repo)?;
     let base = project(Kind::GitLab, repo);
@@ -740,7 +790,7 @@ fn gitlab_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
                 "reviewed" => "commented",
                 _ => "pending",
             };
-            reviews.push(Review { author, state: state.into(), at: None });
+            reviews.push(Review { author, state: state.into(), at: None, counts: true });
         }
     }
     if let Ok(approvals) = get_ok(kind, api, &format!("{base}/approvals"), token) {
@@ -748,19 +798,17 @@ fn gitlab_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
             let Some(author) = parse_person(kind, &a["user"]) else { continue };
             match reviews.iter_mut().find(|x| x.author.id == author.id) {
                 Some(x) => x.state = "approved".into(),
-                None => reviews.push(Review { author, state: "approved".into(), at: None }),
+                None => reviews.push(Review { author, state: "approved".into(), at: None, counts: true }),
             }
         }
     }
     if reviews.is_empty() {
-        reviews = pull.reviewers.iter().map(|p| Review { author: p.clone(), state: "pending".into(), at: None }).collect();
+        reviews = pull.reviewers.iter().map(|p| Review { author: p.clone(), state: "pending".into(), at: None, counts: true }).collect();
     }
 
-    let discussions = get_ok(kind, api, &format!("{base}/discussions?per_page=100"), token).unwrap_or(Value::Null);
+    let (discussions, all_discussions) = get_pages(api, &format!("{base}/discussions?per_page=100"), token);
     let threads: Vec<Thread> = discussions
-        .as_array()
-        .into_iter()
-        .flatten()
+        .iter()
         .filter_map(|d| {
             let notes: Vec<&Value> = d["notes"].as_array()?.iter().filter(|n| n["system"].as_bool() != Some(true)).collect();
             let first = *notes.first()?;
@@ -790,12 +838,14 @@ fn gitlab_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
         })
         .collect();
 
-    let checks_list = match pipeline["id"].as_u64() {
-        Some(id) => get_ok(kind, api, &format!("{}/pipelines/{id}/jobs?per_page=100", project(kind, repo)), token)
-            .unwrap_or(Value::Null)
-            .as_array()
-            .into_iter()
-            .flatten()
+    let (jobs, all_jobs) = match pipeline["id"].as_u64() {
+        Some(id) => get_pages(api, &format!("{}/pipelines/{id}/jobs?per_page=100", project(kind, repo)), token),
+        None => (Vec::new(), true),
+    };
+    let partial = !all_discussions || !all_jobs;
+    let checks_list: Vec<Check> = match pipeline["id"].as_u64() {
+        Some(id) => jobs
+            .iter()
             .filter_map(|j| Some(Check { name: text(j, "name")?, state: gl_job_status(j["status"].as_str().unwrap_or("")), url: text(j, "web_url"), run: Some(id), job: j["id"].as_u64() }))
             .collect(),
         None => Vec::new(),
@@ -846,6 +896,7 @@ fn gitlab_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
         body: mr["description"].as_str().unwrap_or_default().into(),
         reviews,
         threads,
+        partial,
         checks_list,
         merge: MergeInfo {
             can_merge: blockers.is_empty(),
@@ -893,6 +944,14 @@ fn check_head_sha(sha: &str) -> Result<(), String> {
         return Err("comment_line_invalid".into());
     }
     Ok(())
+}
+
+/// Tête affichée, à joindre à un merge ou à une approbation (absente : la forge ne l'a pas donnée).
+fn shown_head(sha: &Option<String>) -> Result<Option<&str>, String> {
+    if let Some(s) = sha {
+        check_head_sha(s).map_err(|_| "invalid_sha")?;
+    }
+    Ok(sha.as_deref())
 }
 
 /// Ligne (ou plage) valable : un fichier, des numéros, une plage du même côté et dans l'ordre.
@@ -1029,6 +1088,12 @@ fn github_action(api: &str, token: &str, repo: &str, number: u64, action: &PullA
             // qui porte des commentaires sur des lignes (son texte est alors facultatif).
             let body = if event == "APPROVE" || (event == "COMMENT" && !comments.is_empty()) { body.trim() } else { check_body(body)? };
             let mut payload = json!({ "event": event, "body": body });
+            // L'avis porte sur le commit affiché, pas sur un autre poussé entre-temps.
+            if comments.is_empty() {
+                if let Some(sha) = shown_head(sha)? {
+                    payload["commit_id"] = json!(sha);
+                }
+            }
             if !comments.is_empty() {
                 let sha = sha.as_deref().ok_or("comment_line_invalid")?;
                 check_head_sha(sha)?;
@@ -1061,18 +1126,24 @@ fn github_action(api: &str, token: &str, repo: &str, number: u64, action: &PullA
             };
             mutation(q, json!({ "pullRequestId": id }))
         }
-        PullAction::Merge { method, delete_branch, auto } => {
+        PullAction::Merge { method, delete_branch, auto, sha } => {
             if !["merge", "squash", "rebase"].contains(&method.as_str()) {
                 return Err("merge_method_invalid".into());
             }
+            let sha = shown_head(sha)?;
             let (id, branch, fork) = github_node(api, token, repo, number)?;
             if *auto {
-                return mutation(
-                    "mutation($input: EnablePullRequestAutoMergeInput!) { enablePullRequestAutoMerge(input: $input) { clientMutationId } }",
-                    json!({ "pullRequestId": id, "mergeMethod": method.to_uppercase() }),
-                );
+                let mut input = json!({ "pullRequestId": id, "mergeMethod": method.to_uppercase() });
+                if let Some(sha) = sha {
+                    input["expectedHeadOid"] = json!(sha);
+                }
+                return mutation("mutation($input: EnablePullRequestAutoMergeInput!) { enablePullRequestAutoMerge(input: $input) { clientMutationId } }", input);
             }
-            send(kind, api, token, &format!("{base}/pulls/{number}/merge"), Method::Put(&json!({ "merge_method": method })), true)?;
+            let mut payload = json!({ "merge_method": method });
+            if let Some(sha) = sha {
+                payload["sha"] = json!(sha);
+            }
+            send(kind, api, token, &format!("{base}/pulls/{number}/merge"), Method::Put(&payload), true)?;
             if *delete_branch && !fork && !branch.is_empty() {
                 // Échec sans conséquence (branche protégée, déjà supprimée par le dépôt) : la PR est fusionnée.
                 let path = branch.split('/').map(enc).collect::<Vec<_>>().join("/");
@@ -1185,7 +1256,7 @@ fn gitlab_action(api: &str, token: &str, repo: &str, number: u64, action: &PullA
             // republier ; l'interface vide alors la relecture et dit ce qui manque.
             let rest = (|| {
                 if event == "approve" {
-                    post(format!("{base}/approve"), json!({}))?;
+                    post(format!("{base}/approve"), json!({ "sha": sha }))?;
                 }
                 if !body.trim().is_empty() {
                     post(format!("{base}/notes"), json!({ "body": body.trim() }))?;
@@ -1194,9 +1265,10 @@ fn gitlab_action(api: &str, token: &str, repo: &str, number: u64, action: &PullA
             })();
             rest.map_err(|e| format!("review_comments_published:{e}"))
         }
-        PullAction::Review { event, body, .. } => match event.as_str() {
+        PullAction::Review { event, body, sha, .. } => match event.as_str() {
             "approve" => {
-                post(format!("{base}/approve"), json!({}))?;
+                // GitLab refuse (409) si la tête n'est plus celle-ci.
+                post(format!("{base}/approve"), shown_head(sha)?.map_or(json!({}), |sha| json!({ "sha": sha })))?;
                 if !body.trim().is_empty() {
                     post(format!("{base}/notes"), json!({ "body": body.trim() }))?;
                 }
@@ -1215,11 +1287,14 @@ fn gitlab_action(api: &str, token: &str, repo: &str, number: u64, action: &PullA
             let title = if *draft { format!("Draft: {bare}") } else { bare.to_string() };
             send(kind, api, token, &base, Method::Put(&json!({ "title": title })), false).map(|_| ())
         }
-        PullAction::Merge { method, delete_branch, auto } => {
+        PullAction::Merge { method, delete_branch, auto, sha } => {
             if !["merge", "squash"].contains(&method.as_str()) {
                 return Err("merge_method_invalid".into());
             }
-            let body = json!({ "squash": method == "squash", "should_remove_source_branch": delete_branch, "merge_when_pipeline_succeeds": auto });
+            let mut body = json!({ "squash": method == "squash", "should_remove_source_branch": delete_branch, "merge_when_pipeline_succeeds": auto });
+            if let Some(sha) = shown_head(sha)? {
+                body["sha"] = json!(sha);
+            }
             send(kind, api, token, &format!("{base}/merge"), Method::Put(&body), true).map(|_| ())
         }
         PullAction::UpdateBranch => send(kind, api, token, &format!("{base}/rebase"), Method::Put(&json!({})), false).map(|_| ()),
@@ -1296,7 +1371,9 @@ pub fn ensure_head(path: &Path, remote: &str, kind: Kind, number: u64, sha: &str
 fn merge_base(path: &Path, target: &str, head: &str) -> Result<String, String> {
     check_ref(target)?;
     check_sha(head)?;
-    run(Some(path), &["merge-base", target, head]).map(|s| s.trim().to_string()).map_err(|_| "pull_base_missing".into())
+    // Nom complet : un tag `origin/main` passerait avant la branche distante, et cacherait des
+    // commits de la PR.
+    run(Some(path), &["merge-base", &format!("refs/remotes/{target}"), head]).map(|s| s.trim().to_string()).map_err(|_| "pull_base_missing".into())
 }
 
 /// Point de départ du diff d'une PR / MR, pour lire l'avant d'un fichier (aperçu des images).
@@ -1309,7 +1386,7 @@ pub fn base(path: &Path, target: &str, head: &str) -> Result<String, String> {
 pub fn files(path: &Path, target: &str, head: &str) -> Result<Vec<crate::history::FileChange>, String> {
     crate::history::check_dir(path)?;
     let base = merge_base(path, target, head)?;
-    let raw = run_raw(Some(path), &["diff", "-M", "-z", "--name-status", "--no-ext-diff", &base, head, "--"])?;
+    let raw = run_raw(Some(path), &["diff", "-M", "-z", "--name-status", "--no-ext-diff", "--ignore-submodules=none", &base, head, "--"])?;
     Ok(crate::history::parse_name_status(&raw))
 }
 
@@ -1317,7 +1394,7 @@ pub fn files(path: &Path, target: &str, head: &str) -> Result<Vec<crate::history
 pub fn file_diff(path: &Path, target: &str, head: &str, file: &str, old_file: Option<&str>, ignore_ws: bool, full: bool) -> Result<crate::history::FileDiff, String> {
     crate::history::check_dir(path)?;
     let base = merge_base(path, target, head)?;
-    let mut args = vec!["--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--submodule=short", "-M", "--unified=3"];
+    let mut args = vec!["--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "--submodule=short", "-M", "--unified=3"];
     crate::history::push_ws(&mut args, ignore_ws);
     crate::history::push_full(&mut args, full);
     args.extend([base.as_str(), head, "--"]);
@@ -1356,6 +1433,18 @@ pub fn checkout(path: &Path, remote: &str, kind: Kind, number: u64, branch: &str
 mod tests {
     use super::*;
     use crate::providers::tests::serve;
+
+    #[test]
+    fn gitlab_lists_are_read_page_by_page() {
+        let page = |body: &str, next: &str| format!("HTTP/1.1 200 X\r\nContent-Type: application/json\r\nX-Next-Page: {next}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        let (url, requests) = crate::providers::tests::serve_raw(vec![page("[1,2]", "2"), page("[3]", "")]);
+        assert_eq!(get_pages(&url, "/d?per_page=100", "glpat-x"), (vec![json!(1), json!(2), json!(3)], true));
+        requests.recv().unwrap();
+        assert!(requests.recv().unwrap().starts_with("GET /d?per_page=100&page=2 "));
+        // Une page refusée : ce qui a été lu, et c'est dit.
+        let (url, _r) = serve(vec![(403, "{}")]);
+        assert_eq!(get_pages(&url, "/d?per_page=100", "glpat-x"), (vec![], false));
+    }
 
     #[test]
     fn iso_dates() {
@@ -1413,9 +1502,10 @@ mod tests {
           "reviews":{{"nodes":[
             {{"id":"R1","state":"CHANGES_REQUESTED","submittedAt":"2026-11-17T10:00:00Z","body":"À revoir","author":{{"login":"max"}}}},
             {{"id":"R2","state":"COMMENTED","submittedAt":"2026-11-17T11:00:00Z","body":"","author":{{"login":"max"}}}},
-            {{"id":"R3","state":"APPROVED","submittedAt":"2026-11-17T11:00:00Z","body":"","author":{{"login":"zoe"}}}}]}},
+            {{"id":"R3","state":"APPROVED","submittedAt":"2026-11-17T11:00:00Z","body":"","authorCanPushToRepository":false,"author":{{"login":"zoe"}}}}]}},
+          "latestOpinionatedReviews":{{"pageInfo":{{"hasNextPage":false}},"nodes":[{{"state":"CHANGES_REQUESTED","submittedAt":"2026-11-10T10:00:00Z","authorCanPushToRepository":true,"author":{{"login":"ana"}}}}]}},
           "comments":{{"nodes":[{{"id":"C1","body":"Merci","createdAt":"2026-11-17T09:40:00Z","author":{{"login":"zoe"}}}}]}},
-          "reviewThreads":{{"nodes":[{{"id":"T1","isResolved":false,"path":"src/a.rs","line":null,"originalLine":4,"comments":{{"nodes":[{{"id":"TC1","body":"Ici","createdAt":"2026-11-17T09:50:00Z","author":{{"login":"max"}}}}]}}}}]}},
+          "reviewThreads":{{"pageInfo":{{"hasNextPage":true}},"nodes":[{{"id":"T1","isResolved":false,"path":"src/a.rs","line":null,"originalLine":4,"comments":{{"nodes":[{{"id":"TC1","body":"Ici","createdAt":"2026-11-17T09:50:00Z","author":{{"login":"max"}}}}]}}}}]}},
           "lastCommit":{{"nodes":[{{"commit":{{"statusCheckRollup":{{"state":"SUCCESS","contexts":{{"nodes":[
             {{"__typename":"CheckRun","databaseId":51,"name":"build","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://ci/1","checkSuite":{{"workflowRun":{{"databaseId":5}}}}}},
             {{"__typename":"CheckRun","name":"e2e","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":null,"checkSuite":{{"workflowRun":{{"databaseId":6}}}}}},
@@ -1431,7 +1521,10 @@ mod tests {
         assert!(requests.recv().unwrap().starts_with("GET /repos/o/r/pulls/12/requested_reviewers "));
         assert_eq!(d.pull.reviewers.iter().map(|x| x.login.as_str()).collect::<Vec<_>>(), ["@o/devs"]);
         // max : la demande de changements reste (un commentaire ne la remplace pas) ; zoe : approuvé ; l'équipe attendue.
-        assert_eq!(d.reviews.iter().map(|r| (r.author.login.as_str(), r.state.as_str())).collect::<Vec<_>>(), [("max", "changes"), ("zoe", "approved"), ("@o/devs", "pending")]);
+        assert_eq!(d.reviews.iter().map(|r| (r.author.login.as_str(), r.state.as_str())).collect::<Vec<_>>(), [("max", "changes"), ("zoe", "approved"), ("ana", "changes"), ("@o/devs", "pending")]);
+        // zoe n'a pas accès au dépôt : son approbation ne compte pas. Plus de cent fils : signalé.
+        assert_eq!(d.reviews.iter().map(|r| r.counts).collect::<Vec<_>>(), [true, false, true, true]);
+        assert!(d.partial);
         // Fils triés par date : commentaire, fil sur le code, corps de la relecture.
         assert_eq!(d.threads.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["C1", "T1", "R1"]);
         assert_eq!((d.threads[1].path.as_deref(), d.threads[1].line, d.threads[1].resolvable), (Some("src/a.rs"), Some(4), true));
@@ -1527,7 +1620,7 @@ mod tests {
         act(Kind::GitHub, &url, "ghp", "o/r", 12, &PullAction::Review { event: "approve".into(), body: String::new(), comments: vec![], sha: None }).unwrap();
         let r = requests.recv().unwrap();
         assert!(r.starts_with("POST /repos/o/r/pulls/12/reviews ") && r.contains(r#""event":"APPROVE""#), "{r}");
-        act(Kind::GitHub, &url, "ghp", "o/r", 12, &PullAction::Merge { method: "squash".into(), delete_branch: true, auto: false }).unwrap();
+        act(Kind::GitHub, &url, "ghp", "o/r", 12, &PullAction::Merge { method: "squash".into(), delete_branch: true, auto: false, sha: None }).unwrap();
         requests.recv().unwrap();
         let r = requests.recv().unwrap();
         assert!(r.starts_with("PUT /repos/o/r/pulls/12/merge ") && r.contains(r#""merge_method":"squash""#), "{r}");
@@ -1546,7 +1639,7 @@ mod tests {
             (200, r#"{"merged":true}"#),
             (204, ""),
         ]);
-        act(Kind::GitHub, &url, "ghp", "o/r", 12, &PullAction::Merge { method: "merge".into(), delete_branch: true, auto: false }).unwrap();
+        act(Kind::GitHub, &url, "ghp", "o/r", 12, &PullAction::Merge { method: "merge".into(), delete_branch: true, auto: false, sha: None }).unwrap();
         requests.recv().unwrap();
         assert!(requests.recv().unwrap().starts_with("PUT /repos/o/r/pulls/12/merge "));
         assert!(requests.try_recv().is_err());
@@ -1555,7 +1648,7 @@ mod tests {
     #[test]
     fn github_state_changes_send_the_right_request() {
         const NODE: &str = r#"{"data":{"repository":{"pullRequest":{"id":"PR_1","headRefName":"x","isCrossRepository":false}}}}"#;
-        let merge = |method: &str, auto| PullAction::Merge { method: method.into(), delete_branch: false, auto };
+        let merge = |method: &str, auto| PullAction::Merge { method: method.into(), delete_branch: false, auto, sha: None };
         let resolve = |resolved| PullAction::Resolve { thread: "T1".into(), resolved };
         // Action, lit d'abord l'identifiant GraphQL, début de la requête, contenu attendu.
         let cases: Vec<(PullAction, bool, &str, &str)> = vec![
@@ -1595,7 +1688,7 @@ mod tests {
             (review("comment", "vu"), "POST /projects/g%2Fp/merge_requests/5/notes ", r#""body":"vu""#),
             (PullAction::Unapprove, "POST /projects/g%2Fp/merge_requests/5/unapprove ", ""),
             (PullAction::UpdateBranch, "PUT /projects/g%2Fp/merge_requests/5/rebase ", ""),
-            (PullAction::Merge { method: "squash".into(), delete_branch: true, auto: true }, "PUT /projects/g%2Fp/merge_requests/5/merge ", r#""merge_when_pipeline_succeeds":true"#),
+            (PullAction::Merge { method: "squash".into(), delete_branch: true, auto: true, sha: None }, "PUT /projects/g%2Fp/merge_requests/5/merge ", r#""merge_when_pipeline_succeeds":true"#),
         ];
         for (action, start, content) in cases {
             let (url, requests) = serve(vec![(200, "{}")]);
@@ -1619,7 +1712,7 @@ mod tests {
         assert_eq!(refused(409, "{}", &PullAction::UpdateBranch), "pull_head_changed");
         // PR disparue entre-temps : rien n'est fusionné.
         let gone = r#"{"data":{"repository":{"pullRequest":null}}}"#;
-        assert_eq!(refused(200, gone, &PullAction::Merge { method: "merge".into(), delete_branch: true, auto: false }), "pull_not_found");
+        assert_eq!(refused(200, gone, &PullAction::Merge { method: "merge".into(), delete_branch: true, auto: false, sha: None }), "pull_not_found");
     }
 
     fn pos(old: Option<u32>, new: Option<u32>, old_pos: u32, new_pos: u32) -> LinePos {
@@ -1739,10 +1832,10 @@ mod tests {
     #[test]
     fn merge_refusals_are_explained() {
         let (url, _r) = serve(vec![(405, r#"{"message":"Pull Request is not mergeable"}"#), (406, "{}")]);
-        let merge = PullAction::Merge { method: "merge".into(), delete_branch: false, auto: false };
+        let merge = PullAction::Merge { method: "merge".into(), delete_branch: false, auto: false, sha: None };
         assert_eq!(gitlab_action(&url, "glpat", "g/p", 1, &merge).unwrap_err(), "pull_not_mergeable");
         assert_eq!(gitlab_action(&url, "glpat", "g/p", 1, &merge).unwrap_err(), "pull_not_mergeable");
-        assert_eq!(gitlab_action(&url, "glpat", "g/p", 1, &PullAction::Merge { method: "rebase".into(), delete_branch: false, auto: false }).unwrap_err(), "merge_method_invalid");
+        assert_eq!(gitlab_action(&url, "glpat", "g/p", 1, &PullAction::Merge { method: "rebase".into(), delete_branch: false, auto: false, sha: None }).unwrap_err(), "merge_method_invalid");
         assert_eq!(gitlab_action(&url, "glpat", "g/p", 1, &PullAction::Resolve { thread: "../x".into(), resolved: true }).unwrap_err(), "thread_invalid");
     }
 
@@ -1759,6 +1852,30 @@ mod tests {
 
     fn git(dir: &Path, args: &[&str]) -> String {
         run(Some(dir), args).unwrap()
+    }
+
+    #[test]
+    fn merge_and_approval_carry_the_head_shown() {
+        let sha = "a".repeat(40);
+        let merge = |auto| PullAction::Merge { method: "merge".into(), delete_branch: false, auto, sha: Some("a".repeat(40)) };
+        let approve = PullAction::Review { event: "approve".into(), body: String::new(), comments: vec![], sha: Some(sha.clone()) };
+        let node = r#"{"data":{"repository":{"pullRequest":{"id":"P","headRefName":"b","isCrossRepository":false}}}}"#;
+        let (url, requests) = serve(vec![(200, node), (409, "{}")]);
+        assert_eq!(act(Kind::GitHub, &url, "ghp", "o/r", 1, &merge(false)).unwrap_err(), "pull_head_changed");
+        requests.recv().unwrap();
+        assert!(requests.recv().unwrap().contains(&format!(r#""sha":"{sha}""#)));
+        let (url, requests) = serve(vec![(200, node), (200, r#"{"data":{}}"#)]);
+        act(Kind::GitHub, &url, "ghp", "o/r", 1, &merge(true)).unwrap();
+        requests.recv().unwrap();
+        assert!(requests.recv().unwrap().contains(&format!(r#""expectedHeadOid":"{sha}""#)));
+        let (url, requests) = serve(vec![(200, "{}")]);
+        act(Kind::GitHub, &url, "ghp", "o/r", 1, &approve).unwrap();
+        assert!(requests.recv().unwrap().contains(&format!(r#""commit_id":"{sha}""#)));
+        for action in [merge(false), merge(true), approve] {
+            let (url, requests) = serve(vec![(200, "{}")]);
+            act(Kind::GitLab, &url, "glpat", "g/p", 1, &action).unwrap();
+            assert!(requests.recv().unwrap().contains(&format!(r#""sha":"{sha}""#)));
+        }
     }
 
     #[test]
@@ -1781,12 +1898,15 @@ mod tests {
         // Un commit sur la cible après la divergence n'apparaît pas dans la PR.
         std::fs::write(p.join("a.txt"), "a2\n").unwrap();
         git(p, &["commit", "-q", "-am", "a2"]);
-        let f = files(p, "main", &head).unwrap();
+        git(p, &["update-ref", "refs/remotes/origin/main", "main"]);
+        // Un tag du même nom, posé sur la tête : il viderait la liste s'il était pris pour la cible.
+        git(p, &["tag", "origin/main", &head]);
+        let f = files(p, "origin/main", &head).unwrap();
         assert_eq!(f.iter().map(|x| (x.status.as_str(), x.path.as_str())).collect::<Vec<_>>(), [("A", "b.txt")]);
-        let d = file_diff(p, "main", &head, "b.txt", None, false, false).unwrap();
+        let d = file_diff(p, "origin/main", &head, "b.txt", None, false, false).unwrap();
         assert_eq!(d.hunks[0].lines[0].text, "b");
         // L'avant des fichiers (aperçu des images) : l'ancêtre commun, pas la cible.
-        assert_eq!(base(p, "main", &head).unwrap(), git(p, &["rev-parse", &format!("{head}^")]));
+        assert_eq!(base(p, "origin/main", &head).unwrap(), git(p, &["rev-parse", &format!("{head}^")]));
         assert_eq!(files(p, "--output=x", &head).unwrap_err(), "pull_branch_invalid");
         ensure_head(p, "origin", Kind::GitHub, 1, &head).unwrap();
     }

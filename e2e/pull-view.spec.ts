@@ -169,7 +169,7 @@ test("relire puis fusionner après confirmation ; la MR quitte la liste", async 
   await expect(view(page).locator(".pull-state")).toHaveText("Mergée");
   await expect(pulls(page).locator(".pull-item")).toHaveCount(2);
   const merge = (await actions(page)).find((a) => a.action.type === "merge");
-  expect(merge).toEqual({ number: 13, action: { type: "merge", method: "squash", deleteBranch: true, auto: false } });
+  expect(merge).toEqual({ number: 13, action: { type: "merge", method: "squash", deleteBranch: true, auto: false, sha: expect.stringMatching(/^[0-9a-f]{40}$/) } });
 });
 
 test("fermer une MR demande confirmation ; brouillon d'un fork sans droits", async ({ page }) => {

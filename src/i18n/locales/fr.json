@@ -1921,6 +1921,11 @@
     "untrackedCount_other": "{{count}} fichiers non suivis",
     "noFiles": "Ce stash ne contient aucun fichier."
   },
+  "runFile": {
+    "title": "Lancer « {{name}} » ?",
+    "body": "Ce fichier est un programme, un script ou un raccourci : l’ouvrir le lance, avec vos droits. Il vient du dépôt.",
+    "run": "Lancer"
+  },
   "trust": {
     "title": "Faire confiance à « {{name}} » ?",
     "body": "La configuration Git de ce dossier lance les commandes ci-dessous, certaines dès l’ouverture. Un clone n’en apporte jamais : elles viennent de vous, d’un outil du projet ou de la personne qui vous a transmis le dossier. Ne l’ouvrez que si vous les reconnaissez.",
@@ -2435,6 +2440,7 @@
     "auth_failed": "Authentification refusée par le serveur (clé SSH ou identifiants). Remote en SSH : vérifiez la clé SSH du profil de ce remote (clic droit sur le remote, dans la barre latérale) et, si elle est protégée, sa phrase de passe. En HTTPS : vérifiez que ce profil a un compte de cette instance, et que son token a accès au dépôt.",
     "host_key_unknown": "Clé d’hôte SSH inconnue : connectez-vous une première fois au serveur en ligne de commande (ssh) pour l’accepter.",
     "network_stalled": "Le serveur ne répond plus depuis une minute : commande abandonnée. Vérifiez la connexion, puis réessayez.",
+    "output_too_large": "La commande a été arrêtée : le serveur envoie beaucoup trop de données.",
     "cancelled": "Commande arrêtée.",
     "ci_log_pending": "Journal pas encore disponible : le job n’est pas fini.",
     "ci_not_running": "L’exécution est déjà finie.",
@@ -2547,6 +2553,10 @@
     "submodule_not_found": "Ce submodule n’existe pas dans .gitmodules.",
     "invalid_pattern": "Ce motif n’est pas valide.",
     "submodule_dirty": "Le submodule a des modifications en cours : commitez-les ou mettez-les de côté dans le submodule d’abord.",
+    "conflict_symlink": "Lien symbolique en conflit : gardez celui d’un des deux côtés.",
+    "path_is_link": "Ce chemin passe par un lien symbolique : GitGR n’y écrit pas, le lien peut mener hors du dépôt.",
+    "worktree_list_unreadable": "La liste des worktrees est illisible avec cette version de Git : mettez Git à jour (2.36 ou plus).",
+    "file_runs": "Ce fichier est un programme : il serait lancé.",
     "conflict_submodule": "Submodule en conflit : gardez le commit d’un des deux côtés.",
     "already_a_repo": "Ce dossier est déjà un dépôt Git : ouvrez-le plutôt.",
     "reword_pushed": "Ce commit est déjà sur le serveur.",
@@ -2917,6 +2927,8 @@
     },
     "reviewState": {
       "approved": "a approuvé",
+      "approvedOutside": "a approuvé, sans droit d’écriture",
+      "approvedOutsideHint": "Cette personne ne peut pas écrire dans le dépôt : son approbation ne compte pas pour la fusion.",
       "changes": "demande des changements",
       "commented": "a commenté",
       "pending": "relecture attendue"
@@ -2986,6 +2998,7 @@
     "commentCount_one": "{{count}} commentaire",
     "commentCount_other": "{{count}} commentaires",
     "ready": "Prête à être fusionnée.",
+    "partial": "Des relectures, des discussions ou des checks ne sont pas affichés ici : vérifiez sur {{host}} avant de fusionner.",
     "blocker": {
       "not_open": "La demande n’est plus ouverte.",
       "draft": "C’est un brouillon : marquez-la comme prête d’abord.",
@@ -3350,7 +3363,7 @@
     },
     "levelHint": {
       "read": "L’agent lit l’état, l’historique et les diffs ; toute modification est refusée.",
-      "common": "Indexer, commiter, tirer, pousser, changer de branche… Les actions destructives (reset --hard, suppression de branche, push forcé, rebase…) et les lancements ou annulations de CI vous sont demandés.",
+      "common": "Indexer, commiter, tirer, pousser, changer de branche… Les actions destructives (reset --hard, suppression de branche, push forcé, rebase…) et les lancements ou annulations de CI vous sont demandés ; relancer les jobs en échec d’une exécution, non.",
       "all": "Toutes les actions, destructives comprises, sans rien vous demander. Jamais de --force : --force-with-lease seulement."
     },
     "notify": "Message après chaque action d’un agent",
@@ -3380,7 +3393,7 @@
     "reveal": "Afficher",
     "hideBanner": "Masquer ce bandeau jusqu’à la fermeture de GitGR",
     "allowRepo": "Autoriser {{agent}} sur {{repo}} ?",
-    "allowRepoBody": "Première demande : {{action}}. Niveau d’accès : {{level}} — {{hint}}",
+    "allowRepoBody": "Niveau d’accès : {{level}} — {{hint}} Première demande : {{action}}.",
     "allowOnce": "Jusqu’à la fermeture de GitGR",
     "allowAlways": "Toujours",
     "refuse": "Refuser",
@@ -3392,23 +3405,31 @@
     "notice": "{{agent}} ({{repo}}) : {{actions}}",
     "undo": "Annuler",
     "do": {
-      "discard_one": "abandonner les modifications de {{files}}",
-      "discard_other": "abandonner les modifications de {{count}} fichiers ({{files}})",
+      "discard_one": "abandonner les modifications de {{count}} fichier",
+      "discard_other": "abandonner les modifications de {{count}} fichiers",
       "deleteBranch": "supprimer la branche {{branch}}",
       "deleteUnmerged_one": "supprimer la branche {{branch}} (non fusionnée, {{count}} commit)",
       "deleteUnmerged_other": "supprimer la branche {{branch}} (non fusionnée, {{count}} commits)",
       "deleteRemote": "supprimer la branche {{branch}} sur le serveur",
-      "dropStash": "supprimer le stash {{stash}}",
-      "rebase": "rebaser {{branch}} sur {{onto}}",
-      "resetHard": "ramener {{branch}} sur {{target}} en abandonnant les modifications (reset --hard)",
-      "forcePush": "pousser {{branch}} en force (--force-with-lease)",
-      "amendPushed": "modifier le dernier commit, déjà poussé",
+      "dropStash": "supprimer le stash {{stash}} « {{message}} » ({{sha}})",
+      "rebase": "rebaser {{branch}} sur {{onto}} ({{sha}})",
+      "resetHard": "ramener {{branch}} sur {{target}} ({{sha}}) en abandonnant les modifications (reset --hard)",
+      "forcePush": "pousser {{branch}} ({{sha}}) en force vers {{to}} (--force-with-lease)",
+      "amendPushed": "modifier le dernier commit, déjà poussé : « {{subject}} » ({{sha}})",
       "ciPlay": "lancer le job manuel « {{job}} » ({{run}})",
       "ciWorkflow": "le workflow « {{name}} »",
       "ciPipeline": "un pipeline",
       "ciDispatch": "lancer {{what}} sur {{branch}}",
-      "ciDispatchWith": "lancer {{what}} sur {{branch}}, avec {{params}}",
-      "ciCancel": "annuler l’exécution de CI {{run}}"
+      "ciDispatchWith": "lancer {{what}} sur {{branch}}, avec les paramètres ci-dessous",
+      "ciCancel": "annuler l’exécution de CI {{run}}",
+      "discardDeleted_one": "supprimer définitivement {{count}} fichier non suivi",
+      "discardDeleted_other": "supprimer définitivement {{count}} fichiers non suivis",
+      "untracked": "(non suivi, supprimé)",
+      "and": " et ",
+      "rebaseRemote": "rebaser {{branch}} sur la branche distante {{onto}} ({{sha}})",
+      "abortOperation": "annuler l’opération en cours (merge, rebase…) et perdre les conflits déjà résolus",
+      "ciRetry": "relancer le job {{what}}",
+      "ciOn": "{{text}}, dans {{repo}} ({{remote}})"
     },
     "did": {
       "stage_one": "{{count}} fichier indexé",
@@ -3483,7 +3504,9 @@
       "commit": "Modifier le commit",
       "ci_play": "Lancer le job",
       "ci_dispatch": "Lancer",
-      "ci_cancel": "Annuler l’exécution"
+      "ci_cancel": "Annuler l’exécution",
+      "abort_operation": "Annuler l’opération",
+      "ci_retry": "Relancer le job"
     },
     "cutDone": "Accès des agents à {{repo}} coupé",
     "levelAllSet": "Niveau d’accès : tout, sans confirmation. Les actions destructives ne vous seront plus demandées.",
@@ -3535,6 +3558,7 @@
       "ci_cancel": "annuler une exécution de CI",
       "ci_wait": "attendre la fin de la CI"
     },
+    "detail": "Détail de l’action",
     "confirmTitleCi": "{{agent}} demande une action sur la CI de {{repo}}"
   },
   "feedback": {

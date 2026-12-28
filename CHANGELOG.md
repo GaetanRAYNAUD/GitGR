@@ -16,7 +16,23 @@ site, qu'ouvre l'app.
 - **Sécurité** : un dossier reçu avec son `.git` (archive, partage) dont la configuration lance des commandes n'est plus ouvert sans votre accord : GitGR les montre d'abord.
 - **Sécurité** : un sous-dossier d'un dépôt cloné ne peut plus se faire passer pour un dépôt et lancer ses propres commandes.
 - **Sécurité** : un lien ou une adresse ne peut plus faire cloner dans un dossier nommé `.git`.
+- **Sécurité** : fusionner ou approuver une PR / MR porte sur le commit affiché ; si un autre a été poussé entre-temps, GitGR le dit au lieu de l'accepter sans que vous l'ayez vu.
+- **Sécurité** : un tag nommé comme la branche cible ne peut plus cacher des commits dans les fichiers d'une PR / MR.
+- **Sécurité** : « Ouvrir » un programme ou un script du dépôt demande confirmation avant de le lancer.
+- **Sécurité** : GitGR n'écrit plus à travers un lien symbolique posé par le dépôt (`.gitignore`, `.gitattributes`, lignes annulées, conflits) ; un lien en conflit se règle en gardant l'un des deux côtés.
+- **Sécurité** : la phrase de passe d'une clé SSH n'est donnée qu'à ssh, jamais à un serveur qui la demanderait.
+- **Sécurité** : le token d'un compte n'est plus envoyé en clair pour charger un avatar.
+- **Sécurité** : bibliothèques mises à jour pour corriger des failles connues.
+- **Sécurité** : les agents ne peuvent plus lire un fichier hors du dépôt autorisé, ni faire ouvrir un partage réseau.
+- **Agents** : la demande de confirmation dit exactement ce qui sera fait : tous les fichiers abandonnés ou supprimés, la branche distante écrasée, le commit visé, le workflow lancé et ses paramètres en entier. Si l'un d'eux change avant votre réponse, rien n'est fait.
+- **Agents** : annuler une opération en cours et relancer un job précis de CI demandent votre accord ; couper l'accès ou baisser le niveau arrête aussi les actions déjà en attente.
 - **Sécurité** : un commit piégé ne peut plus falsifier l'historique d'un fichier, ni écraser un fichier quand on l'affiche.
+- **PR / MR** : le compte est toujours affiché à côté du nom ; une approbation de quelqu'un qui ne peut pas écrire dans le dépôt est signalée comme telle.
+- **PR / MR** : toutes les discussions d'une MR sont lues, et GitGR prévient avant la fusion quand des relectures, des discussions ou des checks n'ont pas pu être affichés.
+- **Sécurité** : un fichier ne peut plus se faire passer pour un gros fichier LFS ou un submodule, et cacher ainsi son contenu dans un diff ; un changement de submodule est toujours montré.
+- **Sécurité** : la phrase de passe d'une clé SSH ne passe plus par la ligne de commande, que d'autres programmes pouvaient lire.
+- **Sécurité** : retirer un submodule ou régler un conflit ne touche que l'élément choisi, même si son nom ressemble à un motif.
+- **Sécurité** : un avatar ne se charge que depuis votre instance ou GitHub ; un serveur qui envoie des données sans fin est arrêté.
 - **Worktrees** : un worktree sans profil choisi prend celui de son dépôt principal et le suit quand il change, y compris pour les commits et les pushs des agents.
 - **Worktrees** : un worktree reprend l'auto-stash, « Ignorer les hooks » et « Pousser après le commit » de son dépôt principal, et les suit tant que vous n'en changez pas un chez lui.
 - **Profils** : « Écrire l'identité dans .git/config » ne laisse plus la signature d'un autre profil quand on l'utilise depuis un worktree puis depuis le dépôt principal.

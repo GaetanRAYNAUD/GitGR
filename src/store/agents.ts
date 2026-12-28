@@ -17,7 +17,7 @@ import { create } from "zustand";
 import i18n from "../i18n";
 import { api, errorCode, inTauri } from "../lib/api";
 import { accessOf, mainIn, samePath } from "../lib/agentAccess";
-import { actionText, fail, ok, safeRelative, str } from "../lib/agents";
+import { actionText, explicit, fail, ok, safeRelative, str } from "../lib/agents";
 import type { AgentCiPlan, AgentGate, AgentLevel, AgentLogEntry, AgentOutcome, AgentRefusal, AgentRules, AgentWrite, AgentWritePlan, AgentWritten, DiffArea, McpCall, StatusFile } from "../lib/types";
 import { groupOf } from "../lib/groups";
 import { useApp, whenReady } from "./app";
@@ -300,11 +300,14 @@ async function authorize(call: McpCall, gate: Extract<AgentGate, { state: "ask" 
     const pick = await useDialogs.getState().chooseWith({
       title: t("agents.allowRepo", { agent, repo: repoLabel(root) }),
       body: t("agents.allowRepoBody", {
-        action: rest ? `${label} ${rest}` : label,
+        action: label,
         level: t(`agents.levels.${level}`),
         hint: t(`agents.levelHint.${level}`),
       }),
       code: root,
+      // Choisis par l'agent : à part, jamais dans la phrase qui dit ce qui lui est permis.
+      output: rest ? explicit(rest) : undefined,
+      outputLabel: t("agents.detail"),
       icon: "agent",
       cancelLabel: t("agents.refuse"),
       choices: [],
@@ -346,17 +349,26 @@ async function authorize(call: McpCall, gate: Extract<AgentGate, { state: "ask" 
 
 /** Lancements de CI : confirmés comme une action destructive (un déploiement, souvent), sans
  *  en avoir le nom ni le bouton rouge. */
-const CI_STARTS = ["ci_play", "ci_dispatch"];
+const CI_STARTS = ["ci_play", "ci_dispatch", "ci_retry"];
+
+/** Ce qu'une confirmation dit de l'action : une phrase, et une liste entière à part (fichiers,
+ *  paramètres), un élément par ligne. */
+interface Words {
+  text: string;
+  list?: string;
+}
 
 /** Confirmation d'une action destructive : le dépôt dans le titre (la fenêtre s'ouvre devant
  *  n'importe quel onglet), l'action dans le texte, son verbe sur le bouton. */
-async function confirm(agent: string, root: string, tool: string, action: string, st: CallState): Promise<boolean> {
+async function confirm(agent: string, root: string, tool: string, action: Words, st: CallState): Promise<boolean> {
   progress(st, "Waiting for the user to confirm this action in GitGR.");
   const pick = await ask(
     {
       title: t(tool.startsWith("ci_") ? "agents.confirmTitleCi" : "agents.confirmTitle", { agent, repo: repoLabel(root) }),
-      body: `${t("agents.confirmAction", { action })} ${t("agents.confirmBody")}`,
+      body: `${t("agents.confirmAction", { action: action.text })} ${t("agents.confirmBody")}`,
       code: root,
+      output: action.list,
+      outputLabel: t("agents.detail"),
       icon: "agent",
       cancelLabel: t("agents.refuse"),
       choices: [{ id: "allow", label: t(`agents.verb.${tool}`, { defaultValue: t("agents.allow") }), danger: !CI_STARTS.includes(tool) }],
@@ -394,26 +406,39 @@ function announce(root: string, agent: string, item: string, undoable: boolean) 
 
 type Args = Record<string, unknown>;
 
+const short = (sha: string) => sha.slice(0, 7);
+
 /** Description d'une écriture destructive pour la confirmation (« supprimer la branche x… »). */
-function describe(a: AgentWrite): string {
+function describe(a: AgentWrite): Words {
+  // Noms et messages du dépôt : jamais laissés jouer sur l'affichage de la question.
+  const say = (key: string, opts: Record<string, unknown> = {}) =>
+    t(`agents.do.${key}`, Object.fromEntries(Object.entries(opts).map(([k, v]) => [k, typeof v === "string" ? explicit(v, 120) : v])));
   switch (a.do) {
-    case "discard":
-      return t("agents.do.discard", { count: a.paths.length, files: a.paths.slice(0, 3).join(", ") + (a.paths.length > 3 ? "…" : "") });
+    case "discard": {
+      const parts = [
+        ...(a.files.length ? [say("discard", { count: a.files.length })] : []),
+        ...(a.deleted.length ? [say("discardDeleted", { count: a.deleted.length })] : []),
+      ];
+      const lines = [...a.files, ...a.deleted.map((f) => `${f} ${t("agents.do.untracked")}`)];
+      return { text: parts.join(t("agents.do.and")), list: lines.map((l) => explicit(l)).join("\n") };
+    }
     case "deleteBranch":
-      if (a.remote) return t("agents.do.deleteRemote", { branch: a.branch });
-      return a.unmerged > 0 ? t("agents.do.deleteUnmerged", { branch: a.branch, count: a.unmerged }) : t("agents.do.deleteBranch", { branch: a.branch });
+      if (a.remote) return { text: say("deleteRemote", { branch: a.branch }) };
+      return { text: a.unmerged > 0 ? say("deleteUnmerged", { branch: a.branch, count: a.unmerged }) : say("deleteBranch", { branch: a.branch }) };
     case "dropStash":
-      return t("agents.do.dropStash", { stash: a.name });
+      return { text: say("dropStash", { stash: a.name, message: a.message, sha: short(a.sha) }) };
     case "rebase":
-      return t("agents.do.rebase", { branch: a.branch, onto: a.name });
+      return { text: say(a.full.startsWith("refs/remotes/") ? "rebaseRemote" : "rebase", { branch: a.branch, onto: a.name, sha: short(a.sha) }) };
     case "reset":
-      return t("agents.do.resetHard", { branch: a.branch ?? "HEAD", target: a.target });
+      return { text: say("resetHard", { branch: a.branch ?? "HEAD", target: a.target, sha: short(a.sha) }) };
     case "push":
-      return t("agents.do.forcePush", { branch: a.branch });
+      return { text: say("forcePush", { branch: a.branch, to: a.forced?.to ?? "", sha: short(a.forced?.sha ?? "") }) };
     case "commit":
-      return t("agents.do.amendPushed");
+      return { text: say("amendPushed", { subject: a.replaced?.subject ?? "", sha: short(a.replaced?.sha ?? "") }) };
+    case "abortOperation":
+      return { text: say("abortOperation") };
     default:
-      return a.do;
+      return { text: a.do };
   }
 }
 
@@ -424,8 +449,9 @@ function did(tool: string, a: AgentWrite, { data, lines }: AgentWritten): string
     case "stage":
     case "unstage":
     case "markResolved":
-    case "discard":
       return said({ count: a.paths.length });
+    case "discard":
+      return said({ count: a.files.length + a.deleted.length });
     case "stageLines":
       return said({ count: lines ?? a.lines.length }, a.unstage ? "unstage_lines" : "stage_lines");
     case "commit":
@@ -453,6 +479,17 @@ interface Ctx {
   op: AgentOp;
   args: Args;
   st: CallState;
+  /** L'utilisateur a confirmé l'action. */
+  confirmed: boolean;
+}
+
+/** Revérifié juste avant d'agir : pendant la question ou l'attente dans la file, l'accès a pu être
+ *  coupé, le niveau baissé, ou le commit à refaire poussé. Rejette avec le refus. */
+async function stillAllowed(c: Ctx) {
+  const gate = await api.agentCheck(rules(), c.op.tool, c.args);
+  if (gate.state === "refused") throw gate.error;
+  if (gate.state === "ask" || gate.root !== c.root) throw "repo_refused";
+  if (gate.confirm && !c.confirmed) throw "confirm_again";
 }
 
 /** Action préparée par le backend : montrée si elle est à confirmer, puis lancée telle quelle. */
@@ -543,6 +580,7 @@ async function run(c: Ctx, action: AgentWrite): Promise<AgentWritten> {
       progress(st, `Running ${c.op.tool} in GitGR.`);
       if (network) st.stops.add(stop);
       try {
+        await stillAllowed(c);
         return await api.agentWriteRun(root, action);
       } catch (e) {
         // La file ne garde que le code : les précisions du refus sont pour l'agent.
@@ -563,27 +601,33 @@ async function run(c: Ctx, action: AgentWrite): Promise<AgentWritten> {
 const asResult = (e: unknown): AgentRefusal => (e && typeof e === "object" && "error" in e ? (e as AgentRefusal) : fail(errorCode(e)));
 const codeOf = (e: unknown) => asResult(e).error;
 
-/** Une action sur la CI en mots : la confirmation (`text`) et le message d'après (`said`). */
-function ciWords({ action: a }: AgentCiPlan): { text: string; said: Record<string, unknown> } {
+/** Une action sur la CI en mots : la confirmation (avec le dépôt de la forge où elle a lieu) et le
+ *  message d'après (`said`). */
+function ciWords({ action: a, forge }: AgentCiPlan): Words & { said: Record<string, unknown> } {
+  const name = (s: string) => explicit(s, 120);
+  const on = (text: string) => t("agents.do.ciOn", { text, repo: name(forge.repo), remote: name(forge.remote) });
   switch (a.do) {
     case "retryRun":
+      return { text: on(`#${a.run}`), said: { what: `#${a.run}` } };
     case "retryJob": {
-      const what = a.do === "retryRun" ? `#${a.run}` : `job ${a.job}`;
-      return { text: what, said: { what } };
+      const said = { what: a.name ? `${name(a.name)} #${a.job}` : `job ${a.job}` };
+      return { text: on(t("agents.do.ciRetry", said)), said };
     }
     case "play": {
-      const said = { job: a.name, run: t("ci.pipeline", { id: a.run }) };
-      return { text: t("agents.do.ciPlay", said), said };
+      const said = { job: name(a.name), run: t("ci.pipeline", { id: a.run }) };
+      return { text: on(t("agents.do.ciPlay", said)), said };
     }
     case "cancel": {
-      const name = a.name === null ? `#${a.run}` : runTitle(i18n.t, { id: a.run, name: a.name, number: a.number });
-      const said = { run: a.branch ? `${name} (${a.branch})` : name };
-      return { text: t("agents.do.ciCancel", said), said };
+      const run = a.name === null ? `#${a.run}` : runTitle(i18n.t, { id: a.run, name: name(a.name), number: a.number });
+      const said = { run: a.branch ? `${run} (${name(a.branch)})` : run };
+      return { text: on(t("agents.do.ciCancel", said)), said };
     }
     case "dispatch": {
-      const what = a.workflow ? t("agents.do.ciWorkflow", { name: a.name }) : t("agents.do.ciPipeline");
-      const said = { what, branch: a.branch, params: a.params };
-      return { text: t(a.params ? "agents.do.ciDispatchWith" : "agents.do.ciDispatch", said), said };
+      const what = a.workflow ? t("agents.do.ciWorkflow", { name: name(a.name) }) : t("agents.do.ciPipeline");
+      // Le fichier aussi : le nom d'un workflow est un texte libre, deux peuvent avoir le même.
+      const exact = a.workflow ? `${what} (.github/workflows/${name(a.workflow)})` : what;
+      const branch = name(a.branch);
+      return { text: on(t(a.params ? "agents.do.ciDispatchWith" : "agents.do.ciDispatch", { what: exact, branch })), list: a.params || undefined, said: { what, branch } };
     }
   }
 }
@@ -591,6 +635,7 @@ function ciWords({ action: a }: AgentCiPlan): { text: string; said: Record<strin
 /** Ouvre une PR / MR pour une branche du dépôt, poussée d'abord si besoin. */
 async function createPull(c: Ctx): Promise<[AgentOutcome, string | null]> {
   const { root, args } = c;
+  await stillAllowed(c);
   const plan = await api.agentPullPlan(root, args);
   const { push, forge, request } = plan;
   if (push) {
@@ -598,6 +643,7 @@ async function createPull(c: Ctx): Promise<[AgentOutcome, string | null]> {
     await run(c, { do: "push", ...push, current: false, force: false });
   }
   if (c.st.cancelled) return [fail("cancelled"), null];
+  await stillAllowed(c);
   progress(c.st, "Creating the pull request.");
   const pull = await api.agentPullCreate(plan);
   void usePullList.getState().ensure(forge, true);
@@ -618,8 +664,13 @@ async function undo(root: string): Promise<[AgentOutcome, string | null]> {
 /** Fait une action d'agent ; `[résultat, message]` (message : action réussie). */
 async function act(tool: string, c: Ctx, prepared: Prepared): Promise<[AgentOutcome, string | null]> {
   const { root } = c;
-  if (!prepared) return tool === "undo" ? undo(root) : createPull(c);
+  if (!prepared) {
+    if (tool !== "undo") return createPull(c);
+    await stillAllowed(c);
+    return undo(root);
+  }
   if ("ci" in prepared) {
+    await stillAllowed(c);
     const data = await api.agentCiRun(prepared.ci);
     // Listes de CI de l'app relues, comme après un clic.
     useCiDispatch.getState().launched(root, prepared.ci.forge);
@@ -833,7 +884,7 @@ async function execute(call: McpCall, args: Args, gate: Extract<AgentGate, { sta
   // Faite telle que confirmée : la branche courante peut changer avant la réponse.
   const prepared = gate.read ? null : await prepare(call.tool, root, args);
   if (gate.confirm && prepared) {
-    const action = "ci" in prepared ? ciWords(prepared.ci).text : describe(prepared.write.action);
+    const action = "ci" in prepared ? ciWords(prepared.ci) : describe(prepared.write.action);
     if (!(await confirm(call.client, root, call.tool, action, st))) return fail(st.cancelled ? "cancelled" : "refused_by_user");
   }
   if (st.cancelled) return fail("cancelled");
@@ -842,7 +893,7 @@ async function execute(call: McpCall, args: Args, gate: Extract<AgentGate, { sta
   useAgents.setState((s) => ({ active: { ...s.active, [root]: { agent: call.client, at: Date.now() } } }));
   clearTimeout(idleTimers.get(root));
   idleTimers.set(root, setTimeout(() => useAgents.getState().idle(root), ACTIVE_MS));
-  const [outcome, message] = await act(call.tool, { root, args, st, op: { agent: call.client, tool: call.tool } }, prepared);
+  const [outcome, message] = await act(call.tool, { root, args, st, op: { agent: call.client, tool: call.tool }, confirmed: gate.confirm }, prepared);
   if (message) announce(root, call.client, message, !call.tool.startsWith("ci_"));
   return outcome;
 }

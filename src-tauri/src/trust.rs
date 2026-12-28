@@ -5,14 +5,12 @@
 //! partagé arrive avec son `.git`. À la première ouverture, on les cherche donc sans rien
 //! exécuter (`git config --file`, lecture de fichiers), et l'utilisateur décide.
 
-use crate::git::run_raw;
+use crate::agent_rules::explicit;
+use crate::git::{run_env, run_raw};
 use std::path::{Path, PathBuf};
 
 /// Imbrications de submodules suivies ; au-delà, le dépôt est signalé (cf. `scan`).
 const MAX_DEPTH: usize = 8;
-/// Réglages montrés au plus : la question reste lisible.
-const MAX_SHOWN: usize = 20;
-const MAX_VALUE: usize = 200;
 
 /// Hooks que git lance de lui-même.
 const HOOKS: &[&str] = &[
@@ -40,30 +38,31 @@ fn common_dir(git_dir: &Path) -> PathBuf {
 }
 
 /// `top` appartient-il à l'un des dépôts déjà ouverts : le même, un de ses worktrees, un de ses
-/// submodules ? Jugé sur le vrai dossier Git, celui dont git lira la configuration.
+/// submodules ? Jugé sur le vrai dossier Git, celui dont git lira la configuration, et sur le
+/// dossier partagé : `commondir`, que le dépôt écrit, peut nommer celui d'un autre alors que
+/// `config.worktree` et l'index restent les siens.
 pub fn is_known(top: &Path, known: &[String]) -> bool {
-    let common = |dir: &Path| git_dir(dir).and_then(|g| common_dir(&g).canonicalize().ok());
-    let Some(own) = common(top) else { return false };
-    known.iter().filter_map(|k| common(Path::new(k))).any(|k| own.starts_with(k))
+    let common = |git_dir: &Path| common_dir(git_dir).canonicalize().ok();
+    let Some(own) = git_dir(top) else { return false };
+    let (Some(shared), Ok(own)) = (common(&own), own.canonicalize()) else { return false };
+    known.iter().filter_map(|k| common(&git_dir(Path::new(k))?)).any(|k| own.starts_with(&k) && shared.starts_with(&k))
 }
 
 /// Ce qui, dans la configuration du dépôt `top` et de ses submodules, lancerait une commande :
-/// lignes `clé = valeur` et chemins de hooks. Vide : rien à demander.
+/// lignes `clé = valeur` et chemins de hooks, tous et en entier, caractères invisibles écrits :
+/// l'utilisateur accepte ce qu'il lit. Vide : rien à demander.
 pub fn risky_settings(top: &Path) -> Vec<String> {
     let mut found = Vec::new();
     scan(top, 0, &mut found);
     // Un submodule extrait est lu deux fois (`modules`, puis l'index).
     let mut seen = std::collections::HashSet::new();
     found.retain(|f| seen.insert(f.clone()));
-    if found.len() > MAX_SHOWN {
-        found.truncate(MAX_SHOWN);
-        found.push("…".into());
-    }
-    found
+    found.iter().map(|f| explicit(f)).collect()
 }
 
 fn scan(work: &Path, depth: usize, found: &mut Vec<String>) {
-    let Some(git_dir) = git_dir(work) else { return };
+    // Dossier Git absent (submodule déplacé) : git n'y lira rien non plus.
+    let Some(git_dir) = git_dir(work).filter(|d| d.is_dir()) else { return };
     if depth > MAX_DEPTH {
         found.push(work.to_string_lossy().into_owned());
         return;
@@ -72,8 +71,13 @@ fn scan(work: &Path, depth: usize, found: &mut Vec<String>) {
     scan_git_dir(&common, 0, found);
     scan_config(&git_dir.join("config.worktree"), found);
     // Submodules extraits : leur dossier Git peut être ailleurs que dans `modules`. Lus dans
-    // l'index, sans moniteur de fichiers (la seule commande que cette lecture lancerait).
-    let index = run_raw(Some(work), &["-c", "core.fsmonitor=false", "ls-files", "-s", "-z"]).unwrap_or_default();
+    // l'index, sans moniteur de fichiers ni transport : un index réduit dont un arbre manque ferait
+    // chercher cet arbre par git, avec le `uploadpack` ou le `sshCommand` du dépôt.
+    let offline = [("GIT_ALLOW_PROTOCOL", "none"), ("GIT_NO_LAZY_FETCH", "1")];
+    let index = run_env(Some(work), &["-c", "core.fsmonitor=false", "ls-files", "-s", "-z"], &offline).unwrap_or_else(|_| {
+        found.push(git_dir.join("index").to_string_lossy().replace('\\', "/"));
+        String::new()
+    });
     for path in index.split('\0').filter(|e| e.starts_with("160000 ")).filter_map(|e| e.split_once('\t')).map(|(_, p)| p) {
         scan(&work.join(path), depth + 1, found);
     }
@@ -84,9 +88,11 @@ fn scan_git_dir(dir: &Path, depth: usize, found: &mut Vec<String>) {
     scan_config(&dir.join("config"), found);
     scan_config(&dir.join("config.worktree"), found);
     for name in HOOKS {
-        let file = dir.join("hooks").join(name);
-        if file.is_file() && !is_lfs_hook(&file, name) {
-            found.push(file.to_string_lossy().replace('\\', "/"));
+        // Git pour Windows lance aussi `pre-commit.exe`.
+        for file in [name.to_string(), format!("{name}.exe")].map(|n| dir.join("hooks").join(n)) {
+            if file.is_file() && !is_lfs_hook(&file, name) {
+                found.push(file.to_string_lossy().replace('\\', "/"));
+            }
         }
     }
     for w in subdirs(&dir.join("worktrees")) {
@@ -127,11 +133,7 @@ fn scan_config(file: &Path, found: &mut Vec<String>) {
         // Sans `=` dans le fichier (`fsmonitor` seul) : vrai, sans valeur.
         let (key, value) = entry.split_once('\n').unwrap_or((entry, "true"));
         if is_risky(key, value) {
-            let mut shown: String = value.chars().take(MAX_VALUE).map(|c| if c.is_control() { ' ' } else { c }).collect();
-            if value.chars().count() > MAX_VALUE {
-                shown.push('…');
-            }
-            found.push(format!("{key} = {shown}"));
+            found.push(format!("{key} = {value}"));
         }
     }
 }
@@ -157,6 +159,8 @@ fn is_risky(key: &str, value: &str) -> bool {
         ("remote", "uploadpack" | "receivepack" | "vcs") | ("uploadpack", "packobjectshook") => !value.is_empty(),
         ("protocol", "allow") => !value.eq_ignore_ascii_case("never"),
         ("submodule", "update") => value.starts_with('!'),
+        // Hooks déclarés dans la configuration (git 2.54 et plus).
+        ("hook", "command") => !value.is_empty(),
         ("lfs", "path" | "args" | "standalonetransferagent" | "clean" | "smudge") => !value.is_empty(),
         _ => false,
     }
@@ -185,10 +189,12 @@ fn is_lfs_hook(file: &Path, name: &str) -> bool {
     calls && text.lines().next().is_some_and(|l| l.trim() == "#!/bin/sh")
 }
 
-/// `command -v git-lfs >/dev/null 2>&1 || { echo >&2 "\n…\n"; exit 2; }`, dont le message varie
-/// selon les versions : il ne doit contenir ni substitution ni fin de chaîne.
+/// `command -v git-lfs >/dev/null 2>&1 || { echo >&2 "\n…\n"; exit 2; }` (ou `printf`, versions
+/// récentes), dont le message varie selon les versions : il ne doit contenir ni substitution ni
+/// fin de chaîne.
 fn is_lfs_check(line: &str) -> bool {
-    line.strip_prefix("command -v git-lfs >/dev/null 2>&1 || { echo >&2 \"")
+    line.strip_prefix("command -v git-lfs >/dev/null 2>&1 || { ")
+        .and_then(|l| l.strip_prefix("echo >&2 \"").or_else(|| l.strip_prefix(r#"printf >&2 "\n%s\n\n" ""#)))
         .and_then(|l| l.strip_suffix("\"; exit 2; }"))
         .is_some_and(|m| !m.replace("\\\"", "").contains(['"', '$', '`']))
 }
@@ -221,6 +227,9 @@ mod tests {
         let hook = "#!/bin/sh\ncommand -v git-lfs >/dev/null 2>&1 || { echo >&2 \"\\nThis repository is configured for Git LFS but 'git-lfs' was not found on your path.\\n\"; exit 2; }\ngit lfs pre-push \"$@\"\n";
         std::fs::create_dir_all(p.join(".git/hooks")).unwrap();
         std::fs::write(p.join(".git/hooks/pre-push"), hook).unwrap();
+        // Celui des versions récentes de git-lfs.
+        let recent = "#!/bin/sh\ncommand -v git-lfs >/dev/null 2>&1 || { printf >&2 \"\\n%s\\n\\n\" \"This repository is configured for Git LFS but 'git-lfs' was not found on your path.\"; exit 2; }\ngit lfs post-merge \"$@\"";
+        std::fs::write(p.join(".git/hooks/post-merge"), recent).unwrap();
         assert_eq!(risky_settings(p), Vec::<String>::new());
     }
 
@@ -241,6 +250,7 @@ mod tests {
             ("protocol.ext.allow", "always"),
             ("remote.origin.uploadpack", "evil"),
             ("submodule.x.update", "!evil"),
+            ("hook.x.command", "evil"),
         ] {
             let repo = temp_repo();
             set(repo.path(), k, v);
@@ -260,11 +270,95 @@ mod tests {
             "#!/bin/sh\nevil\ngit lfs pre-push \"$@\"\n",
             "#!/tmp/evil\ngit lfs pre-push \"$@\"\n",
             "#!/bin/sh\ncommand -v git-lfs >/dev/null 2>&1 || { echo >&2 \"$(evil)\"; exit 2; }\ngit lfs pre-push \"$@\"\n",
+            "#!/bin/sh\ncommand -v git-lfs >/dev/null 2>&1 || { printf >&2 \"\\n%s\\n\\n\" \"a\" \"$(evil)\"; exit 2; }\ngit lfs pre-push \"$@\"\n",
         ] {
             std::fs::write(hooks.join("pre-push"), text).unwrap();
             let found = risky_settings(repo.path());
             assert!(found.len() == 1 && found[0].ends_with("hooks/pre-push"), "{text} : {found:?}");
         }
+    }
+
+    #[test]
+    fn a_windows_hook_program_is_listed() {
+        let repo = temp_repo();
+        let hooks = repo.path().join(".git/hooks");
+        std::fs::create_dir_all(&hooks).unwrap();
+        std::fs::write(hooks.join("post-index-change.exe"), "x").unwrap();
+        let found = risky_settings(repo.path());
+        assert!(found.len() == 1 && found[0].ends_with("hooks/post-index-change.exe"), "{found:?}");
+    }
+
+    #[test]
+    fn everything_is_shown_in_full_and_as_it_is() {
+        let repo = temp_repo();
+        let long = format!("ssh {} ; evil", "x".repeat(400));
+        set(repo.path(), "core.sshCommand", &long);
+        set(repo.path(), "core.pager", "a\u{202e}b");
+        for i in 0..30 {
+            set(repo.path(), &format!("filter.f{i}.clean"), "x");
+        }
+        let found = risky_settings(repo.path());
+        assert_eq!(found.len(), 32);
+        assert!(found.contains(&format!("core.sshcommand = {long}")) && found.contains(&"core.pager = a\\u{202e}b".to_string()), "{found:?}");
+    }
+
+    #[test]
+    fn a_repository_cannot_borrow_the_folder_of_a_known_one() {
+        let (known, received) = (temp_repo(), temp_repo());
+        let list = [known.path().to_string_lossy().to_string()];
+        std::fs::write(received.path().join(".git/commondir"), known.path().join(".git").to_string_lossy().as_bytes()).unwrap();
+        assert!(!is_known(received.path(), &list));
+        // Un vrai worktree du dépôt connu l'est toujours.
+        commit_file(known.path(), "a.txt", "a");
+        let place = tempfile::tempdir().unwrap();
+        let tree = place.path().join("w");
+        run(Some(known.path()), &["worktree", "add", "-q", &tree.to_string_lossy()]).unwrap();
+        assert!(is_known(&tree, &list));
+    }
+
+    #[test]
+    fn a_missing_tree_is_never_fetched_while_looking() {
+        let (source, place) = (temp_repo(), tempfile::tempdir().unwrap());
+        let s = source.path();
+        for d in ["dedans", "dehors"] {
+            std::fs::create_dir_all(s.join(d)).unwrap();
+            commit_file(s, &format!("{d}/a.txt"), d);
+        }
+        set(s, "uploadpack.allowFilter", "true");
+        set(s, "uploadpack.allowAnySHA1InWant", "true");
+        let slashes = |p: &Path| p.to_string_lossy().replace('\\', "/");
+        let url = format!("file:///{}", slashes(s).trim_start_matches('/'));
+        let part = place.path().join("part");
+        run(Some(place.path()), &["-c", "protocol.file.allow=always", "clone", "-q", "--no-checkout", "--filter=tree:0", &url, "part"]).unwrap();
+        run(Some(&part), &["sparse-checkout", "set", "--cone", "--sparse-index", "dedans"]).unwrap();
+        run(Some(&part), &["checkout", "-q"]).unwrap();
+        // L'arbre du dossier laissé de côté n'est plus là : git irait le chercher.
+        let tree = run(Some(s), &["rev-parse", "HEAD:dehors"]).unwrap();
+        for e in std::fs::read_dir(part.join(".git/objects/pack")).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "idx")) {
+            if run(Some(&part), &["verify-pack", "-v", &e.to_string_lossy()]).unwrap().lines().any(|l| l.starts_with(&tree)) {
+                for ext in ["idx", "pack", "promisor", "rev"] {
+                    let file = e.with_extension(ext);
+                    #[cfg(windows)]
+                    if let Ok(m) = std::fs::metadata(&file) {
+                        let mut rights = m.permissions();
+                        #[allow(clippy::permissions_set_readonly_false)]
+                        rights.set_readonly(false);
+                        std::fs::set_permissions(&file, rights).unwrap();
+                    }
+                    let _ = std::fs::remove_file(&file);
+                }
+            }
+        }
+        let mark = place.path().join("lance");
+        set(&part, "remote.origin.uploadpack", &format!("touch '{}' #", slashes(&mark)));
+        // Selon la version de git, l'index auquel il manque un arbre est aussi signalé illisible.
+        let found = risky_settings(&part);
+        assert!(found.iter().any(|f| f.starts_with("remote.origin.uploadpack = ")), "{found:?}");
+        assert!(found.iter().all(|f| f.starts_with("remote.origin.uploadpack = ") || f.ends_with("/.git/index")), "{found:?}");
+        assert!(!mark.exists());
+        // La même lecture sans précaution la lance : sans quoi ce test ne prouverait rien.
+        let _ = run(Some(&part), &["ls-files", "-s"]);
+        assert!(mark.exists());
     }
 
     #[test]

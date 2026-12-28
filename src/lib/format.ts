@@ -25,6 +25,12 @@ export function remoteWebUrl(url: string): string | null {
   return null;
 }
 
+/** Personne d'une PR / MR ou d'une issue : son nom, choisi librement, toujours suivi de son compte. */
+export function personLabel(p: { name?: string | null; login: string }): string {
+  const at = p.login.startsWith("@") ? p.login : `@${p.login}`;
+  return p.name && p.name !== p.login ? `${p.name} (${at})` : p.login;
+}
+
 export type RelativeTime = { key: "justNow" | "minutes" | "hours" | "days"; count: number };
 
 /** Durée écoulée depuis `ms`, à traduire avec les clés `time.*`. */

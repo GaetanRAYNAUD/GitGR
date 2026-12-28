@@ -38,12 +38,13 @@ pub enum Write {
     MarkResolved { paths: Vec<String> },
     /// Lignes données comme dans un diff (`+12`, `-7..9`).
     StageLines { path: String, lines: Vec<String>, unstage: bool },
-    Commit { message: String, amend: bool, no_verify: bool, profile: Option<Value> },
+    /// `replaced` : commit que remplace un amend.
+    Commit { message: String, amend: bool, no_verify: bool, profile: Option<Value>, replaced: Option<Replaced> },
     Fetch,
     Pull { strategy: String, auto_stash: bool, no_verify: bool, branch: Option<String> },
     /// `current` : la branche courante, qui doit l'être encore ; `remote` : celui demandé, sinon
-    /// celui de la branche suivie.
-    Push { branch: String, current: bool, remote: Option<String>, force: bool },
+    /// celui de la branche suivie. `forced` : ce qu'un push forcé écrase, et par quoi.
+    Push { branch: String, current: bool, remote: Option<String>, force: bool, forced: Option<Forced> },
     PushTag { tag: String, remote: Option<String> },
     Checkout { target: String, auto_stash: bool },
     CreateBranch { name: String, from: Option<String>, checkout: bool, auto_stash: bool },
@@ -53,15 +54,33 @@ pub enum Write {
     StashPop,
     /// `full` : nom complet de la branche `name`.
     Merge { name: String, full: String, branch: String, auto_stash: bool, no_verify: bool },
-    Rebase { name: String, full: String, branch: String, auto_stash: bool },
+    /// `sha` : commit de `full`, celui montré.
+    Rebase { name: String, full: String, sha: String, branch: String, auto_stash: bool },
     CherryPick { commits: Vec<String>, shas: Vec<String>, auto_stash: bool },
     ContinueOperation,
     AbortOperation,
     Reset { target: String, sha: String, mode: String, branch: Option<String> },
-    Discard { paths: Vec<String> },
-    /// `unmerged` : commits de la branche absents de HEAD.
-    DeleteBranch { branch: String, remote: bool, unmerged: u64 },
+    /// Fichiers trouvés sous les chemins demandés : `files` reviennent à l'index, `deleted` (non
+    /// suivis) sont supprimés pour de bon.
+    Discard { files: Vec<String>, deleted: Vec<String> },
+    /// `sha` : bout de la branche ; `unmerged` : ses commits absents de HEAD.
+    DeleteBranch { branch: String, remote: bool, sha: String, unmerged: u64 },
     DropStash { name: String, sha: String, message: String },
+}
+
+/// Commit que remplace un amend, et la branche où il est : ceux montrés à l'utilisateur.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Replaced {
+    pub sha: String,
+    pub subject: String,
+    pub branch: Option<String>,
+}
+
+/// Push forcé : le commit envoyé et la branche distante écrasée (`origin/main`).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Forced {
+    pub sha: String,
+    pub to: String,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -126,12 +145,51 @@ fn resolve(root: &Path, rev: &str) -> Res<String> {
     crate::mcp::resolve(root, rev).map_err(|_| "unknown_ref".into())
 }
 
-/// Nom complet d'une branche locale ou distante (`main`, `origin/main`). Lu dans la liste des
-/// refs : sous Windows, un fichier de ref répond aussi avec une autre casse.
-fn branch_ref(root: &Path, name: &str) -> Option<String> {
-    ["refs/heads/", "refs/remotes/"].into_iter().map(|prefix| format!("{prefix}{name}")).find(|full| {
-        !full.ends_with("/HEAD") && git(Some(root), &["for-each-ref", "--format=%(refname)", full]).is_ok_and(|out| out.lines().any(|l| l == full))
-    })
+/// Commit d'une ref donnée par son nom complet. Lu dans la liste des refs : sous Windows, un
+/// fichier de ref répond aussi avec une autre casse.
+fn tip(root: &Path, full: &str) -> Option<String> {
+    let out = git(Some(root), &["for-each-ref", "--format=%(objectname) %(refname)", full]).ok()?;
+    out.lines().find_map(|l| l.split_once(' ').filter(|(_, name)| *name == full).map(|(sha, _)| sha.to_string()))
+}
+
+/// Nom complet d'une branche locale ou distante (`main`, `origin/main`).
+pub(crate) fn branch_ref(root: &Path, name: &str) -> Option<String> {
+    ["refs/heads/", "refs/remotes/"].into_iter().map(|prefix| format!("{prefix}{name}")).find(|full| !full.ends_with("/HEAD") && tip(root, full).is_some())
+}
+
+/// Commits de `sha` absents de HEAD (0 si on ne sait pas : dépôt sans commit).
+fn unmerged(root: &Path, sha: &str) -> u64 {
+    git(Some(root), &["rev-list", "--count", &format!("HEAD..{sha}"), "--"]).ok().and_then(|n| n.parse().ok()).unwrap_or(0)
+}
+
+/// Fichiers modifiés sous ces chemins (fichiers ou dossiers) : suivis, puis non suivis.
+fn discarded(root: &Path, paths: &[String]) -> Res<(Vec<String>, Vec<String>)> {
+    let wanted: Vec<String> = paths.iter().map(|p| p.replace('\\', "/").trim_end_matches('/').to_string()).collect();
+    let under = |f: &str| wanted.iter().any(|w| f.trim_end_matches('/').strip_prefix(w.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('/')));
+    let (deleted, files): (Vec<_>, Vec<_>) = worktree::status(root).map_err(raw)?.unstaged.into_iter().filter(|f| under(&f.path)).partition(|f| f.status == "?");
+    let names = |l: Vec<crate::worktree::StatusFile>| l.into_iter().map(|f| f.path).collect::<Vec<_>>();
+    let (files, deleted) = (names(files), names(deleted));
+    if files.is_empty() && deleted.is_empty() {
+        return Err("no_changes".into());
+    }
+    // Un dépôt imbriqué partirait avec tout son historique.
+    if deleted.iter().any(|f| std::fs::symlink_metadata(root.join(f).join(".git")).is_ok()) {
+        return Err("nested_repo".into());
+    }
+    Ok((files, deleted))
+}
+
+/// Bout de la branche à supprimer, locale ou distante.
+fn branch_tip(root: &Path, branch: &str, remote: bool) -> Res<String> {
+    let full = format!("{}{branch}", if remote { "refs/remotes/" } else { "refs/heads/" });
+    tip(root, &full).ok_or_else(|| "branch_not_found".into())
+}
+
+/// Ce que ferait maintenant un push forcé de `branch`.
+fn forced(root: &Path, branch: &str, remote: Option<&str>) -> Res<Forced> {
+    let sha = tip(root, &format!("refs/heads/{branch}")).ok_or("branch_not_found")?;
+    let target = branches::push_target(root, branch, remote)?;
+    Ok(Forced { sha, to: format!("{}/{}", target.remote, target.branch.strip_prefix("refs/heads/").unwrap_or(&target.branch)) })
 }
 
 // ---------------------------------------------------------------------------
@@ -160,9 +218,14 @@ pub fn plan(root: &Path, tool: &str, args: &Value, prefs: &Prefs) -> Res<WritePl
             identity = true;
             // Demandé par l'agent : tenté même HEAD détachée, l'agent en lit l'erreur.
             if args["push"].as_bool().unwrap_or(prefs.push_after_commit && branch.is_some()) {
-                then = Some(Write::Push { branch: branch.unwrap_or_default(), current: true, remote: None, force: false });
+                then = Some(Write::Push { branch: branch.clone().unwrap_or_default(), current: true, remote: None, force: false, forced: None });
             }
-            Write::Commit { message, amend: args["amend"] == true, no_verify, profile: prefs.profile.clone() }
+            let amend = args["amend"] == true;
+            // Sans commit à remplacer, git le dira lui-même.
+            let last = || git(Some(root), &["log", "-1", "--format=%H%x00%s", "HEAD", "--"]).ok();
+            let last = if amend { last() } else { None };
+            let replaced = last.as_deref().and_then(|l| l.split_once('\0')).map(|(sha, subject)| Replaced { sha: sha.into(), subject: subject.into(), branch });
+            Write::Commit { message, amend, no_verify, profile: prefs.profile.clone(), replaced }
         }
         "fetch" => Write::Fetch,
         "pull" => {
@@ -175,29 +238,35 @@ pub fn plan(root: &Path, tool: &str, args: &Value, prefs: &Prefs) -> Res<WritePl
         "push" => {
             let force = args["force_with_lease"] == true;
             let remote = word(args, "remote")?;
-            identity = !force;
+            identity = true;
             match word(args, "tag")? {
                 Some(_) if force => return Err("tag_force".into()),
                 Some(tag) => Write::PushTag { tag, remote },
                 // Un tag vide ne doit pas faire pousser la branche à sa place.
                 None if !args["tag"].is_null() => return Err("invalid_argument".into()),
-                None => Write::Push { branch: branch.ok_or("detached_head")?, current: true, remote, force },
+                None => {
+                    let branch = branch.ok_or("detached_head")?;
+                    let forced = if force { Some(forced(root, &branch, remote.as_deref())?) } else { None };
+                    Write::Push { branch, current: true, remote, force, forced }
+                }
             }
         }
         "checkout" => Write::Checkout { target: needed(word(args, "target")?)?, auto_stash },
         "create_branch" => {
             let name = needed(text(args, "name"))?.to_string();
             branches::check_branch_name(root, &name).map_err(|_| "invalid_argument")?;
-            Write::CreateBranch { name, from: word(args, "from")?, checkout: args["checkout"] != false, auto_stash }
+            // Résolu ici : un tag du même nom passerait avant la branche. HEAD peut ne pas exister encore.
+            let from = word(args, "from")?.filter(|f| f != "HEAD").map(|f| resolve(root, &f)).transpose()?;
+            Write::CreateBranch { name, from, checkout: args["checkout"] != false, auto_stash }
         }
-        "create_tag" => Write::CreateTag { name: needed(word(args, "name")?)?, target: word(args, "target")?, message: text(args, "message").map(str::to_string) },
+        "create_tag" => Write::CreateTag { name: needed(word(args, "name")?)?, target: word(args, "target")?.map(|t| resolve(root, &t)).transpose()?, message: text(args, "message").map(str::to_string) },
         "stash" => Write::Stash { paths: paths(args)?, message: text(args, "message").unwrap_or_default().into() },
         "stash_pop" => Write::StashPop,
         "merge" | "rebase" => {
             let name = needed(word(args, if tool == "merge" { "branch" } else { "onto" })?)?;
             let branch = branch.ok_or("detached_head")?;
             let full = branch_ref(root, &name).ok_or("unknown_ref")?;
-            if tool == "merge" { Write::Merge { name, full, branch, auto_stash, no_verify } } else { Write::Rebase { name, full, branch, auto_stash } }
+            if tool == "merge" { Write::Merge { name, full, branch, auto_stash, no_verify } } else { Write::Rebase { name, sha: tip(root, &full).ok_or("unknown_ref")?, full, branch, auto_stash } }
         }
         "cherry_pick" => {
             let commits = needed(list(args, "commits")?)?;
@@ -217,13 +286,18 @@ pub fn plan(root: &Path, tool: &str, args: &Value, prefs: &Prefs) -> Res<WritePl
             }
             Write::Reset { sha: resolve(root, &target)?, target, mode, branch }
         }
-        "discard" => Write::Discard { paths: needed(paths(args)?)? },
+        "discard" => {
+            let (files, deleted) = discarded(root, &needed(paths(args)?)?)?;
+            Write::Discard { files, deleted }
+        }
         "delete_branch" => {
             let branch = needed(word(args, "branch")?)?;
             let remote = args["remote"] == true;
-            let ahead = || git(Some(root), &["rev-list", "--count", &format!("HEAD..refs/heads/{branch}"), "--"]).ok()?.parse().ok();
-            let unmerged = if remote { 0 } else { ahead().unwrap_or(0) };
-            Write::DeleteBranch { branch, remote, unmerged }
+            let sha = branch_tip(root, &branch, remote)?;
+            if !remote && branches::current_branch(root).as_deref() == Some(&branch) {
+                return Err("branch_is_current".into());
+            }
+            Write::DeleteBranch { unmerged: if remote { 0 } else { unmerged(root, &sha) }, branch, remote, sha }
         }
         "drop_stash" => {
             let name = needed(text(args, "stash"))?.to_string();
@@ -250,6 +324,11 @@ pub fn plan(root: &Path, tool: &str, args: &Value, prefs: &Prefs) -> Res<WritePl
 /// pendant la question, ou par une écriture passée avant dans la file.
 fn still_on(root: &Path, branch: Option<&str>) -> Res<()> {
     if branches::current_branch(root).as_deref() == branch { Ok(()) } else { Err("branch_changed".into()) }
+}
+
+/// Ce que l'utilisateur a vu n'a pas bougé depuis.
+fn unmoved(same: bool) -> Res<()> {
+    if same { Ok(()) } else { Err("branch_changed".into()) }
 }
 
 /// Fichiers en conflit et état après une opération qui peut s'arrêter en route.
@@ -316,7 +395,11 @@ pub fn run(root: &Path, action: &Write) -> Res<Written> {
             lines_done = Some(refs.len());
             json!({ if *unstage { "unstaged" } else { "staged" }: { "path": path, "lines": lines } })
         }
-        Write::Commit { message, amend, no_verify, profile } => {
+        Write::Commit { message, amend, no_verify, profile, replaced } => {
+            if let Some(r) = replaced {
+                still_on(root, r.branch.as_deref())?;
+                unmoved(resolve(root, "HEAD")? == r.sha)?;
+            }
             let sha = worktree::commit(root, message, *amend, *no_verify).map_err(raw)?;
             json!({ "sha": sha, "branch": branches::current_branch(root), "amended": amend, "profile": profile })
         }
@@ -331,12 +414,15 @@ pub fn run(root: &Path, action: &Write) -> Res<Written> {
             })?;
             state(&r, json!({ "strategy": strategy }))
         }
-        Write::Push { branch, current, remote, force } => {
+        Write::Push { branch, current, remote, force, forced: shown } => {
             if branch.is_empty() {
                 return Err("detached_head".into());
             }
             if *current {
                 still_on(root, Some(branch))?;
+            }
+            if *force {
+                unmoved(Some(forced(root, branch, remote.as_deref())?) == *shown)?;
             }
             branches::push_branch(root, branch, *force, remote.as_deref())?;
             json!({ "pushed": branch, "remote": remote.as_deref().unwrap_or("upstream"), "forceWithLease": force })
@@ -380,8 +466,9 @@ pub fn run(root: &Path, action: &Write) -> Res<Written> {
             let r = branches::merge_branch_with(root, full, *auto_stash, *no_verify)?;
             state(&r, json!({ "merged": name, "into": branch }))
         }
-        Write::Rebase { name, full, branch, auto_stash } => {
+        Write::Rebase { name, full, sha, branch, auto_stash } => {
             still_on(root, Some(branch))?;
+            unmoved(tip(root, full).as_ref() == Some(sha))?;
             let r = branches::rebase_onto(root, full, *auto_stash)?;
             state(&r, json!({ "rebasedOnto": name, "into": branch }))
         }
@@ -402,13 +489,18 @@ pub fn run(root: &Path, action: &Write) -> Res<Written> {
             branches::reset_to(root, sha, mode)?;
             json!({ "reset": branch.as_deref().unwrap_or("HEAD"), "to": target, "mode": mode })
         }
-        Write::Discard { paths } => {
-            let unknown: HashSet<String> = worktree::status(root).map_err(raw)?.unstaged.into_iter().filter(|f| f.status == "?").map(|f| f.path).collect();
-            let (untracked, tracked): (Vec<String>, Vec<String>) = paths.iter().cloned().partition(|p| unknown.contains(&p.replace('\\', "/")) || unknown.contains(p));
+        Write::Discard { files, deleted } => {
+            // Seulement ce qui a été montré, et qui est encore à abandonner.
+            let all: Vec<String> = files.iter().chain(deleted).cloned().collect();
+            let (tracked, untracked) = discarded(root, &all)?;
+            let tracked: Vec<String> = tracked.into_iter().filter(|f| files.contains(f)).collect();
+            let untracked: Vec<String> = untracked.into_iter().filter(|f| deleted.contains(f)).collect();
             worktree::discard_files(root, &tracked, &untracked).map_err(raw)?;
-            json!({ "discarded": paths })
+            json!({ "discarded": tracked, "deleted": untracked })
         }
-        Write::DeleteBranch { branch, remote, .. } => {
+        Write::DeleteBranch { branch, remote, sha, unmerged: shown } => {
+            // HEAD a pu bouger : des commits montrés comme fusionnés ne le seraient plus.
+            unmoved(branch_tip(root, branch, *remote)? == *sha && (*remote || unmerged(root, sha) <= *shown))?;
             if *remote { branches::delete_remote_branch(root, branch)? } else { branches::delete_branch(root, branch, true)? }
             json!({ "deleted": branch, "remote": remote })
         }
@@ -546,7 +638,8 @@ mod tests {
         g(p, &["commit", "-q", "--amend", "-m", "réécrit"]);
         let main = g(p, &["rev-parse", "main"]);
         let force = planned(p, "push", json!({ "force_with_lease": true })).unwrap();
-        assert!(!force.identity);
+        assert!(force.identity);
+        assert!(matches!(&force.action, Write::Push { forced: Some(f), .. } if *f == Forced { sha: main.clone(), to: "origin/main".into() }));
         let reset = planned(p, "reset", json!({ "target": "HEAD~1", "mode": "hard" })).unwrap();
         g(p, &["switch", "-q", "-c", "autre"]);
         let rebase = planned(p, "rebase", json!({ "onto": "main" })).unwrap();
@@ -682,8 +775,62 @@ mod tests {
         commit_file(p, "m.txt", "m\n");
         assert_eq!(act(p, "cherry_pick", json!({ "commits": [sha[..10].to_string()] })).unwrap()["picked"], json!([sha[..10].to_string()]));
         let del = planned(p, "delete_branch", json!({ "branch": "sujet" })).unwrap().action;
-        assert_eq!(del, Write::DeleteBranch { branch: "sujet".into(), remote: false, unmerged: 1 });
+        assert_eq!(del, Write::DeleteBranch { branch: "sujet".into(), remote: false, sha: sha.clone(), unmerged: 1 });
         assert_eq!(run(p, &del).unwrap().data, json!({ "deleted": "sujet", "remote": false }));
         assert_eq!(error(act(p, "delete_branch", json!({ "branch": "sujet" }))), "branch_not_found");
+        assert_eq!(error(planned(p, "delete_branch", json!({ "branch": "main" }))), "branch_is_current");
+    }
+
+    #[test]
+    fn a_discard_lists_what_it_finds_and_spares_a_nested_repository() {
+        let (a, _r) = repo();
+        let p = a.path();
+        std::fs::create_dir_all(p.join("d/e")).unwrap();
+        commit_file(p, "d/suivi.txt", "1\n");
+        std::fs::write(p.join("d/suivi.txt"), "2\n").unwrap();
+        std::fs::write(p.join("d/e/neuf.txt"), "n\n").unwrap();
+        std::fs::write(p.join("dd.txt"), "n\n").unwrap();
+        let plan = planned(p, "discard", json!({ "paths": ["d/"] })).unwrap().action;
+        assert_eq!(plan, Write::Discard { files: vec!["d/suivi.txt".into()], deleted: vec!["d/e/neuf.txt".into()] });
+        // Modifié après la question : pas montré, pas touché.
+        std::fs::write(p.join("d/apres.txt"), "n\n").unwrap();
+        run(p, &plan).unwrap();
+        assert_eq!(g(p, &["status", "--porcelain", "-uall"]), "?? d/apres.txt\n?? dd.txt");
+        assert_eq!(error(planned(p, "discard", json!({ "paths": ["a.txt"] }))), "no_changes");
+        g(p, &["init", "-q", "imbrique"]);
+        std::fs::write(p.join("imbrique/x.txt"), "x\n").unwrap();
+        assert_eq!(error(planned(p, "discard", json!({ "paths": ["imbrique"] }))), "nested_repo");
+        assert!(p.join("imbrique/x.txt").exists());
+    }
+
+    #[test]
+    fn what_was_shown_must_not_have_moved() {
+        let (a, _r) = repo();
+        let p = a.path();
+        g(p, &["branch", "sujet"]);
+        let amend = planned(p, "commit", json!({ "message": "autre", "amend": true })).unwrap().action;
+        assert!(matches!(&amend, Write::Commit { replaced: Some(r), .. } if r.branch.as_deref() == Some("main") && r.sha == g(p, &["rev-parse", "HEAD"])));
+        let delete = planned(p, "delete_branch", json!({ "branch": "sujet" })).unwrap().action;
+        let rebase = planned(p, "rebase", json!({ "onto": "sujet" })).unwrap().action;
+        commit_file(p, "b.txt", "b\n");
+        assert_eq!(error(run(p, &amend)), "branch_changed");
+        g(p, &["branch", "-f", "sujet", "HEAD"]);
+        assert_eq!(error(run(p, &delete)), "branch_changed");
+        assert_eq!(error(run(p, &rebase)), "branch_changed");
+    }
+
+    #[test]
+    fn a_branch_wins_over_a_tag_of_the_same_name() {
+        let (a, _r) = repo();
+        let p = a.path();
+        let first = g(p, &["rev-parse", "HEAD"]);
+        g(p, &["tag", "sujet"]);
+        commit_file(p, "b.txt", "b\n");
+        g(p, &["branch", "sujet"]);
+        let second = g(p, &["rev-parse", "HEAD"]);
+        assert_ne!(first, second);
+        assert!(matches!(planned(p, "reset", json!({ "target": "sujet" })).unwrap().action, Write::Reset { sha, .. } if sha == second));
+        assert!(matches!(planned(p, "create_branch", json!({ "name": "x", "from": "sujet" })).unwrap().action, Write::CreateBranch { from: Some(sha), .. } if sha == second));
+        assert!(matches!(planned(p, "create_tag", json!({ "name": "v", "target": "refs/tags/sujet" })).unwrap().action, Write::CreateTag { target: Some(sha), .. } if sha == first));
     }
 }

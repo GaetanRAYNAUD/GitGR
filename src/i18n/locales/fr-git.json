@@ -231,6 +231,10 @@
     "state": {
       "merged": "Mergée"
     },
+    "reviewState": {
+      "approvedOutsideHint": "Cette personne ne peut pas écrire dans le dépôt : son approbation ne compte pas pour le merge."
+    },
+    "partial": "Des relectures, des discussions ou des checks ne sont pas affichés ici : vérifiez sur {{host}} avant de merger.",
     "ready": "Prête à être mergée.",
     "blocker": {
       "forbidden": "Votre compte ne peut pas merger sur ce dépôt."
@@ -265,14 +269,15 @@
   },
   "agents": {
     "levelHint": {
-      "common": "Stage, commit, pull, push, checkout… Les actions destructives (reset --hard, suppression de branche, push forcé, rebase…) et les lancements ou annulations de CI vous sont demandés."
+      "common": "Stage, commit, pull, push, checkout… Les actions destructives (reset --hard, suppression de branche, push forcé, rebase…) et les lancements ou annulations de CI vous sont demandés ; relancer les jobs en échec d’une exécution, non."
     },
     "do": {
       "deleteUnmerged_one": "supprimer la branche {{branch}} (non mergée, {{count}} commit)",
       "deleteUnmerged_other": "supprimer la branche {{branch}} (non mergée, {{count}} commits)",
-      "rebase": "faire un rebase de {{branch}} sur {{onto}}",
-      "forcePush": "faire un push forcé de {{branch}} (--force-with-lease)",
-      "amendPushed": "modifier le dernier commit, déjà pushé"
+      "rebase": "faire un rebase de {{branch}} sur {{onto}} ({{sha}})",
+      "rebaseRemote": "faire un rebase de {{branch}} sur la branche distante {{onto}} ({{sha}})",
+      "forcePush": "faire un push forcé de {{branch}} ({{sha}}) vers {{to}} (--force-with-lease)",
+      "amendPushed": "modifier le dernier commit, déjà pushé : « {{subject}} » ({{sha}})"
     },
     "did": {
       "stage_one": "{{count}} fichier stagé",

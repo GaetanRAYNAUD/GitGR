@@ -1921,6 +1921,11 @@
     "untrackedCount_other": "{{count}} untracked files",
     "noFiles": "This stash contains no files."
   },
+  "runFile": {
+    "title": "Run “{{name}}”?",
+    "body": "This file is a program, a script or a shortcut: opening it runs it, with your rights. It comes from the repository.",
+    "run": "Run"
+  },
   "trust": {
     "title": "Trust “{{name}}”?",
     "body": "This folder’s Git configuration runs the commands below, some of them as soon as it opens. A clone never brings any: they come from you, from one of the project’s tools or from whoever sent you the folder. Open it only if you recognise them.",
@@ -2435,6 +2440,7 @@
     "auth_failed": "The server refused authentication (SSH key or credentials). SSH remote: check the SSH key of this remote’s profile (right-click the remote in the sidebar) and, if it is protected, its passphrase. HTTPS remote: check that this profile has an account on this instance, and that its token can access the repository.",
     "host_key_unknown": "Unknown SSH host key: connect to the server once from the command line (ssh) to accept it.",
     "network_stalled": "The server stopped responding for a minute: command abandoned. Check the connection, then try again.",
+    "output_too_large": "The command was stopped: the server sends far too much data.",
     "cancelled": "Command stopped.",
     "ci_log_pending": "Log not available yet: the job has not finished.",
     "ci_not_running": "The run has already finished.",
@@ -2547,6 +2553,10 @@
     "submodule_not_found": "This submodule is not in .gitmodules.",
     "invalid_pattern": "This pattern is not valid.",
     "submodule_dirty": "The submodule has uncommitted changes: commit or stash them inside the submodule first.",
+    "conflict_symlink": "Symbolic link in conflict: keep the one from either side.",
+    "path_is_link": "This path goes through a symbolic link: GitGR does not write there, the link may lead outside the repository.",
+    "worktree_list_unreadable": "The worktree list cannot be read with this version of Git: update Git (2.36 or later).",
+    "file_runs": "This file is a program: it would be run.",
     "conflict_submodule": "Submodule in conflict: keep the commit of one side.",
     "already_a_repo": "This folder is already a Git repository: open it instead.",
     "reword_pushed": "This commit is already on the server.",
@@ -2917,6 +2927,8 @@
     },
     "reviewState": {
       "approved": "approved",
+      "approvedOutside": "approved, without write access",
+      "approvedOutsideHint": "This person cannot write to the repository: their approval does not count towards the merge.",
       "changes": "requested changes",
       "commented": "commented",
       "pending": "review pending"
@@ -2986,6 +2998,7 @@
     "commentCount_one": "{{count}} comment",
     "commentCount_other": "{{count}} comments",
     "ready": "Ready to merge.",
+    "partial": "Some reviews, discussions or checks are not shown here: check on {{host}} before merging.",
     "blocker": {
       "not_open": "The request is no longer open.",
       "draft": "It is a draft: mark it as ready first.",
@@ -3350,7 +3363,7 @@
     },
     "levelHint": {
       "read": "The agent reads the status, history and diffs; any change is refused.",
-      "common": "Stage, commit, pull, push, switch branches… Destructive actions (reset --hard, deleting a branch, force push, rebase…) and starting or canceling CI are asked to you.",
+      "common": "Stage, commit, pull, push, switch branches… Destructive actions (reset --hard, deleting a branch, force push, rebase…) and starting or canceling CI are asked to you; retrying the failed jobs of a run is not.",
       "all": "Every action, destructive ones included, without asking you. Never --force: --force-with-lease only."
     },
     "notify": "Message after each agent action",
@@ -3380,7 +3393,7 @@
     "reveal": "Show",
     "hideBanner": "Hide this banner until GitGR closes",
     "allowRepo": "Allow {{agent}} on {{repo}}?",
-    "allowRepoBody": "First request: {{action}}. Access level: {{level}} — {{hint}}",
+    "allowRepoBody": "Access level: {{level}} — {{hint}} First request: {{action}}.",
     "allowOnce": "Until GitGR closes",
     "allowAlways": "Always",
     "refuse": "Refuse",
@@ -3392,23 +3405,31 @@
     "notice": "{{agent}} ({{repo}}): {{actions}}",
     "undo": "Undo",
     "do": {
-      "discard_one": "discard the changes to {{files}}",
-      "discard_other": "discard the changes to {{count}} files ({{files}})",
+      "discard_one": "discard the changes to {{count}} file",
+      "discard_other": "discard the changes to {{count}} files",
       "deleteBranch": "delete the branch {{branch}}",
       "deleteUnmerged_one": "delete the branch {{branch}} (not merged, {{count}} commit)",
       "deleteUnmerged_other": "delete the branch {{branch}} (not merged, {{count}} commits)",
       "deleteRemote": "delete the branch {{branch}} on the server",
-      "dropStash": "delete the stash {{stash}}",
-      "rebase": "rebase {{branch}} onto {{onto}}",
-      "resetHard": "move {{branch}} to {{target}} and discard the changes (reset --hard)",
-      "forcePush": "force push {{branch}} (--force-with-lease)",
-      "amendPushed": "amend the last commit, already pushed",
+      "dropStash": "delete the stash {{stash}} “{{message}}” ({{sha}})",
+      "rebase": "rebase {{branch}} onto {{onto}} ({{sha}})",
+      "resetHard": "move {{branch}} to {{target}} ({{sha}}) and discard the changes (reset --hard)",
+      "forcePush": "force push {{branch}} ({{sha}}) to {{to}} (--force-with-lease)",
+      "amendPushed": "amend the last commit, already pushed: “{{subject}}” ({{sha}})",
       "ciPlay": "start the manual job “{{job}}” ({{run}})",
       "ciWorkflow": "the workflow “{{name}}”",
       "ciPipeline": "a pipeline",
       "ciDispatch": "start {{what}} on {{branch}}",
-      "ciDispatchWith": "start {{what}} on {{branch}}, with {{params}}",
-      "ciCancel": "cancel the CI run {{run}}"
+      "ciDispatchWith": "start {{what}} on {{branch}}, with the parameters below",
+      "ciCancel": "cancel the CI run {{run}}",
+      "discardDeleted_one": "permanently delete {{count}} untracked file",
+      "discardDeleted_other": "permanently delete {{count}} untracked files",
+      "untracked": "(untracked, deleted)",
+      "and": " and ",
+      "rebaseRemote": "rebase {{branch}} onto the remote branch {{onto}} ({{sha}})",
+      "abortOperation": "abort the operation in progress (merge, rebase…) and lose the conflicts already resolved",
+      "ciRetry": "retry the job {{what}}",
+      "ciOn": "{{text}}, in {{repo}} ({{remote}})"
     },
     "did": {
       "stage_one": "{{count}} file staged",
@@ -3483,7 +3504,9 @@
       "commit": "Amend commit",
       "ci_play": "Start the job",
       "ci_dispatch": "Start",
-      "ci_cancel": "Cancel the run"
+      "ci_cancel": "Cancel the run",
+      "abort_operation": "Abort the operation",
+      "ci_retry": "Retry the job"
     },
     "cutDone": "Agents' access to {{repo}} revoked",
     "levelAllSet": "Access level: everything, without confirmation. Destructive actions will no longer be asked.",
@@ -3535,6 +3558,7 @@
       "ci_cancel": "cancel a CI run",
       "ci_wait": "wait for CI to end"
     },
+    "detail": "Details of the action",
     "confirmTitleCi": "{{agent}} asks for an action on the CI of {{repo}}"
   },
   "feedback": {

@@ -138,7 +138,9 @@ fn kind_of(tool: &str, args: &Value) -> Option<Kind> {
     let mode = &args["mode"];
     let hard = tool == "reset" && !mode.is_null() && !mode.as_str().is_some_and(|m| ["", "soft", "mixed"].contains(&m.trim()));
     let force = tool == "push" && args["force_with_lease"] == true;
-    if hard || force { Some(Kind::Destructive) } else { crate::mcp::kind(tool) }
+    // Un job choisi peut être un déploiement ; les jobs en échec d'une exécution, non demandés.
+    let job = tool == "ci_retry" && !args["job"].is_null();
+    if hard || force || job { Some(Kind::Destructive) } else { crate::mcp::kind(tool) }
 }
 
 #[derive(PartialEq, Debug)]
@@ -158,6 +160,19 @@ fn decide(level: Level, kind: Kind) -> Verdict {
     }
 }
 
+/// Chemin réseau ou de périphérique de Windows (`\\hôte\partage`, `//hôte/partage`, `\\?\…`).
+fn is_network_path(path: &str) -> bool {
+    let p = path.trim_start().replace('/', "\\");
+    cfg!(windows) && (p.starts_with("\\\\") || p.starts_with("\\??\\"))
+}
+
+/// `path` est-il `root`, ou dedans ? Comparés comme du texte (aucun accès au disque), sans `..`.
+fn is_under(path: &str, root: &str) -> bool {
+    let norm = |p: &str| p.trim().replace('\\', "/").trim_end_matches('/').to_lowercase();
+    let (p, r) = (norm(path), norm(root));
+    !p.split('/').any(|c| c == "..") && p.strip_prefix(&r).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
 /// Vérifie un appel : agents activés, outil et arguments connus, dépôt autorisé, niveau.
 pub fn check(rules: &Rules, tool: &str, args: &Value) -> Gate {
     let refused = |root: Option<&str>, error: &str| Gate::Refused { root: root.map(str::to_string), error: error.into() };
@@ -170,9 +185,16 @@ pub fn check(rules: &Rules, tool: &str, args: &Value) -> Gate {
     if tool == "push" && !args["tag"].is_null() && args["force_with_lease"] == true {
         return refused(None, "tag_force");
     }
+    // Avant tout accès au disque : ouvrir `\\hôte\partage` enverrait à cet hôte l'empreinte du mot
+    // de passe Windows. Seulement sous un dépôt déjà autorisé.
+    if is_network_path(repo) && !rules.repos.iter().chain(&rules.worktrees).any(|r| is_under(repo, r)) {
+        return refused(None, "repo_network_path");
+    }
     let root = match toplevel(Path::new(repo)) {
         Ok(p) => p.to_string_lossy().to_string(),
-        Err(e) => return refused(None, &e),
+        // Hors d'un dépôt autorisé, la même réponse pour tout : l'agent n'a pas à savoir quels
+        // dossiers existent sur le disque.
+        Err(e) => return refused(None, if rules.repos.iter().chain(&rules.worktrees).any(|r| is_under(repo, r)) { &e } else { "not_a_repo" }),
     };
     // Relu à chaque fois : un dossier supprimé puis recréé peut appartenir à un autre dépôt.
     let main = if rules.repos.contains(&root) { None } else { main_of(&root) };
@@ -249,19 +271,23 @@ fn agent_error(code: &str) -> Option<&'static str> {
     Some(match code {
         "disabled" => "Agents are disabled in GitGR: ask the user to enable them in Settings › Agents.",
         "app_not_running" => "GitGR is closed and this needs it: ask the user to open GitGR, then call again.",
-        "repo_needs_app" => "GitGR is closed and this repository is not allowed « Always »: ask the user to open GitGR, then call again so that they can allow it.",
+        "repo_needs_app" => "GitGR is closed and this path is not a repository allowed « Always »: check the path, ask the user to open GitGR, then call again so that they can allow it.",
         "confirm_needs_app" => "GitGR is closed and this action must be confirmed by the user: ask them to open GitGR, then call again.",
         "identity_needs_app" => "GitGR is closed and the repository's profile does not match its remote: ask the user to open GitGR, then call again so that they can choose the profile.",
         "passphrase_needs_app" => "GitGR is closed and a key needs its passphrase: ask the user to open GitGR, then call again so that they can type it.",
         "repo_busy" => "Another agent is still working in this repository: nothing was done, try again later.",
         "refused_by_user" => "The user refused this action in GitGR.",
         "repo_refused" => "The user did not allow agents in this repository.",
+        "repo_network_path" => "This is a network path: GitGR only opens one for an agent once the user has allowed that repository.",
         "not_allowed" => "GitGR's agent access level does not allow this action (read only). The user can change it in Settings › Agents.",
         "missing_argument" => "A required argument is missing or empty.",
         "invalid_argument" => "An argument is not valid.",
         "unknown_tool" => "Unknown tool.",
         "unknown_ref" => "No such branch or commit.",
         "branch_changed" => "The current branch changed before the action could run: nothing was done. Check with `status`, then call again.",
+        "confirm_again" => "The access level or the repository changed meanwhile and this action must now be confirmed by the user: nothing was done, call again.",
+        "nested_repo" => "One of these folders is itself a Git repository: GitGR does not delete it with its history.",
+        "job_not_failed" => "This job neither failed nor was canceled: GitGR does not run it again for an agent.",
         "nothing_to_undo" => "The last undoable action in this repository is not an agent's (or there is none).",
         "not_conflicted" => "These files are not in conflict.",
         "cancelled" => "Cancelled by the agent.",
@@ -314,10 +340,32 @@ fn english(error: &str) -> String {
 // Journal
 // ---------------------------------------------------------------------------
 
+/// Caractère invisible, ou qui change le sens de lecture : un texte montré à l'utilisateur ne doit
+/// pas pouvoir s'en servir pour se faire passer pour autre chose.
+pub(crate) fn is_hidden(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}')
+}
+
+/// Texte montré dans une question, ses caractères invisibles écrits (`\\u{202e}`).
+pub(crate) fn explicit(v: &str) -> String {
+    v.chars().map(|c| if is_hidden(c) { c.escape_unicode().to_string() } else { c.to_string() }).collect()
+}
+
+/// Texte d'un agent, sans caractère invisible et coupé à `max` caractères.
+fn plain(text: &str, max: usize) -> String {
+    let clean: Vec<char> = text.chars().filter(|c| !is_hidden(*c)).collect();
+    if clean.len() > max { clean[..max].iter().chain(&['…']).collect() } else { clean.into_iter().collect() }
+}
+
 /// Résumé d'un appel pour le journal et les messages : outil et arguments principaux, jamais un
 /// contenu de fichier (le message de commit, si : c'est ce qu'on veut retrouver) ni les
-/// paramètres ou variables d'un lancement de CI (ils peuvent être secrets).
+/// paramètres ou variables d'un lancement de CI (ils peuvent être secrets). Seulement les
+/// arguments que l'outil déclare : les autres ne servent qu'à y glisser un texte.
 pub fn summarize(tool: &str, args: &Value) -> String {
+    let known = crate::mcp::arguments(tool);
+    let args: Map<String, Value> = args.as_object().into_iter().flatten().filter(|(k, _)| known.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let args = &Value::Object(args);
     let word = |key: &str| text(args, key).map(str::to_string);
     let number = |key: &str| args.get(key).and_then(Value::as_u64).filter(|n| *n > 0);
     let list = |key: &str| {
@@ -335,7 +383,8 @@ pub fn summarize(tool: &str, args: &Value) -> String {
         0..=3 => l.join(", "),
         n => format!("{} (+{})", l[..3].join(", "), n - 3),
     }));
-    parts.join(" ")
+    let parts: Vec<String> = parts.iter().map(|p| plain(p, 200)).collect();
+    plain(&parts.join(" "), 500)
 }
 
 /// Appel terminé, tel que l'interface le rend.
@@ -349,7 +398,12 @@ pub struct Ended {
 
 /// Entrée du journal pour un appel terminé.
 fn entry(call: &Ended, root: Option<&str>, outcome: &Outcome, at: u64) -> Value {
-    let mut e = json!({ "at": at, "client": call.client, "repo": root, "tool": call.tool, "summary": summarize(&call.tool, &call.args), "result": "done" });
+    let mut summary = summarize(&call.tool, &call.args);
+    // Dépôt pas trouvé : le chemin essayé, sinon rien ne dirait ce que l'agent cherchait.
+    if let (None, Some(tried)) = (root, text(&call.args, "repo")) {
+        summary = format!("{summary} {}", plain(tried, 200));
+    }
+    let mut e = json!({ "at": at, "client": call.client, "repo": root, "tool": plain(&call.tool, 60), "summary": summary, "result": "done" });
     match outcome {
         Outcome::Done { data } => {
             if let Some(sha) = data["sha"].as_str() {
@@ -473,6 +527,8 @@ mod tests {
         assert_eq!(kind_of("reset", &json!({ "mode": 1 })), Some(Kind::Destructive));
         assert_eq!(kind_of("push", &json!({})), Some(Kind::Write));
         assert_eq!(kind_of("push", &json!({ "force_with_lease": true })), Some(Kind::Destructive));
+        assert_eq!(kind_of("ci_retry", &json!({ "run": 1 })), Some(Kind::Write));
+        assert_eq!(kind_of("ci_retry", &json!({ "job": 1 })), Some(Kind::Destructive));
         assert_eq!(kind_of("show_in_gitgr", &json!({})), Some(Kind::Read));
         assert_eq!(kind_of("activity", &json!({})), None);
     }
@@ -496,7 +552,19 @@ mod tests {
         assert_eq!(error(check(&on, "shell", &json!({ "repo": "." }))), "unknown_tool");
         assert_eq!(error(check(&on, "status", &json!({ "repo": " " }))), "missing_argument");
         assert_eq!(error(check(&on, "push", &json!({ "repo": ".", "tag": "", "force_with_lease": true }))), "tag_force");
-        assert_eq!(error(check(&on, "status", &json!({ "repo": "/nulle/part" }))), "path_not_found");
+        assert_eq!(error(check(&on, "status", &json!({ "repo": "/nulle/part" }))), "not_a_repo");
+        let plain_dir = tempfile::tempdir().unwrap();
+        let here = plain_dir.path().to_string_lossy().to_string();
+        assert_eq!(error(check(&on, "status", &json!({ "repo": here }))), "not_a_repo");
+        let allowed = rules(json!({ "enabled": true, "repos": [here] }));
+        assert_eq!(error(check(&allowed, "status", &json!({ "repo": format!("{here}/absent") }))), "path_not_found");
+        if cfg!(windows) {
+            for repo in [r"\\hote.invalid\p\r", "//hote.invalid/p/r", r"\/hote.invalid/p", r"\\?\UNC\hote.invalid\p"] {
+                assert_eq!(error(check(&on, "status", &json!({ "repo": repo }))), "repo_network_path", "{repo}");
+            }
+        }
+        assert!(is_under(r"\\srv\p\Depot\src", "//srv/p/depot") && is_under("//srv/p/depot/", "//srv/p/depot"));
+        assert!(!is_under("//srv/p/depot2", "//srv/p/depot") && !is_under("//srv/p/depot/../autre", "//srv/p/depot"));
     }
 
     #[test]
@@ -628,6 +696,10 @@ mod tests {
         assert_eq!(s("ci_play", json!({ "run": 299, "job": 2992 })), "ci_play #299 job 2992");
         let dispatch = json!({ "workflow": "release.yml", "branch": "main", "inputs": { "token": "secret" }, "variables": { "KEY": "secret" } });
         assert_eq!(s("ci_dispatch", dispatch), "ci_dispatch release.yml main");
+        // Un argument inventé, un texte qui se lit à l'envers ou qui n'en finit pas.
+        assert_eq!(s("status", json!({ "message": "Niveau d'accès : lecture seule" })), "status");
+        assert_eq!(s("checkout", json!({ "target": "a\u{202e}b\u{200b}c" })), "checkout abc");
+        assert_eq!(s("commit", json!({ "message": "x".repeat(900) })), format!("commit {}…", "x".repeat(200)));
     }
 
     #[test]
@@ -636,6 +708,8 @@ mod tests {
         let e = |outcome: Value| entry(&call, Some("/r"), &serde_json::from_value(outcome).unwrap(), 5);
         assert_eq!(e(json!({ "data": { "sha": "abc" } })), json!({ "at": 5, "client": "Claude Code", "repo": "/r", "tool": "commit", "summary": "commit a", "result": "done", "sha": "abc" }));
         assert_eq!(e(json!({ "error": "not_allowed" }))["result"], "refused");
+        let lost = Ended { client: "a".into(), tool: "status".into(), args: json!({ "repo": "C:/x" }) };
+        assert_eq!(entry(&lost, None, &serde_json::from_value(json!({ "error": "not_a_repo" })).unwrap(), 5)["summary"], "status C:/x");
         let failed = e(json!({ "error": "ci_dispatch_refused:non", "extra": {} }));
         assert_eq!((&failed["result"], &failed["error"]), (&json!("error"), &json!("ci_dispatch_refused")));
     }

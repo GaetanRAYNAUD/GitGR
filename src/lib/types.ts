@@ -160,22 +160,25 @@ export type AgentOutcome = { data: Record<string, unknown> } | AgentRefusal;
 
 /** Écriture Git d'un agent, vérifiée (`Write` de src-tauri/src/agent_write.rs). */
 export type AgentWrite =
-  | { do: "stage" | "unstage" | "markResolved" | "discard"; paths: string[] }
+  | { do: "stage" | "unstage" | "markResolved"; paths: string[] }
+  /** `deleted` : fichiers non suivis, supprimés pour de bon. */
+  | { do: "discard"; files: string[]; deleted: string[] }
   | { do: "stageLines"; path: string; lines: string[]; unstage: boolean }
-  | { do: "commit"; message: string; amend: boolean; noVerify: boolean; profile: AgentPrefs["profile"] }
+  | { do: "commit"; message: string; amend: boolean; noVerify: boolean; profile: AgentPrefs["profile"]; replaced?: { sha: string; subject: string; branch: string | null } | null }
   | { do: "fetch" | "stashPop" | "continueOperation" | "abortOperation" }
   | { do: "pull"; strategy: string; autoStash: boolean; noVerify: boolean; branch: string | null }
-  | { do: "push"; branch: string; current: boolean; remote: string | null; force: boolean }
+  /** `forced` : commit envoyé en force et branche distante écrasée. */
+  | { do: "push"; branch: string; current: boolean; remote: string | null; force: boolean; forced?: { sha: string; to: string } | null }
   | { do: "pushTag"; tag: string; remote: string | null }
   | { do: "checkout"; target: string; autoStash: boolean }
   | { do: "createBranch"; name: string; from: string | null; checkout: boolean; autoStash: boolean }
   | { do: "createTag"; name: string; target: string | null; message: string | null }
   | { do: "stash"; paths: string[] | null; message: string }
   | { do: "merge"; name: string; full: string; branch: string; autoStash: boolean; noVerify: boolean }
-  | { do: "rebase"; name: string; full: string; branch: string; autoStash: boolean }
+  | { do: "rebase"; name: string; full: string; sha: string; branch: string; autoStash: boolean }
   | { do: "cherryPick"; commits: string[]; shas: string[]; autoStash: boolean }
   | { do: "reset"; target: string; sha: string; mode: string; branch: string | null }
-  | { do: "deleteBranch"; branch: string; remote: boolean; unmerged: number }
+  | { do: "deleteBranch"; branch: string; remote: boolean; sha: string; unmerged: number }
   | { do: "dropStash"; name: string; sha: string; message: string };
 
 /** Ce qu'un outil d'écriture ferait. `identity` : le garde-fou du profil passe avant ; `then` :
@@ -1106,7 +1109,7 @@ export interface AgentForge {
 /** Action d'un agent sur la CI (cf. src-tauri/src/agent_forge.rs) : de quoi la dire et la faire. */
 export type AgentCiAction =
   | { do: "retryRun"; run: number }
-  | { do: "retryJob"; job: number }
+  | { do: "retryJob"; job: number; name: string }
   | { do: "play"; run: number; job: number; name: string }
   | { do: "cancel"; run: number; name: string | null; number: number | null; branch: string | null }
   | { do: "dispatch"; workflow: string; name: string; branch: string; inputs: Record<string, unknown>; variables: Record<string, string>; params: string };
@@ -1216,6 +1219,8 @@ export interface PullReview {
   author: Person;
   state: "approved" | "changes" | "commented" | "pending";
   at: number | null;
+  /** Son auteur peut écrire dans le dépôt ; sinon son approbation ne compte pas pour le merge. */
+  counts: boolean;
 }
 
 export interface PullComment {
@@ -1279,6 +1284,8 @@ export interface PullDetail extends PullSummary {
   body: string;
   reviews: PullReview[];
   threads: PullThread[];
+  /** Il manque des relectures, des discussions ou des checks (trop nombreux, ou pas pu être lus). */
+  partial: boolean;
   checksList: PullCheck[];
   merge: MergeInfo;
   canUpdate: boolean;
@@ -1306,7 +1313,7 @@ export type PullAction =
   | { type: "unapprove" }
   | { type: "setOpen"; open: boolean }
   | { type: "setDraft"; draft: boolean }
-  | { type: "merge"; method: MergeMethod; deleteBranch: boolean; auto: boolean }
+  | { type: "merge"; method: MergeMethod; deleteBranch: boolean; auto: boolean; sha?: string }
   | { type: "updateBranch" }
   | { type: "retryFailed"; runs: number[] }
   | { type: "edit"; title: string; body: string; reviewers: Person[]; assignees: Person[]; labels: string[] };

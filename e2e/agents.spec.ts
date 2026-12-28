@@ -46,7 +46,8 @@ test("agents : activés dans les réglages, dépôt autorisé au premier appel, 
   const read = await agentCall(page, "create_branch", { name: "agent/essai", checkout: false });
   const ask = page.getByRole("alertdialog", { name: "Autoriser Claude Code sur GitGR ?" });
   await expect(ask).toBeVisible();
-  await expect(ask).toContainText("Première demande : créer une branche agent/essai");
+  await expect(ask).toContainText("Première demande : créer une branche.");
+  await expect(ask.locator(".dialog-output")).toHaveText("agent/essai");
   await expect(ask.getByRole("radio", { name: "Jusqu’à la fermeture de GitGR" })).toBeFocused();
   const worktrees = ask.getByRole("checkbox", { name: "Autoriser aussi tous les worktrees, présents et à venir" });
   await expect(worktrees).not.toBeChecked();
