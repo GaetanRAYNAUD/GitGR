@@ -7,6 +7,7 @@
 //! puis son exécution (`run_ci`, `create_pull`), qui fait exactement ce qui a été montré même si la
 //! branche courante a changé.
 
+use crate::agent_rules::explicit;
 use crate::history::RefsInfo;
 use crate::providers::{self, Kind};
 use crate::pulls::{NewPull, Person};
@@ -87,11 +88,6 @@ fn record(args: &Value, key: &str) -> Res<Map<String, Value>> {
 /// Valeur d'un paramètre de CI en texte.
 fn as_text(v: &Value) -> String {
     v.as_str().map_or_else(|| v.to_string(), str::to_string)
-}
-
-/// Texte montré dans une confirmation, ses caractères invisibles écrits (`\\u{202e}`).
-fn explicit(v: &str) -> String {
-    v.chars().map(|c| if crate::agent_rules::is_hidden(c) { c.escape_unicode().to_string() } else { c.to_string() }).collect()
 }
 
 /// Date UTC au format ISO 8601 d'un instant Unix.

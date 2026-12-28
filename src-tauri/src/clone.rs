@@ -61,12 +61,13 @@ pub fn valid_folder_name(name: &str) -> bool {
         && !is_dot_git(name)
 }
 
-/// `.git`, sous toutes les formes qu'un système de fichiers confond avec lui (casse, nom court
-/// `GIT~1` de NTFS, caractères invisibles que macOS ignore) : les fichiers clonés y deviendraient
+/// `.git`, sous toutes les formes qu'un système de fichiers confond avec lui (casse ; nom court
+/// `GIT~1`, points et espaces finaux, `:flux` de NTFS ; caractères invisibles que macOS ignore) : les fichiers clonés y deviendraient
 /// la configuration Git du dossier parent, donc des commandes.
-fn is_dot_git(name: &str) -> bool {
+pub(crate) fn is_dot_git(name: &str) -> bool {
     let invisible = |c: char| matches!(c, '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
     let plain: String = name.chars().filter(|c| !invisible(*c)).collect::<String>().to_lowercase();
+    let plain = plain.split(':').next().unwrap_or("").trim_end_matches(['.', ' ']);
     plain == ".git" || plain.strip_prefix("git~").is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
 }
 

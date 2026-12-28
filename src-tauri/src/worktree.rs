@@ -681,7 +681,7 @@ pub(crate) fn writable_file(repo: &Path, file: &str) -> Result<PathBuf, String> 
     check_relative(file)?;
     let mut full = repo.to_path_buf();
     for part in Path::new(file).components() {
-        if part.as_os_str().eq_ignore_ascii_case(".git") {
+        if crate::clone::is_dot_git(&part.as_os_str().to_string_lossy()) {
             return Err("outside_repo".into());
         }
         full.push(part);
@@ -955,14 +955,15 @@ pub fn repo_file(repo: &Path, file: &str) -> Result<PathBuf, String> {
     Ok(repo.join(rel))
 }
 
-/// Extensions que le système exécute à l'ouverture (programmes, scripts, raccourcis, installeurs).
+/// Extensions que le système exécute à l'ouverture (programmes, scripts, raccourcis, installeurs),
+/// ou qu'y associent les installeurs de Git pour Windows (`.sh`) et de Python (`.py`).
 const RUN_EXTENSIONS: &[&str] = if cfg!(windows) {
     &[
         "appinstaller", "application", "appref-ms", "appx", "appxbundle", "bat", "chm", "cmd", "com", "cpl", "exe", "gadget", "hta", "jar", "js", "jse", "lnk",
-        "msc", "msi", "msix", "msixbundle", "msp", "pif", "rdp", "reg", "scf", "scr", "settingcontent-ms", "url", "vbe", "vbs", "website", "wsf", "wsh",
+        "msc", "msi", "msix", "msixbundle", "msp", "pif", "py", "pyc", "pyw", "pyz", "pyzw", "rdp", "reg", "scf", "scr", "settingcontent-ms", "sh", "url", "vbe", "vbs", "website", "wsf", "wsh",
     ]
 } else if cfg!(target_os = "macos") {
-    &["app", "applescript", "command", "dmg", "fileloc", "inetloc", "jar", "mpkg", "pkg", "scpt", "scptd", "terminal", "tool", "webloc", "workflow"]
+    &["app", "applescript", "command", "dmg", "fileloc", "inetloc", "jar", "mpkg", "pkg", "py", "pyc", "pyw", "scpt", "scptd", "terminal", "tool", "webloc", "workflow"]
 } else {
     &["appimage", "desktop", "jar", "run"]
 };
@@ -1222,7 +1223,9 @@ mod tests {
         assert_eq!(writable_file(p, "lien/cible.txt").unwrap_err(), "path_is_link");
         assert_eq!(resolve_conflict(p, "lien/cible.txt", "x").unwrap_err(), "path_is_link");
         assert_eq!(resolve_conflict(p, ".git/config", "x").unwrap_err(), "outside_repo");
-        assert_eq!(resolve_conflict(p, "sous/.GIT/config", "x").unwrap_err(), "outside_repo");
+        for other in ["sous/.GIT/config", "git~1/config", ".git./config", ".git /config", ".g\u{200c}it/config"] {
+            assert_eq!(resolve_conflict(p, other, "x").unwrap_err(), "outside_repo", "{other}");
+        }
         assert_eq!(std::fs::read_to_string(out.path().join("cible.txt")).unwrap(), "un\n");
         assert!(writable_file(p, "a.txt").is_ok() && writable_file(p, "nouveau/b.txt").is_ok());
         // `.gitignore` posé en lien par le dépôt (un dossier ici : le seul lien possible sous
@@ -1241,6 +1244,9 @@ mod tests {
         };
         let program = if cfg!(windows) { "a.BAT" } else if cfg!(target_os = "macos") { "a.Command" } else { "a.Desktop" };
         assert!(runs_when_opened(&file(program)));
+        if cfg!(windows) {
+            assert!(runs_when_opened(&file("installer.sh")) && runs_when_opened(&file("outil.py")));
+        }
         for name in ["a.md", "a.png", "LISEZMOI", "a.bat.txt"] {
             assert!(!runs_when_opened(&file(name)), "{name}");
         }

@@ -30,11 +30,20 @@ pub fn answer(prompt: &str, keys: &str) -> Option<String> {
 /// Question posée par ssh / ssh-keygen eux-mêmes pour ouvrir une clé. Celles d'un serveur
 /// (`(moi@hôte) …`, `Password for 'https://…'`) portent un texte qu'il choisit, « passphrase »
 /// compris : y répondre lui enverrait la phrase de passe.
-fn is_key_prompt(prompt: &str) -> bool {
+///
+/// `Some(clé)` : la question est de ssh ; la clé qu'elle cite, s'il y en a une. Le chemin va du
+/// premier au dernier guillemet : il peut contenir une apostrophe (`/c/Users/O'Brien/id`).
+fn key_prompt(prompt: &str) -> Option<Option<&str>> {
     let p = prompt.trim();
-    let one_line = !p.contains(['\n', '\r']);
-    let named = |q: char| p.strip_prefix("Enter passphrase for ").map(|r| r.strip_prefix("key ").unwrap_or(r)).is_some_and(|r| r.starts_with(q) && r.ends_with(&format!("{q}:")) && r.matches(q).count() == 2);
-    one_line && (["Enter passphrase:", "Enter passphrase for key:"].contains(&p) || named('\'') || named('"'))
+    if p.contains(['\n', '\r']) {
+        return None;
+    }
+    if ["Enter passphrase:", "Enter passphrase for key:"].contains(&p) {
+        return Some(None);
+    }
+    let rest = p.strip_prefix("Enter passphrase for ")?;
+    let rest = rest.strip_prefix("key ").unwrap_or(rest);
+    [('\'', "':"), ('"', "\":")].iter().find_map(|(open, close)| rest.strip_prefix(*open)?.strip_suffix(*close)).map(Some)
 }
 
 /// Réponse à la question `prompt` (`None` : refus) : la clé citée par la question
@@ -44,11 +53,9 @@ fn is_key_prompt(prompt: &str) -> bool {
 /// clé hors des candidates (`IdentityFile` de la config ssh…) : rien n'est demandé, la
 /// fenêtre nommerait une autre clé que celle que ssh essaie.
 pub fn answer_with(prompt: &str, keys: &str, known: impl Fn(&str) -> Option<String>, ask: impl Fn(&str) -> Option<String>) -> Option<String> {
-    if !is_key_prompt(prompt) {
-        return None;
-    }
+    let cited = key_prompt(prompt)?;
     let keys: Vec<&str> = keys.lines().map(str::trim).filter(|k| !k.is_empty()).collect();
-    let quoted = prompt.split('\'').nth(1).map(|p| crate::git::repo_key(std::path::Path::new(&from_msys(p))));
+    let quoted = cited.map(|p| crate::git::repo_key(std::path::Path::new(&from_msys(p))));
     let named = keys.iter().find(|k| {
         let k = crate::git::repo_key(&crate::git::expand_home(k));
         quoted.as_deref().is_some_and(|q| q == k || q == format!("{k}.pub"))
@@ -154,5 +161,7 @@ mod tests {
         assert_eq!(answer_with("Enter passphrase for key '/b': ", "/a\n/b", none, ask).as_deref(), Some("demandée:/b"));
         // Clé citée hors des candidates : rien n'est demandé (la fenêtre nommerait une autre clé).
         assert_eq!(answer_with("Enter passphrase for key '/autre': ", "/a", none, ask), None);
+        // Un chemin peut contenir une apostrophe.
+        assert_eq!(answer_with("Enter passphrase for key '/cles/O'Brien/id': ", "/a\n/cles/O'Brien/id", none, ask).as_deref(), Some("demandée:/cles/O'Brien/id"));
     }
 }

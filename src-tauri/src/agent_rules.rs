@@ -347,6 +347,11 @@ pub(crate) fn is_hidden(c: char) -> bool {
         || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}')
 }
 
+/// Texte montré dans une question, ses caractères invisibles écrits (`\\u{202e}`).
+pub(crate) fn explicit(v: &str) -> String {
+    v.chars().map(|c| if is_hidden(c) { c.escape_unicode().to_string() } else { c.to_string() }).collect()
+}
+
 /// Texte d'un agent, sans caractère invisible et coupé à `max` caractères.
 fn plain(text: &str, max: usize) -> String {
     let clean: Vec<char> = text.chars().filter(|c| !is_hidden(*c)).collect();

@@ -1282,8 +1282,10 @@ fn diff_rev(root: &Path, rev: &str) -> Result<String, String> {
             return Ok(format!("{}{sep}{}", side(a)?, side(b)?));
         }
     }
-    // Un arbre (`HEAD:dossier`, `HEAD^{tree}`) se compare aussi.
-    resolve(root, rev).or_else(|e| run(Some(root), &["rev-parse", "-q", "--verify", "--end-of-options", &format!("{rev}^{{tree}}")]).map_err(|_| e))
+    // Un arbre (`HEAD:dossier`, `HEAD^{tree}`) ou un fichier d'un commit (`HEAD:a.txt`) se
+    // compare aussi : un objet du dépôt, jamais un chemin du disque. Sans `^{object}`, que git lirait
+    // comme la fin du chemin.
+    resolve(root, rev).or_else(|e| run(Some(root), &["rev-parse", "-q", "--verify", "--end-of-options", rev]).map_err(|_| e))
 }
 
 /// Exécute un outil de lecture dans le dépôt `root` (sa racine, déjà retrouvée).
@@ -1822,6 +1824,10 @@ mod tests {
         let log = read_tool(p, "log", &json!({ "max_count": 1 })).unwrap();
         assert_eq!(log["commits"][0]["subject"], "sujet\u{1f}x");
         assert_eq!(read_tool(p, "diff", &json!({ "to": "HEAD" })).unwrap_err(), "missing_argument");
+        std::fs::create_dir(p.join("sous")).unwrap();
+        std::fs::write(p.join("sous/b.txt"), "b\n").unwrap();
+        run(Some(p), &["add", "sous"]).unwrap();
+        run(Some(p), &["commit", "-q", "-m", "sous"]).unwrap();
         // Un fichier hors du dépôt n'est pas une révision.
         let outside = tempfile::tempdir().unwrap();
         std::fs::write(outside.path().join("secret.txt"), "secret").unwrap();
@@ -1829,7 +1835,7 @@ mod tests {
         for args in [json!({ "from": &secret }), json!({ "from": &secret, "to": &secret }), json!({ "from": "/dev/null", "to": &secret })] {
             assert_eq!(read_tool(p, "diff", &args).unwrap_err(), "unknown_ref", "{args}");
         }
-        for args in [json!({ "from": "HEAD" }), json!({ "from": "HEAD..HEAD" }), json!({ "from": "HEAD...HEAD" }), json!({ "from": "HEAD^{tree}" })] {
+        for args in [json!({ "from": "HEAD" }), json!({ "from": "HEAD..HEAD" }), json!({ "from": "HEAD...HEAD" }), json!({ "from": "HEAD^{tree}" }), json!({ "from": "HEAD:a.txt", "to": "HEAD:a.txt" }), json!({ "from": "HEAD:sous" })] {
             assert!(read_tool(p, "diff", &args).is_ok(), "{args}");
         }
     }
