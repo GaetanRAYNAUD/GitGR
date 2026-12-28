@@ -216,7 +216,7 @@ fn tools() -> Vec<Tool> {
             &["paths"],
         ),
         ("continue_operation", Write, "Continue the merge, rebase, cherry-pick or revert in progress.", vec![], &[]),
-        ("abort_operation", Write, "Abort the merge, rebase, cherry-pick or revert in progress.", vec![], &[]),
+        ("abort_operation", Destructive, "Abort the merge, rebase, cherry-pick or revert in progress. Conflicts already resolved are lost: confirmed by the user unless allowed.", vec![], &[]),
         ("undo", Write, "Undo the last action of an agent in this repository (GitGR's undo stack).", vec![], &[]),
         (
             "reset",
@@ -316,7 +316,7 @@ fn tools() -> Vec<Tool> {
         (
             "ci_retry",
             Write,
-            "Retry the failed jobs of a CI run (`run`), or one job (`job`). Give one of them.",
+            "Retry the failed jobs of a CI run (`run`), or one failed or canceled job (`job`, confirmed by the user unless allowed). Give one of them.",
             vec![
                 ("run", n("Run id (from `ci_runs`).")),
                 ("job", n("Job id (from `ci_jobs`).")),
@@ -372,6 +372,11 @@ fn tools() -> Vec<Tool> {
 /// Catégorie d'un outil (`None` : inconnu).
 pub fn kind(tool: &str) -> Option<Kind> {
     tools().into_iter().find(|t| t.0 == tool).map(|t| t.1)
+}
+
+/// Arguments que déclare un outil.
+pub fn arguments(tool: &str) -> Vec<&'static str> {
+    tools().into_iter().find(|t| t.0 == tool).map(|t| t.3.into_iter().map(|(name, _)| name).collect()).unwrap_or_default()
 }
 
 /// Définitions MCP (`tools/list`).
@@ -1063,7 +1068,7 @@ fn percent_decode(s: &str) -> Option<String> {
 
 /// Nom d'agent affiché dans GitGR : court, sans caractères de contrôle.
 fn client_name(name: &str) -> String {
-    let clean: String = name.chars().filter(|c| !c.is_control()).take(60).collect();
+    let clean: String = name.chars().filter(|c| !crate::agent_rules::is_hidden(*c)).take(60).collect();
     match clean.trim() {
         "claude-code" => "Claude Code".to_string(),
         other => other.to_string(),
@@ -1230,7 +1235,8 @@ pub fn strip_credentials(url: &str) -> String {
     url.to_string()
 }
 
-const SEP: char = '\u{1f}';
+/// Séparateur des champs lus : aucun nom ni message de Git ne peut contenir un NUL.
+const SEP: char = '\0';
 
 /// Lignes données par l'agent (`["+12", "-7", "+20..24"]`) ; 10 000 au plus.
 pub fn line_specs(value: &Value) -> Result<Vec<(char, u32)>, String> {
@@ -1256,9 +1262,13 @@ pub fn head_pushed(root: &Path) -> bool {
     run(Some(root), &["branch", "-r", "--contains", "HEAD"]).is_ok_and(|out| out.lines().any(|l| !l.trim().is_empty()))
 }
 
-/// Commit désigné par une révision (`HEAD~1`, `main`, SHA court).
+/// Commit désigné par une révision (`HEAD~1`, `main`, SHA court). Une branche passe avant un tag
+/// du même nom, que git choisirait (`refs/tags/x` : le tag).
 pub fn resolve(root: &Path, rev: &str) -> Result<String, String> {
     check_rev(rev)?;
+    let sha = rev.len() >= 40 && rev.bytes().all(|b| b.is_ascii_hexdigit());
+    let branch = if sha || rev == "HEAD" { None } else { crate::agent_write::branch_ref(root, rev) };
+    let rev = branch.as_deref().unwrap_or(rev);
     run(Some(root), &["rev-parse", "-q", "--verify", &format!("{rev}^{{commit}}")]).map_err(|_| "unknown_ref".into())
 }
 
@@ -1303,11 +1313,11 @@ pub fn read_tool(root: &Path, tool: &str, args: &Value) -> Result<Value, String>
             let skip = args.get("skip").and_then(Value::as_u64).unwrap_or(0).to_string();
             let rev = arg_str(args, "rev").unwrap_or("HEAD");
             check_rev(rev)?;
-            let format = format!("--format=%H{SEP}%P{SEP}%an <%ae>{SEP}%aI{SEP}%D{SEP}%s");
+            let format = "--format=%H%x00%P%x00%an <%ae>%x00%aI%x00%D%x00%s";
             let max_arg = format!("--max-count={max}");
             let skip_arg = format!("--skip={skip}");
             let author_arg;
-            let mut cmd: Vec<&str> = vec!["log", &format, &max_arg, &skip_arg];
+            let mut cmd: Vec<&str> = vec!["log", format, &max_arg, &skip_arg];
             if let Some(a) = arg_str(args, "author") {
                 author_arg = format!("--author={a}");
                 cmd.push(&author_arg);
@@ -1363,8 +1373,8 @@ pub fn read_tool(root: &Path, tool: &str, args: &Value) -> Result<Value, String>
             Ok(page(&run_raw(Some(root), &refs)?, offset))
         }
         "branches" => {
-            let format = format!("--format=%(refname){SEP}%(objectname){SEP}%(upstream:short){SEP}%(upstream:track,nobracket){SEP}%(HEAD){SEP}%(committerdate:iso-strict){SEP}%(contents:subject)");
-            let out = run(Some(root), &["for-each-ref", &format, "refs/heads", "refs/remotes"])?;
+            let format = "--format=%(refname)%00%(objectname)%00%(upstream:short)%00%(upstream:track,nobracket)%00%(HEAD)%00%(committerdate:iso-strict)%00%(contents:subject)";
+            let out = run(Some(root), &["for-each-ref", format, "refs/heads", "refs/remotes"])?;
             let merged: std::collections::HashSet<String> = run(Some(root), &["for-each-ref", "--merged=HEAD", "--format=%(refname)", "refs/heads", "refs/remotes"])
                 .unwrap_or_default()
                 .lines()
@@ -1398,7 +1408,7 @@ pub fn read_tool(root: &Path, tool: &str, args: &Value) -> Result<Value, String>
             Ok(json!({ "local": local, "remote": remote }))
         }
         "stashes" => {
-            let out = run(Some(root), &["stash", "list", &format!("--format=%gd{SEP}%H{SEP}%cI{SEP}%gs")]).unwrap_or_default();
+            let out = run(Some(root), &["stash", "list", "--format=%gd%x00%H%x00%cI%x00%gs"]).unwrap_or_default();
             let list: Vec<Value> = out
                 .lines()
                 .filter_map(|l| {
@@ -1409,8 +1419,8 @@ pub fn read_tool(root: &Path, tool: &str, args: &Value) -> Result<Value, String>
             Ok(json!({ "stashes": list }))
         }
         "tags" => {
-            let format = format!("--format=%(refname:short){SEP}%(objecttype){SEP}%(objectname){SEP}%(*objectname){SEP}%(contents:subject)");
-            let out = run(Some(root), &["for-each-ref", "--sort=-creatordate", &format, "refs/tags"])?;
+            let format = "--format=%(refname:short)%00%(objecttype)%00%(objectname)%00%(*objectname)%00%(contents:subject)";
+            let out = run(Some(root), &["for-each-ref", "--sort=-creatordate", format, "refs/tags"])?;
             let list: Vec<Value> = out
                 .lines()
                 .filter_map(|l| {
@@ -1445,11 +1455,12 @@ pub fn read_tool(root: &Path, tool: &str, args: &Value) -> Result<Value, String>
         "blame" => {
             let file = arg_str(args, "path").ok_or("missing_argument")?;
             crate::worktree::check_relative(file)?;
-            let mut cmd = vec!["blame", "--date=short", "-s"];
-            let rev = arg_str(args, "rev");
-            if let Some(r) = rev {
-                check_rev(r)?;
-                cmd.push(r);
+            let mut cmd = vec!["blame", "--no-textconv", "--date=short", "-s"];
+            let rev = arg_str(args, "rev").map(|r| resolve(root, r)).transpose()?;
+            match &rev {
+                Some(sha) => cmd.push(sha),
+                // Fichier du disque : jamais à travers un lien, qui mènerait hors du dépôt.
+                None => crate::worktree::writable_file(root, file).map(|_| ())?,
             }
             cmd.extend(["--", file]);
             Ok(page(&run_raw(Some(root), &cmd)?, offset))
@@ -1805,6 +1816,11 @@ mod tests {
         assert_eq!(read_tool(p, "show_commit", &json!({ "rev": "HEAD --stat" })).unwrap_err(), "invalid_revision");
         assert_eq!(read_tool(p, "diff", &json!({ "paths": ["../etc/passwd"] })).unwrap_err(), "invalid_path");
         assert_eq!(read_tool(p, "blame", &json!({ "path": "/etc/passwd" })).unwrap_err(), "invalid_path");
+        assert_eq!(read_tool(p, "blame", &json!({ "path": ".git/config" })).unwrap_err(), "outside_repo");
+        // Un nom d'auteur ne décale pas les champs du journal.
+        run(Some(p), &["-c", "user.name=A\u{1f}B", "-c", "user.email=a@b", "commit", "-q", "--allow-empty", "-m", "sujet\u{1f}x"]).unwrap();
+        let log = read_tool(p, "log", &json!({ "max_count": 1 })).unwrap();
+        assert_eq!(log["commits"][0]["subject"], "sujet\u{1f}x");
         assert_eq!(read_tool(p, "diff", &json!({ "to": "HEAD" })).unwrap_err(), "missing_argument");
         // Un fichier hors du dépôt n'est pas une révision.
         let outside = tempfile::tempdir().unwrap();
@@ -1856,6 +1872,7 @@ mod tests {
         assert_eq!(kind("delete_branch"), Some(Kind::Destructive));
         assert_eq!(kind("ci_wait"), Some(Kind::Read));
         assert_eq!(kind("ci_retry"), Some(Kind::Write));
+        assert_eq!(kind("abort_operation"), Some(Kind::Destructive));
         for tool in ["ci_play", "ci_dispatch", "ci_cancel"] {
             assert_eq!(kind(tool), Some(Kind::Destructive));
         }

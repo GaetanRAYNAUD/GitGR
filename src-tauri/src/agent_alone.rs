@@ -149,7 +149,9 @@ fn admit(rules: &Rules, call: &Call, at: &mut Option<String>) -> Res<(String, bo
     match agent_rules::check(rules, &call.tool, &call.args) {
         Gate::Refused { root, error } => {
             *at = root;
-            Err(error.as_str().into())
+            // Même réponse que le dossier existe ou non : l'agent n'a pas à le savoir.
+            let unknown = at.is_none() && error == "not_a_repo";
+            Err(if unknown { "repo_needs_app" } else { error.as_str() }.into())
         }
         Gate::Ask { root, .. } => {
             *at = Some(root);
@@ -372,7 +374,7 @@ impl Alone {
             check_identity(&c.state, root)?;
             (c.progress)("Pushing the branch.");
             c.check_cancelled()?;
-            let push = agent_write::Write::Push { branch: push.branch.clone(), current: false, remote: push.remote.clone(), force: false };
+            let push = agent_write::Write::Push { branch: push.branch.clone(), current: false, remote: push.remote.clone(), force: false, forced: None };
             agent_write::run(root, &push).map_err(explain)?;
         }
         c.check_cancelled()?;

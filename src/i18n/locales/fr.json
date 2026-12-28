@@ -3359,7 +3359,7 @@
     },
     "levelHint": {
       "read": "L’agent lit l’état, l’historique et les diffs ; toute modification est refusée.",
-      "common": "Indexer, commiter, tirer, pousser, changer de branche… Les actions destructives (reset --hard, suppression de branche, push forcé, rebase…) et les lancements ou annulations de CI vous sont demandés.",
+      "common": "Indexer, commiter, tirer, pousser, changer de branche… Les actions destructives (reset --hard, suppression de branche, push forcé, rebase…) et les lancements ou annulations de CI vous sont demandés ; relancer les jobs en échec d’une exécution, non.",
       "all": "Toutes les actions, destructives comprises, sans rien vous demander. Jamais de --force : --force-with-lease seulement."
     },
     "notify": "Message après chaque action d’un agent",
@@ -3389,7 +3389,7 @@
     "reveal": "Afficher",
     "hideBanner": "Masquer ce bandeau jusqu’à la fermeture de GitGR",
     "allowRepo": "Autoriser {{agent}} sur {{repo}} ?",
-    "allowRepoBody": "Première demande : {{action}}. Niveau d’accès : {{level}} — {{hint}}",
+    "allowRepoBody": "Niveau d’accès : {{level}} — {{hint}} Première demande : {{action}}.",
     "allowOnce": "Jusqu’à la fermeture de GitGR",
     "allowAlways": "Toujours",
     "refuse": "Refuser",
@@ -3401,23 +3401,31 @@
     "notice": "{{agent}} ({{repo}}) : {{actions}}",
     "undo": "Annuler",
     "do": {
-      "discard_one": "abandonner les modifications de {{files}}",
-      "discard_other": "abandonner les modifications de {{count}} fichiers ({{files}})",
+      "discard_one": "abandonner les modifications de {{count}} fichier",
+      "discard_other": "abandonner les modifications de {{count}} fichiers",
       "deleteBranch": "supprimer la branche {{branch}}",
       "deleteUnmerged_one": "supprimer la branche {{branch}} (non fusionnée, {{count}} commit)",
       "deleteUnmerged_other": "supprimer la branche {{branch}} (non fusionnée, {{count}} commits)",
       "deleteRemote": "supprimer la branche {{branch}} sur le serveur",
-      "dropStash": "supprimer le stash {{stash}}",
-      "rebase": "rebaser {{branch}} sur {{onto}}",
-      "resetHard": "ramener {{branch}} sur {{target}} en abandonnant les modifications (reset --hard)",
-      "forcePush": "pousser {{branch}} en force (--force-with-lease)",
-      "amendPushed": "modifier le dernier commit, déjà poussé",
+      "dropStash": "supprimer le stash {{stash}} « {{message}} » ({{sha}})",
+      "rebase": "rebaser {{branch}} sur {{onto}} ({{sha}})",
+      "resetHard": "ramener {{branch}} sur {{target}} ({{sha}}) en abandonnant les modifications (reset --hard)",
+      "forcePush": "pousser {{branch}} ({{sha}}) en force vers {{to}} (--force-with-lease)",
+      "amendPushed": "modifier le dernier commit, déjà poussé : « {{subject}} » ({{sha}})",
       "ciPlay": "lancer le job manuel « {{job}} » ({{run}})",
       "ciWorkflow": "le workflow « {{name}} »",
       "ciPipeline": "un pipeline",
       "ciDispatch": "lancer {{what}} sur {{branch}}",
-      "ciDispatchWith": "lancer {{what}} sur {{branch}}, avec {{params}}",
-      "ciCancel": "annuler l’exécution de CI {{run}}"
+      "ciDispatchWith": "lancer {{what}} sur {{branch}}, avec les paramètres ci-dessous",
+      "ciCancel": "annuler l’exécution de CI {{run}}",
+      "discardDeleted_one": "supprimer définitivement {{count}} fichier non suivi",
+      "discardDeleted_other": "supprimer définitivement {{count}} fichiers non suivis",
+      "untracked": "(non suivi, supprimé)",
+      "and": " et ",
+      "rebaseRemote": "rebaser {{branch}} sur la branche distante {{onto}} ({{sha}})",
+      "abortOperation": "annuler l’opération en cours (merge, rebase…) et perdre les conflits déjà résolus",
+      "ciRetry": "relancer le job {{what}}",
+      "ciOn": "{{text}}, dans {{repo}} ({{remote}})"
     },
     "did": {
       "stage_one": "{{count}} fichier indexé",
@@ -3492,7 +3500,9 @@
       "commit": "Modifier le commit",
       "ci_play": "Lancer le job",
       "ci_dispatch": "Lancer",
-      "ci_cancel": "Annuler l’exécution"
+      "ci_cancel": "Annuler l’exécution",
+      "abort_operation": "Annuler l’opération",
+      "ci_retry": "Relancer le job"
     },
     "cutDone": "Accès des agents à {{repo}} coupé",
     "levelAllSet": "Niveau d’accès : tout, sans confirmation. Les actions destructives ne vous seront plus demandées.",
@@ -3544,6 +3554,7 @@
       "ci_cancel": "annuler une exécution de CI",
       "ci_wait": "attendre la fin de la CI"
     },
+    "detail": "Détail de l’action",
     "confirmTitleCi": "{{agent}} demande une action sur la CI de {{repo}}"
   },
   "feedback": {

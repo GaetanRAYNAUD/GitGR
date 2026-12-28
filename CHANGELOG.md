@@ -24,6 +24,8 @@ site, qu'ouvre l'app.
 - **Sécurité** : le token d'un compte n'est plus envoyé en clair pour charger un avatar.
 - **Sécurité** : bibliothèques mises à jour pour corriger des failles connues.
 - **Sécurité** : les agents ne peuvent plus lire un fichier hors du dépôt autorisé, ni faire ouvrir un partage réseau.
+- **Agents** : la demande de confirmation dit exactement ce qui sera fait : tous les fichiers abandonnés ou supprimés, la branche distante écrasée, le commit visé, le workflow lancé et ses paramètres en entier. Si l'un d'eux change avant votre réponse, rien n'est fait.
+- **Agents** : annuler une opération en cours et relancer un job précis de CI demandent votre accord ; couper l'accès ou baisser le niveau arrête aussi les actions déjà en attente.
 - **Sécurité** : un commit piégé ne peut plus falsifier l'historique d'un fichier, ni écraser un fichier quand on l'affiche.
 - **Worktrees** : un worktree sans profil choisi prend celui de son dépôt principal et le suit quand il change, y compris pour les commits et les pushs des agents.
 - **Worktrees** : un worktree reprend l'auto-stash, « Ignorer les hooks » et « Pousser après le commit » de son dépôt principal, et les suit tant que vous n'en changez pas un chez lui.
