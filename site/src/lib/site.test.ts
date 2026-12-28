@@ -1,6 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { parseChangelog } from "./changelog";
+import { itemHtml, parseChangelog } from "./changelog";
 import { pickAssets } from "./release";
+
+describe("itemHtml", () => {
+  it("garde la mise en forme et les liens web", () => {
+    expect(itemHtml("**Sujet** : `a<b>` ([#3](https://github.com/o/r/pull/3?a=1&b=2))")).toBe(
+      '<strong>Sujet</strong> : <code>a&lt;b&gt;</code> (<a href="https://github.com/o/r/pull/3?a=1&amp;b=2">#3</a>)',
+    );
+  });
+
+  it("n'écrit jamais de HTML ni de lien qui s'exécute", () => {
+    expect(itemHtml("Fix <script src=//x.example></script><img src=x onerror=alert(1)>")).toBe(
+      "Fix &lt;script src=//x.example&gt;&lt;/script&gt;&lt;img src=x onerror=alert(1)&gt;",
+    );
+    for (const url of ["javascript:alert(1)", "JaVaScRiPt:alert(1)", "java&#115;cript:alert(1)", "data:text/html,x", "&#1;javascript:x"]) {
+      expect(itemHtml(`[a](${url}) ![b](${url})`), url).not.toMatch(/<a|<img/);
+    }
+  });
+});
 
 describe("parseChangelog", () => {
   const text = [

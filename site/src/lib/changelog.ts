@@ -3,6 +3,7 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { Marked } from "marked";
 
 export interface Section {
   /** Titre tel qu'écrit (« Nouveautés et améliorations », « Corrections »). */
@@ -48,6 +49,25 @@ export function parseChangelog(text: string): Version[] {
     }
   }
   return versions.filter((v) => v.sections.some((s) => s.items.length));
+}
+
+const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+const md = new Marked({
+  renderer: {
+    html: ({ text }) => escape(text),
+    image: ({ text }) => escape(text),
+    link({ href, tokens }) {
+      const text = this.parser.parseInline(tokens);
+      return /^(https?:\/\/|mailto:)/i.test(href) ? `<a href="${escape(href)}">${text}</a>` : text;
+    },
+  },
+});
+
+/** HTML d'un élément. Son texte peut venir d'un titre de PR, écrit par n'importe qui : le HTML
+ *  s'affiche tel quel, un lien ne mène qu'à une page web ou à une adresse mail. */
+export function itemHtml(item: string): string {
+  return md.parseInline(item) as string;
 }
 
 /** CHANGELOG.md du dépôt (le build tourne dans site/ : `npm run build`). */

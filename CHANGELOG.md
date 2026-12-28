@@ -17,6 +17,7 @@ site, qu'ouvre l'app.
 - **Sécurité** : un sous-dossier d'un dépôt cloné ne peut plus se faire passer pour un dépôt et lancer ses propres commandes.
 - **Sécurité** : un lien ou une adresse ne peut plus faire cloner dans un dossier nommé `.git`.
 - **Sécurité** : un commit piégé ne peut plus falsifier l'historique d'un fichier, ni écraser un fichier quand on l'affiche.
+- **Sécurité** : les mises à jour sont compilées et signées sans outil tiers, et le titre d'une PR ne peut plus glisser de code dans la page Changelog du site.
 - **Worktrees** : un worktree sans profil choisi prend celui de son dépôt principal et le suit quand il change, y compris pour les commits et les pushs des agents.
 - **Worktrees** : un worktree reprend l'auto-stash, « Ignorer les hooks » et « Pousser après le commit » de son dépôt principal, et les suit tant que vous n'en changez pas un chez lui.
 - **Profils** : « Écrire l'identité dans .git/config » ne laisse plus la signature d'un autre profil quand on l'utilise depuis un worktree puis depuis le dépôt principal.

@@ -57,6 +57,13 @@ Intro.
     expect(releaseNotes(out, "0.2.1")).toBe("- Distribution ([#34](https://github.com/o/r/pull/34))");
   });
 
+  it("le titre d'une PR reste du texte", () => {
+    const empty = releaseChangelog(CHANGELOG, "0.2.0", "2026-11-23");
+    const title = "Fix <script src=//x.example></script>\n## [9.9.9] ![i](javascript:x)";
+    const out = releaseChangelog(empty, "0.2.1", "2026-11-24", [{ number: 35, title, url: "https://github.com/o/r/pull/35" }]);
+    expect(releaseNotes(out, "0.2.1")).toBe("- Fix \\<script src=//x.example\\>\\</script\\> ## \\[9.9.9\\] \\!\\[i\\](javascript:x) ([#35](https://github.com/o/r/pull/35))");
+  });
+
   it("refuse une section vide sans PR, ou une version déjà présente", () => {
     const empty = releaseChangelog(CHANGELOG, "0.2.0", "2026-11-23");
     expect(() => releaseChangelog(empty, "0.2.1", "2026-11-24")).toThrow(/rien à publier/);
