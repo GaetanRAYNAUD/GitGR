@@ -270,7 +270,8 @@ export interface Api {
   agentsLog(): Promise<AgentLogEntry[]>;
   /** Le journal tel qu'un agent peut le lire : les dépôts où les agents sont autorisés. */
   agentsActivity(rules: AgentRules): Promise<Record<string, unknown>>;
-  setRepoUi(path: string, ui: RepoUi): Promise<void>;
+  /** Renvoie les préférences des worktrees qui suivent ce dépôt et viennent de changer avec lui. */
+  setRepoUi(path: string, ui: RepoUi): Promise<Record<string, RepoUi>>;
   repoSummary(path: string): Promise<RepoSummary>;
   /** Une page de l'historique (toutes refs, enfants avant parents). */
   repoLog(path: string, skip: number, limit: number): Promise<Commit[]>;
@@ -502,8 +503,9 @@ export interface Api {
   /** Renvoie les profils de tous les dépôts touchés (ses worktrees qui le suivent aussi). */
   setRepoProfiles(path: string, profiles: RepoProfiles): Promise<Record<string, RepoProfiles>>;
   /** Trouve un profil au dépôt où aucun n'est choisi (dépôt principal d'un worktree, parent d'un
-   *  submodule, règles) et l'enregistre ; `rule` : désigné par une règle. */
-  adoptProfile(path: string): Promise<{ rule: boolean; profiles: Record<string, RepoProfiles> }>;
+   *  submodule, règles) et l'enregistre ; `rule` : désigné par une règle. `ui` : préférences d'un
+   *  worktree qui vient de prendre les réglages de son dépôt principal. */
+  adoptRepo(path: string): Promise<{ rule: boolean; profiles: Record<string, RepoProfiles>; ui: RepoUi | null }>;
   /** Garde-fou avant un commit ou un push : profil qui va mieux au remote (`url`) que celui du
    *  dépôt ; `null` : rien à redire. */
   expectedProfile(path: string): Promise<{ profile: string; url: string } | null>;
@@ -1004,7 +1006,7 @@ const tauriApi: Api = {
   },
   setProfiles: (profiles) => invoke("set_profiles", { profiles }),
   setRepoProfiles: (path, profiles) => invoke("set_repo_profiles", { path, profiles }),
-  adoptProfile: (path) => invoke("adopt_profile", { path }),
+  adoptRepo: (path) => invoke("adopt_repo", { path }),
   expectedProfile: (path) => invoke("expected_profile", { path }),
   homeDir: () => invoke("home_dir"),
   sshKeyInfo: (path) => invoke("ssh_key_info", { path }),
@@ -1723,6 +1725,7 @@ const mockApi: Api = {
   async setRepoUi(path, ui) {
     const s = mockLoad();
     mockSave({ ...s, repoUi: { ...s.repoUi, [path]: ui } });
+    return {};
   },
   async repoSummary(path) {
     const { refs } = mockHistory(path);
@@ -2162,14 +2165,14 @@ const mockApi: Api = {
     mockSave({ ...s, repoProfiles: { ...s.repoProfiles, [path]: profiles } });
     return { [path]: profiles };
   },
-  async adoptProfile(path) {
+  async adoptRepo(path) {
     const s = mockLoad();
     const known = s.repoProfiles?.[path];
-    if (known) return { rule: false, profiles: { [path]: known } };
+    if (known) return { rule: false, profiles: { [path]: known }, ui: null };
     const origin = mockHistory(path).refs.remotes.find((r) => r.name === "origin")?.url ?? null;
     const pick = suggestProfile(s.profiles ?? [], { path, remote: parseRemote(origin), home: "C:/Users/demo" });
-    if (!pick) return { rule: false, profiles: {} };
-    return { rule: true, profiles: await mockApi.setRepoProfiles(path, { active: pick.id, allowed: [pick.id] }) };
+    if (!pick) return { rule: false, profiles: {}, ui: null };
+    return { rule: true, profiles: await mockApi.setRepoProfiles(path, { active: pick.id, allowed: [pick.id] }), ui: null };
   },
   async expectedProfile(path) {
     const s = mockLoad();

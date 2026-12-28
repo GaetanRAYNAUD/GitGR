@@ -826,7 +826,7 @@ async function execute(call: McpCall, args: Args, gate: Extract<AgentGate, { sta
     await remember(root);
   }
   // Dépôt jamais ouvert ici (worktree créé par l'agent) : son profil, avant toute commande.
-  await useProfiles.getState().autoSelect(root);
+  await useProfiles.getState().adopt(root);
   // Faite telle que confirmée : la branche courante peut changer avant la réponse.
   const prepared = gate.read ? null : await prepare(call.tool, root, args);
   if (gate.confirm && prepared) {

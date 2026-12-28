@@ -83,7 +83,7 @@ function useRepoStates(repos: RepoEntry[]): Record<string, RepoSummary | "error"
       recentTried.set(due, Date.now());
       try {
         // Worktree sans profil choisi : la clé et le compte de son dépôt principal.
-        await useProfiles.getState().autoSelect(due);
+        await useProfiles.getState().adopt(due);
         await api.fetch(due);
         const state = await api.repoSummary(due);
         if (live) setStates((s) => ({ ...s, [due]: state }));

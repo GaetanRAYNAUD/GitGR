@@ -51,8 +51,9 @@ interface ProfilesStore {
   /** Remote renommé (`next`) ou supprimé (`null`) : le profil choisi pour lui suit, ou est oublié. */
   moveRemoteProfile(path: string, remote: string, next: string | null): Promise<boolean>;
   /** Dépôt sans profil choisi : prend celui que le backend lui trouve (dépôt principal d'un
-   *  worktree, parent d'un submodule, règles sur le remote ou le dossier). */
-  autoSelect(path: string): Promise<void>;
+   *  worktree, parent d'un submodule, règles sur le remote ou le dossier). Un worktree prend aussi
+   *  les réglages de son dépôt principal (auto-stash, hooks, push après le commit). */
+  adopt(path: string): Promise<void>;
   /** Garde-fou avant un commit ou un push : ce qui ne va pas entre le profil actif et le remote,
    *  s'il y a une question à poser. */
   mismatch(path: string): Promise<Mismatch | null>;
@@ -78,10 +79,13 @@ interface ProfilesStore {
 
 /** Garde-fou déjà accepté pour ce dépôt et ce profil, le temps de la session. */
 const acknowledged = new Set<string>();
+/** Dépôts dont le backend a déjà regardé s'ils suivent les réglages d'un autre. */
+const optionsRead = new Set<string>();
 
 /** Oublie les garde-fous acceptés (tests). */
 export function resetProfileGuards() {
   acknowledged.clear();
+  optionsRead.clear();
 }
 
 /** Profil actif d'un dépôt (`null` : aucun). */
@@ -137,7 +141,7 @@ export const useProfiles = create<ProfilesStore>((set, get) => {
         return false;
       }
       // Une nouvelle règle peut désigner un profil pour les dépôts ouverts qui n'en ont pas.
-      for (const path of useApp.getState().tabs) await get().autoSelect(path);
+      for (const path of useApp.getState().tabs) await get().adopt(path);
       return true;
     },
 
@@ -176,10 +180,14 @@ export const useProfiles = create<ProfilesStore>((set, get) => {
       return bind(path, { ...cur, remotes });
     },
 
-    async autoSelect(path) {
+    async adopt(path) {
       const { profiles, repoProfiles } = get();
-      if (repoProfiles[path] || profiles.length === 0) return;
-      const found = await api.adoptProfile(path).catch(() => null);
+      const settled = !!repoProfiles[path] || profiles.length === 0;
+      // Réglages : une fois par session suffit, un worktree suit ensuite son dépôt principal.
+      if (settled && optionsRead.has(path)) return;
+      const found = await api.adoptRepo(path).catch(() => null);
+      if (found) optionsRead.add(path);
+      if (found?.ui) useApp.getState().followOptions({ [path]: found.ui });
       // Choisi à la main pendant la recherche : c'est ce choix qui compte.
       if (!found || !Object.keys(found.profiles).length || get().repoProfiles[path]) return;
       set((s) => ({ repoProfiles: { ...s.repoProfiles, ...found.profiles } }));
@@ -190,7 +198,7 @@ export const useProfiles = create<ProfilesStore>((set, get) => {
     },
 
     async mismatch(path) {
-      await get().autoSelect(path);
+      await get().adopt(path);
       const active = activeProfile(path);
       if (!active || acknowledged.has(`${path}\n${active.id}`)) return null;
       const found = await api.expectedProfile(path).catch(() => null);
@@ -256,6 +264,7 @@ export const useProfiles = create<ProfilesStore>((set, get) => {
     },
 
     forget(path) {
+      optionsRead.delete(path);
       const next = { ...get().repoProfiles };
       delete next[path];
       set({ repoProfiles: next });

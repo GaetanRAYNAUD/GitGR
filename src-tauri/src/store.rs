@@ -180,6 +180,13 @@ pub struct RepoUi {
     /// jamais réglées dans ce dépôt (celles des réglages généraux, d'avant le réglage par dépôt).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub heights: Option<HashMap<String, f64>>,
+    /// Dépôt principal dont ce worktree suit les réglages de commande (auto-stash, hooks, push
+    /// après le commit ; cf. repo_profile.rs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub follows: Option<String>,
+    /// Un de ces réglages a été choisi dans ce dépôt : il n'en suit pas un autre.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub own: bool,
 }
 
 /// Un profil : une identité Git complète, choisie par dépôt.
@@ -255,7 +262,8 @@ pub struct AppState {
     /// Profils par dépôt, indexés par chemin ; absent = jamais choisi (sélection automatique).
     pub repo_profiles: HashMap<String, RepoProfiles>,
     /// Clés que « Écrire l'identité dans .git/config » a écrites, par dépôt : celles que le
-    /// profil suivant ne définit plus seront retirées (cf. `git::write_local_config`).
+    /// profil suivant ne définit plus seront retirées (cf. `git::write_local_config`). Rangées au
+    /// dépôt principal : ses worktrees partagent ce fichier.
     pub written_config: HashMap<String, Vec<String>>,
     /// Groupes de dépôts.
     pub groups: Vec<RepoGroup>,
@@ -406,7 +414,7 @@ mod tests {
         store.state.repos.push(RepoEntry { path: "/r".into(), name: "r".into(), last_opened: 42, alias: None, color: None, icon: None });
         store.state.session = Session { open_tabs: vec!["/r".into()], active: Some("/r".into()) };
         store.state.settings.theme = "dark".into();
-        store.state.repo_ui.insert("/r".into(), RepoUi { collapsed: vec!["tags".into()], hidden: vec![], push_after_commit: true, skip_hooks: true, auto_stash: Some(false), heights: Some(HashMap::from([("h:local".into(), 120.0)])) });
+        store.state.repo_ui.insert("/r".into(), RepoUi { collapsed: vec!["tags".into()], hidden: vec![], push_after_commit: true, skip_hooks: true, auto_stash: Some(false), heights: Some(HashMap::from([("h:local".into(), 120.0)])), ..Default::default() });
         store.save().unwrap();
 
         let again = Store::load(dir.path().join("cfg"));

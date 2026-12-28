@@ -137,7 +137,7 @@ pub fn forget_repo(path: String, store: StoreState<'_>) -> Result<(), String> {
     s.state.session.open_tabs.retain(|p| *p != path);
     s.state.repo_ui.remove(&path);
     s.state.repo_profiles.remove(&path);
-    s.state.written_config.remove(&path);
+    s.state.forget_written_keys(&path);
     // Retiré de son groupe ; un groupe vidé disparaît.
     for g in &mut s.state.groups {
         g.repos.retain(|p| *p != path);
@@ -284,10 +284,11 @@ pub fn answer_secret_prompt(id: u64, value: Option<String>) -> bool {
 }
 
 #[tauri::command]
-pub fn set_repo_ui(path: String, ui: RepoUi, store: StoreState<'_>) -> Result<(), String> {
+pub fn set_repo_ui(path: String, ui: RepoUi, store: StoreState<'_>) -> Result<HashMap<String, RepoUi>, String> {
     let mut s = store.lock().unwrap();
-    s.state.repo_ui.insert(path, ui);
-    s.save()
+    let followers = s.state.set_ui(path, ui);
+    s.save()?;
+    Ok(followers)
 }
 
 #[tauri::command]
@@ -1104,22 +1105,30 @@ pub struct Adopted {
     /// Désigné par une règle (et non repris d'un autre dépôt).
     rule: bool,
     profiles: HashMap<String, RepoProfiles>,
+    /// Préférences du dépôt, si c'est un worktree qui vient de prendre celles du principal.
+    ui: Option<RepoUi>,
 }
 
-/// Trouve un profil au dépôt où aucun n'est choisi (cf. repo_profile.rs) et l'enregistre.
+/// Trouve un profil et des réglages au dépôt où aucun n'est choisi (cf. repo_profile.rs) et les
+/// enregistre.
 #[tauri::command]
-pub async fn adopt_profile(path: String, store: StoreState<'_>) -> Result<Adopted, String> {
-    let lacks = store.lock().unwrap().state.lacks_profile(&path);
+pub async fn adopt_repo(path: String, store: StoreState<'_>) -> Result<Adopted, String> {
+    let wants = store.lock().unwrap().state.wants_place(Path::new(&path));
     let root = path.clone();
-    let place = if lacks { blocking(move || Ok(crate::repo_profile::Place::read(Path::new(&root)))).await? } else { None };
+    let place = if wants { blocking(move || Ok(crate::repo_profile::Place::read(Path::new(&root)))).await? } else { None };
     let mut s = store.lock().unwrap();
-    let Some((source, touched)) = place.and_then(|p| s.state.adopt(&p)) else {
-        return Ok(Adopted { rule: false, profiles: bindings_of(&s.state, vec![path]) });
-    };
-    sync_identities(&s.state);
-    // Pas écrit : retrouvé au prochain lancement.
-    let _ = s.save();
-    Ok(Adopted { rule: source == crate::repo_profile::Source::Rule, profiles: bindings_of(&s.state, touched) })
+    let ui = place.as_ref().is_some_and(|p| s.state.adopt_options(p)).then(|| s.state.repo_ui[&path].clone());
+    let found = place.and_then(|p| s.state.adopt(&p));
+    if found.is_some() {
+        sync_identities(&s.state);
+    }
+    if found.is_some() || ui.is_some() {
+        // Pas écrit : retrouvé au prochain lancement.
+        let _ = s.save();
+    }
+    let rule = found.as_ref().is_some_and(|(source, _)| *source == crate::repo_profile::Source::Rule);
+    let touched = found.map_or_else(|| vec![path], |(_, touched)| touched);
+    Ok(Adopted { rule, profiles: bindings_of(&s.state, touched), ui })
 }
 
 #[derive(serde::Serialize)]
@@ -1169,10 +1178,12 @@ pub async fn generate_ssh_key(path: String, comment: String, passphrase: Option<
 pub async fn apply_identity(path: String, store: StoreState<'_>) -> Result<(), String> {
     let p = Path::new(&path);
     let id = git::identity_for(p).ok_or("no_profile")?;
-    let previous = store.lock().unwrap().state.written_config.get(&path).cloned().unwrap_or_default();
+    // Un seul fichier pour le dépôt et ses worktrees : ce qui a été écrit depuis l'un vaut pour tous.
+    let shared = crate::repo_profile::sharing_config(&path);
+    let previous = store.lock().unwrap().state.written_keys(&shared);
     let written = git::write_local_config(p, &id.config(), &previous).map_err(classify)?;
     let mut s = store.lock().unwrap();
-    s.state.written_config.insert(path, written);
+    s.state.set_written_keys(&shared, written);
     s.save()
 }
 

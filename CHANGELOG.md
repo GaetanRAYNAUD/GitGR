@@ -14,6 +14,8 @@ site, qu'ouvre l'app.
 ### Corrections
 
 - **Worktrees** : un worktree sans profil choisi prend celui de son dépôt principal et le suit quand il change, y compris pour les commits et les pushs des agents.
+- **Worktrees** : un worktree reprend l'auto-stash, « Ignorer les hooks » et « Pousser après le commit » de son dépôt principal, et les suit tant que vous n'en changez pas un chez lui.
+- **Profils** : « Écrire l'identité dans .git/config » ne laisse plus la signature d'un autre profil quand on l'utilise depuis un worktree puis depuis le dépôt principal.
 - **Submodules** : un submodule ouvert directement, ou utilisé par un agent, prend le profil de son dépôt parent, comme depuis la liste des submodules.
 - **Groupes** : un push ou un commit de groupe vérifie le profil de chaque dépôt, même jamais affiché.
 - **Agents** : un `reset --hard` demandé par un agent est toujours confirmé au niveau « Actions courantes », même si l'agent écrit mal le mode.
