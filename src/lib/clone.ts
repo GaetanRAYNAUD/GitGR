@@ -24,6 +24,9 @@ export function validFolderName(name: string): boolean {
   if (!name || name === "." || name === ".." || name.trim() !== name || name.endsWith(".")) return false;
   // eslint-disable-next-line no-control-regex
   if (/[<>:"/\\|?*\u0000-\u001f]/.test(name)) return false;
+  // `.git` (et ce que NTFS ou macOS confondent avec lui) : le clone deviendrait la configuration
+  // Git du dossier parent.
+  if (/^(\.git|git~\d+)$/i.test(name.replace(/[\u200c-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, ""))) return false;
   return !RESERVED.test(name.split(".")[0].trim());
 }
 

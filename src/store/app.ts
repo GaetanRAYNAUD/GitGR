@@ -7,6 +7,7 @@ import type { ColorValue, DiffOpts, GitInfo, RepoEntry, RepoGroup, RepoSummary, 
 import { addToGroup, groupOf, groupTarget, insertTab, moveInGroup, moveUnit, newGroupId, normalizeTabs, removeFromGroup, tabUnits, unitKeyOf } from "../lib/groups";
 import i18n from "../i18n";
 import { useDialogs } from "./dialogs";
+import { openRepoAsking } from "./openRepo";
 import { useGraph } from "./graph";
 import { useProfiles } from "./profiles";
 import { useWork } from "./worktree";
@@ -203,7 +204,8 @@ export const useApp = create<AppStore>((set, get) => ({
 
   async openPath(path, opts) {
     try {
-      const entry = await api.openRepo(path);
+      const entry = await openRepoAsking(path);
+      if (!entry) return null;
       // « + » de la deuxième barre : le dépôt ouvert entre dans ce groupe.
       const join = get().joinGroup;
       if (join) {
@@ -262,7 +264,8 @@ export const useApp = create<AppStore>((set, get) => ({
     const failed: string[] = [];
     for (const p of picked) {
       try {
-        entries.push(await api.openRepo(p));
+        const entry = await openRepoAsking(p);
+        if (entry) entries.push(entry);
       } catch {
         failed.push(relativeTo(path, p));
       }

@@ -10,6 +10,7 @@ import { authorized, inheritedLevel, repoLabel, useAgents } from "../store/agent
 import { repoColor, repoName, useApp } from "../store/app";
 import { useDialogs } from "../store/dialogs";
 import { branchGroup, commitGroup, fetchGroup, pullGroup, pushGroup, stageGroup, switchGroup } from "../store/groupOps";
+import { openRepoAsking } from "../store/openRepo";
 import { useProfiles } from "../store/profiles";
 import type { MenuItem } from "./ContextMenu";
 import { DEFAULT_REPO_UI } from "./graph/RefsSidebar";
@@ -167,7 +168,8 @@ export async function locateRepo(t: TFunction, path: string) {
   }
   if (!picked) return;
   try {
-    const entry = await api.openRepo(picked);
+    const entry = await openRepoAsking(picked);
+    if (!entry) return;
     app.replaceInGroup(path, entry.path);
     await useApp.getState().openPath(entry.path);
   } catch (e) {

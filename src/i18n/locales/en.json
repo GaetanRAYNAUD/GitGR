@@ -1921,6 +1921,11 @@
     "untrackedCount_other": "{{count}} untracked files",
     "noFiles": "This stash contains no files."
   },
+  "trust": {
+    "title": "Trust “{{name}}”?",
+    "body": "This folder’s Git configuration runs the commands below, some of them as soon as it opens. A clone never brings any: they come from you, from one of the project’s tools or from whoever sent you the folder. Open it only if you recognise them.",
+    "open": "Trust and open"
+  },
   "folderRepos": {
     "title": "“{{name}}” is not a Git repository",
     "body_one": "Its subfolders hold {{count}} repository. Check the ones to open: several of them make up the “{{group}}” group.",
@@ -2374,6 +2379,7 @@
     "invalid_verdict": "Unknown bisect verdict.",
     "file_missing": "This file does not exist (or no longer exists) in the working copy.",
     "outside_repo": "This path is outside the repository.",
+    "repo_untrusted": "Repository not opened: its Git configuration runs commands you have not accepted.",
     "not_a_repo": "This folder is not a Git repository.",
     "path_not_found": "This folder no longer exists.",
     "git_not_found": "Git was not found on this machine.",

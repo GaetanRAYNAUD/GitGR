@@ -78,14 +78,25 @@ pub fn get_state(store: StoreState<'_>) -> AppState {
 }
 
 /// Valide `path` comme dépôt Git, l'ajoute (ou le remonte) dans la liste
-/// des dépôts récents et renvoie son entrée.
+/// des dépôts récents et renvoie son entrée. Un dépôt jamais ouvert dont la configuration
+/// lancerait des commandes est refusé (`repo_untrusted:` et ces réglages, un par ligne) tant que
+/// `trust` ne dit pas que l'utilisateur les a acceptés (cf. `trust`).
 #[tauri::command]
-pub async fn open_repo(path: String, store: StoreState<'_>) -> Result<RepoEntry, String> {
+pub async fn open_repo(path: String, trust: Option<bool>, store: StoreState<'_>) -> Result<RepoEntry, String> {
     // Un fichier (glissé sur la fenêtre) : le dépôt de son dossier.
     let given = Path::new(&path);
     let dir = if given.is_file() { given.parent().unwrap_or(given) } else { given };
     let top = git::toplevel(dir)?;
     let top_str = top.to_string_lossy().to_string();
+    if trust != Some(true) {
+        let known: Vec<String> = store.lock().unwrap().state.repos.iter().map(|r| r.path.clone()).collect();
+        if !crate::trust::is_known(&top, &known) {
+            let risky = crate::trust::risky_settings(&top);
+            if !risky.is_empty() {
+                return Err(format!("repo_untrusted:{}", risky.join("\n")));
+            }
+        }
+    }
     let name = top
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
