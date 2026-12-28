@@ -7,6 +7,10 @@ export default defineConfig({
   fullyParallel: true,
   // En CI, tous les cœurs du runner (Playwright n'en prend que la moitié par défaut).
   workers: process.env.CI ? "100%" : undefined,
+  // Machine de CI parfois deux fois plus lente d'une exécution à l'autre : les plus longs parcours
+  // (12 s en local) y dépassaient les 30 s par défaut.
+  timeout: process.env.CI ? 90_000 : 30_000,
+  expect: { timeout: process.env.CI ? 10_000 : 5_000 },
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? "github" : "list",
