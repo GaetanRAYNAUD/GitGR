@@ -362,6 +362,23 @@ test("infobulle du titre dans le graphe : !12 cliquable ouvre la MR", async ({ p
   await expect(tip).toHaveCount(0);
 });
 
+test("infobulle du titre : un défilement ferme celle d'avant, sans annuler la suivante", async ({ page }) => {
+  await seed(page);
+  const row = (text: string) => page.locator(".commit-msg", { hasText: text }).first();
+  const tip = page.getByRole("tooltip");
+  await row("(!12)").scrollIntoViewIfNeeded();
+  await page.mouse.move(5, 5);
+  await expect(tip).toHaveCount(0);
+  await row("fix(ui): d").hover();
+  await expect(tip).toContainText("fix(ui)");
+  // La liste défile d'un pixel dès l'entrée sur la ligne suivante, comme à la molette.
+  await row("(!12)").evaluate((el) =>
+    el.addEventListener("mouseover", () => setTimeout(() => (document.querySelector(".graph-scroll")!.scrollTop -= 1)), { once: true }),
+  );
+  await row("(!12)").hover();
+  await expect(tip).toContainText("(!12)");
+});
+
 test("ligne supprimée, plage de lignes, relecture en brouillon publiée d'un coup", async ({ page }) => {
   await seed(page);
   // !13 : de max, à relire par camille.dupont (on ne peut pas approuver sa propre MR).

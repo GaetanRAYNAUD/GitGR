@@ -21,6 +21,7 @@ site, qu'ouvre l'app.
 - **Agents** : un `reset --hard` demandé par un agent est toujours confirmé au niveau « Actions courantes », même si l'agent écrit mal le mode.
 - **Agents** : un push, un merge, un rebase ou un reset demandé par un agent est refusé si la branche courante a changé entre-temps, au lieu de toucher une autre branche que celle confirmée.
 - **Agents** : le stash supprimé est toujours celui que l'agent désignait, même si un autre a été créé pendant la confirmation.
+- **Graphe** : l'infobulle d'un titre de commit s'affiche aussi quand on arrive dessus en faisant défiler la liste.
 - **Comptes** : un compte GitHub / GitLab qu'on vient de connecter sert tout de suite aux fetch, pull et push en HTTPS, sans redémarrer GitGR.
 
 ## [1.3.3] — 2026-12-27
