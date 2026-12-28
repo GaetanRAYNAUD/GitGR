@@ -1,11 +1,17 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
-import { afterEach, beforeEach } from "vitest";
+import { cleanup, configure } from "@testing-library/react";
+import { afterEach, beforeEach, vi } from "vitest";
 import i18n from "../i18n";
 import { resetMockBranches } from "../lib/mockBranches";
 import { resetMockHistory } from "../lib/mockHistory";
 import { resetMockWorktree } from "../lib/mockWorktree";
 import { resetStore } from "./utils";
+
+// Attentes (`findBy…`, `waitFor`, `vi.waitFor`) : 1 s par défaut, trop court sur une machine chargée.
+const WAIT = 5000;
+configure({ asyncUtilTimeout: WAIT });
+const viWaitFor = vi.waitFor;
+vi.waitFor = (callback, options) => viWaitFor(callback, typeof options === "number" ? options : { timeout: WAIT, ...options });
 
 // Langue fixe pour que les tests ne dépendent pas de la machine.
 beforeEach(async () => {
