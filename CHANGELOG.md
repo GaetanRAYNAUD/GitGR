@@ -7,6 +7,8 @@ site, qu'ouvre l'app.
 
 ## Non publié
 
+## [1.4.0] — 2026-12-28
+
 ### Nouveautés et améliorations
 
 - **Agents** : un agent peut lire, commiter et pousser même quand GitGR est fermé, dans les dépôts autorisés « Toujours » et avec leur profil. Ce qui demande votre accord ou une phrase de passe attend que vous ouvriez GitGR.
