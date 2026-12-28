@@ -60,6 +60,7 @@ import {
   mockStashRestoreFile,
   mockStashPush,
 } from "./mockBranches";
+import { hostMismatch, parseRemote, remoteProfile, suggestProfile } from "./profiles";
 import { mockAuthors, mockBlobPreview, mockLfsInfo, mockLfsLock, mockLfsLocks, mockLfsPull, mockLfsTrack, mockLfsUnlock, mockLfsUntrack, mockCommit, mockDetails, mockDiff, mockHeadMessage, mockHistory, mockIgnoreWs } from "./mockHistory";
 import { mockMarkNotificationRead, mockPollNotifications, mockSeenNotifications, mockSystemNotificationClicks, mockSystemNotifications } from "./mockNotifications";
 import { mockListPulls, mockPullAct, mockPullActions, mockPullDetail, mockPullFileDiff, mockPullFiles, mockPullsPath } from "./mockPulls";
@@ -498,7 +499,14 @@ export interface Api {
   // Profils
   /** Remplace la liste des profils ; renvoie les profils des dépôts (ceux supprimés retirés). */
   setProfiles(profiles: Profile[]): Promise<Record<string, RepoProfiles>>;
-  setRepoProfiles(path: string, profiles: RepoProfiles): Promise<void>;
+  /** Renvoie les profils de tous les dépôts touchés (ses worktrees qui le suivent aussi). */
+  setRepoProfiles(path: string, profiles: RepoProfiles): Promise<Record<string, RepoProfiles>>;
+  /** Trouve un profil au dépôt où aucun n'est choisi (dépôt principal d'un worktree, parent d'un
+   *  submodule, règles) et l'enregistre ; `rule` : désigné par une règle. */
+  adoptProfile(path: string): Promise<{ rule: boolean; profiles: Record<string, RepoProfiles> }>;
+  /** Garde-fou avant un commit ou un push : profil qui va mieux au remote (`url`) que celui du
+   *  dépôt ; `null` : rien à redire. */
+  expectedProfile(path: string): Promise<{ profile: string; url: string } | null>;
   /** Dossier personnel (avec des `/`), `null` s'il est inconnu. */
   homeDir(): Promise<string | null>;
   sshKeyInfo(path: string): Promise<SshKeyInfo>;
@@ -996,6 +1004,8 @@ const tauriApi: Api = {
   },
   setProfiles: (profiles) => invoke("set_profiles", { profiles }),
   setRepoProfiles: (path, profiles) => invoke("set_repo_profiles", { path, profiles }),
+  adoptProfile: (path) => invoke("adopt_profile", { path }),
+  expectedProfile: (path) => invoke("expected_profile", { path }),
   homeDir: () => invoke("home_dir"),
   sshKeyInfo: (path) => invoke("ssh_key_info", { path }),
   generateSshKey: (path, comment, passphrase) => invoke("generate_ssh_key", { path, comment, passphrase }),
@@ -2150,6 +2160,29 @@ const mockApi: Api = {
   async setRepoProfiles(path, profiles) {
     const s = mockLoad();
     mockSave({ ...s, repoProfiles: { ...s.repoProfiles, [path]: profiles } });
+    return { [path]: profiles };
+  },
+  async adoptProfile(path) {
+    const s = mockLoad();
+    const known = s.repoProfiles?.[path];
+    if (known) return { rule: false, profiles: { [path]: known } };
+    const origin = mockHistory(path).refs.remotes.find((r) => r.name === "origin")?.url ?? null;
+    const pick = suggestProfile(s.profiles ?? [], { path, remote: parseRemote(origin), home: "C:/Users/demo" });
+    if (!pick) return { rule: false, profiles: {} };
+    return { rule: true, profiles: await mockApi.setRepoProfiles(path, { active: pick.id, allowed: [pick.id] }) };
+  },
+  async expectedProfile(path) {
+    const s = mockLoad();
+    const profiles = s.profiles ?? [];
+    const active = s.repoProfiles?.[path]?.active ?? null;
+    const { remotes } = mockHistory(path).refs;
+    const url = remotes.find((r) => r.name === "origin")?.url ?? null;
+    const other = hostMismatch(profiles, active, { path, remote: parseRemote(url), home: "C:/Users/demo" });
+    const designated = remotes.some((r) => {
+      const rp = remoteProfile(profiles, undefined, r);
+      return rp.source === "rule" && rp.profile?.id === active;
+    });
+    return other && url && !designated ? { profile: other.id, url } : null;
   },
   homeDir: async () => "C:/Users/demo",
   async sshKeyInfo(path) {

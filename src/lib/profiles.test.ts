@@ -145,6 +145,13 @@ describe("règles de remote : mêmes résultats que le backend", () => {
     for (const c of cases.match) expect(matchRemote(c.rule, parseRemote(c.url)), `« ${c.rule} » / ${c.url}`).toBe(c.match);
   });
 
+  it("profil d'un dépôt d'après son dossier et son remote", () => {
+    for (const c of cases.repo) {
+      const picked = suggestProfile(c.profiles.map((p) => profile(p.id, p.rules)), { path: c.repo, remote: parseRemote(c.url), home: HOME });
+      expect(picked?.id ?? null, `${c.repo} / ${c.url}`).toBe(c.pick);
+    }
+  });
+
   it("garde-fou : un autre profil correspond mieux au remote", () => {
     for (const c of cases.mismatch) {
       const profiles = c.profiles.map((p) => profile(p.id, p.rules));

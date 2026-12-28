@@ -358,6 +358,8 @@ export interface RepoProfiles {
    *  `null` : aucun profil. Absent : celui que désignent les règles sur l'URL du remote, sinon
    *  le profil du dépôt. */
   remotes?: Record<string, string | null>;
+  /** Dépôt principal dont ce worktree suit les profils ; absent dès qu'on lui en choisit un. */
+  follows?: string;
 }
 
 export interface SshKeyInfo {

@@ -1082,13 +1082,62 @@ pub fn set_profiles(profiles: Vec<Profile>, store: StoreState<'_>) -> Result<Has
     Ok(s.state.repo_profiles.clone())
 }
 
+/// Profils de ces dépôts, tels qu'ils sont enregistrés.
+fn bindings_of(state: &AppState, paths: Vec<String>) -> HashMap<String, RepoProfiles> {
+    paths.into_iter().filter_map(|p| state.repo_profiles.get(&p).cloned().map(|b| (p, b))).collect()
+}
+
+/// Enregistre les profils d'un dépôt ; renvoie ceux de tous les dépôts touchés (ses worktrees
+/// qui le suivent aussi).
 #[tauri::command]
-pub fn set_repo_profiles(path: String, profiles: RepoProfiles, store: StoreState<'_>) -> Result<(), String> {
+pub fn set_repo_profiles(path: String, profiles: RepoProfiles, store: StoreState<'_>) -> Result<HashMap<String, RepoProfiles>, String> {
     let mut s = store.lock().unwrap();
-    s.state.repo_profiles.insert(path, profiles);
+    let touched = s.state.bind(path, profiles);
     s.state.prune_profiles();
     sync_identities(&s.state);
-    s.save()
+    s.save()?;
+    Ok(bindings_of(&s.state, touched))
+}
+
+#[derive(serde::Serialize)]
+pub struct Adopted {
+    /// Désigné par une règle (et non repris d'un autre dépôt).
+    rule: bool,
+    profiles: HashMap<String, RepoProfiles>,
+}
+
+/// Trouve un profil au dépôt où aucun n'est choisi (cf. repo_profile.rs) et l'enregistre.
+#[tauri::command]
+pub async fn adopt_profile(path: String, store: StoreState<'_>) -> Result<Adopted, String> {
+    let lacks = store.lock().unwrap().state.lacks_profile(&path);
+    let root = path.clone();
+    let place = if lacks { blocking(move || Ok(crate::repo_profile::Place::read(Path::new(&root)))).await? } else { None };
+    let mut s = store.lock().unwrap();
+    let Some((source, touched)) = place.and_then(|p| s.state.adopt(&p)) else {
+        return Ok(Adopted { rule: false, profiles: bindings_of(&s.state, vec![path]) });
+    };
+    sync_identities(&s.state);
+    // Pas écrit : retrouvé au prochain lancement.
+    let _ = s.save();
+    Ok(Adopted { rule: source == crate::repo_profile::Source::Rule, profiles: bindings_of(&s.state, touched) })
+}
+
+#[derive(serde::Serialize)]
+pub struct Expected {
+    profile: String,
+    /// URL du remote auquel il correspond.
+    url: String,
+}
+
+/// Garde-fou avant un commit ou un push : profil qui va mieux au remote que celui du dépôt.
+#[tauri::command]
+pub async fn expected_profile(path: String, store: StoreState<'_>) -> Result<Option<Expected>, String> {
+    let (profiles, binding) = {
+        let s = store.lock().unwrap();
+        (s.state.remote_table().profiles, s.state.binding(&path).cloned())
+    };
+    let Some(binding) = binding else { return Ok(None) };
+    blocking(move || Ok(crate::remotes::other_profile(&profiles, &binding, Path::new(&path)).map(|(profile, url)| Expected { profile, url }))).await
 }
 
 /// Dossier personnel, avec des `/` (règles `~/…`, chemin proposé pour une nouvelle clé).

@@ -237,6 +237,10 @@ pub struct RepoProfiles {
     /// `null` : aucun profil. Absent : celui que désignent les règles sur l'URL du remote,
     /// sinon le profil du dépôt.
     pub remotes: HashMap<String, Option<String>>,
+    /// Dépôt principal dont ce worktree suit les profils (cf. repo_profile.rs) ; absent dès
+    /// qu'on lui en choisit un.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub follows: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -494,7 +498,7 @@ mod tests {
             HashMap::from([("origin".to_string(), Some("perso".to_string())), ("client".to_string(), Some("boulot".to_string())), ("autre".to_string(), None)]);
         state.prune_profiles();
         let remotes = HashMap::from([("client".to_string(), Some("boulot".to_string())), ("autre".to_string(), None)]);
-        assert_eq!(state.repo_profiles["/r"], RepoProfiles { active: None, allowed: vec!["boulot".into()], remotes: remotes.clone() });
+        assert_eq!(state.repo_profiles["/r"], RepoProfiles { active: None, allowed: vec!["boulot".into()], remotes: remotes.clone(), follows: None });
         assert!(state.identities().is_empty());
 
         // Choix par remote transmis à la couche git, par dépôt.

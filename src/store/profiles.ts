@@ -8,14 +8,20 @@
 import { create } from "zustand";
 import i18n from "../i18n";
 import { api, errorCode } from "../lib/api";
-import { hostMismatch, parseRemote, remoteLabel, remoteProfile, suggestProfile } from "../lib/profiles";
+import { parseRemote, remoteLabel } from "../lib/profiles";
 import { withAccount } from "../lib/providers";
-import type { Account, AppState, Profile, ProviderKind, RemoteInfo, RepoProfiles } from "../lib/types";
+import type { Account, AppState, Profile, ProviderKind, RepoProfiles } from "../lib/types";
 import { useApp } from "./app";
 import { useDialogs } from "./dialogs";
-import { useGraph } from "./graph";
 
 const t = (key: string, opts: Record<string, unknown> = {}) => i18n.t(key, opts);
+
+/** Profil actif qui ne va pas avec le remote (`url`), et celui qui y va mieux. */
+export interface Mismatch {
+  active: Profile;
+  other: Profile;
+  url: string;
+}
 
 interface ProfilesStore {
   profiles: Profile[];
@@ -44,11 +50,17 @@ interface ProfilesStore {
   setRemoteProfile(path: string, remote: string, id: string | null | undefined): Promise<boolean>;
   /** Remote renommé (`next`) ou supprimé (`null`) : le profil choisi pour lui suit, ou est oublié. */
   moveRemoteProfile(path: string, remote: string, next: string | null): Promise<boolean>;
-  /** Dépôt sans profil choisi : prend celui que désignent les règles (hôte du remote, dossier). */
+  /** Dépôt sans profil choisi : prend celui que le backend lui trouve (dépôt principal d'un
+   *  worktree, parent d'un submodule, règles sur le remote ou le dossier). */
   autoSelect(path: string): Promise<void>;
-  /** Garde-fou : profil actif qui ne correspond pas au remote. `false` : l'utilisateur annule.
-   *  `agent` : demandé par un agent, affiché quel que soit l'onglet (sa demande a un délai). */
-  confirmIdentity(path: string, agent?: boolean): Promise<boolean>;
+  /** Garde-fou avant un commit ou un push : ce qui ne va pas entre le profil actif et le remote,
+   *  s'il y a une question à poser. */
+  mismatch(path: string): Promise<Mismatch | null>;
+  /** Pose la question de `mismatch`. `false` : l'utilisateur annule. `agent` : demandé par un
+   *  agent, affiché quel que soit l'onglet (sa demande a un délai). */
+  askIdentity(path: string, found: Mismatch, agent?: boolean): Promise<boolean>;
+  /** Les deux : `false`, l'utilisateur annule. */
+  confirmIdentity(path: string): Promise<boolean>;
   /** Écrit l'identité du profil actif dans `.git/config`. */
   applyIdentity(path: string): Promise<void>;
   /** Connecte un compte GitHub / GitLab au profil (token vérifié par le backend, rangé dans le
@@ -72,9 +84,6 @@ export function resetProfileGuards() {
   acknowledged.clear();
 }
 
-/** Remote `origin` du dépôt (hôte et chemin). */
-const remoteOf = (path: string) => parseRemote(useApp.getState().summaries[path]?.data?.remoteUrl ?? null);
-
 /** Profil actif d'un dépôt (`null` : aucun). */
 export function activeProfile(path: string, s: Pick<ProfilesStore, "profiles" | "repoProfiles"> = useProfiles.getState()): Profile | null {
   // `s` : l'état du store (sélecteur React) ; par défaut, l'état courant.
@@ -85,12 +94,15 @@ export function activeProfile(path: string, s: Pick<ProfilesStore, "profiles" | 
 export const useProfiles = create<ProfilesStore>((set, get) => {
   /** Enregistre les profils d'un dépôt ; en cas d'échec, l'état précédent est remis (le backend
    *  injecterait encore l'ancienne identité) et `false` est renvoyé. */
-  const bind = async (path: string, binding: RepoProfiles) => {
+  const bind = async (path: string, chosen: RepoProfiles) => {
+    // Choisi pour ce dépôt : un worktree ne suit plus son dépôt principal.
+    const binding = { ...chosen };
+    delete binding.follows;
     const before = get().repoProfiles[path];
     set((s) => ({ repoProfiles: { ...s.repoProfiles, [path]: binding } }));
     try {
-      await api.setRepoProfiles(path, binding);
-      set((s) => ({ saved: s.saved + 1 }));
+      const { [path]: _own, ...followers } = await api.setRepoProfiles(path, binding);
+      set((s) => ({ saved: s.saved + 1, repoProfiles: { ...s.repoProfiles, ...followers } }));
       return true;
     } catch (e) {
       set((s) => {
@@ -156,6 +168,8 @@ export const useProfiles = create<ProfilesStore>((set, get) => {
       const cur = get().repoProfiles[path];
       const choice = cur?.remotes?.[remote];
       if (!cur || choice === undefined) return true;
+      // Remotes communs à tous les worktrees : le choix est celui du dépôt principal.
+      if (cur.follows && get().repoProfiles[cur.follows]) return get().moveRemoteProfile(cur.follows, remote, next);
       const remotes = { ...cur.remotes };
       delete remotes[remote];
       if (next !== null) remotes[next] = choice;
@@ -163,34 +177,37 @@ export const useProfiles = create<ProfilesStore>((set, get) => {
     },
 
     async autoSelect(path) {
-      const { profiles, repoProfiles, home } = get();
+      const { profiles, repoProfiles } = get();
       if (repoProfiles[path] || profiles.length === 0) return;
-      const summary = useApp.getState().summaries[path];
-      // Attend le résumé (hôte du remote) ; un dépôt en erreur n'est pas concerné.
-      if (!summary?.data) return;
-      const pick = suggestProfile(profiles, { path, remote: remoteOf(path), home });
-      if (!pick || get().repoProfiles[path]) return;
-      if (!(await bind(path, { active: pick.id, allowed: [pick.id] }))) return;
+      const found = await api.adoptProfile(path).catch(() => null);
+      // Choisi à la main pendant la recherche : c'est ce choix qui compte.
+      if (!found || !Object.keys(found.profiles).length || get().repoProfiles[path]) return;
+      set((s) => ({ repoProfiles: { ...s.repoProfiles, ...found.profiles } }));
+      const profile = activeProfile(path);
+      if (!found.rule || !profile) return;
       const repo = useApp.getState().repos.find((r) => r.path === path)?.name ?? path;
-      useApp.getState().notify(t("profiles.autoSelected", { profile: pick.name, repo }));
+      useApp.getState().notify(t("profiles.autoSelected", { profile: profile.name, repo }));
     },
 
-    async confirmIdentity(path, agent) {
-      const { profiles, home } = get();
+    async mismatch(path) {
+      await get().autoSelect(path);
       const active = activeProfile(path);
-      const remote = remoteOf(path);
-      const other = hostMismatch(profiles, active?.id ?? null, { path, remote, home });
-      if (!active || !other) return true;
-      // Dépôt à plusieurs remotes : le profil du dépôt est attendu s'il est celui que les règles
-      // désignent pour l'un d'eux (auteur « client », origin chez l'entreprise).
-      const remotes = useGraph.getState().graphs[path]?.refs?.remotes ?? [];
-      const designated = (r: RemoteInfo) => {
-        const rp = remoteProfile(profiles, undefined, r);
-        return rp.source === "rule" && rp.profile?.id === active.id;
-      };
-      if (remotes.some(designated)) return true;
-      const key =`${path}\n${active.id}`;
-      if (acknowledged.has(key)) return true;
+      if (!active || acknowledged.has(`${path}\n${active.id}`)) return null;
+      const found = await api.expectedProfile(path).catch(() => null);
+      const other = found && get().profiles.find((p) => p.id === found.profile);
+      return other ? { active, other, url: found.url } : null;
+    },
+
+    async confirmIdentity(path) {
+      const found = await get().mismatch(path);
+      return !found || get().askIdentity(path, found);
+    },
+
+    async askIdentity(path, { active, other, url }, agent) {
+      const key = `${path}\n${active.id}`;
+      // Déjà répondu pendant l'attente (plusieurs appels d'agents).
+      if (acknowledged.has(key) || activeProfile(path)?.id !== active.id) return true;
+      const remote = parseRemote(url);
       const pick = await useDialogs.getState().choose({
         repo: agent ? undefined : path,
         title: t("profiles.mismatchTitle"),

@@ -261,3 +261,43 @@ test("agent MCP : demande d'un worktree, dépôt principal autorisé avec lui", 
     client.close();
   }
 });
+
+test("agent MCP : un worktree jamais ouvert a le profil de son dépôt principal, GitGR ouvert ou fermé", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  const worktree = (name: string) => {
+    const dir = join(sandbox.root, name);
+    git(mine, "worktree", "add", "-q", "-b", name, dir);
+    return dir;
+  };
+  const profile = (id: string, name: string) => ({ id, name, userName: name, userEmail: `${id}@exemple.fr`, sshKey: null, rules: [], color: 1 });
+  const top = sandbox.top(mine);
+  const client = new McpClient(sandbox);
+  const commitIn = async (dir: string) => {
+    sandbox.write(dir, "n.txt", "n\n");
+    expect((await client.call("stage", { repo: dir, paths: ["n.txt"] })).error).toBeUndefined();
+    const done = await client.call("commit", { repo: dir, message: "depuis le worktree" });
+    return [(done.profile as { name: string } | null)?.name, git(dir, "log", "-1", "--format=%ae")];
+  };
+  try {
+    await client.request("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code" }, capabilities: {} });
+    const open = worktree("wt-ouvert");
+    const app = await launchApp(sandbox, [mine], {
+      profiles: [profile("perso", "Perso"), profile("boulot", "Boulot")],
+      repoProfiles: { [top]: { active: "boulot", allowed: ["boulot"] } },
+      settings: { agentsEnabled: true, agentRepos: [top], agentWorktrees: [top] },
+    });
+    try {
+      expect(await commitIn(open)).toEqual(["Boulot", "boulot@exemple.fr"]);
+      // Le profil du dépôt principal change : le worktree suit.
+      await app.page.locator(".profile-pill").first().click();
+      await app.page.getByRole("menu").getByText("Perso · perso@exemple.fr").click();
+      await expect.poll(async () => ((await client.call("profile", { repo: open })).profile as { name: string }).name).toBe("Perso");
+    } finally {
+      await app.close();
+    }
+    await expect.poll(async () => (await client.call("status", { repo: mine })).branch).toBe("main");
+    expect(await commitIn(worktree("wt-ferme"))).toEqual(["Perso", "perso@exemple.fr"]);
+  } finally {
+    client.close();
+  }
+});

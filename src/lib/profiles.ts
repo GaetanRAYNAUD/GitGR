@@ -120,7 +120,9 @@ export function ruleScore(rule: string, ctx: RuleContext): number {
 
 const profileScore = (p: Profile, ctx: RuleContext) => Math.max(0, ...p.rules.map((r) => ruleScore(r, ctx)));
 
-/** Profil à proposer pour ce dépôt, d'après les règles ; le premier à égalité. */
+/** Profil à proposer pour ce dépôt, d'après les règles ; le premier à égalité. Sert avant un clone
+ *  (pas encore de dépôt) et à l'interface simulée : pour un dépôt ouvert, le backend décide
+ *  (src-tauri/src/repo_profile.rs, cas partagés dans remoteRules.cases.json). */
 export function suggestProfile(profiles: Profile[], ctx: RuleContext): Profile | null {
   let best: Profile | null = null;
   let score = 0;
@@ -134,7 +136,8 @@ export function suggestProfile(profiles: Profile[], ctx: RuleContext): Profile |
 /** Garde-fou avant un commit ou un push : un autre profil correspond au remote mieux que le
  *  profil actif (l'actif ne correspond pas, ou moins précisément : `github.com` face à
  *  `github.com/mon-org`). Renvoie cet autre profil, sinon `null`. Un profil actif désigné par un
- *  dossier (choix de la sélection automatique) l'emporte sur toute règle de remote. */
+ *  dossier (choix de la sélection automatique) l'emporte sur toute règle de remote. Interface
+ *  simulée seulement : le backend décide (`other_profile`, src-tauri/src/remotes.rs). */
 export function hostMismatch(profiles: Profile[], activeId: string | null, ctx: RuleContext): Profile | null {
   const active = profiles.find((p) => p.id === activeId);
   if (!active || !ctx.remote) return null;

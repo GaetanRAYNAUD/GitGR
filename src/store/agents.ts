@@ -220,8 +220,9 @@ function ask(request: Omit<ChoiceRequest, "kind">, st: CallState): Promise<strin
 
 /** Garde-fou du profil (cf. `confirmIdentity`) : dans la file des demandes d'agents, pour ne
  *  jamais remplacer une fenêtre ouverte. */
-function confirmIdentity(root: string, st: CallState): Promise<boolean> {
-  return queued(st, false, () => useProfiles.getState().confirmIdentity(root, true));
+async function confirmIdentity(root: string, st: CallState): Promise<boolean> {
+  const found = await useProfiles.getState().mismatch(root);
+  return !found || queued(st, false, () => useProfiles.getState().askIdentity(root, found, true));
 }
 
 /** Autorisations en cours de demande, par dépôt (plusieurs appels : une seule question), avec
@@ -824,6 +825,8 @@ async function execute(call: McpCall, args: Args, gate: Extract<AgentGate, { sta
     useAgents.setState((s) => ({ mains: { ...s.mains, [root]: via } }));
     await remember(root);
   }
+  // Dépôt jamais ouvert ici (worktree créé par l'agent) : son profil, avant toute commande.
+  await useProfiles.getState().autoSelect(root);
   // Faite telle que confirmée : la branche courante peut changer avant la réponse.
   const prepared = gate.read ? null : await prepare(call.tool, root, args);
   if (gate.confirm && prepared) {

@@ -6,7 +6,7 @@ import { REPO_A, REPO_B, REPO_C } from "../test/utils";
 import { allowedRepos, authorized, cancelCall, levelOf, useAgents } from "./agents";
 import { useApp } from "./app";
 import { useDialogs } from "./dialogs";
-import { useProfiles } from "./profiles";
+import { type Mismatch, useProfiles } from "./profiles";
 import { nextEntry } from "./undo";
 
 let seq = 0;
@@ -220,7 +220,8 @@ describe("agents (serveur MCP)", () => {
 
   // Arguments, révisions et commandes git : tests de agent_write.rs.
   it("commit : garde-fou du profil, préférences du dépôt, puis le push enchaîné ; un push refusé ne défait rien", async () => {
-    const identity = vi.spyOn(useProfiles.getState(), "confirmIdentity").mockResolvedValue(false);
+    vi.spyOn(useProfiles.getState(), "mismatch").mockResolvedValue({} as Mismatch);
+    const identity = vi.spyOn(useProfiles.getState(), "askIdentity").mockResolvedValue(false);
     const make = vi.spyOn(api, "agentWritePlan");
     const go = vi.spyOn(api, "agentWriteRun");
     expect(error(await run("commit", { message: "ajout\n\ndétail", push: true }))).toBe("refused_by_user");
@@ -379,7 +380,8 @@ describe("agents (serveur MCP)", () => {
       const planPull = vi.spyOn(api, "agentPullPlan").mockResolvedValue(pull);
       const push = vi.spyOn(api, "pushBranch").mockResolvedValue(undefined);
       const create = vi.spyOn(api, "agentPullCreate");
-      const identity = vi.spyOn(useProfiles.getState(), "confirmIdentity").mockResolvedValue(false);
+      vi.spyOn(useProfiles.getState(), "mismatch").mockResolvedValue({} as Mismatch);
+      const identity = vi.spyOn(useProfiles.getState(), "askIdentity").mockResolvedValue(false);
       expect(error(await run("create_pull", { title: "Ajout" }))).toBe("refused_by_user");
       expect(push).not.toHaveBeenCalled();
 
@@ -398,7 +400,7 @@ describe("agents (serveur MCP)", () => {
     });
 
     it("create_pull : la branche courante suit son remote, déjà poussée rien ne part", async () => {
-      vi.spyOn(useProfiles.getState(), "confirmIdentity").mockResolvedValue(true);
+      vi.spyOn(useProfiles.getState(), "mismatch").mockResolvedValue(null);
       const request = { sourceBranch: "main", targetBranch: "prod", title: "Ajout" } as NewPull;
       const planPull = vi.spyOn(api, "agentPullPlan").mockResolvedValue({ forge, request, push: { branch: "main", remote: null } });
       const push = vi.spyOn(api, "pushBranch").mockResolvedValue(undefined);
