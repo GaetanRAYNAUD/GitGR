@@ -193,7 +193,8 @@ export type BisectVerdict = "good" | "bad" | "skip";
 export interface Api {
   gitInfo(): Promise<GitInfo>;
   getState(): Promise<AppState>;
-  openRepo(path: string): Promise<RepoEntry>;
+  /** `trust` : l'utilisateur accepte les commandes de sa configuration (cf. `openRepoAsking`). */
+  openRepo(path: string, trust?: boolean): Promise<RepoEntry>;
   /** Dépôts dans les sous-dossiers d'un dossier qui n'en est pas un (3 niveaux). */
   findRepos(path: string): Promise<string[]>;
   /** Branche initiale proposée pour un nouveau dépôt (`init.defaultBranch`, sinon `main`). */
@@ -803,7 +804,7 @@ function listenSystemClicks(): Promise<void> {
 const tauriApi: Api = {
   gitInfo: () => invoke("git_info"),
   getState: () => invoke("get_state"),
-  openRepo: (path) => invoke("open_repo", { path }),
+  openRepo: (path, trust) => invoke("open_repo", { path, trust }),
   findRepos: (path) => invoke("find_repos", { path }),
   defaultBranch: () => invoke("default_branch"),
   initRepo: (path, branch) => invoke("init_repo", { path, branch }),
@@ -1458,8 +1459,10 @@ function mockWindow() {
 const mockApi: Api = {
   gitInfo: async () => ({ found: true, version: "2.45.1 (simulé)" }),
   getState: async () => mockLoad(),
-  async openRepo(path) {
+  async openRepo(path, trust) {
     if (path.includes("pas-un-depot") || /[\\/]projets$/.test(path)) throw "not_a_repo";
+    // Interface simulée : un dossier reçu avec son `.git`, dont la configuration lance un script.
+    if (path.includes("archive-recue") && !trust) throw "repo_untrusted:core.fsmonitor = sh ./outils/veille.sh\ncore.hookspath = .hooks";
     const s = mockLoad();
     const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
     const prev = s.repos.find((r) => r.path === path);

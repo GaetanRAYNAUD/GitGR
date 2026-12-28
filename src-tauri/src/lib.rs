@@ -21,6 +21,7 @@
 //! - `agent_write`: écritures Git des agents (commit, push, pull, merge…).
 //! - `agent_forge`: outils PR / MR et CI des agents (remote, compte, requête, réponse).
 //! - `store`    : état persistant de l'app (dépôts connus, onglets, réglages).
+//! - `trust`    : réglages d'un dépôt inconnu qui lanceraient une commande.
 //! - `commands` : fonctions exposées au frontend via `invoke()`.
 
 pub mod askpass;
@@ -58,6 +59,7 @@ mod repo_profile;
 mod secrets;
 mod signing;
 mod store;
+mod trust;
 mod watch;
 mod worktree;
 mod worktrees;

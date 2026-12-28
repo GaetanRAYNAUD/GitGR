@@ -25,11 +25,12 @@ describe("clone", () => {
     expect(repoNameFromUrl("")).toBe("");
     expect(repoNameFromUrl("https://github.com/")).toBe("");
     expect(repoNameFromUrl("https://h/con.git")).toBe("");
+    expect(repoNameFromUrl("https://h/o/.git.git")).toBe("");
   });
 
   it("valide un nom de dossier comme le backend", () => {
     for (const ok of ["depot", "mon-depot.git", ".config", "Été 2026"]) expect(validFolderName(ok)).toBe(true);
-    for (const bad of ["", ".", "..", "a/b", "a\\b", "a:b", "x.", " x", "x ", "CON", "nul.txt", "a\nb", "a*b"]) expect(validFolderName(bad)).toBe(false);
+    for (const bad of ["", ".", "..", "a/b", "a\\b", "a:b", "x.", " x", "x ", "CON", "nul.txt", "a\nb", "a*b", ".git", ".GIT", "git~1", ".g\u200cit"]) expect(validFolderName(bad)).toBe(false);
   });
 
   it("assemble le chemin de destination", () => {

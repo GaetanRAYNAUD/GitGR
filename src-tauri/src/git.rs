@@ -341,8 +341,16 @@ pub(crate) fn askpass_env(keys: &[String]) -> Vec<(&'static str, String)> {
 }
 
 /// Configuration imposée à chaque commande git (cf. `git_command`).
-const CONFIG_OVERRIDES: [&str; 5] =
-    ["log.showSignature=false", "diff.noprefix=false", "diff.mnemonicPrefix=false", "diff.srcPrefix=a/", "diff.dstPrefix=b/"];
+const CONFIG_OVERRIDES: [&str; 6] = [
+    "log.showSignature=false",
+    "diff.noprefix=false",
+    "diff.mnemonicPrefix=false",
+    "diff.srcPrefix=a/",
+    "diff.dstPrefix=b/",
+    // Un dossier commité dans un dépôt et rangé comme un dépôt nu (`HEAD`, `objects`, `config`…)
+    // n'est jamais pris pour un dépôt : sa configuration lancerait des commandes.
+    "safe.bareRepository=explicit",
+];
 
 /// Prépare une commande `git` qui n'ouvre pas de fenêtre console sous Windows.
 fn git_command() -> Command {
@@ -903,7 +911,9 @@ pub fn toplevel(path: &Path) -> Result<PathBuf, String> {
         return Err("path_not_found".into());
     }
     match run(Some(path), &["rev-parse", "--show-toplevel"]) {
-        Ok(top) => Ok(PathBuf::from(top)),
+        // Un git d'avant `safe.bareRepository` (2.38) suit la configuration d'un dépôt nu déguisé.
+        Ok(top) if Path::new(&top).join(".git").exists() => Ok(PathBuf::from(top)),
+        Ok(_) => Err("not_a_repo".into()),
         Err(e) => Err(match classify_error(&e) {
             Some(code) => code.to_string(),
             None => "not_a_repo".to_string(),
@@ -1467,6 +1477,16 @@ pub(crate) mod tests {
             toplevel(&plain.path().join("absent")).unwrap_err(),
             "path_not_found"
         );
+    }
+
+    #[test]
+    fn a_folder_laid_out_as_a_bare_repository_is_not_opened() {
+        let repo = temp_repo();
+        let docs = repo.path().join("docs");
+        std::fs::create_dir_all(&docs).unwrap();
+        run(Some(&docs), &["init", "-q", "--bare", "."]).unwrap();
+        std::fs::write(docs.join("config"), "[core]\n\tbare = false\n\tworktree = .\n").unwrap();
+        assert_eq!(toplevel(&docs).unwrap_err(), "not_a_repo");
     }
 
     #[test]

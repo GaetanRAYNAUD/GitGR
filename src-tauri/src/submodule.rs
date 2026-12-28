@@ -211,7 +211,8 @@ fn owner(top: &Path, sub: &str) -> (PathBuf, String) {
             break;
         }
         for (_, p, _) in &modules {
-            if let Some(r) = rest.strip_prefix(&format!("{p}/")) {
+            // Un vrai submodule extrait : `.gitmodules` peut nommer un simple dossier du dépôt.
+            if let Some(r) = rest.strip_prefix(&format!("{p}/")).filter(|_| git_dir(&dir.join(p)).is_some()) {
                 dir = dir.join(p);
                 rest = r.to_string();
                 continue 'down;

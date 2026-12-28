@@ -1921,6 +1921,11 @@
     "untrackedCount_other": "{{count}} fichiers non suivis",
     "noFiles": "Ce stash ne contient aucun fichier."
   },
+  "trust": {
+    "title": "Faire confiance à « {{name}} » ?",
+    "body": "La configuration Git de ce dossier lance les commandes ci-dessous, certaines dès l’ouverture. Un clone n’en apporte jamais : elles viennent de vous, d’un outil du projet ou de la personne qui vous a transmis le dossier. Ne l’ouvrez que si vous les reconnaissez.",
+    "open": "Faire confiance et ouvrir"
+  },
   "folderRepos": {
     "title": "« {{name}} » n’est pas un dépôt Git",
     "body_one": "Il contient {{count}} dépôt dans ses sous-dossiers. Cochez ceux à ouvrir : à plusieurs, ils forment le groupe « {{group}} ».",
@@ -2374,6 +2379,7 @@
     "invalid_verdict": "Verdict de bisect inconnu.",
     "file_missing": "Ce fichier n’existe pas (ou plus) dans la copie de travail.",
     "outside_repo": "Ce chemin sort du dépôt.",
+    "repo_untrusted": "Dépôt pas ouvert : sa configuration Git lance des commandes que vous n’avez pas acceptées.",
     "not_a_repo": "Ce dossier n’est pas un dépôt Git.",
     "path_not_found": "Ce dossier n’existe plus.",
     "git_not_found": "Git est introuvable sur cette machine.",

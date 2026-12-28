@@ -25,6 +25,7 @@ import { runTitle, useCiDispatch } from "./ciRuns";
 import { useDialogs, type ChoiceRequest } from "./dialogs";
 import { useGraph } from "./graph";
 import { useOps, type AgentOp, type OpName } from "./ops";
+import { openRepoAsking } from "./openRepo";
 import { activeProfile, useProfiles } from "./profiles";
 import { usePullList } from "./pullList";
 import { nextEntry } from "./undo";
@@ -253,11 +254,13 @@ export function allowedRepos(): { path: string; repo: "always" | "session" | nul
 /** Dépôt principal de `root`, demandé à git ; absent si git ne le dit pas. */
 const readMain = (root: string) => api.listWorktrees(root).then(mainIn, () => undefined);
 
-/** Dépôt jamais ouvert dans GitGR : il entre dans les dépôts récents, sans onglet. */
-async function remember(root: string) {
-  if (useApp.getState().repos.some((r) => r.path === root)) return;
-  const entry = await api.openRepo(root).catch(() => null);
+/** Dépôt jamais ouvert dans GitGR : il entre dans les dépôts récents, sans onglet. `false` :
+ *  l'utilisateur n'accepte pas les commandes de sa configuration, rien ne doit y être lancé. */
+async function remember(root: string): Promise<boolean> {
+  if (useApp.getState().repos.some((r) => r.path === root)) return true;
+  const entry = await openRepoAsking(root).catch(() => undefined);
   if (entry) useApp.setState((s) => ({ repos: [entry, ...s.repos.filter((r) => r.path !== entry.path)] }));
+  return entry !== null;
 }
 
 /** Retient une autorisation : ces dépôts, et les worktrees de ces dépôts principaux. */
@@ -328,8 +331,8 @@ async function authorize(call: McpCall, gate: Extract<AgentGate, { state: "ask" 
     // Avec la case du groupe : les worktrees de chacun de ses dépôts.
     const mains = pick.checks.includes("worktrees") ? await Promise.all(repos.map((p) => (p === root ? main : readMain(p)))) : [];
     if (mainRoot && pick.checks.includes("main")) repos.push(mainRoot);
-    await remember(root);
-    if (mainRoot && repos.includes(mainRoot)) await remember(mainRoot);
+    if (!(await remember(root))) return false;
+    if (mainRoot && repos.includes(mainRoot) && !(await remember(mainRoot))) return false;
     grant(pick.id === "always", repos, mains.filter((m) => m !== undefined));
     return true;
   });
@@ -823,7 +826,7 @@ async function execute(call: McpCall, args: Args, gate: Extract<AgentGate, { sta
   if (via) {
     // Worktree autorisé à travers son dépôt principal, sans question : les écrans le savent aussi.
     useAgents.setState((s) => ({ mains: { ...s.mains, [root]: via } }));
-    await remember(root);
+    if (!(await remember(root))) return fail("repo_refused");
   }
   // Dépôt jamais ouvert ici (worktree créé par l'agent) : son profil, avant toute commande.
   await useProfiles.getState().adopt(root);

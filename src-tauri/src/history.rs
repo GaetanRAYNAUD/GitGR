@@ -43,7 +43,10 @@ pub struct Commit {
     pub subject: String,
 }
 
-const LOG_FORMAT: &str = "--format=%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%s";
+/// Champs séparés par NUL, le seul caractère qu'un auteur ou un titre ne peut pas contenir : avec
+/// un autre, un commit forgerait l'entrée d'un autre.
+const LOG_FORMAT: &str = "--format=%H%x00%P%x00%an%x00%ae%x00%at%x00%s";
+const LOG_FIELDS: usize = 6;
 
 /// Une page de l'historique de toutes les refs (hors stash et notes, qui ne sont pas de
 /// l'historique ; `--exclude` doit précéder `--all`), du plus récent au plus ancien.
@@ -61,23 +64,23 @@ pub fn log(path: &Path, skip: u32, limit: u32) -> Result<Vec<Commit>, String> {
     Ok(parse_log(&out?))
 }
 
+/// Sortie de `log -z` avec [`LOG_FORMAT`] : `LOG_FIELDS` champs par commit.
 fn parse_log(out: &str) -> Vec<Commit> {
-    out.split('\0')
-        .filter_map(|rec| {
-            let rec = rec.trim_start_matches('\n');
-            if rec.is_empty() {
-                return None;
-            }
-            let mut f = rec.splitn(6, '\x1f');
-            let sha = f.next()?.to_string();
-            let parents = f.next()?.split_whitespace().map(str::to_string).collect();
-            let author = f.next()?.to_string();
-            let email = f.next()?.to_string();
-            let time = f.next()?.parse().unwrap_or(0);
-            let subject = f.next().unwrap_or("").to_string();
-            Some(Commit { sha, parents, author, email, time, subject })
-        })
-        .collect()
+    out.split('\0').collect::<Vec<_>>().chunks(LOG_FIELDS).filter_map(parse_commit).collect()
+}
+
+/// Un commit, depuis ses champs ; le titre, dernier, peut manquer (blancs de fin retirés).
+fn parse_commit(f: &[&str]) -> Option<Commit> {
+    let sha = f.first()?.trim_start_matches('\n');
+    check_sha(sha).ok()?;
+    Some(Commit {
+        sha: sha.to_string(),
+        parents: f.get(1)?.split_whitespace().map(str::to_string).collect(),
+        author: f.get(2)?.to_string(),
+        email: f.get(3)?.to_string(),
+        time: f.get(4)?.parse().unwrap_or(0),
+        subject: f.get(5).copied().unwrap_or("").to_string(),
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -242,8 +245,7 @@ pub fn file_history(path: &Path, file: &str) -> Result<Vec<FileHistoryEntry>, St
         return Err("path_not_found".into());
     }
     let limit = format!("--max-count={FILE_HISTORY_LIMIT}");
-    let format = format!("--format=%x1e{}", &LOG_FORMAT["--format=".len()..]);
-    let args = ["--literal-pathspecs", "log", "--follow", "-M", "-z", "--name-status", "--no-ext-diff", &format, &limit, "HEAD", "--", file];
+    let args = ["--literal-pathspecs", "log", "--follow", "-M", "-z", "--name-status", "--no-ext-diff", LOG_FORMAT, &limit, "HEAD", "--", file];
     match run_raw(Some(path), &args) {
         Ok(out) => Ok(parse_file_history(&out)),
         // Dépôt sans commit : pas encore d'historique.
@@ -286,17 +288,35 @@ pub fn ref_commits(path: &Path, full: &str) -> Result<Vec<String>, String> {
     Ok(out.lines().map(str::to_string).filter(|l| !l.is_empty()).collect())
 }
 
-/// Sortie de `log -z --name-status` avec un `\x1e` en tête de chaque commit : l'en-tête
-/// (champs de `LOG_FORMAT`) jusqu'au premier `\0`, puis ses fichiers.
+/// Sortie de `log -z --name-status` : les champs de chaque commit (`LOG_FORMAT`), puis l'état et
+/// le chemin du fichier (deux chemins pour un renommage). Un commit sans fichier est omis.
 fn parse_file_history(out: &str) -> Vec<FileHistoryEntry> {
-    out.split('\x1e')
-        .filter_map(|rec| {
-            let (head, files) = rec.split_once('\0')?;
-            let commit = parse_log(head).into_iter().next()?;
-            let change = parse_name_status(files.trim_start_matches('\n')).into_iter().next()?;
-            Some(FileHistoryEntry { commit, change })
-        })
-        .collect()
+    let tokens: Vec<&str> = out.split('\0').collect();
+    let mut entries = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        // Entre deux commits : séparateurs vides.
+        if tokens[i].trim_start_matches('\n').is_empty() {
+            i += 1;
+            continue;
+        }
+        let Some(commit) = tokens.get(i..i + LOG_FIELDS).and_then(parse_commit) else { break };
+        i += LOG_FIELDS;
+        while tokens.get(i).is_some_and(|t| t.trim_start_matches('\n').is_empty()) {
+            i += 1;
+        }
+        // Un état (`M`, `R100`…), pas le SHA du commit suivant.
+        let status = tokens.get(i).map(|t| t.trim_start_matches('\n')).filter(|t| check_sha(t).is_err());
+        let Some(status) = status else { continue };
+        let paths = if status.starts_with(['R', 'C']) { 2 } else { 1 };
+        let Some(files) = tokens.get(i + 1..i + 1 + paths) else { break };
+        i += 1 + paths;
+        let raw = std::iter::once(status).chain(files.iter().copied()).collect::<Vec<_>>().join("\0");
+        if let Some(change) = parse_name_status(&raw).into_iter().next() {
+            entries.push(FileHistoryEntry { commit, change });
+        }
+    }
+    entries
 }
 
 // ---------------------------------------------------------------------------
@@ -639,6 +659,10 @@ pub struct CommitDetails {
 pub fn details(path: &Path, sha: &str) -> Result<CommitDetails, String> {
     check_dir(path)?;
     check_sha(sha)?;
+    // Un commit, et lui seul : `git show` d'un blob rend son contenu brut, que son auteur aurait
+    // écrit comme des champs, puis comme des options de `diff-tree`.
+    let sha = &run(Some(path), &["rev-parse", "-q", "--verify", "--end-of-options", &format!("{sha}^{{commit}}")]).map_err(|_| "invalid_sha".to_string())?;
+    check_sha(sha)?;
     let out = run(
         Some(path),
         &["show", "-s", "--format=%H%x00%P%x00%an%x00%ae%x00%at%x00%cn%x00%ce%x00%ct%x00%B", sha, "--"],
@@ -648,6 +672,9 @@ pub fn details(path: &Path, sha: &str) -> Result<CommitDetails, String> {
         return Err("invalid_sha".into());
     }
     let parents: Vec<String> = f[1].split_whitespace().map(str::to_string).collect();
+    for p in &parents {
+        check_sha(p)?;
+    }
     let message = f[8].trim();
     let (subject, body) = match message.split_once('\n') {
         Some((s, b)) => (s.trim().to_string(), b.trim().to_string()),
@@ -656,10 +683,10 @@ pub fn details(path: &Path, sha: &str) -> Result<CommitDetails, String> {
     let base = parents.first().map(String::as_str).unwrap_or(EMPTY_TREE);
     let raw = run_raw(
         Some(path),
-        &["diff-tree", "-r", "-M", "-z", "--name-status", "--no-ext-diff", base, f[0], "--"],
+        &["diff-tree", "-r", "-M", "-z", "--name-status", "--no-ext-diff", base, sha, "--"],
     )?;
     Ok(CommitDetails {
-        sha: f[0].to_string(),
+        sha: sha.to_string(),
         author: f[2].to_string(),
         email: f[3].to_string(),
         time: f[4].parse().unwrap_or(0),
@@ -1291,14 +1318,41 @@ mod tests {
 
     #[test]
     fn parses_log_records() {
-        let out = "aaa\x1fbbb ccc\x1fAnn\x1fann@x.fr\x1f1700000000\x1fMerge: a\x1fb\0ddd\x1f\x1fBob\x1fb@x.fr\x1f1\x1fracine\0";
-        let c = parse_log(out);
+        let (a, b) = ("a".repeat(40), "b".repeat(40));
+        let out = format!("{a}\0{b} {b}\0Ann\x1fX\0ann@x.fr\x001700000000\0Merge: a\x1e\x1fb\0{b}\0\0Bob\0b@x.fr\x001\0racine\0");
+        let c = parse_log(&out);
         assert_eq!(c.len(), 2);
-        assert_eq!(c[0].parents, vec!["bbb", "ccc"]);
-        // Le sujet garde tout, même un séparateur inattendu.
-        assert_eq!(c[0].subject, "Merge: a\x1fb");
+        assert_eq!(c[0].parents, vec![b.clone(), b.clone()]);
+        // Auteur et sujet gardent tout, même un autre caractère de contrôle.
+        assert_eq!((c[0].author.as_str(), c[0].subject.as_str()), ("Ann\x1fX", "Merge: a\x1e\x1fb"));
         assert!(c[1].parents.is_empty());
         assert_eq!(c[1].time, 1);
+    }
+
+    #[test]
+    fn a_commit_subject_forges_no_entry_and_a_blob_no_details() {
+        let repo = temp_repo();
+        let p = repo.path();
+        commit_file(p, "README.md", "un");
+        let a = git(p, &["rev-parse", "HEAD"]);
+        commit_file(p, "autre.txt", "x");
+        let target = p.parent().unwrap().join(format!("{}-ecrase", p.file_name().unwrap().to_string_lossy()));
+        // Le contenu d'un blob, écrit comme les champs d'un commit : des options pour diff-tree.
+        let forged = format!("--output={}\0{a}..HEAD\0a\0a\x001\0a\0a\x001\0msg", target.to_string_lossy().replace('\\', "/"));
+        std::fs::write(p.join("piege.bin"), forged).unwrap();
+        let blob = git(p, &["hash-object", "-w", "piege.bin"]);
+        assert_eq!(details(p, &blob).unwrap_err(), "invalid_sha");
+        assert!(!target.exists());
+
+        std::fs::write(p.join("README.md"), "deux").unwrap();
+        git(p, &["add", "README.md"]);
+        let subject = format!("x\x1e{blob}\x1f\x1fAlice\x1fa@x\x1f1700000000\x1fFix typo");
+        git(p, &["commit", "-q", "-m", &subject]);
+        let head = git(p, &["rev-parse", "HEAD"]);
+        let entries = file_history(p, "README.md").unwrap();
+        assert_eq!(entries.iter().map(|e| e.commit.sha.clone()).collect::<Vec<_>>(), [head, a]);
+        assert_eq!(entries[0].commit.subject, subject);
+        assert_eq!(entries[0].change.status, "M");
     }
 
     #[test]

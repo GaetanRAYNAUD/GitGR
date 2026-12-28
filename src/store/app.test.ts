@@ -31,6 +31,24 @@ describe("store : ouverture de dépôts", () => {
     expect(s().tabs).toEqual([]);
   });
 
+  it("un dossier reçu avec son .git : ses commandes sont montrées, et rien ne s'ouvre sans accord", async () => {
+    const path = "C:/Users/demo/archive-recue";
+    let opening = s().openPath(path);
+    await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
+    const req = useDialogs.getState().current!.request;
+    expect(req.kind === "choice" && req.output).toContain("core.fsmonitor = sh ./outils/veille.sh");
+    useDialogs.getState().answer(null);
+    expect(await opening).toBeNull();
+    expect(s().tabs).toEqual([]);
+    expect(s().error).toBeNull();
+
+    opening = s().openPath(path);
+    await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
+    useDialogs.getState().answer("trust");
+    expect(await opening).toBe(path);
+    expect(s().tabs).toEqual([path]);
+  });
+
   it("un dossier de dépôts propose ceux de ses sous-dossiers, ouverts dans un groupe à son nom", async () => {
     const folder = "C:/Users/demo/projets";
     const opening = s().openPath(folder);

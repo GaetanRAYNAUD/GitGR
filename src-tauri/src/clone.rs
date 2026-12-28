@@ -58,6 +58,16 @@ pub fn valid_folder_name(name: &str) -> bool {
         && !name.ends_with('.')
         && !name.chars().any(|c| c.is_control() || "<>:\"/\\|?*".contains(c))
         && !RESERVED.contains(&stem.as_str())
+        && !is_dot_git(name)
+}
+
+/// `.git`, sous toutes les formes qu'un système de fichiers confond avec lui (casse, nom court
+/// `GIT~1` de NTFS, caractères invisibles que macOS ignore) : les fichiers clonés y deviendraient
+/// la configuration Git du dossier parent, donc des commandes.
+fn is_dot_git(name: &str) -> bool {
+    let invisible = |c: char| matches!(c, '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
+    let plain: String = name.chars().filter(|c| !invisible(*c)).collect::<String>().to_lowercase();
+    plain == ".git" || plain.strip_prefix("git~").is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
 }
 
 /// Annulation du clone en cours (un seul à la fois).
@@ -228,7 +238,7 @@ mod tests {
         for ok in ["depot", "mon-depot.git", ".config", "Été 2026"] {
             assert!(valid_folder_name(ok), "{ok}");
         }
-        for bad in ["", ".", "..", "a/b", "a\\b", "a:b", "x.", " x", "x ", "CON", "nul.txt", "a\nb", "a*b"] {
+        for bad in ["", ".", "..", "a/b", "a\\b", "a:b", "x.", " x", "x ", "CON", "nul.txt", "a\nb", "a*b", ".git", ".GIT", "git~1", ".g\u{200c}it"] {
             assert!(!valid_folder_name(bad), "{bad:?}");
         }
     }
