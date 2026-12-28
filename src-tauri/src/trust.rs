@@ -351,7 +351,10 @@ mod tests {
         }
         let mark = place.path().join("lance");
         set(&part, "remote.origin.uploadpack", &format!("touch '{}' #", slashes(&mark)));
-        assert_eq!(risky_settings(&part).len(), 1);
+        // Selon la version de git, l'index auquel il manque un arbre est aussi signalé illisible.
+        let found = risky_settings(&part);
+        assert!(found.iter().any(|f| f.starts_with("remote.origin.uploadpack = ")), "{found:?}");
+        assert!(found.iter().all(|f| f.starts_with("remote.origin.uploadpack = ") || f.ends_with("/.git/index")), "{found:?}");
         assert!(!mark.exists());
         // La même lecture sans précaution la lance : sans quoi ce test ne prouverait rien.
         let _ = run(Some(&part), &["ls-files", "-s"]);
