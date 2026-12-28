@@ -139,13 +139,9 @@ export function PullView({ path, ctx, number }: { path: string; ctx: PullContext
         <header className="diff-head">
           <BackButton onClick={onBack} />
           <span className="mono">{number_}</span>
-          <span className="pull-view-title">{entry?.error ? errorMessage(t, entry.error) : t("prv.loading")}</span>
-          {entry?.error && (
-            <button className="mini" onClick={() => void load(ctx, number)}>
-              {t("prv.retry")}
-            </button>
-          )}
+          <span className="pull-view-title">{entry?.error ? "" : t("prv.loading")}</span>
         </header>
+        {entry?.error && <RetryNotice error={entry.error} onRetry={() => void load(ctx, number)} />}
       </section>
     );
   }
@@ -181,6 +177,8 @@ export function PullView({ path, ctx, number }: { path: string; ctx: PullContext
           <Icon name="external" size={15} />
         </button>
       </header>
+      {/* Relecture en échec : la PR / MR déjà lue reste affichée. */}
+      {entry?.error && <RetryNotice error={entry.error} onRetry={() => void load(ctx, number)} />}
       <div className="pull-view-meta">
         {d.author && <PersonAvatar ctx={people} person={d.author} size={18} />}
         <span>{t("prv.openedBy", { name: d.author?.name ?? d.author?.login ?? t("prv.ghost"), ago: ago(d.createdAt) })}</span>
@@ -843,6 +841,8 @@ function Files({ path, ctx, d, want, onFinish }: { path: string; ctx: PullContex
   /** Ancêtre commun (avant des fichiers) : l'aperçu des images le lit à cette version. */
   const [base, setBase] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
+  const [diffReload, setDiffReload] = useState(0);
   const [file, setFile] = useState<FileChange | null>(null);
   const [diff, setDiff] = useState<{ data: FileDiff | null; error: string | null } | null>(null);
   const fileView = useApp((s) => s.settings.fileView ?? "list");
@@ -887,7 +887,7 @@ function Files({ path, ctx, d, want, onFinish }: { path: string; ctx: PullContex
     return () => {
       live = false;
     };
-  }, [path, ctx.remote, ctx.kind, d.number, head, target]);
+  }, [path, ctx.remote, ctx.kind, d.number, head, target, reload]);
 
   useEffect(() => {
     if (!file || !head) return;
@@ -900,7 +900,7 @@ function Files({ path, ctx, d, want, onFinish }: { path: string; ctx: PullContex
     return () => {
       live = false;
     };
-  }, [path, target, head, file, ignoreWs, full]);
+  }, [path, target, head, file, ignoreWs, full, diffReload]);
 
   // Aucun fichier demandé : le premier qui a des commentaires (en attente, puis fils), sinon le
   // premier de la liste, ouvert d'office.
@@ -998,7 +998,7 @@ function Files({ path, ctx, d, want, onFinish }: { path: string; ctx: PullContex
   const stale = pending.some((c) => c.sha !== head);
   const login = ctx.account?.split("|").pop() ?? null;
 
-  if (error) return <p className="notice error">{errorMessage(t, error)}</p>;
+  if (error) return <RetryNotice error={error} onRetry={() => setReload((n) => n + 1)} />;
   if (!files) return <p className="muted pull-pad">{t("prv.loading")}</p>;
   return (
     <div className="pull-files">
@@ -1078,6 +1078,7 @@ function Files({ path, ctx, d, want, onFinish }: { path: string; ctx: PullContex
               <DiffBody
                 data={diff?.data ?? undefined}
                 error={diff?.error ?? undefined}
+                onRetry={() => setDiffReload((n) => n + 1)}
                 resetKey={file.path}
                 copyAs={file}
                 notes={notes}
@@ -1105,6 +1106,7 @@ function Checks({ ctx, d }: { ctx: PullContext; d: PullDetail }) {
   const { t } = useTranslation();
   const act = usePullList((s) => s.act);
   const busy = usePullList((s) => detailEntry(s, ctx, d.number)?.busy ?? null);
+  const actionError = usePullList((s) => detailEntry(s, ctx, d.number)?.actionError ?? null);
   const [sel, setSel] = useState<string | null>(null);
   const [toLog, setToLog] = useState(0);
   /** Demande de focus du journal déjà servie : un autre check choisi ensuite ne le reprend pas. */
@@ -1123,6 +1125,11 @@ function Checks({ ctx, d }: { ctx: PullContext; d: PullDetail }) {
             {d.headSha && <span className="mono muted"> · {d.headSha.slice(0, 7)}</span>}
           </span>
         </div>
+        {actionError && (
+          <p className="details-note" role="alert">
+            {errorMessage(t, actionError)}
+          </p>
+        )}
         <CiGroups
           idPrefix="check"
           label={t("prv.tab.checks")}

@@ -25,6 +25,8 @@ site, qu'ouvre l'app.
 - **Bisect** : interrompre un bisect automatique ne marque plus « mauvais » le commit en cours de test, et le bisect peut toujours être terminé ensuite.
 - **Signature** : un squash, et un cherry-pick vers une autre branche sans basculer dessus, signent leurs commits quand le profil ou Git le demande.
 - **Messages d'erreur** : une branche ou un tag disparu, un stash introuvable et un bisect déjà en cours sont expliqués, au lieu d'un code technique.
+- **PR / MR** : une actualisation qui échoue est signalée au-dessus de la PR / MR affichée et des listes de PR / MR et d'issues, avec « Réessayer », au lieu de passer inaperçue.
+- **PR / MR** : l'échec de « Relancer les jobs en échec » est dit dans l'onglet Checks ; des fichiers ou un diff illisibles se relisent avec « Réessayer ».
 - **Agents** : quand un agent annule sa demande, la fenêtre de confirmation se ferme toujours.
 - **Comptes** : un compte GitHub / GitLab qu'on vient de connecter sert tout de suite aux fetch, pull et push en HTTPS, sans redémarrer GitGR.
 
