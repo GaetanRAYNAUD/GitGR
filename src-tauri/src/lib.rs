@@ -54,6 +54,7 @@ mod rebase;
 mod releases;
 mod providers;
 mod remotes;
+mod repo_profile;
 mod secrets;
 mod signing;
 mod store;
@@ -412,6 +413,8 @@ pub fn run() {
             commands::watch_repo,
             commands::set_profiles,
             commands::set_repo_profiles,
+            commands::adopt_profile,
+            commands::expected_profile,
             commands::home_dir,
             commands::ssh_key_info,
             commands::generate_ssh_key,

@@ -16,6 +16,7 @@ use crate::agent_rules::{self, Ended, Gate, Outcome, Rules};
 use crate::agent_write::{self, Prefs};
 use crate::channel::{Grant, Request};
 use crate::mcp::Call;
+use crate::repo_profile::Place;
 use crate::store::{AppState, Profile};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -50,6 +51,8 @@ pub struct Alone {
     /// Étapes en cours, par clé d'appel.
     steps: Mutex<HashMap<String, Step>>,
     next: AtomicU64,
+    /// Dépôts des appels où aucun profil n'est choisi, par racine (cf. [`Alone::settle`]).
+    places: Mutex<HashMap<String, Place>>,
 }
 
 /// Un appel et de quoi le suivre.
@@ -91,7 +94,7 @@ fn answer(grant: &Grant, request: Request) -> Option<String> {
 
 /// Profil actif d'un dépôt.
 fn active_profile<'a>(state: &'a AppState, root: &str) -> Option<&'a Profile> {
-    let id = state.repo_profiles.get(root)?.active.as_ref()?;
+    let id = state.binding(root)?.active.as_ref()?;
     state.profiles.iter().find(|p| &p.id == id)
 }
 
@@ -116,8 +119,9 @@ fn prefs(state: &AppState, root: &str) -> Prefs {
 fn check_identity(state: &AppState, root: &Path) -> Res<()> {
     let key = root.to_string_lossy();
     let Some(active) = active_profile(state, &key) else { return Ok(()) };
-    match crate::remotes::other_profile(&state.remote_table().profiles, &active.id, root) {
-        Some(id) => {
+    let Some(binding) = state.binding(&key) else { return Ok(()) };
+    match crate::remotes::other_profile(&state.remote_table().profiles, binding, root) {
+        Some((id, _)) => {
             let other = state.profiles.iter().find(|p| p.id == id).map_or("", |p| p.name.as_str());
             Err(crate::agent_forge::refuse("identity_needs_app", json!({ "profile": active.name, "expected": other })))
         }
@@ -177,7 +181,25 @@ impl Alone {
         crate::secrets::set_index_file(dir.join("keyring-index.txt"));
         crate::pulls::set_cache_dir(dir.join("pull-options"));
         crate::mcp::set_log_file(dir.join("agents.log"));
-        Alone { dir, apply, steps: Mutex::new(HashMap::new()), next: AtomicU64::new(1) }
+        Alone { dir, apply, steps: Mutex::default(), next: AtomicU64::new(1), places: Mutex::default() }
+    }
+
+    /// Relit l'état et règle le processus dessus, avec un profil pour `root` si aucun n'y est
+    /// choisi (cf. repo_profile.rs ; pas enregistré : l'app le retrouvera). Les dépôts des autres
+    /// appels gardent le leur : le réglage vaut pour tout le processus, et ils peuvent être en cours.
+    fn settle(&self, root: &Path) -> Option<AppState> {
+        let lacks = crate::store::read(&self.dir)?.lacks_profile(&root.to_string_lossy());
+        let place = if lacks { Place::read(root) } else { None };
+        let mut places = self.places.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(place) = place {
+            places.insert(place.path.clone(), place);
+        }
+        let mut state = crate::store::read(&self.dir)?;
+        for place in places.values() {
+            state.adopt(place);
+        }
+        (self.apply)(&state);
+        Some(state)
     }
 
     fn steps(&self) -> MutexGuard<'_, HashMap<String, Step>> {
@@ -204,7 +226,6 @@ impl Alone {
         if !rules.enabled() {
             return Some(agent_rules::tool_fail("disabled", None));
         }
-        (self.apply)(&state);
 
         let mut c = Ctx { call, state, app_up, progress, cancelled };
         let mut root = None;
@@ -237,6 +258,7 @@ impl Alone {
         }
         let (root, read, confirm) = admit(rules, c.call, at)?;
         let root = Path::new(&root);
+        c.state = self.settle(root).ok_or("app_not_running")?;
         match tool {
             // L'annulation est celle de l'app, et il n'y a rien où montrer.
             "undo" | "show_in_gitgr" => Err("app_not_running".into()),
@@ -306,8 +328,7 @@ impl Alone {
         }
         // Tout est relu : pendant l'attente, l'accès a pu être coupé, ou le commit à refaire
         // (`amend`) être poussé, ce qui demande une confirmation.
-        c.state = crate::store::read(&self.dir).ok_or("app_not_running")?;
-        (self.apply)(&c.state);
+        c.state = self.settle(root).ok_or("app_not_running")?;
         let (_, _, confirm) = admit(&Rules::from_settings(&c.state.settings.extra), c.call, at)?;
         let asked = UNKNOWN_PASSPHRASES.load(Ordering::SeqCst);
         // Refusé par ssh ou git faute de phrase de passe : l'app saura la demander.
@@ -435,7 +456,7 @@ mod tests {
         fn alone(&self) -> Alone {
             // Sans `new` ni `apply` : ils règlent tout le processus, où d'autres tests tournent.
             let apply = |state: &AppState| crate::git::tests::add_identities(state.identities());
-            Alone { dir: self.config.path().into(), apply, steps: Mutex::default(), next: AtomicU64::new(1) }
+            Alone { dir: self.config.path().into(), apply, steps: Mutex::default(), next: AtomicU64::new(1), places: Mutex::default() }
         }
 
         fn ask(&self, tool: &str, mut args: Value, app_up: bool) -> Option<Value> {

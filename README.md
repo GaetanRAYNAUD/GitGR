@@ -122,6 +122,7 @@ src-tauri/src/       backend Rust (tests dans un module `tests` en bas de chaque
   agent_rules.rs     règles des agents : accès, niveaux, messages, journal
   agent_write.rs     écritures Git des agents : plan vérifié, puis exécution
   agent_forge.rs     outils PR / MR et CI des agents (remote, compte, requête, réponse)
+  repo_profile.rs    profil d'un dépôt sans choix (worktree, submodule, règles)
   locks.rs           verrous entre l'app et les relais d'agents (dépôt, journal)
   mcp.rs             serveur MCP des agents : relais `GitGR mcp` (stdio), canal nommé, lecture
   store.rs           état persistant (dépôts, onglets, réglages, profils)

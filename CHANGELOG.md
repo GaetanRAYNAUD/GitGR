@@ -13,6 +13,9 @@ site, qu'ouvre l'app.
 
 ### Corrections
 
+- **Worktrees** : un worktree sans profil choisi prend celui de son dépôt principal et le suit quand il change, y compris pour les commits et les pushs des agents.
+- **Submodules** : un submodule ouvert directement, ou utilisé par un agent, prend le profil de son dépôt parent, comme depuis la liste des submodules.
+- **Groupes** : un push ou un commit de groupe vérifie le profil de chaque dépôt, même jamais affiché.
 - **Agents** : un `reset --hard` demandé par un agent est toujours confirmé au niveau « Actions courantes », même si l'agent écrit mal le mode.
 - **Agents** : un push, un merge, un rebase ou un reset demandé par un agent est refusé si la branche courante a changé entre-temps, au lieu de toucher une autre branche que celle confirmée.
 - **Agents** : le stash supprimé est toujours celui que l'agent désignait, même si un autre a été créé pendant la confirmation.

@@ -372,15 +372,34 @@ fn match_folder(rule: &str, repo: &str, home: Option<&str>) -> bool {
     match_path(&folder, &path)
 }
 
+/// Profil que les règles désignent pour un dépôt : la plus précise des règles de dossier, sinon
+/// des règles de remote sur l'URL d'`origin`. Même résultat que `suggestProfile`
+/// (lib/profiles.ts), qui le propose avant un clone.
+pub fn suggest_for(profiles: &[KeyProfile], repo: &str, origin: Option<&str>, home: Option<&str>) -> Option<String> {
+    let mut best: Option<(usize, &KeyProfile)> = None;
+    for p in profiles {
+        let folders = p.rules.iter().filter(|r| rule_is_folder(r) && match_folder(r, repo, home));
+        let score = folders.map(|r| r.encode_utf16().count() + 1).max().unwrap_or(0);
+        if score > best.map_or(0, |(s, _)| s) {
+            best = Some((score, p));
+        }
+    }
+    best.map(|(_, p)| p).or_else(|| suggest(profiles, &parse_url(origin?)?)).map(|p| p.id.clone())
+}
+
 /// Garde-fou avant un commit ou un push (`confirmIdentity`, store/profiles.ts) : profil qui
-/// correspond mieux au remote que le profil actif `active` du dépôt ; `None` : rien à redire.
-pub fn other_profile(profiles: &[KeyProfile], active: &str, root: &Path) -> Option<String> {
+/// correspond mieux au remote que le profil actif du dépôt (`binding`), et l'URL de ce remote ;
+/// `None` : rien à redire.
+pub fn other_profile(profiles: &[KeyProfile], binding: &crate::store::RepoProfiles, root: &Path) -> Option<(String, String)> {
+    let active = binding.active.as_deref()?;
     let origin = run(Some(root), &["remote", "get-url", "origin"]).ok()?;
     let home = crate::git::home_dir().map(|h| h.to_string_lossy().to_string());
-    let other = mismatch(profiles, active, &root.to_string_lossy(), &origin, home.as_deref())?;
+    // Un worktree qui suit son dépôt principal : c'est le dossier de celui-ci qui compte.
+    let folder = binding.follows.clone().unwrap_or_else(|| root.to_string_lossy().to_string());
+    let other = mismatch(profiles, active, &folder, &origin, home.as_deref())?;
     // Dépôt à plusieurs remotes : le profil actif est attendu si les règles le désignent pour l'un d'eux.
     let designated = |r: &Remote| r.url.as_deref().and_then(parse_url).and_then(|u| suggest(profiles, &u)).is_some_and(|p| p.id == active);
-    (!list(root).iter().any(designated)).then_some(other)
+    (!list(root).iter().any(designated)).then_some((other, origin))
 }
 
 /// Même résultat que `hostMismatch` (lib/profiles.ts).
@@ -1003,6 +1022,12 @@ pub(crate) mod tests {
                 .map(|p| KeyProfile { id: text(p, "id").unwrap(), rules: p["rules"].as_array().unwrap().iter().map(|r| r.as_str().unwrap().to_string()).collect(), ..Default::default() })
                 .collect()
         };
+        for case in cases["repo"].as_array().unwrap() {
+            let (repo, url) = (text(case, "repo").unwrap(), text(case, "url"));
+            let picked = suggest_for(&profiles_of(case), &repo, url.as_deref(), Some("C:/Users/camille"));
+            assert_eq!(picked, text(case, "pick"), "{repo} / {url:?}");
+        }
+
         for case in cases["mismatch"].as_array().unwrap() {
             let (repo, url, active) = (text(case, "repo").unwrap(), text(case, "url").unwrap(), text(case, "active").unwrap());
             let other = mismatch(&profiles_of(case), &active, &repo, &url, Some("C:/Users/camille"));

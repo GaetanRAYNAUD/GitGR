@@ -9,7 +9,6 @@ import type { Submodule } from "../lib/types";
 import { useApp } from "./app";
 import { useGraph } from "./graph";
 import { useOps } from "./ops";
-import { useProfiles } from "./profiles";
 
 const t = (key: string, opts: Record<string, unknown> = {}) => i18n.t(key, opts);
 
@@ -69,15 +68,12 @@ export function outdated(list: Submodule[], stale: string[]): Submodule[] {
 const slash = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
 const samePath = (a: string, b: string) => slash(a) === slash(b);
 
-/** Première ouverture d'un submodule : la couleur d'onglet et le profil de son parent (un
- *  submodule d'un dépôt client pousse avec l'identité du client) ; modifiables ensuite. */
+/** Première ouverture d'un submodule : la couleur d'onglet de son parent, modifiable ensuite (son
+ *  profil aussi, que le backend lui donne : src-tauri/src/repo_profile.rs). */
 function inherit(parent: string, sub: string) {
   const app = useApp.getState();
   const color = app.repos.find((r) => r.path === parent)?.color;
   if (color && !app.repos.find((r) => r.path === sub)?.color) app.setRepoColor(sub, color);
-  const profiles = useProfiles.getState();
-  const profile = profiles.repoProfiles[parent]?.active;
-  if (profile && !profiles.repoProfiles[sub]?.active) void profiles.setActive(sub, profile);
 }
 
 /** Attend la première page du graphe d'un onglet qui vient de s'ouvrir (faux : rien après 15 s). */

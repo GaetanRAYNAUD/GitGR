@@ -54,6 +54,25 @@ describe("store : profils", () => {
     expect(activeProfile(REPO_B)?.id).toBe("boulot");
   });
 
+  it("worktree : suit son dépôt principal, jusqu'à un choix à lui", async () => {
+    const wt = `${REPO_A}-sujet`;
+    const following = (id: string) => ({ active: id, allowed: [id], follows: REPO_A });
+    useProfiles.setState({ profiles: [profile("perso"), profile("boulot")], repoProfiles: {} });
+    vi.spyOn(api, "adoptProfile").mockResolvedValueOnce({ rule: false, profiles: { [wt]: following("perso") } });
+    const save = vi.spyOn(api, "setRepoProfiles");
+    save.mockImplementationOnce(async (path, b) => ({ [path]: b, [wt]: following("boulot") }));
+    useApp.setState({ notice: null });
+    await s().autoSelect(wt);
+    expect(activeProfile(wt)?.id).toBe("perso");
+    // Repris du dépôt principal, pas d'une règle : rien à dire.
+    expect(useApp.getState().notice).toBeNull();
+    await s().setActive(REPO_A, "boulot");
+    expect(activeProfile(wt)?.id).toBe("boulot");
+    await s().setActive(wt, "perso");
+    expect(save).toHaveBeenLastCalledWith(wt, { active: "perso", allowed: ["boulot", "perso"] });
+    expect(s().repoProfiles[wt].follows).toBeUndefined();
+  });
+
   it("changer de profil l'associe au dépôt ; dissocier retire aussi le profil actif", async () => {
     await s().save([profile("perso"), profile("boulot")]);
     await s().setActive(REPO_A, "perso");
@@ -122,6 +141,7 @@ describe("store : profils", () => {
 
     // Passer au bon profil.
     ok = s().confirmIdentity(REPO_A);
+    await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
     expect(useDialogs.getState().current?.request.title).toBe("Profil inattendu pour ce remote");
     await answer("switch");
     expect(await ok).toBe(true);
@@ -143,9 +163,11 @@ describe("store : profils", () => {
     await s().save([profile("perso", ["github.com"]), profile("boulot", ["gitlab.exemple.fr"])]);
     await s().setActive(REPO_A, "perso");
     await useApp.getState().openPath(REPO_B);
-    const own = s().confirmIdentity(REPO_A);
+    const found = (await s().mismatch(REPO_A))!;
+    expect([found.active.id, found.other.id]).toEqual(["perso", "boulot"]);
+    const own = s().askIdentity(REPO_A, found);
     expect(useDialogs.getState().current).toBeNull();
-    const agent = s().confirmIdentity(REPO_A, true);
+    const agent = s().askIdentity(REPO_A, found, true);
     expect(useDialogs.getState().current).not.toBeNull();
     useDialogs.getState().answer(null);
     expect(await agent).toBe(false);

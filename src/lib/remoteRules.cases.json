@@ -47,6 +47,14 @@
     { "rule": "*", "url": "git@github.com:mon-org/depot.git", "match": true },
     { "rule": "github.com", "url": "C:/repos/remote.git", "match": false }
   ],
+  "repo": [
+    { "profiles": [{ "id": "perso", "rules": ["github.com"] }, { "id": "boulot", "rules": ["~/work", "gitlab.exemple.fr"] }, { "id": "client", "rules": ["~/work/client-*"] }], "repo": "C:/Users/camille/work/a", "url": "https://github.com/a/b", "pick": "boulot" },
+    { "profiles": [{ "id": "perso", "rules": ["github.com"] }, { "id": "boulot", "rules": ["~/work", "gitlab.exemple.fr"] }, { "id": "client", "rules": ["~/work/client-*"] }], "repo": "C:/Users/camille/work/client-x/a", "url": null, "pick": "client" },
+    { "profiles": [{ "id": "perso", "rules": ["github.com"] }, { "id": "boulot", "rules": ["~/work", "gitlab.exemple.fr"] }, { "id": "client", "rules": ["~/work/client-*"] }], "repo": "D:/x", "url": "git@github.com:a/b.git", "pick": "perso" },
+    { "profiles": [{ "id": "perso", "rules": ["github.com"] }, { "id": "boulot", "rules": ["~/work", "gitlab.exemple.fr"] }, { "id": "client", "rules": ["~/work/client-*"] }], "repo": "D:/x", "url": "https://gitlab.exemple.fr/g/r", "pick": "boulot" },
+    { "profiles": [{ "id": "perso", "rules": ["github.com"] }, { "id": "boulot", "rules": ["~/work", "gitlab.exemple.fr"] }, { "id": "client", "rules": ["~/work/client-*"] }], "repo": "D:/x", "url": "https://bitbucket.org/a/b", "pick": null },
+    { "profiles": [{ "id": "perso", "rules": ["github.com"] }, { "id": "boulot", "rules": ["~/work", "gitlab.exemple.fr"] }, { "id": "client", "rules": ["~/work/client-*"] }], "repo": "D:/x", "url": null, "pick": null }
+  ],
   "mismatch": [
     { "profiles": [{ "id": "perso", "rules": ["github.com"] }, { "id": "org", "rules": ["github.com/mon-org"] }], "active": "perso", "repo": "D:/x", "url": "https://github.com/mon-org/api", "other": "org" },
     { "profiles": [{ "id": "perso", "rules": ["github.com"] }, { "id": "org", "rules": ["github.com/mon-org"] }], "active": "org", "repo": "D:/x", "url": "https://github.com/mon-org/api", "other": null },

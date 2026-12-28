@@ -24,6 +24,7 @@ import { repoColor, repoName, useApp } from "../store/app";
 import { TabMark } from "../components/TabMark";
 import { useShortcuts } from "../lib/useShortcut";
 import { forgetUndoable, useForgetLater } from "../store/forgetLater";
+import { useProfiles } from "../store/profiles";
 
 function useRelativeTime() {
   const { t } = useTranslation();
@@ -81,6 +82,8 @@ function useRepoStates(repos: RepoEntry[]): Record<string, RepoSummary | "error"
       busy = true;
       recentTried.set(due, Date.now());
       try {
+        // Worktree sans profil choisi : la clé et le compte de son dépôt principal.
+        await useProfiles.getState().autoSelect(due);
         await api.fetch(due);
         const state = await api.repoSummary(due);
         if (live) setStates((s) => ({ ...s, [due]: state }));

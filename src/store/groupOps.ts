@@ -68,6 +68,8 @@ async function eachRepo(
         continue;
       }
       try {
+        // Dépôt du groupe jamais affiché : son profil, avant toute commande.
+        await useProfiles.getState().autoSelect(p);
         await queued(p);
       } catch (e) {
         failed.push(t("groups.failedRepo", { repo: nameOf(p), why: errorMessage(i18n.t.bind(i18n), errorCode(e)) }));
@@ -105,9 +107,6 @@ export function pullGroup(id: string) {
  *  d'identité (profil qui ne correspond pas au remote) est demandé dépôt par dépôt. */
 export function pushGroup(id: string) {
   return eachRepo(id, "push", async (p) => {
-    // Le garde-fou lit le remote dans le résumé du dépôt : lu d'abord s'il ne l'est pas encore
-    // (dépôt du groupe jamais affiché).
-    if (!useApp.getState().summaries[p]?.data) await useApp.getState().refreshSummary(p);
     if (!(await useProfiles.getState().confirmIdentity(p))) throw "push_identity_refused";
     return api.push(p, false, null);
   });
@@ -324,7 +323,6 @@ export async function commitGroup(id: string) {
       if (why) throw why;
       if (stageFirst && st!.unstaged.length) await api.stageAll(p);
       else if (!st!.staged.length) throw "nothing_to_commit";
-      if (!useApp.getState().summaries[p]?.data) await useApp.getState().refreshSummary(p);
       if (!(await useProfiles.getState().confirmIdentity(p))) throw "commit_identity_refused";
       await api.commit(p, message, false, !!useApp.getState().repoUi[p]?.skipHooks);
     },

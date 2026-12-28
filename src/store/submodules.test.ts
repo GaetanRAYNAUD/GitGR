@@ -5,7 +5,6 @@ import type { Submodule } from "../lib/types";
 import { submoduleState } from "../components/graph/SubmodulesSection";
 import { useApp } from "./app";
 import { ancestors, outdated, relativeTo, subDir, useSubmodules } from "./submodules";
-import { useProfiles } from "./profiles";
 
 const sub = (over: Partial<Submodule>): Submodule => ({
   path: "libs/x",
@@ -52,25 +51,22 @@ describe("submodules", () => {
     expect(relativeTo("/ailleurs", "/p/x")).toBe("x");
   });
 
-  it("première ouverture d'un submodule : couleur et profil du parent, onglet juste après lui", async () => {
+  it("première ouverture d'un submodule : couleur du parent, onglet juste après lui", async () => {
     const parent = "/p/GitGR";
     const dir = "/p/GitGR/libs/x";
     useApp.setState({ repos: [{ path: parent, name: "GitGR", lastOpened: 0, color: "teal" }], tabs: [parent, "/autre"], groups: [] });
-    useProfiles.setState({ repoProfiles: { [parent]: { active: "client", allowed: ["client"] } } });
     vi.spyOn(api, "openRepo").mockResolvedValue({ path: dir, name: "x", lastOpened: 1 });
-    vi.spyOn(api, "setRepoColor").mockResolvedValue(undefined as never);
-    const active = vi.spyOn(useProfiles.getState(), "setActive").mockResolvedValue(true);
+    const color = vi.spyOn(api, "setRepoColor").mockResolvedValue(undefined as never);
     vi.spyOn(useApp.getState(), "refreshSummary").mockResolvedValue();
     await useSubmodules.getState().open(parent, "libs/x");
     expect(useApp.getState().tabs).toEqual([parent, dir, "/autre"]);
     expect(useApp.getState().repos.find((r) => r.path === dir)?.color).toBe("teal");
-    expect(active).toHaveBeenCalledWith(dir, "client");
     expect(useSubmodules.getState().parents[dir]).toBe(parent);
     // Déjà connu (rouvert) : rien n'est imposé.
-    active.mockClear();
+    color.mockClear();
     useApp.setState({ tabs: [parent] });
     await useSubmodules.getState().open(parent, "libs/x");
-    expect(active).not.toHaveBeenCalled();
+    expect(color).not.toHaveBeenCalled();
   });
 
   it("bandeau : pas initialisés, et décalés par une opération du dépôt (pas par l'utilisateur)", async () => {
