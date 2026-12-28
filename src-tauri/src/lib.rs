@@ -15,6 +15,8 @@
 //! - `askpass`  : l'exécutable répond à ssh (phrase de passe) quand ssh le lance.
 //! - `credential`: l'exécutable répond à git (token du compte) pour un remote HTTPS.
 //! - `mcp`      : serveur MCP des agents (relais `GitGR mcp`, canal nommé, outils de lecture).
+//! - `agent_alone`: appels d'agents GitGR fermé, faits par le relais.
+//! - `locks`    : verrous entre l'app et les relais d'agents (dépôt, journal).
 //! - `agent_rules`: règles des agents (accès, niveaux, messages, journal).
 //! - `agent_write`: écritures Git des agents (commit, push, pull, merge…).
 //! - `agent_forge`: outils PR / MR et CI des agents (remote, compte, requête, réponse).
@@ -25,6 +27,7 @@ pub mod askpass;
 pub mod channel;
 pub mod credential;
 pub mod mcp;
+mod agent_alone;
 mod agent_forge;
 mod agent_rules;
 mod agent_write;
@@ -39,6 +42,7 @@ mod git;
 mod issues;
 mod history;
 mod lfs;
+mod locks;
 mod links;
 mod submodule;
 mod icons;
@@ -463,6 +467,7 @@ pub fn run() {
             commands::agents_log,
             commands::agents_activity,
             commands::agent_check,
+            commands::agent_repo_free,
             commands::agent_write_plan,
             commands::agent_write_run,
         ])

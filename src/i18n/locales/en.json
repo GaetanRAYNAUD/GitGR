@@ -3328,7 +3328,7 @@
   "agents": {
     "title": "Agents",
     "enable": "Allow agents (MCP server)",
-    "enableHint": "An agent (Claude Code…) commits, pushes, pulls… with GitGR's profiles, keys and settings. Every action goes through GitGR, visible and undoable here.",
+    "enableHint": "An agent (Claude Code…) commits, pushes, pulls… with GitGR's profiles, keys and settings. Every action goes through GitGR, visible and undoable here. When GitGR is closed, the agent can still act in the repositories allowed “Always”, except for what is asked to you.",
     "levelTitle": "Access level",
     "levels": {
       "read": "Read only",
@@ -3346,7 +3346,7 @@
     "ruleHint": "Copy into the global or a project’s CLAUDE.md (or AGENTS.md): without it, the agent may still type git in a terminal.",
     "rule": "For every Git operation (status, diff, commit, branches, fetch, pull, push, stash, pull requests, CI), use the tools of the gitgr MCP server instead of the git command in a terminal: the repository’s profile (identity, signing, account) applies and the action shows up in GitGR, where it can be undone.",
     "claudeCommand": "Command for Claude Code",
-    "claudeCommandHint": "Run once in a terminal. GitGR must be open when the agent uses it.",
+    "claudeCommandHint": "Run once in a terminal. GitGR does not have to be open for the repositories allowed “Always”.",
     "otherClients": "Configuration for other agents",
     "otherClientsHint": "MCP configuration (stdio) for Cursor, Codex, Claude Desktop…",
     "copy": "Copy",
@@ -3445,7 +3445,7 @@
     "copyLabel": "Copy: {{what}}",
     "allowFor": "How long",
     "allowOnceHint": "The permission ends when you quit GitGR.",
-    "allowAlwaysHint": "Kept in Settings › Agents, where you can revoke it.",
+    "allowAlwaysHint": "Even when GitGR is closed. Kept in Settings › Agents, where you can revoke it.",
     "allowGroup_one": "Also allow the other repository of the “{{group}}” group",
     "allowGroup_other": "Also allow the {{count}} other repositories of the “{{group}}” group",
     "allowGroupHint": "{{repos}}. Same duration, each with its own access level.",

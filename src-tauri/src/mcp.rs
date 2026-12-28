@@ -3,8 +3,8 @@
 //! - **Relais** : l'agent lance `GitGR.exe mcp` (cf. `run_if_requested`, appelé par `main`).
 //!   Cette copie, sans fenêtre, parle JSON-RPC (MCP) sur son entrée / sa sortie standard. Elle
 //!   répond elle-même à `initialize`, `ping`, `tools/list` et `resources/list`, et passe chaque
-//!   `tools/call` (et `resources/read`) à GitGR ouvert. GitGR fermé : `app_not_running`, rien
-//!   n'est lancé. Progression (`notifications/progress`) et annulation
+//!   `tools/call` (et `resources/read`) à GitGR ouvert. GitGR fermé : elle fait l'appel
+//!   elle-même, sans fenêtre (cf. agent_alone.rs). Progression (`notifications/progress`) et annulation
 //!   (`notifications/cancelled`) relayées.
 //! - **Canal** : un point d'entrée par utilisateur, qu'on trouve sans variable ni fichier de
 //!   jeton : canal nommé sous Windows (`\\.\pipe\gitgr-mcp-<empreinte du dossier de config>`,
@@ -447,11 +447,43 @@ pub fn endpoint(dir: &Path) -> PathBuf {
 pub trait Conn: Read + Write + Send {}
 impl<T: Read + Write + Send> Conn for T {}
 
-/// Se connecte à GitGR ouvert ; `None` s'il ne répond pas.
+/// GitGR ouvert mais injoignable : le dit à la place de sa réponse. Le relais ne doit pas agir
+/// lui-même, hors de la file de l'app.
+struct Unreachable(std::io::Cursor<Vec<u8>>);
+
+impl Unreachable {
+    fn conn() -> Box<dyn Conn> {
+        let result = tool_error("app_unreachable", "GitGR is open but could not be reached: nothing was done, try again in a few seconds.");
+        Box::new(Self(std::io::Cursor::new(format!("{}\n", json!({ "result": result })).into_bytes())))
+    }
+}
+
+impl Read for Unreachable {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read(buf)
+    }
+}
+
+impl Write for Unreachable {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Se connecte à GitGR ; `None` s'il est fermé (cf. [`Unreachable`] pour les autres échecs).
 pub fn connect(endpoint: &Path) -> Option<Box<dyn Conn>> {
     #[cfg(unix)]
     {
-        std::os::unix::net::UnixStream::connect(endpoint).ok().map(|s| Box::new(s) as Box<dyn Conn>)
+        use std::io::ErrorKind::{ConnectionRefused, NotFound};
+        match std::os::unix::net::UnixStream::connect(endpoint) {
+            Ok(s) => Some(Box::new(s)),
+            // Refusée : fichier laissé par un GitGR arrêté net.
+            Err(e) if [NotFound, ConnectionRefused].contains(&e.kind()) => None,
+            Err(_) => Some(Unreachable::conn()),
+        }
     }
     #[cfg(windows)]
     {
@@ -461,10 +493,11 @@ pub fn connect(endpoint: &Path) -> Option<Box<dyn Conn>> {
             match std::fs::OpenOptions::new().read(true).write(true).open(endpoint) {
                 Ok(f) => return Some(Box::new(f)),
                 Err(e) if e.raw_os_error() == Some(231) => std::thread::sleep(Duration::from_millis(50)),
-                Err(_) => return None,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+                Err(_) => break,
             }
         }
-        None
+        Some(Unreachable::conn())
     }
 }
 
@@ -792,9 +825,11 @@ pub fn run_if_requested() {
     let Some(dir) = config_dir() else {
         std::process::exit(1);
     };
+    crate::agent_alone::leave_terminal();
+    crate::agent_alone::clean_env();
     let ep = endpoint(&dir);
     let stdin = std::io::stdin();
-    relay(stdin.lock(), std::io::stdout(), move || connect(&ep));
+    relay(stdin.lock(), std::io::stdout(), move || connect(&ep), crate::agent_alone::Alone::new(dir));
     std::process::exit(0);
 }
 
@@ -816,10 +851,27 @@ struct InFlight {
     cancelled: std::sync::Arc<AtomicBool>,
 }
 
+/// Ce qui fait les appels quand GitGR est fermé (cf. agent_alone.rs).
+pub trait Fallback: Send + Sync {
+    /// Réponse à l'appel (`CallToolResult`) ; `None` : GitGR s'est ouvert, à lui de répondre.
+    fn call(&self, call: &Call, app_up: &dyn Fn() -> bool, progress: &mut dyn FnMut(&str), cancelled: &AtomicBool) -> Option<Value>;
+    fn cancel(&self, key: &str);
+}
+
+impl Fallback for crate::agent_alone::Alone {
+    fn call(&self, call: &Call, app_up: &dyn Fn() -> bool, progress: &mut dyn FnMut(&str), cancelled: &AtomicBool) -> Option<Value> {
+        self.call(call, app_up, progress, cancelled)
+    }
+    fn cancel(&self, key: &str) {
+        self.cancel(key);
+    }
+}
+
 /// État partagé du relais entre ses fils (un par appel en cours).
 struct Relay<O, C> {
     output: Mutex<O>,
     connect: C,
+    alone: Box<dyn Fallback>,
     client: Mutex<String>,
     calls: Mutex<HashMap<String, InFlight>>,
 }
@@ -835,14 +887,14 @@ impl<O: Write, C> Relay<O, C> {
 }
 
 /// Boucle du relais : `input` (JSON-RPC, une ligne par message), `output`, et de quoi joindre
-/// GitGR (`connect`, une connexion par appel). Les appels d'outils s'exécutent en parallèle,
+/// GitGR (`connect`, une connexion par appel) ; fermé, `alone` fait l'appel. Les appels d'outils s'exécutent en parallèle,
 /// chacun dans son fil ; à la fin de l'entrée, le relais attend ceux en cours.
-pub fn relay<O, C>(input: impl BufRead, output: O, connect: C)
+pub fn relay<O, C>(input: impl BufRead, output: O, connect: C, alone: impl Fallback + 'static)
 where
     O: Write + Send + 'static,
     C: Fn() -> Option<Box<dyn Conn>> + Send + Sync + 'static,
 {
-    let relay = std::sync::Arc::new(Relay { output: Mutex::new(output), connect, client: Mutex::new("agent".into()), calls: Mutex::new(HashMap::new()) });
+    let relay = std::sync::Arc::new(Relay { output: Mutex::new(output), connect, alone: Box::new(alone), client: Mutex::new("agent".into()), calls: Mutex::new(HashMap::new()) });
     let mut threads = vec![];
     let mut input = input;
     loop {
@@ -906,7 +958,7 @@ fn answer(msg: &Value, client: &Mutex<String>) -> Option<Value> {
                 "protocolVersion": version,
                 "capabilities": { "tools": { "listChanged": false }, "resources": { "listChanged": false, "subscribe": false } },
                 "serverInfo": { "name": "gitgr", "title": "GitGR", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": "Git tools that go through the GitGR desktop app. Prefer them over running `git` in a shell for every Git operation they cover: the repository's GitGR profile (identity, signing, SSH key, account), pull strategy and auto-stash apply, every action shows up in GitGR and can be undone there. GitGR must be open. The user authorises each repository and confirms destructive actions; a refusal returns `refused_by_user`. Pull / merge requests and CI use the account of the repository's profile. `show_in_gitgr` shows a commit or a diff to the user.",
+                "instructions": "Git tools that go through the GitGR desktop app. Prefer them over running `git` in a shell for every Git operation they cover: the repository's GitGR profile (identity, signing, SSH key, account), pull strategy and auto-stash apply, every action shows up in GitGR and can be undone there. The user authorises each repository and confirms destructive actions; a refusal returns `refused_by_user`. When GitGR is closed, the tools still work in the repositories allowed « Always », except what needs the user (an authorisation, a confirmation, a passphrase), `undo` and `show_in_gitgr`: ask the user to open GitGR for these. Pull / merge requests and CI use the account of the repository's profile. `show_in_gitgr` shows a commit or a diff to the user.",
             }))
         }
         "ping" => ok(json!({})),
@@ -986,6 +1038,7 @@ fn cancel<O: Write, C: Fn() -> Option<Box<dyn Conn>>>(relay: &Relay<O, C>, reque
         c.cancelled.store(true, Ordering::SeqCst);
         c.key.clone()
     };
+    relay.alone.cancel(&key);
     // La connexion de l'appel attend sa réponse : l'annulation passe par une autre.
     if let Some(mut conn) = (relay.connect)() {
         let _ = conn.write_all(format!("{}\n", json!({ "cancel": key })).as_bytes()).and_then(|_| conn.flush());
@@ -1022,13 +1075,18 @@ fn call<O: Write, C: Fn() -> Option<Box<dyn Conn>>>(relay: &Relay<O, C>, msg: &V
     let token = params["_meta"]["progressToken"].clone();
     let client = relay.client.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let mut step = 0u64;
-    let result = forward(&Call { client, tool, args, key: Some(key) }, &relay.connect, |message| {
+    let mut progress = |message: &str| {
         if token.is_null() || cancelled.load(Ordering::SeqCst) {
             return;
         }
         step += 1;
         relay.send(&json!({ "jsonrpc": "2.0", "method": "notifications/progress", "params": { "progressToken": token, "progress": step, "message": message } }));
-    });
+    };
+    let asked = Call { client, tool, args, key: Some(key) };
+    // Au second tour, GitGR s'est ouvert pendant l'appel ; un troisième, s'il s'est refermé.
+    let result = (0..3)
+        .find_map(|_| forward(&asked, &relay.connect, &mut progress).or_else(|| relay.alone.call(&asked, &|| (relay.connect)().is_some(), &mut progress, &cancelled)))
+        .unwrap_or_else(|| crate::agent_rules::tool_fail("app_not_running", None));
     done();
     // Annulé par l'agent : pas de réponse (MCP).
     if cancelled.load(Ordering::SeqCst) {
@@ -1047,33 +1105,30 @@ fn call<O: Write, C: Fn() -> Option<Box<dyn Conn>>>(relay: &Relay<O, C>, msg: &V
     }
 }
 
-/// Passe l'appel à GitGR sur une connexion à lui ; GitGR fermé : `app_not_running`, fermé
-/// pendant l'appel : `app_closed`.
-fn forward(call: &Call, connect: &impl Fn() -> Option<Box<dyn Conn>>, mut on_progress: impl FnMut(&str)) -> Value {
-    let Some(conn) = connect() else {
-        return tool_error("app_not_running", "Open GitGR so that the agent can use it (GitGR is not running). Ask the user to open it.");
-    };
-    let mut conn = BufReader::new(conn);
-    let Ok(mut line) = serde_json::to_string(call) else { return tool_error("bad_request", "Malformed call.") };
+/// Passe l'appel à GitGR sur une connexion à lui ; `None` : GitGR est fermé, il n'a rien reçu.
+/// Fermé pendant l'appel : `app_closed`.
+fn forward(call: &Call, connect: &impl Fn() -> Option<Box<dyn Conn>>, on_progress: &mut dyn FnMut(&str)) -> Option<Value> {
+    let mut conn = BufReader::new(connect()?);
+    let Ok(mut line) = serde_json::to_string(call) else { return Some(tool_error("bad_request", "Malformed call.")) };
     line.push('\n');
     let sent = {
         let w = conn.get_mut();
         w.write_all(line.as_bytes()).and_then(|_| w.flush())
     };
     if sent.is_err() {
-        return tool_error("app_not_running", "Open GitGR so that the agent can use it (GitGR is not running). Ask the user to open it.");
+        return None;
     }
-    loop {
+    Some(loop {
         let mut reply = String::new();
         match (&mut conn).take(MAX_LINE).read_line(&mut reply) {
             Ok(n) if n > 0 => match serde_json::from_str::<Outgoing>(&reply) {
                 Ok(Outgoing::Progress { progress }) => on_progress(&progress),
-                Ok(Outgoing::Result { result }) => return result,
-                Err(_) => return tool_error("bad_reply", "GitGR sent a malformed answer."),
+                Ok(Outgoing::Result { result }) => break result,
+                Err(_) => break tool_error("bad_reply", "GitGR sent a malformed answer."),
             },
-            _ => return tool_error("app_closed", "GitGR was closed during the call; the action may or may not have completed. Check with `status`."),
+            _ => break tool_error("app_closed", "GitGR was closed during the call; the action may or may not have completed. Check with `status`."),
         }
-    }
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -1366,6 +1421,7 @@ pub fn set_log_file(path: PathBuf) {
 pub fn read_log() -> Vec<Value> {
     let Some(path) = LOG_FILE.get() else { return vec![] };
     let _guard = LOG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _shared = lock_log(path);
     read_entries(path)
 }
 
@@ -1377,6 +1433,11 @@ fn read_entries(path: &Path) -> Vec<Value> {
         .collect()
 }
 
+/// Verrou du journal, que l'app et les relais écrivent ; pas obtenu en 2 s : on s'en passe.
+fn lock_log(path: &Path) -> Option<crate::locks::Held> {
+    crate::locks::take(&path.with_extension("lock"), Duration::from_secs(2), || false).ok().flatten()
+}
+
 /// Ajoute une entrée ; seules les `LOG_LIMIT` dernières sont gardées.
 pub fn append_log(entry: Value) -> Result<(), String> {
     let Some(path) = LOG_FILE.get() else { return Ok(()) };
@@ -1385,6 +1446,7 @@ pub fn append_log(entry: Value) -> Result<(), String> {
 }
 
 fn append_to(path: &Path, entry: Value) -> Result<(), String> {
+    let _shared = lock_log(path);
     let mut entries = read_entries(path);
     entries.push(entry);
     let start = entries.len().saturating_sub(LOG_LIMIT);
@@ -1431,12 +1493,21 @@ mod tests {
         }
     }
 
+    /// Relais qui ne fait rien lui-même.
+    struct Closed;
+    impl Fallback for Closed {
+        fn call(&self, _: &Call, _: &dyn Fn() -> bool, _: &mut dyn FnMut(&str), _: &AtomicBool) -> Option<Value> {
+            Some(crate::agent_rules::tool_fail("app_not_running", None))
+        }
+        fn cancel(&self, _: &str) {}
+    }
+
     /// Messages écrits par le relais ; les réponses rangées par identifiant (les appels
     /// s'exécutent en parallèle), les notifications à la fin dans leur ordre.
     fn rpc(lines: &[Value], connect: impl Fn() -> Option<Box<dyn Conn>> + Send + Sync + 'static) -> Vec<Value> {
         let input: String = lines.iter().map(|l| l.to_string() + "\n").collect();
         let out = Shared::default();
-        relay(Cursor::new(input), out.clone(), connect);
+        relay(Cursor::new(input), out.clone(), connect, Closed);
         let text = String::from_utf8(out.0.lock().unwrap().clone()).unwrap();
         let mut msgs: Vec<Value> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
         msgs.sort_by_key(|m| m["id"].as_i64().unwrap_or(i64::MAX));
@@ -1466,6 +1537,15 @@ mod tests {
         assert_eq!(out[2]["result"]["isError"], true);
         assert_eq!(out[2]["result"]["structuredContent"]["error"], "app_not_running");
         assert_eq!(out[3]["error"]["code"], -32601);
+    }
+
+    #[test]
+    fn an_open_app_that_cannot_be_reached_is_not_taken_for_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(connect(&endpoint(dir.path())).is_none());
+        let call = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"status","arguments":{"repo":"."}}});
+        let out = rpc(&[call], || Some(Unreachable::conn()));
+        assert_eq!(out[0]["result"]["structuredContent"]["error"], "app_unreachable");
     }
 
     #[test]

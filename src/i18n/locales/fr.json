@@ -3328,7 +3328,7 @@
   "agents": {
     "title": "Agents",
     "enable": "Autoriser les agents (serveur MCP)",
-    "enableHint": "Un agent (Claude Code…) fait commit, push, pull… avec les profils, clés et réglages de GitGR. Chaque action passe par GitGR, visible et annulable ici.",
+    "enableHint": "Un agent (Claude Code…) fait commit, push, pull… avec les profils, clés et réglages de GitGR. Chaque action passe par GitGR, visible et annulable ici. GitGR fermé, l’agent peut encore agir dans les dépôts autorisés « Toujours », sauf pour ce qui vous est demandé.",
     "levelTitle": "Niveau d’accès",
     "levels": {
       "read": "Lecture seule",
@@ -3346,7 +3346,7 @@
     "ruleHint": "À copier dans le CLAUDE.md (ou AGENTS.md) global ou d’un projet : sans elle, l’agent peut encore taper git dans un terminal.",
     "rule": "Pour toute opération Git (status, diff, commit, branches, fetch, pull, push, stash, PR, CI), utilise les outils du serveur MCP gitgr plutôt que la commande git dans un terminal : le profil du dépôt (identité, signature, compte) s’applique et l’action apparaît dans GitGR, où elle peut être annulée.",
     "claudeCommand": "Commande pour Claude Code",
-    "claudeCommandHint": "À lancer une fois dans un terminal. GitGR doit être ouvert quand l’agent s’en sert.",
+    "claudeCommandHint": "À lancer une fois dans un terminal. GitGR n’a pas besoin d’être ouvert pour les dépôts autorisés « Toujours ».",
     "otherClients": "Configuration pour d’autres agents",
     "otherClientsHint": "Configuration MCP (stdio) pour Cursor, Codex, Claude Desktop…",
     "copy": "Copier",
@@ -3445,7 +3445,7 @@
     "copyLabel": "Copier : {{what}}",
     "allowFor": "Durée de l’autorisation",
     "allowOnceHint": "L’autorisation tombe quand vous quittez GitGR.",
-    "allowAlwaysHint": "Retenue dans Réglages › Agents, où vous pouvez couper l’accès.",
+    "allowAlwaysHint": "Même GitGR fermé. Retenue dans Réglages › Agents, où vous pouvez couper l’accès.",
     "allowGroup_one": "Autoriser aussi l’autre dépôt du groupe « {{group}} »",
     "allowGroup_other": "Autoriser aussi les {{count}} autres dépôts du groupe « {{group}} »",
     "allowGroupHint": "{{repos}}. Même durée, chacun avec son niveau d’accès.",

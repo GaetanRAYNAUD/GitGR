@@ -118,9 +118,11 @@ src-tauri/src/       backend Rust (tests dans un module `tests` en bas de chaque
   signing.rs         clés GPG (signature des commits)
   secrets.rs         trousseau du système (phrases de passe, tokens des comptes)
   askpass.rs         l'exécutable répond à ssh (phrase de passe) quand ssh le lance
+  agent_alone.rs     appels des agents GitGR fermé, faits par le relais
   agent_rules.rs     règles des agents : accès, niveaux, messages, journal
   agent_write.rs     écritures Git des agents : plan vérifié, puis exécution
   agent_forge.rs     outils PR / MR et CI des agents (remote, compte, requête, réponse)
+  locks.rs           verrous entre l'app et les relais d'agents (dépôt, journal)
   mcp.rs             serveur MCP des agents : relais `GitGR mcp` (stdio), canal nommé, lecture
   store.rs           état persistant (dépôts, onglets, réglages, profils)
   commands.rs        commandes exposées à l'interface

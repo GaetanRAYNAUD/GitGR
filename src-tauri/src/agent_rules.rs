@@ -40,6 +40,25 @@ pub struct Rules {
     repo_levels: HashMap<String, Level>,
 }
 
+impl Rules {
+    /// Réglages enregistrés (state.json) : ce qui est autorisé « Toujours ».
+    pub fn from_settings(settings: &Map<String, Value>) -> Self {
+        let get = |key: &str| settings.get(key).cloned().unwrap_or_default();
+        Rules {
+            enabled: get("agentsEnabled") == true,
+            level: serde_json::from_value(get("agentsLevel")).unwrap_or(Some(Level::Read)),
+            repos: serde_json::from_value(get("agentRepos")).unwrap_or_default(),
+            worktrees: serde_json::from_value(get("agentWorktrees")).unwrap_or_default(),
+            // Un par un : un niveau illisible ne fait pas oublier la lecture seule des autres.
+            repo_levels: get("agentRepoLevels").as_object().map(|m| m.iter().map(|(k, v)| (k.clone(), serde_json::from_value(v.clone()).unwrap_or(Level::Read))).collect()).unwrap_or_default(),
+        }
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+}
+
 /// Chemin comparable : git ne rend pas toujours la même casse ni les mêmes séparateurs sous Windows.
 fn path_key(p: &str) -> String {
     let s = p.replace('\\', "/");
@@ -229,6 +248,12 @@ pub fn tool_fail(raw: &str, extra: Option<&Value>) -> Value {
 fn agent_error(code: &str) -> Option<&'static str> {
     Some(match code {
         "disabled" => "Agents are disabled in GitGR: ask the user to enable them in Settings › Agents.",
+        "app_not_running" => "GitGR is closed and this needs it: ask the user to open GitGR, then call again.",
+        "repo_needs_app" => "GitGR is closed and this repository is not allowed « Always »: ask the user to open GitGR, then call again so that they can allow it.",
+        "confirm_needs_app" => "GitGR is closed and this action must be confirmed by the user: ask them to open GitGR, then call again.",
+        "identity_needs_app" => "GitGR is closed and the repository's profile does not match its remote: ask the user to open GitGR, then call again so that they can choose the profile.",
+        "passphrase_needs_app" => "GitGR is closed and a key needs its passphrase: ask the user to open GitGR, then call again so that they can type it.",
+        "repo_busy" => "Another agent is still working in this repository: nothing was done, try again later.",
         "refused_by_user" => "The user refused this action in GitGR.",
         "repo_refused" => "The user did not allow agents in this repository.",
         "not_allowed" => "GitGR's agent access level does not allow this action (read only). The user can change it in Settings › Agents.",
@@ -333,7 +358,7 @@ fn entry(call: &Ended, root: Option<&str>, outcome: &Outcome, at: u64) -> Value 
         }
         Outcome::Failed(refusal) => {
             let code = code_of(&refusal.error).0;
-            let refused = ["refused_by_user", "repo_refused", "not_allowed", "disabled"].contains(&code);
+            let refused = ["refused_by_user", "repo_refused", "not_allowed", "disabled", "app_not_running", "repo_needs_app", "confirm_needs_app", "identity_needs_app", "passphrase_needs_app"].contains(&code);
             e["result"] = json!(if refused { "refused" } else { "error" });
             e["error"] = json!(code);
         }
@@ -430,6 +455,9 @@ mod tests {
         assert_eq!(rules(json!({ "level": "admin" })).level, Some(Level::Read));
         assert_eq!(rules(json!({ "level": "all" })).level, Some(Level::All));
         assert_eq!(rules(json!({})).level, None);
+        let saved = json!({ "agentsEnabled": true, "agentRepoLevels": { "/a": { "v": 2 }, "/b": "read", "/c": "all" } });
+        let levels = Rules::from_settings(saved.as_object().unwrap()).repo_levels;
+        assert_eq!((levels["/a"], levels["/b"], levels["/c"]), (Level::Read, Level::Read, Level::All));
     }
 
     #[test]

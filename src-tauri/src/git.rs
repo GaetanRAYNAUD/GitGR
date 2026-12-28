@@ -1153,6 +1153,11 @@ pub(crate) mod tests {
 
     // --- Tests sur un vrai dépôt (nécessitent `git` dans le PATH) ---------
 
+    /// Ajoute des identités sans remplacer celles des autres tests (ils tournent en parallèle).
+    pub(crate) fn add_identities(map: HashMap<String, Identity>) {
+        IDENTITIES.write().unwrap().extend(map);
+    }
+
     /// Crée un dépôt vide dans un dossier temporaire, avec une identité locale.
     pub(crate) fn temp_repo() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();

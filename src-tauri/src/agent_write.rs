@@ -20,13 +20,13 @@ type Res<T> = Result<T, Refusal>;
 #[derive(Deserialize, Default, Debug)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Prefs {
-    auto_stash: bool,
+    pub auto_stash: bool,
     /// Sauter les hooks.
-    no_verify: bool,
-    pull_strategy: Option<String>,
-    push_after_commit: bool,
+    pub no_verify: bool,
+    pub pull_strategy: Option<String>,
+    pub push_after_commit: bool,
     /// Profil du dépôt, rendu tel quel à l'agent après un commit.
-    profile: Option<Value>,
+    pub profile: Option<Value>,
 }
 
 /// Écriture vérifiée, avec tout ce qu'il faut pour la montrer et la faire.

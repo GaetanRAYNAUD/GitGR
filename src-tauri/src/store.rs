@@ -316,6 +316,11 @@ impl AppState {
     }
 }
 
+/// État enregistré dans `dir`, sans rien écrire ; `None` : absent ou illisible.
+pub fn read(dir: &std::path::Path) -> Option<AppState> {
+    serde_json::from_str(&fs::read_to_string(dir.join("state.json")).ok()?).ok()
+}
+
 pub struct Store {
     file: PathBuf,
     pub state: AppState,

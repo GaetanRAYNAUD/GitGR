@@ -331,19 +331,69 @@ pub struct KeyProfile {
     pub accounts: Vec<crate::providers::Account>,
 }
 
+/// Précision de la meilleure règle de remote du profil pour cette URL (0 : aucune). Longueur
+/// comme en JavaScript (unités UTF-16) : même classement des deux côtés.
+fn rule_score(p: &KeyProfile, url: &RemoteUrl) -> usize {
+    p.rules.iter().filter(|r| !rule_is_folder(r) && match_remote(r, url)).map(|r| 1000 + r.encode_utf16().count()).max().unwrap_or(0)
+}
+
 /// Profil que les règles de remote désignent pour cette URL : la règle la plus précise (la plus
 /// longue : `github.com/mon-org` avant `github.com`), le premier profil à égalité.
 fn suggest<'a>(profiles: &'a [KeyProfile], url: &RemoteUrl) -> Option<&'a KeyProfile> {
     let mut best = None;
     let mut best_score = 0;
     for p in profiles {
-        // Longueur comme en JavaScript (unités UTF-16) : même classement des deux côtés.
-        let score = p.rules.iter().filter(|r| !rule_is_folder(r) && match_remote(r, url)).map(|r| 1000 + r.encode_utf16().count()).max().unwrap_or(0);
+        let score = rule_score(p, url);
         if score > best_score {
             (best, best_score) = (Some(p), score);
         }
     }
     best
+}
+
+/// Le dépôt est-il dans ce dossier ? Comme `matchFolder` (lib/profiles.ts) : `~`, `*` pour un nom
+/// de dossier, `/*` ou `/**` final facultatif, casse ignorée pour un chemin Windows.
+fn match_folder(rule: &str, repo: &str, home: Option<&str>) -> bool {
+    let normalize = |p: &str| p.trim().replace('\\', "/").trim_end_matches('/').to_string();
+    let mut folder = normalize(rule);
+    if folder == "~" || folder.starts_with("~/") {
+        let Some(home) = home else { return false };
+        folder = normalize(home) + &folder[1..];
+    }
+    let mut path = normalize(repo);
+    let bare = folder.trim_end_matches("/**").trim_end_matches("/*");
+    if bare.is_empty() || path.is_empty() {
+        return false;
+    }
+    let b = path.as_bytes();
+    if b.len() > 2 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'/' {
+        (folder, path) = (folder.to_lowercase(), path.to_lowercase());
+    }
+    match_path(&folder, &path)
+}
+
+/// Garde-fou avant un commit ou un push (`confirmIdentity`, store/profiles.ts) : profil qui
+/// correspond mieux au remote que le profil actif `active` du dépôt ; `None` : rien à redire.
+pub fn other_profile(profiles: &[KeyProfile], active: &str, root: &Path) -> Option<String> {
+    let origin = run(Some(root), &["remote", "get-url", "origin"]).ok()?;
+    let home = crate::git::home_dir().map(|h| h.to_string_lossy().to_string());
+    let other = mismatch(profiles, active, &root.to_string_lossy(), &origin, home.as_deref())?;
+    // Dépôt à plusieurs remotes : le profil actif est attendu si les règles le désignent pour l'un d'eux.
+    let designated = |r: &Remote| r.url.as_deref().and_then(parse_url).and_then(|u| suggest(profiles, &u)).is_some_and(|p| p.id == active);
+    (!list(root).iter().any(designated)).then_some(other)
+}
+
+/// Même résultat que `hostMismatch` (lib/profiles.ts).
+fn mismatch(profiles: &[KeyProfile], active: &str, repo: &str, origin: &str, home: Option<&str>) -> Option<String> {
+    let url = parse_url(origin)?;
+    let mine = profiles.iter().find(|p| p.id == active)?;
+    // Un profil désigné par son dossier l'emporte sur toute règle de remote.
+    if mine.rules.iter().any(|r| rule_is_folder(r) && match_folder(r, repo, home)) {
+        return None;
+    }
+    let others: Vec<KeyProfile> = profiles.iter().filter(|p| p.id != active).cloned().collect();
+    let best = suggest(&others, &url)?;
+    (rule_score(best, &url) > rule_score(mine, &url)).then(|| best.id.clone())
 }
 
 // ---------------------------------------------------------------------------
@@ -945,13 +995,22 @@ pub(crate) mod tests {
             assert_eq!(matched, case["match"].as_bool().unwrap(), "règle « {rule} » / {url}");
         }
 
-        for case in cases["suggest"].as_array().unwrap() {
-            let profiles: Vec<KeyProfile> = case["profiles"]
+        let profiles_of = |case: &serde_json::Value| -> Vec<KeyProfile> {
+            case["profiles"]
                 .as_array()
                 .unwrap()
                 .iter()
                 .map(|p| KeyProfile { id: text(p, "id").unwrap(), rules: p["rules"].as_array().unwrap().iter().map(|r| r.as_str().unwrap().to_string()).collect(), ..Default::default() })
-                .collect();
+                .collect()
+        };
+        for case in cases["mismatch"].as_array().unwrap() {
+            let (repo, url, active) = (text(case, "repo").unwrap(), text(case, "url").unwrap(), text(case, "active").unwrap());
+            let other = mismatch(&profiles_of(case), &active, &repo, &url, Some("C:/Users/camille"));
+            assert_eq!(other, text(case, "other"), "{active} / {repo} / {url}");
+        }
+
+        for case in cases["suggest"].as_array().unwrap() {
+            let profiles = profiles_of(case);
             let url = text(case, "url").unwrap();
             let pick = parse_url(&url).and_then(|u| suggest(&profiles, &u)).map(|p| p.id.clone());
             assert_eq!(pick, text(case, "pick"), "{url}");

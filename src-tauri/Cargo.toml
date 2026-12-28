@@ -50,6 +50,10 @@ keyring = { version = "3.6", features = ["windows-native"] }
 # Canal nommé du serveur MCP (cf. mcp.rs).
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_IO"] }
 
+# Relais MCP détaché du terminal de l'agent (`setsid`, cf. agent_alone.rs).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3.6", features = ["sync-secret-service", "crypto-rust"] }
 

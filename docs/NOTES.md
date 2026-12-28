@@ -187,11 +187,7 @@ Rendu du graphe : liste virtualisée + **Canvas** pour les lignes (le DOM/SVG ne
 8. **Historique avancé** : merge / rebase / cherry-pick / revert / reset depuis le graphe (et glisser-déposer d'une branche sur une autre), sélection de plusieurs commits (changements cumulés), liste des stash, recherche / filtre et masquer / solo des branches dans le graphe, undo/redo, palette de commandes.
 9. **Organisation multi-dépôt** : groupes de dépôts (un onglet par groupe, barre de second niveau ; repris à l'accueil, repliables, avec un résumé), état des dépôts à l'accueil (branche, retard, travail en attente) et indicateur discret de travail en attente sur les onglets, worktrees, sélecteur rapide de tous les dépôts connus, fetch en arrière-plan des dépôts ouverts avec badges, image / icône d'onglet.
 10. **Conflits et v2** : résolution de conflits intégrée (3 panneaux, résultat éditable), rebase interactif visuel, blame et historique d'un fichier, submodules, LFS.
-11. **Agents** : serveur MCP qui expose les actions de GitGR avec les préférences de l'app. Suite, décidée le 27/12 : les agents marchent aussi GitGR fermé, sans WebView. Pas de fenêtre cachée (aucun gain sur l'app ouverte) ni de démon : le relais `GitGR mcp` exécute lui-même les appels, avec des règles écrites une seule fois, en Rust. Une PR par étape :
-    1. PR / MR et CI : fait, cf. FAIT.md.
-    2. Règles d'accès, messages d'erreur et journal : fait, cf. FAIT.md.
-    3. Écritures Git : fait, cf. FAIT.md. `undo` et l'enchaînement push puis PR restent à l'interface.
-    4. Relais autonome quand l'app est fermée : seulement les dépôts autorisés « Toujours » ; ce qui demande une confirmation, une phrase de passe ou `undo` est refusé avec un message qui dit d'ouvrir GitGR. Verrou entre le relais et l'app (dépôt, journal).
+11. **Agents** : serveur MCP qui expose les actions de GitGR avec les préférences de l'app, GitGR ouvert ou fermé (fait, cf. FAIT.md). Décision du 27/12 : GitGR fermé, pas de fenêtre cachée (aucun gain sur l'app ouverte) ni de démon ; le relais `GitGR mcp` exécute lui-même les appels, avec des règles écrites une seule fois, en Rust. Pas encore : annuler depuis l'app ce qu'un agent a fait GitGR fermé.
 12. **Prise en main** : signaler un bug ou proposer une amélioration depuis l'app (fait, cf. FAIT.md ; le tour guidé au premier lancement a été abandonné).
 
 Le détail de ce qui reste dans chaque étape est dans « Reste à faire ».
