@@ -10,46 +10,27 @@ site, qu'ouvre l'app.
 ### Nouveautés et améliorations
 
 - **Agents** : un agent peut lire, commiter et pousser même quand GitGR est fermé, dans les dépôts autorisés « Toujours » et avec leur profil. Ce qui demande votre accord ou une phrase de passe attend que vous ouvriez GitGR.
+- **Agents** : les demandes de confirmation disent exactement ce qui sera fait (fichiers, branche, commit, paramètres), et rien n'est fait si cela change avant votre réponse. Annuler une opération en cours et relancer un job de CI demandent maintenant votre accord.
+- **Dépôts reçus** : un dossier reçu avec son `.git` (archive, partage) dont la configuration lance des commandes n'est plus ouvert sans votre accord : GitGR les montre d'abord.
+- **Ouvrir un fichier** : un programme ou un script du dépôt demande confirmation avant d'être lancé.
+- **PR / MR** : le compte est toujours affiché à côté du nom, l'approbation de quelqu'un qui ne peut pas écrire dans le dépôt est signalée, et GitGR prévient avant le merge quand des relectures, des discussions ou des checks n'ont pas pu être affichés.
+- **Worktrees et submodules** : sans profil choisi, ils prennent celui de leur dépôt principal ou parent, y compris pour les agents. Un worktree suit aussi l'auto-stash, « Ignorer les hooks » et « Pousser après le commit » de son dépôt principal.
 
 ### Corrections
 
-- **Sécurité** : un dossier reçu avec son `.git` (archive, partage) dont la configuration lance des commandes n'est plus ouvert sans votre accord : GitGR les montre d'abord.
-- **Sécurité** : un sous-dossier d'un dépôt cloné ne peut plus se faire passer pour un dépôt et lancer ses propres commandes.
-- **Sécurité** : un lien ou une adresse ne peut plus faire cloner dans un dossier nommé `.git`.
-- **Sécurité** : fusionner ou approuver une PR / MR porte sur le commit affiché ; si un autre a été poussé entre-temps, GitGR le dit au lieu de l'accepter sans que vous l'ayez vu.
-- **Sécurité** : un tag nommé comme la branche cible ne peut plus cacher des commits dans les fichiers d'une PR / MR.
-- **Sécurité** : « Ouvrir » un programme ou un script du dépôt demande confirmation avant de le lancer.
-- **Sécurité** : GitGR n'écrit plus à travers un lien symbolique posé par le dépôt (`.gitignore`, `.gitattributes`, lignes annulées, conflits) ; un lien en conflit se règle en gardant l'un des deux côtés.
-- **Sécurité** : la phrase de passe d'une clé SSH n'est donnée qu'à ssh, jamais à un serveur qui la demanderait.
-- **Sécurité** : le token d'un compte n'est plus envoyé en clair pour charger un avatar.
-- **Sécurité** : bibliothèques mises à jour pour corriger des failles connues.
-- **Sécurité** : les agents ne peuvent plus lire un fichier hors du dépôt autorisé, ni faire ouvrir un partage réseau.
-- **Agents** : la demande de confirmation dit exactement ce qui sera fait : tous les fichiers abandonnés ou supprimés, la branche distante écrasée, le commit visé, le workflow lancé et ses paramètres en entier. Si l'un d'eux change avant votre réponse, rien n'est fait.
-- **Agents** : annuler une opération en cours et relancer un job précis de CI demandent votre accord ; couper l'accès ou baisser le niveau arrête aussi les actions déjà en attente.
-- **Sécurité** : un commit piégé ne peut plus falsifier l'historique d'un fichier, ni écraser un fichier quand on l'affiche.
-- **PR / MR** : le compte est toujours affiché à côté du nom ; une approbation de quelqu'un qui ne peut pas écrire dans le dépôt est signalée comme telle.
-- **PR / MR** : toutes les discussions d'une MR sont lues, et GitGR prévient avant la fusion quand des relectures, des discussions ou des checks n'ont pas pu être affichés.
-- **Sécurité** : un fichier ne peut plus se faire passer pour un gros fichier LFS ou un submodule, et cacher ainsi son contenu dans un diff ; un changement de submodule est toujours montré.
-- **Sécurité** : la phrase de passe d'une clé SSH ne passe plus par la ligne de commande, que d'autres programmes pouvaient lire.
-- **Sécurité** : retirer un submodule ou régler un conflit ne touche que l'élément choisi, même si son nom ressemble à un motif.
-- **Sécurité** : un avatar ne se charge que depuis votre instance ou GitHub ; un serveur qui envoie des données sans fin est arrêté.
-- **Worktrees** : un worktree sans profil choisi prend celui de son dépôt principal et le suit quand il change, y compris pour les commits et les pushs des agents.
-- **Worktrees** : un worktree reprend l'auto-stash, « Ignorer les hooks » et « Pousser après le commit » de son dépôt principal, et les suit tant que vous n'en changez pas un chez lui.
-- **Profils** : « Écrire l'identité dans .git/config » ne laisse plus la signature d'un autre profil quand on l'utilise depuis un worktree puis depuis le dépôt principal.
-- **Submodules** : un submodule ouvert directement, ou utilisé par un agent, prend le profil de son dépôt parent, comme depuis la liste des submodules.
-- **Groupes** : un push ou un commit de groupe vérifie le profil de chaque dépôt, même jamais affiché.
-- **Agents** : un `reset --hard` demandé par un agent est toujours confirmé au niveau « Actions courantes », même si l'agent écrit mal le mode.
-- **Agents** : un push, un merge, un rebase ou un reset demandé par un agent est refusé si la branche courante a changé entre-temps, au lieu de toucher une autre branche que celle confirmée.
-- **Agents** : le stash supprimé est toujours celui que l'agent désignait, même si un autre a été créé pendant la confirmation.
-- **Graphe** : l'infobulle d'un titre de commit s'affiche aussi quand on arrive dessus en faisant défiler la liste, et n'empêche plus de cliquer ou de glisser le commit qu'elle recouvre.
-- **Sécurité** : les mises à jour sont compilées et signées sans outil tiers, et le titre d'une PR ne peut plus glisser de code dans la page Changelog du site.
-- **Bisect** : interrompre un bisect automatique ne marque plus « mauvais » le commit en cours de test, et le bisect peut toujours être terminé ensuite.
+- **Sécurité des dépôts** : un dépôt piégé ne peut plus lancer ses commandes depuis un sous-dossier, faire écrire GitGR hors du dépôt par un lien symbolique, ni falsifier l'historique d'un fichier ou masquer un changement dans un diff.
+- **Sécurité des PR / MR** : merger ou approuver porte sur le commit affiché ; si un autre a été poussé entre-temps, GitGR le dit. Un tag nommé comme la branche cible ne peut plus cacher des commits.
+- **Sécurité des comptes** : la phrase de passe d'une clé SSH n'est donnée qu'à ssh et n'est plus lisible par d'autres programmes ; le token d'un compte n'est plus envoyé en clair pour charger un avatar.
+- **Sécurité des agents** : un agent ne peut plus lire un fichier hors du dépôt autorisé. Couper son accès ou baisser son niveau arrête aussi les actions en attente.
+- **Mises à jour** : elles sont compilées et signées sans outil tiers, et des bibliothèques sont mises à jour pour corriger des failles connues.
+- **Agents** : un push, un merge, un rebase ou un reset est refusé si la branche courante a changé entre-temps, le stash supprimé est toujours celui désigné, et un `reset --hard` est toujours confirmé au niveau « Actions courantes ».
 - **Signature** : un squash, et un cherry-pick vers une autre branche sans basculer dessus, signent leurs commits quand le profil ou Git le demande.
-- **Messages d'erreur** : une branche ou un tag disparu, un stash introuvable et un bisect déjà en cours sont expliqués, au lieu d'un code technique.
-- **PR / MR** : une actualisation qui échoue est signalée au-dessus de la PR / MR affichée et des listes de PR / MR et d'issues, avec « Réessayer », au lieu de passer inaperçue.
-- **PR / MR** : l'échec de « Relancer les jobs en échec » est dit dans l'onglet Checks ; des fichiers ou un diff illisibles se relisent avec « Réessayer ».
-- **Agents** : quand un agent annule sa demande, la fenêtre de confirmation se ferme toujours.
+- **Profils** : « Écrire l'identité dans .git/config » ne laisse plus la signature d'un autre profil entre un worktree et son dépôt principal ; un push ou un commit de groupe vérifie le profil de chaque dépôt.
 - **Comptes** : un compte GitHub / GitLab qu'on vient de connecter sert tout de suite aux fetch, pull et push en HTTPS, sans redémarrer GitGR.
+- **Bisect** : interrompre un bisect automatique ne marque plus « mauvais » le commit en cours de test, et le bisect peut toujours être terminé ensuite.
+- **Submodules et conflits** : retirer un submodule ou régler un conflit ne touche que l'élément choisi, même si son nom ressemble à un motif.
+- **Erreurs** : une actualisation de PR / MR ou d'issues, ou une relance de jobs, qui échoue est signalée ; une branche ou un tag disparu et un stash introuvable sont expliqués, au lieu d'un code technique.
+- **Graphe** : l'infobulle d'un titre de commit s'affiche aussi pendant le défilement et n'empêche plus de cliquer ou de glisser le commit qu'elle recouvre.
 
 ## [1.3.3] — 2026-12-27
 
