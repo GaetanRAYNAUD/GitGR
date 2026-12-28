@@ -103,6 +103,9 @@ interface AppStore {
    *  Un appel pendant un rafraîchissement en cours en relance un seul à la fin. */
   refreshRepo(path: string): Promise<void>;
   setRepoUi(path: string, ui: RepoUi): void;
+  /** Réglages que ces worktrees viennent de reprendre de leur dépôt principal ; leur affichage
+   *  (sections, hauteurs) reste celui de l'interface. */
+  followOptions(changed: Record<string, RepoUi>): void;
   dismissError(): void;
   /** `actions` : boutons du message (Ouvrir, Copier le lien…) ; il reste alors affiché plus longtemps. */
   notify(text: string, sticky?: boolean, actions?: NoticeAction[]): void;
@@ -541,7 +544,7 @@ export const useApp = create<AppStore>((set, get) => ({
     else heights[key] = Math.round(value * 1000) / 1000;
     const next = { ...ui, heights };
     set((s) => ({ repoUi: { ...s.repoUi, [path]: next } }));
-    if (persist) api.setRepoUi(path, next).catch(() => {});
+    if (persist) api.setRepoUi(path, next).then((followers) => get().followOptions(followers), () => {});
   },
 
   async refreshSummary(path) {
@@ -555,7 +558,7 @@ export const useApp = create<AppStore>((set, get) => ({
     try {
       apply({ loading: false, data: await api.repoSummary(path) });
       // Le remote est connu : profil choisi d'après les règles si le dépôt n'en a pas.
-      if (summaryRequest[path] === req) useProfiles.getState().autoSelect(path);
+      if (summaryRequest[path] === req) useProfiles.getState().adopt(path);
     } catch (e) {
       apply({ loading: false, error: errorCode(e) });
     }
@@ -589,9 +592,19 @@ export const useApp = create<AppStore>((set, get) => ({
     return run.done;
   },
 
+  followOptions(changed) {
+    const { repoUi } = get();
+    const next = { ...repoUi };
+    for (const [path, ui] of Object.entries(changed)) {
+      const { autoStash, skipHooks, pushAfterCommit } = ui;
+      next[path] = repoUi[path] ? { ...repoUi[path], autoStash, skipHooks, pushAfterCommit } : ui;
+    }
+    set({ repoUi: next });
+  },
+
   setRepoUi(path, ui) {
     set((s) => ({ repoUi: { ...s.repoUi, [path]: ui } }));
-    api.setRepoUi(path, ui).catch(() => {});
+    api.setRepoUi(path, ui).then((followers) => get().followOptions(followers), () => {});
   },
 
   dismissError() {

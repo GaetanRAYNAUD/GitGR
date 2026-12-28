@@ -51,7 +51,7 @@ pub struct Alone {
     /// Étapes en cours, par clé d'appel.
     steps: Mutex<HashMap<String, Step>>,
     next: AtomicU64,
-    /// Dépôts des appels où aucun profil n'est choisi, par racine (cf. [`Alone::settle`]).
+    /// Dépôts des appels où aucun profil, ou aucun réglage, n'est choisi, par racine (cf. [`Alone::settle`]).
     places: Mutex<HashMap<String, Place>>,
 }
 
@@ -184,12 +184,12 @@ impl Alone {
         Alone { dir, apply, steps: Mutex::default(), next: AtomicU64::new(1), places: Mutex::default() }
     }
 
-    /// Relit l'état et règle le processus dessus, avec un profil pour `root` si aucun n'y est
-    /// choisi (cf. repo_profile.rs ; pas enregistré : l'app le retrouvera). Les dépôts des autres
+    /// Relit l'état et règle le processus dessus, avec un profil et des réglages pour `root` si aucun n'y
+    /// est choisi (cf. repo_profile.rs ; pas enregistré : l'app le retrouvera). Les dépôts des autres
     /// appels gardent le leur : le réglage vaut pour tout le processus, et ils peuvent être en cours.
     fn settle(&self, root: &Path) -> Option<AppState> {
-        let lacks = crate::store::read(&self.dir)?.lacks_profile(&root.to_string_lossy());
-        let place = if lacks { Place::read(root) } else { None };
+        let wants = crate::store::read(&self.dir)?.wants_place(root);
+        let place = if wants { Place::read(root) } else { None };
         let mut places = self.places.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(place) = place {
             places.insert(place.path.clone(), place);
@@ -197,6 +197,7 @@ impl Alone {
         let mut state = crate::store::read(&self.dir)?;
         for place in places.values() {
             state.adopt(place);
+            state.adopt_options(place);
         }
         (self.apply)(&state);
         Some(state)

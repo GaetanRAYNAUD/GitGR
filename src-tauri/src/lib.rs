@@ -413,7 +413,7 @@ pub fn run() {
             commands::watch_repo,
             commands::set_profiles,
             commands::set_repo_profiles,
-            commands::adopt_profile,
+            commands::adopt_repo,
             commands::expected_profile,
             commands::home_dir,
             commands::ssh_key_info,

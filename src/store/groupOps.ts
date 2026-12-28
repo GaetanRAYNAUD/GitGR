@@ -69,7 +69,7 @@ async function eachRepo(
       }
       try {
         // Dépôt du groupe jamais affiché : son profil, avant toute commande.
-        await useProfiles.getState().autoSelect(p);
+        await useProfiles.getState().adopt(p);
         await queued(p);
       } catch (e) {
         failed.push(t("groups.failedRepo", { repo: nameOf(p), why: errorMessage(i18n.t.bind(i18n), errorCode(e)) }));

@@ -1,7 +1,7 @@
 // Serveur MCP des agents, dans la vraie app : un client MCP de test lance `gitgr mcp` (le relais
 // stdio) avec le dossier de config du bac à sable, comme Claude Code le ferait.
 
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, git, launchApp, test } from "./app";
 import { McpClient } from "./mcp";
@@ -262,7 +262,7 @@ test("agent MCP : demande d'un worktree, dépôt principal autorisé avec lui", 
   }
 });
 
-test("agent MCP : un worktree jamais ouvert a le profil de son dépôt principal, GitGR ouvert ou fermé", async ({ sandbox }) => {
+test("agent MCP : un worktree jamais ouvert a le profil et les réglages de son dépôt principal, GitGR ouvert ou fermé", async ({ sandbox }) => {
   const mine = sandbox.clone("mine");
   const worktree = (name: string) => {
     const dir = join(sandbox.root, name);
@@ -281,9 +281,12 @@ test("agent MCP : un worktree jamais ouvert a le profil de son dépôt principal
   try {
     await client.request("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code" }, capabilities: {} });
     const open = worktree("wt-ouvert");
+    // Hook qui refuse tout, commun aux worktrees : « Ignorer les hooks » n'est coché que dans le principal.
+    writeFileSync(join(mine, ".git", "hooks", "pre-commit"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
     const app = await launchApp(sandbox, [mine], {
       profiles: [profile("perso", "Perso"), profile("boulot", "Boulot")],
       repoProfiles: { [top]: { active: "boulot", allowed: ["boulot"] } },
+      repoUi: { [top]: { collapsed: ["tags"], hidden: [], skipHooks: true } },
       settings: { agentsEnabled: true, agentRepos: [top], agentWorktrees: [top] },
     });
     try {

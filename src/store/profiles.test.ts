@@ -58,11 +58,11 @@ describe("store : profils", () => {
     const wt = `${REPO_A}-sujet`;
     const following = (id: string) => ({ active: id, allowed: [id], follows: REPO_A });
     useProfiles.setState({ profiles: [profile("perso"), profile("boulot")], repoProfiles: {} });
-    vi.spyOn(api, "adoptProfile").mockResolvedValueOnce({ rule: false, profiles: { [wt]: following("perso") } });
+    vi.spyOn(api, "adoptRepo").mockResolvedValueOnce({ rule: false, profiles: { [wt]: following("perso") }, ui: null });
     const save = vi.spyOn(api, "setRepoProfiles");
     save.mockImplementationOnce(async (path, b) => ({ [path]: b, [wt]: following("boulot") }));
     useApp.setState({ notice: null });
-    await s().autoSelect(wt);
+    await s().adopt(wt);
     expect(activeProfile(wt)?.id).toBe("perso");
     // Repris du dépôt principal, pas d'une règle : rien à dire.
     expect(useApp.getState().notice).toBeNull();
@@ -71,6 +71,25 @@ describe("store : profils", () => {
     await s().setActive(wt, "perso");
     expect(save).toHaveBeenLastCalledWith(wt, { active: "perso", allowed: ["boulot", "perso"] });
     expect(s().repoProfiles[wt].follows).toBeUndefined();
+  });
+
+  it("worktree : suit les réglages de son dépôt principal, sans toucher à son affichage", async () => {
+    const wt = `${REPO_A}-reglages`;
+    const options = { autoStash: false, skipHooks: true, pushAfterCommit: true };
+    useProfiles.setState({ profiles: [], repoProfiles: {} });
+    useApp.setState({ repoUi: { [wt]: { collapsed: ["local"], hidden: ["ci"] } } });
+    const adopt = vi.spyOn(api, "adoptRepo").mockResolvedValue({ rule: false, profiles: {}, ui: { collapsed: ["tags"], hidden: [], ...options } });
+    await s().adopt(wt);
+    await s().adopt(wt);
+    expect(adopt).toHaveBeenCalledTimes(1);
+    expect(useApp.getState().repoUi[wt]).toEqual({ collapsed: ["local"], hidden: ["ci"], ...options });
+    vi.spyOn(api, "setRepoUi").mockResolvedValueOnce({ [wt]: { collapsed: [], hidden: [], ...options, autoStash: true } });
+    useApp.getState().setRepoUi(REPO_A, { collapsed: [], hidden: [], autoStash: true });
+    await vi.waitFor(() => expect(useApp.getState().repoUi[wt].autoStash).toBe(true));
+    expect(useApp.getState().repoUi[wt].collapsed).toEqual(["local"]);
+    vi.spyOn(api, "setRepoUi").mockResolvedValueOnce({ [wt]: { collapsed: [], hidden: [], ...options, autoStash: false } });
+    useApp.getState().setRepoHeight(REPO_A, "h:local", 120);
+    await vi.waitFor(() => expect(useApp.getState().repoUi[wt].autoStash).toBe(false));
   });
 
   it("changer de profil l'associe au dépôt ; dissocier retire aussi le profil actif", async () => {
