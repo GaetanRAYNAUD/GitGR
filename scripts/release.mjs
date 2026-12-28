@@ -60,6 +60,11 @@ function body(lines, s) {
   return lines.slice(s.start + 1, s.end).join("\n").trim();
 }
 
+/** Titre d'une PR, choisi par son auteur : du texte, ni Markdown ni HTML. */
+function plain(title) {
+  return title.replace(/\s+/g, " ").trim().replace(/[\\`*_~[\]<>&!]/g, "\\$&");
+}
+
 /** La section « Non publié » devient celle de `version` ; une nouvelle « Non publié » vide
  *  est ajoutée au-dessus. `prs` remplit une section vide. */
 export function releaseChangelog(changelog, version, date, prs = []) {
@@ -70,7 +75,7 @@ export function releaseChangelog(changelog, version, date, prs = []) {
   let content = body(lines, unreleased);
   if (!content) {
     if (!prs.length) throw new Error("rien à publier : section « Non publié » vide et aucune PR fusionnée depuis le dernier tag");
-    content = prs.map((p) => `- ${p.title} ([#${p.number}](${p.url}))`).join("\n");
+    content = prs.map((p) => `- ${plain(p.title)} ([#${p.number}](${p.url}))`).join("\n");
   }
   const head = lines.slice(0, unreleased.start);
   const tail = lines.slice(unreleased.end);

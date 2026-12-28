@@ -8,6 +8,10 @@
 # - release GitHub en **brouillon**, notes tirées de CHANGELOG.md, à publier à la main. Tant
 #   qu'elle n'est pas publiée, les apps installées ne la voient pas (`releases/latest`).
 #
+# Les jobs qui signent n'utilisent que des actions de GitHub (`actions/*`) et aucun cache de
+# compilation : une action tierce, ou un cache écrit par un autre workflow, pourrait changer les
+# programmes lancés avec la clé.
+#
 # Relancer un job échoué remplace les fichiers déjà joints au brouillon.
 
 name: Release
@@ -59,10 +63,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
+      - name: Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
       - run: npm ci
       # Clé de l'updater donnée à cette étape seulement (pas à `npm ci` ni aux actions).
       - run: npx tauri build --bundles appimage,deb,rpm --config src-tauri/tauri.release.conf.json
@@ -93,10 +97,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
+      - name: Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
       - run: npm ci
       - run: npx tauri build --bundles nsis --config src-tauri/tauri.release.conf.json
         env:
@@ -126,12 +130,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
+      - name: Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update --target aarch64-apple-darwin --target x86_64-apple-darwin
+          rustup default stable
       - run: npm ci
       # `app` : l'archive .app.tar.gz (et sa signature) de l'updater.
       - run: npx tauri build --target universal-apple-darwin --bundles app,dmg --config src-tauri/tauri.release.conf.json

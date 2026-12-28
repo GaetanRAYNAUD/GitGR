@@ -1,9 +1,8 @@
 ---
-import { marked } from "marked";
 import Base from "../layouts/Base.astro";
 import Commit from "../components/Commit.astro";
 import Icon from "../components/Icon.astro";
-import { readChangelog } from "../lib/changelog";
+import { itemHtml, readChangelog } from "../lib/changelog";
 import { latestRelease, REPO_URL } from "../lib/release";
 import { date, sectionTitle, t, type Lang } from "../i18n";
 
@@ -16,7 +15,6 @@ const release = await latestRelease();
 // Une version déjà dans CHANGELOG.md mais pas encore publiée (release en brouillon) attend.
 const published = (v: string) => v.localeCompare(release.version, undefined, { numeric: true }) <= 0;
 const versions = readChangelog().filter((v) => published(v.version));
-const md = (text: string) => marked.parseInline(text) as string;
 ---
 
 <Base lang={lang} page="changelog" title={s.meta.changelog}>
@@ -45,7 +43,7 @@ const md = (text: string) => marked.parseInline(text) as string;
                 {sec.title && <h3 lang={lang}>{sectionTitle(sec.title, lang)}</h3>}
                 <ul>
                   {sec.items.map((item) => (
-                    <li set:html={md(item)} />
+                    <li set:html={itemHtml(item)} />
                   ))}
                 </ul>
               </>

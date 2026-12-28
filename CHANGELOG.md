@@ -42,6 +42,7 @@ site, qu'ouvre l'app.
 - **Agents** : un push, un merge, un rebase ou un reset demandé par un agent est refusé si la branche courante a changé entre-temps, au lieu de toucher une autre branche que celle confirmée.
 - **Agents** : le stash supprimé est toujours celui que l'agent désignait, même si un autre a été créé pendant la confirmation.
 - **Graphe** : l'infobulle d'un titre de commit s'affiche aussi quand on arrive dessus en faisant défiler la liste, et n'empêche plus de cliquer ou de glisser le commit qu'elle recouvre.
+- **Sécurité** : les mises à jour sont compilées et signées sans outil tiers, et le titre d'une PR ne peut plus glisser de code dans la page Changelog du site.
 - **Bisect** : interrompre un bisect automatique ne marque plus « mauvais » le commit en cours de test, et le bisect peut toujours être terminé ensuite.
 - **Signature** : un squash, et un cherry-pick vers une autre branche sans basculer dessus, signent leurs commits quand le profil ou Git le demande.
 - **Messages d'erreur** : une branche ou un tag disparu, un stash introuvable et un bisect déjà en cours sont expliqués, au lieu d'un code technique.
