@@ -786,6 +786,19 @@ describe("publier", () => {
   });
 });
 
+describe("exporter un patch", () => {
+  const commits = [{ sha: "a", subject: "Un" }, { sha: "b", subject: "Deux" }];
+  it("message coupé à l'import : dit une fois le fichier écrit", async () => {
+    await open(REPO_B);
+    const write = vi.spyOn(api, "exportPatch").mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+    expect(await ops().exportPatch(REPO_B, commits)).toBe(true);
+    expect(useApp.getState().notice?.text).toBe("2 commits exportés dans 2-commits.patch.");
+    expect(await ops().exportPatch(REPO_B, commits.slice(0, 1))).toBe(true);
+    expect(useApp.getState().notice?.text).toMatch(/^Commit exporté dans Un\.patch\. Son message sera coupé/);
+    expect(write).toHaveBeenLastCalledWith(REPO_B, ["a"], "C:/Users/demo/Downloads/Un.patch");
+  });
+});
+
 describe("appliquer un patch", () => {
   it("modifications gardées dans le stash : l'avertissement n'est pas remplacé", async () => {
     await open(REPO_B);

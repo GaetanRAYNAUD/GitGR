@@ -130,6 +130,52 @@ describe("<CommitBox />", () => {
   });
 });
 
+describe("<CommitBox /> co-auteurs", () => {
+  const field = () => screen.queryByRole("combobox", { name: "Co-auteurs" });
+
+  it("Ctrl+Entrée depuis le champ commite, sans ajouter la personne surlignée", async () => {
+    await w().refresh(REPO_B);
+    render(<CommitBox path={REPO_B} />);
+    await userEvent.type(screen.getByPlaceholderText("Résumé"), "x");
+    await userEvent.click(screen.getByRole("button", { name: "Ajouter des co-auteurs" }));
+    expect(field()).toHaveFocus();
+    expect((await screen.findAllByRole("option")).length).toBeGreaterThan(0);
+    const spy = vi.spyOn(api, "commit");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledWith(REPO_B, "x", false, false));
+  });
+
+  it("auteurs en cours de lecture : dit, pas « Liste vide »", async () => {
+    await w().refresh(REPO_B);
+    vi.spyOn(api, "repoAuthors").mockReturnValueOnce(new Promise(() => {}));
+    render(<CommitBox path={REPO_B} />);
+    await userEvent.click(screen.getByRole("button", { name: "Ajouter des co-auteurs" }));
+    expect(screen.getByRole("listbox", { name: "Co-auteurs" })).toHaveTextContent("Lecture des auteurs…");
+  });
+
+  it("le dernier retiré au clavier : le champ et le curseur restent", async () => {
+    await w().refresh(REPO_B);
+    w().setDraft(REPO_B, { coAuthors: ["Zoé <z@x.fr>"] });
+    render(<CommitBox path={REPO_B} />);
+    await userEvent.click(field()!);
+    await userEvent.keyboard("{Backspace}");
+    expect(repo().draft.coAuthors).toEqual([]);
+    expect(field()).toHaveFocus();
+  });
+
+  it("de retour sur le dépôt, le champ ne reprend pas le curseur", async () => {
+    await w().refresh(REPO_B);
+    const { rerender } = render(<CommitBox path={REPO_B} />);
+    await userEvent.click(screen.getByRole("button", { name: "Ajouter des co-auteurs" }));
+    w().setDraft(REPO_B, { coAuthors: ["Zoé <z@x.fr>"] });
+    rerender(<CommitBox path="C:/ailleurs" />);
+    rerender(<CommitBox path={REPO_B} />);
+    expect(field()).toBeInTheDocument();
+    expect(field()).not.toHaveFocus();
+    w().setDraft(REPO_B, { coAuthors: [] });
+  });
+});
+
 describe("<WorkDiffView />", () => {
   async function openRender() {
     await w().refresh(REPO_B);

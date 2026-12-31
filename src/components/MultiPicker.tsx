@@ -67,6 +67,7 @@ export function MultiPicker({
   onChange,
   disabled,
   placeholder,
+  emptyText,
 }: {
   label: string;
   options: PickOption[];
@@ -75,6 +76,8 @@ export function MultiPicker({
   onChange: (ids: string[]) => void;
   disabled?: boolean;
   placeholder?: string;
+  /** À la place de « Liste vide » / « Aucun résultat » (liste encore en lecture). */
+  emptyText?: string;
 }) {
   const { t } = useTranslation();
   const id = useId();
@@ -211,7 +214,7 @@ export function MultiPicker({
             </li>
           ))}
           {matches.length > SHOWN && <li className="mpick-more">{t("pr.more", { count: matches.length - SHOWN })}</li>}
-          {matches.length === 0 && <li className="mpick-more">{options.length ? t("pr.noMatch") : t("pr.noOptions")}</li>}
+          {matches.length === 0 && <li className="mpick-more">{emptyText ?? (options.length ? t("pr.noMatch") : t("pr.noOptions"))}</li>}
         </ul>
       )}
     </div>

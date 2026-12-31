@@ -377,8 +377,9 @@ export interface Api {
   inspectPatch(path: string, file: string): Promise<PatchInfo>;
   /** Applique un patch : ses commits sont recréés (`commits`), sinon les fichiers seulement. */
   applyPatch(path: string, file: string, commits: boolean, autoStash: boolean): Promise<OpResult>;
-  /** Écrit ces commits (du plus ancien au plus récent) dans le fichier `dest`. */
-  exportPatch(path: string, shas: string[], dest: string): Promise<void>;
+  /** Écrit ces commits (du plus ancien au plus récent) dans le fichier `dest` ; renvoie le nombre de
+   *  ceux dont le message sera coupé à l'import (ligne `---`, diff collé). */
+  exportPatch(path: string, shas: string[], dest: string): Promise<number>;
   /** Fenêtre « Ouvrir » pour un patch ; `null` si annulée. */
   pickPatch(title: string): Promise<string | null>;
   /** Fenêtre « Enregistrer » pour un patch nommé `name` ; `null` si annulée. */
@@ -1939,7 +1940,9 @@ const mockApi: Api = {
     if (commits && !file.endsWith(".diff")) return mockCherryPick(path, shas, autoStash);
     return { stashed: false, stashKept: false, conflicts: false, stopped: false };
   },
-  async exportPatch() {},
+  async exportPatch() {
+    return 0;
+  },
   async pickPatch() {
     return "C:/Users/demo/Downloads/graphe.patch";
   },
