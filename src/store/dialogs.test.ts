@@ -55,6 +55,18 @@ describe("fenêtres et onglets", () => {
     expect(await answer).toBeNull();
   });
 
+  it("demande `patient` : attend sous la fenêtre affichée, sans message pour son propre onglet", () => {
+    useApp.setState({ tabs: [REPO_A], active: REPO_A, notice: null });
+    void ask("A", REPO_A);
+    void dialogs().choose({ repo: REPO_A, patient: true, title: "suite", body: "", choices: [] });
+    expect(shown()).toBe("A");
+    expect(useApp.getState().notice).toBeNull();
+    dialogs().answer(null);
+    expect(shown()).toBe("suite");
+    dialogs().answer(null);
+    expect(shown()).toBeNull();
+  });
+
   it("onglet fermé : la demande est annulée", async () => {
     useApp.setState({ tabs: [REPO_A, REPO_B], active: REPO_B });
     const answer = ask("A", REPO_A);

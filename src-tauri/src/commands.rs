@@ -994,8 +994,26 @@ pub async fn merge_branch(path: String, branch: String, auto_stash: bool, no_ver
 
 /// Rebase la branche courante sur une branche (nom complet).
 #[tauri::command]
-pub async fn rebase_onto(path: String, branch: String, auto_stash: bool) -> Result<OpResult, String> {
-    branches::rebase_onto(Path::new(&path), &branch, auto_stash)
+pub async fn rebase_onto(path: String, branch: String, auto_stash: bool, update_refs: Option<bool>) -> Result<OpResult, String> {
+    branches::rebase_onto_with(Path::new(&path), &branch, auto_stash, update_refs)
+}
+
+/// Branches de la pile en dessous de la courante, qu'un rebase sur `branch` peut déplacer aussi.
+#[tauri::command]
+pub async fn stack_below(path: String, branch: String) -> Result<Vec<branches::StackBranch>, String> {
+    blocking(move || branches::stack_below(Path::new(&path), &branch)).await
+}
+
+/// Branches restées sur l'ancien historique de la courante, passée de `old` à `new`.
+#[tauri::command]
+pub async fn stack_behind(path: String, old: String, new: String) -> Result<Vec<branches::StackBranch>, String> {
+    blocking(move || branches::stack_behind(Path::new(&path), &old, &new)).await
+}
+
+/// Rejoue ces branches sur le nouvel historique, sans checkout.
+#[tauri::command]
+pub async fn restack(path: String, old: String, new: String, branches: Vec<String>) -> Result<Vec<branches::Restacked>, String> {
+    blocking(move || branches::restack(Path::new(&path), &old, &new, &branches)).await
 }
 
 // --- Remotes -------------------------------------------------------------------

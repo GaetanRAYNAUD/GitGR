@@ -73,6 +73,82 @@ describe("ajouter l'indexé à un commit", () => {
   });
 });
 
+describe("branches empilées", () => {
+  const b = (name: string, elsewhere = false) => ({ name, elsewhere });
+
+  it("rebase : case cochée d'office, avec le nom des branches du dessous", async () => {
+    await open(REPO_A);
+    vi.spyOn(api, "stackBelow").mockResolvedValue([b("a"), b("b"), b("w", true)]);
+    const spy = vi.spyOn(api, "rebaseOnto");
+    const onto = local(REPO_A, "feature/profils")!;
+    const run = ops().rebaseOnto(REPO_A, onto);
+    await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
+    const request = useDialogs.getState().current!.request;
+    if (request.kind !== "choice") throw new Error("choix attendu");
+    expect(request.checks).toMatchObject([{ id: "refs", checked: true }]);
+    expect(request.checks![0].label).toContain("a, b");
+    expect(request.body).toContain("w");
+    useDialogs.getState().answer("go", ["refs"]);
+    await run;
+    expect(spy).toHaveBeenCalledWith(REPO_A, onto.name, expect.any(Boolean), true);
+  });
+
+  it("rebase : le dit aussi quand la seule branche du dessous est dans un autre worktree", async () => {
+    await open(REPO_A);
+    vi.spyOn(api, "stackBelow").mockResolvedValue([b("w", true)]);
+    const spy = vi.spyOn(api, "rebaseOnto");
+    const run = ops().rebaseOnto(REPO_A, local(REPO_A, "feature/profils")!);
+    await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
+    const request = useDialogs.getState().current!.request;
+    if (request.kind !== "choice") throw new Error("choix attendu");
+    expect(request.checks).toEqual([]);
+    expect(request.body).toContain("w");
+    useDialogs.getState().answer(null);
+    expect(await run).toBe(false);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("branche réécrite : le dit quand celles du dessus sont toutes dans un autre worktree", async () => {
+    await open(REPO_B);
+    vi.spyOn(api, "stackBehind").mockResolvedValue([b("w", true)]);
+    await ops().fixup(REPO_B, refs(REPO_B).head!);
+    await vi.waitFor(() => expect(useApp.getState().notice?.text).toMatch(/^w .*worktree/));
+    expect(useDialogs.getState().current).toBeNull();
+  });
+
+  it("proposition de rejouer : une autre question passe devant, sans l'annuler", async () => {
+    await open(REPO_B);
+    vi.spyOn(api, "stackBehind").mockResolvedValue([b("b")]);
+    const spy = vi.spyOn(api, "restack").mockResolvedValue([{ branch: "b", conflict: null }]);
+    await ops().fixup(REPO_B, refs(REPO_B).head!);
+    await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
+    const offer = useDialogs.getState().current;
+    const other = useDialogs.getState().choose({ repo: REPO_B, title: "push refusé", body: "", choices: [] });
+    expect(useDialogs.getState().current!.request.title).toBe("push refusé");
+    useDialogs.getState().answer("force");
+    expect(await other).toBe("force");
+    expect(useDialogs.getState().current).toBe(offer);
+    useDialogs.getState().answer({ value: "", checked: false, picked: ["b"] });
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+  });
+
+  it("branche réécrite : propose de rejouer celles du dessus, celles d'un autre worktree à part", async () => {
+    await open(REPO_B);
+    vi.spyOn(api, "stackBehind").mockResolvedValue([b("b"), b("c"), b("w", true)]);
+    const spy = vi.spyOn(api, "restack").mockResolvedValue([{ branch: "b", conflict: null }, { branch: "c", conflict: { sha: "1234567890", subject: "suite", files: ["a.txt"] } }]);
+    const old = refs(REPO_B).head!;
+    await ops().fixup(REPO_B, old);
+    await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
+    const request = useDialogs.getState().current!.request;
+    if (request.kind !== "input") throw new Error("liste attendue");
+    expect(request.picks!.checked).toEqual(["b", "c"]);
+    expect(request.picks!.status!("w", "", false).disabled).toBe(true);
+    useDialogs.getState().answer({ value: "", checked: false, picked: ["b", "c"] });
+    await vi.waitFor(() => expect(useApp.getState().error).toMatch(/^c .*1234567.*a\.txt/));
+    expect(spy).toHaveBeenCalledWith(REPO_B, old, refs(REPO_B).head, ["b", "c"]);
+  });
+});
+
 describe("checkout", () => {
   it("passe sur une branche locale et sélectionne son commit", async () => {
     await open(REPO_A);

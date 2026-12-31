@@ -73,6 +73,48 @@ test("menu d'une branche : conflits prévus d'un merge et d'un rebase", async ({
   }
 });
 
+test("branches empilées : le rebase déplace celles du dessous, un message changé fait suivre celles du dessus", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  for (const b of ["bas", "haut"]) {
+    git(mine, "switch", "-q", "-c", b);
+    sandbox.commit(mine, `${b}.txt`, "1\n", `commit ${b}`);
+  }
+  git(mine, "switch", "-q", "main");
+  sandbox.commit(mine, "m.txt", "m\n", "commit main");
+  git(mine, "switch", "-q", "haut");
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    const locals = page.getByRole("navigation", { name: "Branches et tags" }).locator(".side-group").first();
+    await locals.getByRole("treeitem", { name: /^main/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Rebase de haut dessus" }).click();
+    const ask = page.getByRole("alertdialog", { name: "Rebaser haut sur main" });
+    await expect(ask.getByRole("checkbox", { name: /Déplacer aussi bas/ })).toBeChecked();
+    await ask.getByRole("button", { name: "Rebaser" }).click();
+    await expect(page.getByText("haut rebasée sur main.")).toBeVisible();
+    expect(git(mine, "rev-parse", "haut~1", "bas~1")).toBe(git(mine, "rev-parse", "bas", "main"));
+
+    // Sur « bas » : son message change, « haut » est rejouée dessus.
+    await locals.getByRole("treeitem", { name: /^bas/ }).dblclick();
+    await expect(page.locator(".branch-chip-label")).toHaveText("bas");
+    const graph = page.getByRole("listbox", { name: "Historique des commits" });
+    await graph.getByRole("option", { name: /commit bas/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Modifier le message…" }).click();
+    const form = page.getByRole("form", { name: "Modifier le message du commit" });
+    await form.getByRole("textbox", { name: /Message de commit/ }).fill("bas renommé");
+    await form.getByRole("button", { name: "Enregistrer" }).click();
+    const restack = page.getByRole("dialog", { name: "Rejouer les branches du dessus ?" });
+    await expect(restack.getByRole("checkbox", { name: /haut/ })).toBeChecked();
+    await restack.getByRole("button", { name: "Rejouer" }).click();
+    await expect(page.getByText("haut rejouée sur bas.")).toBeVisible();
+    expect(git(mine, "log", "--format=%s", "-n", "3", "haut").split("\n")).toEqual(["commit haut", "bas renommé", "commit main"]);
+    expect(git(mine, "status", "--porcelain")).toBe("");
+  } finally {
+    await app.close();
+  }
+});
+
 test("checkout qui exige un stash : réappliqué ; en conflit, gardé et signalé", async ({ sandbox }) => {
   const mine = sandbox.clone("mine");
   git(mine, "switch", "-q", "-c", "feature");

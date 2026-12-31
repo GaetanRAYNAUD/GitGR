@@ -324,6 +324,9 @@
   "reword": {
     "pushedTitle": "Modifier un commit déjà pushé ?"
   },
+  "stack": {
+    "body": "{{branch}} a été réécrite. Ces branches partent encore de ses anciens commits ; elles seront rejouées sur les nouveaux, sans toucher à vos fichiers. Celles déjà pushées demanderont un push forcé."
+  },
   "fixup": {
     "menu": "Ajouter le stagé à ce commit",
     "hint": "Ce qui est stagé rejoint ce commit ; ceux qui le suivent sont recréés, vos fichiers ne changent pas",

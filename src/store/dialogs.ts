@@ -27,6 +27,9 @@ export interface RadioOption {
  *  passé sur un autre entre-temps (pull, merge d'une PR…), elle l'attend. */
 interface ForRepo {
   repo?: string;
+  /** Proposée d'elle-même après une opération, pas demandée par l'utilisateur : elle attend que la
+   *  place soit libre, et une autre demande la remet en attente au lieu de l'annuler. */
+  patient?: boolean;
 }
 
 export interface ChoiceRequest extends ForRepo {
@@ -37,8 +40,8 @@ export interface ChoiceRequest extends ForRepo {
   choices: Choice[];
   /** À la place de `choices` : un choix exclusif expliqué, puis un seul bouton d'action. */
   radio?: { label: string; options: RadioOption[]; initial: string };
-  /** Cases facultatives sous le choix, décochées à l'ouverture (rendues par `chooseWith`). */
-  checks?: { id: string; label: string; hint: string }[];
+  /** Cases facultatives sous le choix, décochées à l'ouverture sauf `checked` (rendues par `chooseWith`). */
+  checks?: { id: string; label: string; hint: string; checked?: boolean }[];
   /** Sortie d'une commande, en bloc à chasse fixe sous le texte (fin d'un bisect automatique…). */
   output?: string;
   /** Nom de ce bloc pour les lecteurs d'écran (défaut : « Sortie »). */
@@ -124,7 +127,8 @@ type Pending =
 
 interface DialogStore {
   current: Pending | null;
-  /** Demandes de dépôts ouverts dans un autre onglet, affichées en y revenant. */
+  /** Demandes de dépôts ouverts dans un autre onglet, affichées en y revenant, et demandes
+   *  `patient` qui attendent la fermeture de celle affichée. */
   waiting: Pending[];
   /** Onglet affiché et onglets ouverts (tenus par store/app.ts). */
   shown: { active: string | null; tabs: string[] };
@@ -158,13 +162,15 @@ export const useDialogs = create<DialogStore>((set, get) => {
     const first = current ? undefined : waiting.find((w) => !away(w));
     if (first) set({ current: first, waiting: waiting.filter((w) => w !== first) });
   };
-  /** Une nouvelle demande remplace (et annule) celle affichée. */
+  /** Une nouvelle demande remplace (et annule) celle affichée, sauf `patient`. */
   const replace = (next: Pending) => {
-    if (away(next)) {
-      set({ waiting: [...get().waiting, next] });
+    const { current, waiting } = get();
+    if (away(next) || (current && next.request.patient)) {
+      set({ waiting: [...waiting, next] });
       return;
     }
-    get().current?.resolve(null);
+    if (current?.request.patient) set({ waiting: [...waiting, current] });
+    else current?.resolve(null);
     set({ current: next });
   };
   return {

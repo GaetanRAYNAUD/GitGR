@@ -2581,6 +2581,9 @@
     "fixup_unmerged": "Rien n’a été ajouté : des fichiers sont encore en conflit, résolvez-les d’abord.",
     "fixup_unavailable": "Rien n’a été ajouté : Git est trop ancien (2.40 ou plus récent), ou un des fichiers dépend d’un outil de merge configuré.",
     "fixup_differs": "Rien n’a été ajouté : les commits suivants, recréés, ne donneraient pas exactement vos fichiers.",
+    "stack_stale": "Rien n’a été rejoué : les branches ont bougé entre-temps.",
+    "stack_unavailable": "Rien n’a été rejoué : Git est trop ancien (2.40 ou plus récent), ou un des fichiers dépend d’un outil de merge configuré.",
+    "stack_encoding": "Rien n’a été rejoué : un des commits a un texte qui n’est pas en UTF-8, le recréer l’abîmerait.",
     "history_incomplete": "Il manque encore une partie de l’historique : les remotes de ce dépôt ne l’ont pas.",
     "reword_shallow": "Message non modifié : c’est le plus ancien commit de ce clone léger, ses parents manquent. Récupérez d’abord l’historique complet.",
     "git_unexpected_output": "Réponse de Git illisible : rien n’a été changé.",
@@ -3219,7 +3222,8 @@
       "commit": "commit",
       "amend": "amend",
       "reword": "modification de message",
-      "fixup": "ajout à un commit"
+      "fixup": "ajout à un commit",
+      "restack": "pile rejouée"
     },
     "undoKeys": "Annuler ({{keys}})",
     "byAgent": "{{label}} de {{agent}}"
@@ -3663,6 +3667,27 @@
     "pushedTitle": "Ajouter à un commit déjà poussé ?",
     "pushedBody": "Ce commit est déjà sur une branche distante. Une fois modifié, il faudra forcer le push, ce qui réécrit l’historique pour tous ceux qui l’ont récupéré.",
     "pushedGo": "Ajouter quand même"
+  },
+  "stack": {
+    "title": "Rejouer les branches du dessus ?",
+    "body": "{{branch}} a été réécrite. Ces branches partent encore de ses anciens commits ; elles seront rejouées sur les nouveaux, sans toucher à vos fichiers. Celles déjà poussées demanderont un push forcé.",
+    "pick": "Branches à rejouer",
+    "elsewhere": "extraite dans un autre worktree",
+    "leftAway_one": "{{branches}} part encore des anciens commits de {{branch}} : extraite dans un autre worktree, elle n’est pas rejouée.",
+    "leftAway_other": "{{branches}} partent encore des anciens commits de {{branch}} : extraites dans un autre worktree, elles ne sont pas rejouées.",
+    "submit": "Rejouer",
+    "done_one": "{{branches}} rejouée sur {{branch}}.",
+    "done_other": "{{count}} branches rejouées sur {{branch}} : {{branches}}.",
+    "conflict_one": "{{branches}} n’a pas bougé : le commit {{sha}} « {{subject}} » entre en conflit ({{files}}). Passez dessus et rebasez-la pour résoudre.",
+    "conflict_other": "{{branches}} n’ont pas bougé : le commit {{sha}} « {{subject}} » entre en conflit ({{files}}). Passez dessus et rebasez-les pour résoudre.",
+    "rebaseTitle": "Rebaser {{branch}} sur {{onto}}",
+    "rebaseBody": "{{branch}} est au-dessus d’autres branches, dont les commits seront rejoués avec elle.",
+    "rebaseAway_one": "{{branches}} est extraite dans un autre worktree et ne bougera pas.",
+    "rebaseAway_other": "{{branches}} sont extraites dans un autre worktree et ne bougeront pas.",
+    "rebaseCheck_one": "Déplacer aussi {{branches}}",
+    "rebaseCheck_other": "Déplacer aussi {{branches}}",
+    "rebaseCheckHint": "Sinon, elles restent sur leurs anciens commits et la pile est coupée",
+    "rebaseGo": "Rebaser"
   },
   "groupBranch": {
     "createTitle": "Créer une branche dans {{group}}",
