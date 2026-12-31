@@ -1046,6 +1046,66 @@ fn github_node(api: &str, token: &str, repo: &str, number: u64) -> Result<(Strin
     Ok((text(pr, "id").ok_or("pull_not_found")?, pr["headRefName"].as_str().unwrap_or_default().into(), pr["isCrossRepository"].as_bool().unwrap_or(false)))
 }
 
+/// Fichiers d'une PR GitHub que le compte a cochés « Viewed », et ceux qui ont changé depuis.
+#[derive(Debug, Default, Serialize)]
+pub struct Viewed {
+    pub viewed: Vec<String>,
+    pub changed: Vec<String>,
+}
+
+pub fn viewed(api: &str, token: &str, repo: &str, number: u64) -> Result<Viewed, String> {
+    let (owner, name) = github_repo(repo)?;
+    let query = "query($owner: String!, $name: String!, $number: Int!, $after: String) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { files(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { path viewerViewedState } } } } }";
+    let mut out = Viewed::default();
+    let mut after = Value::Null;
+    // GitHub ne montre pas plus de 3 000 fichiers par PR.
+    for _ in 0..30 {
+        let data = graphql(api, token, query, json!({ "owner": owner, "name": name, "number": number, "after": after }))?;
+        let pr = &data["repository"]["pullRequest"];
+        if pr.is_null() {
+            return Err("pull_not_found".into());
+        }
+        for f in pr["files"]["nodes"].as_array().into_iter().flatten() {
+            let Some(path) = text(f, "path") else { continue };
+            match f["viewerViewedState"].as_str() {
+                Some("VIEWED") => out.viewed.push(path),
+                Some("DISMISSED") => out.changed.push(path),
+                _ => {}
+            }
+        }
+        let page = &pr["files"]["pageInfo"];
+        if !page["hasNextPage"].as_bool().unwrap_or(false) {
+            break;
+        }
+        after = page["endCursor"].clone();
+    }
+    Ok(out)
+}
+
+/// Coche ou décoche « Viewed » sur un fichier d'une PR GitHub. Refusé si la PR a une autre tête que
+/// celle affichée : la version lue ne serait pas celle qu'on coche.
+pub fn set_viewed(api: &str, token: &str, repo: &str, number: u64, sha: &str, file: &str, on: bool) -> Result<(), String> {
+    let (owner, name) = github_repo(repo)?;
+    check_head_sha(sha)?;
+    let data = graphql(
+        api,
+        token,
+        "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { id headRefOid } } }",
+        json!({ "owner": owner, "name": name, "number": number }),
+    )?;
+    let pr = &data["repository"]["pullRequest"];
+    let id = text(pr, "id").ok_or("pull_not_found")?;
+    if on && pr["headRefOid"].as_str() != Some(sha) {
+        return Err("pull_head_changed".into());
+    }
+    let query = if on {
+        "mutation($input: MarkFileAsViewedInput!) { markFileAsViewed(input: $input) { clientMutationId } }"
+    } else {
+        "mutation($input: UnmarkFileAsViewedInput!) { unmarkFileAsViewed(input: $input) { clientMutationId } }"
+    };
+    graphql(api, token, query, json!({ "input": { "pullRequestId": id, "path": file } })).map(|_| ())
+}
+
 fn github_action(api: &str, token: &str, repo: &str, number: u64, action: &PullAction) -> Result<(), String> {
     let kind = Kind::GitHub;
     github_repo(repo)?;
@@ -1394,6 +1454,24 @@ pub fn files(path: &Path, target: &str, head: &str) -> Result<Vec<crate::history
     Ok(crate::history::parse_name_status(&raw))
 }
 
+/// Empreinte de chaque fichier de la PR / MR à `head` (mode et contenu) : dit si un fichier déjà vu
+/// a changé depuis.
+pub fn prints(path: &Path, target: &str, head: &str) -> Result<std::collections::HashMap<String, String>, String> {
+    crate::history::check_dir(path)?;
+    let base = merge_base(path, target, head)?;
+    let raw = run_raw(Some(path), &["diff", "-M", "-z", "--raw", "--no-abbrev", "--no-ext-diff", "--ignore-submodules=none", &base, head, "--"])?;
+    let mut parts = raw.split('\0');
+    let mut out = std::collections::HashMap::new();
+    while let (Some(meta), Some(file)) = (parts.next(), parts.next()) {
+        // « :100644 100644 <ancien> <nouveau> M » ; renommé ou copié : l'ancien nom, puis le nouveau.
+        let fields: Vec<&str> = meta.split(' ').collect();
+        let [_, mode, _, new, status] = fields[..] else { break };
+        let file = if status.starts_with(['R', 'C']) { parts.next().unwrap_or(file) } else { file };
+        out.insert(file.to_string(), format!("{mode} {new}"));
+    }
+    Ok(out)
+}
+
 /// Diff d'un fichier de la PR / MR (même point de départ que [`files`]).
 pub fn file_diff(path: &Path, target: &str, head: &str, file: &str, old_file: Option<&str>, ignore_ws: bool, full: bool) -> Result<crate::history::FileDiff, String> {
     crate::history::check_dir(path)?;
@@ -1491,6 +1569,31 @@ mod tests {
         let req = requests.recv().unwrap();
         assert!(req.starts_with("POST /graphql "), "{req}");
         assert!(req.contains(r#""owner":"o""#) && req.contains(r#""name":"r""#), "{req}");
+    }
+
+    #[test]
+    fn github_viewed_files_are_read_by_page_and_marked_on_the_shown_head() {
+        let page = |more: bool, files: &str| -> &'static str {
+            Box::leak(format!(r#"{{"data":{{"repository":{{"pullRequest":{{"files":{{"pageInfo":{{"hasNextPage":{more},"endCursor":"c1"}},"nodes":[{files}]}}}}}}}}}}"#).into_boxed_str())
+        };
+        let (url, requests) = serve(vec![
+            (200, page(true, r#"{"path":"a.rs","viewerViewedState":"VIEWED"},{"path":"b.rs","viewerViewedState":"UNVIEWED"}"#)),
+            (200, page(false, r#"{"path":"c.rs","viewerViewedState":"DISMISSED"}"#)),
+        ]);
+        let v = viewed(&url, "ghp_x", "o/r", 12).unwrap();
+        assert_eq!((v.viewed, v.changed), (vec!["a.rs".to_string()], vec!["c.rs".to_string()]));
+        requests.recv().unwrap();
+        assert!(requests.recv().unwrap().contains(r#""after":"c1""#));
+
+        let pr = r#"{"data":{"repository":{"pullRequest":{"id":"PR1","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}}"#;
+        let (url, requests) = serve(vec![(200, pr), (200, r#"{"data":{}}"#), (200, pr), (200, pr), (200, r#"{"data":{}}"#)]);
+        set_viewed(&url, "ghp_x", "o/r", 12, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "a.rs", true).unwrap();
+        requests.recv().unwrap();
+        let req = requests.recv().unwrap();
+        assert!(req.contains("markFileAsViewed") && req.contains(r#""pullRequestId":"PR1""#) && req.contains(r#""path":"a.rs""#), "{req}");
+        // Poussé entre-temps : la version lue n'est plus celle de la PR. Décocher reste possible.
+        assert_eq!(set_viewed(&url, "ghp_x", "o/r", 12, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "a.rs", true).unwrap_err(), "pull_head_changed");
+        set_viewed(&url, "ghp_x", "o/r", 12, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "a.rs", false).unwrap();
     }
 
     #[test]
@@ -1913,6 +2016,20 @@ mod tests {
         assert_eq!(d.hunks[0].lines[0].text, "b");
         // L'avant des fichiers (aperçu des images) : l'ancêtre commun, pas la cible.
         assert_eq!(base(p, "origin/main", &head).unwrap(), git(p, &["rev-parse", &format!("{head}^")]));
+        // Empreintes : les mêmes fichiers, une autre valeur dès que le contenu change.
+        let before = prints(p, "origin/main", &head).unwrap();
+        assert_eq!(before.keys().collect::<Vec<_>>(), ["b.txt"]);
+        git(p, &["switch", "-q", "feature"]);
+        std::fs::write(p.join("c.txt"), "c\n").unwrap();
+        git(p, &["mv", "a.txt", "d.txt"]);
+        git(p, &["add", "."]);
+        git(p, &["commit", "-q", "-m", "c"]);
+        let after = prints(p, "origin/main", &git(p, &["rev-parse", "feature"])).unwrap();
+        assert_eq!(after["b.txt"], before["b.txt"]);
+        assert!(after.contains_key("c.txt") && after.contains_key("d.txt") && !after.contains_key("a.txt"));
+        std::fs::write(p.join("b.txt"), "b2\n").unwrap();
+        git(p, &["commit", "-q", "-am", "b2"]);
+        assert_ne!(prints(p, "origin/main", &git(p, &["rev-parse", "feature"])).unwrap()["b.txt"], before["b.txt"]);
         assert_eq!(files(p, "--output=x", &head).unwrap_err(), "pull_branch_invalid");
         ensure_head(p, "origin", Kind::GitHub, 1, &head).unwrap();
     }

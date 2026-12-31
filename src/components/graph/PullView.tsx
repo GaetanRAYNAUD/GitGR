@@ -43,6 +43,7 @@ import { openContextMenu } from "../ContextMenu";
 import { useRefreshHint, useViewRefresh } from "../../lib/viewRefresh";
 import { copyGitgrLink } from "../../store/links";
 import { leaveStack } from "../../store/stack";
+import { setViewed, useViewedFiles } from "../../store/viewedFiles";
 
 type Tab = "conversation" | "files" | "checks";
 const TABS: Tab[] = ["conversation", "files", "checks"];
@@ -83,7 +84,13 @@ export function PullView({ path, ctx, number }: { path: string; ctx: PullContext
   const entry = usePullList((s) => detailEntry(s, ctx, number));
   const close = usePullList((s) => s.close);
   const load = usePullList((s) => s.loadDetail);
-  useViewRefresh(() => void load(ctx, number));
+  /** Relectures demandées : l'onglet Fichiers relit aussi ses cases « Vu ». */
+  const [asked, setAsked] = useState(0);
+  const refresh = () => {
+    setAsked((n) => n + 1);
+    void load(ctx, number);
+  };
+  useViewRefresh(refresh);
   const refreshHint = useRefreshHint(t("prv.refresh"));
   const back = useCallback(async () => {
     if (pullEditing.dirty && !(await confirmAction(t("prv.leaveEditTitle"), t("prv.leaveEditBody"), t("prv.leaveEditOk"), true))) return;
@@ -161,7 +168,7 @@ export function PullView({ path, ctx, number }: { path: string; ctx: PullContext
         <span className="pull-view-title" title={d.title}>
           {d.title}
         </span>
-        <button className={entry?.loading ? "icon-btn running" : "icon-btn"} aria-label={t("prv.refresh")} {...refreshHint} onClick={() => void load(ctx, number)}>
+        <button className={entry?.loading ? "icon-btn running" : "icon-btn"} aria-label={t("prv.refresh")} {...refreshHint} onClick={refresh}>
           <Icon name="fetch" size={15} />
         </button>
         <button className="mini" onClick={() => checkoutPull(path, ctx, d)} title={t("prv.checkoutHint")}>
@@ -237,7 +244,7 @@ export function PullView({ path, ctx, number }: { path: string; ctx: PullContext
       {TABS.filter((x) => seen.has(x)).map((x) => (
         <div key={x} id={`pull-panel-${x}`} role="tabpanel" aria-labelledby={`pull-tab-${x}`} className="pull-view-body" hidden={tab !== x}>
           {x === "conversation" && <Conversation path={path} ctx={ctx} d={d} people={people} term={term} onShowFile={showFile} onFinish={() => setFinishing(true)} />}
-          {x === "files" && <Files path={path} ctx={ctx} d={d} want={want} onFinish={() => setFinishing(true)} />}
+          {x === "files" && <Files path={path} ctx={ctx} d={d} want={want} asked={asked} onFinish={() => setFinishing(true)} />}
           {x === "checks" && <Checks ctx={ctx} d={d} />}
         </div>
       ))}
@@ -851,7 +858,7 @@ function MergeBox({ path, ctx, d, term }: { path: string; ctx: PullContext; d: P
   );
 }
 
-function Files({ path, ctx, d, want, onFinish }: { path: string; ctx: PullContext; d: PullDetail; want: { file: string; n: number } | null; onFinish: () => void }) {
+function Files({ path, ctx, d, want, asked, onFinish }: { path: string; ctx: PullContext; d: PullDetail; want: { file: string; n: number } | null; asked: number; onFinish: () => void }) {
   const { t } = useTranslation();
   const [files, setFiles] = useState<FileChange[] | null>(null);
   /** Ancêtre commun (avant des fichiers) : l'aperçu des images le lit à cette version. */
@@ -877,6 +884,12 @@ function Files({ path, ctx, d, want, onFinish }: { path: string; ctx: PullContex
   /** Après l'envoi ou la fermeture de la saisie : retour à la grille du diff. */
   const backToGrid = () => requestAnimationFrame(() => bodyRef.current?.querySelector<HTMLElement>("[role=grid]")?.focus());
   useEffect(() => setComposing(null), [file]);
+  const viewed = useViewedFiles(path, ctx, d.number, target, head, !!files, asked);
+  const states = viewed.states;
+  const seen = files && states ? files.filter((f) => states[f.path] === "viewed").length : 0;
+  const mark = (f: FileChange) => {
+    if (head && states) void setViewed(ctx, d.number, head, f.path, states[f.path] !== "viewed");
+  };
   /** Commenter une ligne (ou une ligne supprimée) d'un fichier texte, à la tête affichée. */
   const canComment = !!head && !!file && !!diff?.data && !diff.data.binary;
 
@@ -1024,6 +1037,19 @@ function Files({ path, ctx, d, want, onFinish }: { path: string; ctx: PullContex
           <ChangeCounts files={files} />
           {files.length > 0 && <FileViewToggle />}
         </div>
+        {files.length > 0 && states && (
+          <p className="details-note muted" title={t(ctx.kind === "github" ? "prv.viewedGithub" : "prv.viewedLocal")}>
+            <span role="status">{t("prv.viewedCount", { count: seen, total: files.length })}</span> · {t("prv.viewedKey")}
+          </p>
+        )}
+        {viewed.error && (
+          <p className="details-note muted" role="alert">
+            {t("prv.viewedError", { error: errorMessage(t, viewed.error) })}{" "}
+            <button type="button" className="link" onClick={viewed.retry}>
+              {t("graph.retry")}
+            </button>
+          </p>
+        )}
         {files.length === 0 ? (
           <p className="details-note muted">{t("prv.noFiles")}</p>
         ) : (
@@ -1034,12 +1060,15 @@ function Files({ path, ctx, d, want, onFinish }: { path: string; ctx: PullContex
             label={t("details.files", { count: files.length })}
             isActive={(f) => file?.path === f.path}
             onOpen={setFile}
+            onSpace={states ? ([f]) => mark(f) : undefined}
+            dim={(f) => states?.[f.path] === "viewed"}
+            describe={(f) => (states?.[f.path] ? t(`prv.${states[f.path]}`) : null)}
             onContextMenu={(e, f) => openContextMenu(e, fileMenu(t, path, f.path, head ? { change: f, load: () => api.pullFileDiff(path, target, head, f.path, f.oldPath) } : undefined))}
             // Fils de discussion sur le fichier : toujours visibles (cf. .pull-file-list .file-actions).
             actions={(f) => {
               const mine = pending.filter((c) => c.path === f.path).length;
               const threads = comments.get(f.path);
-              if (!mine && !threads) return null;
+              if (!mine && !threads && !states) return null;
               return (
                 <>
                   {mine > 0 && (
@@ -1051,6 +1080,23 @@ function Files({ path, ctx, d, want, onFinish }: { path: string; ctx: PullContex
                     <span className="side-meta" title={t("prv.threadsOnFile", { count: threads })}>
                       <Icon name="comment" size={12} /> {threads}
                     </span>
+                  )}
+                  {states?.[f.path] === "changed" && (
+                    <span className="viewed-changed" title={t("prv.changed")}>
+                      <Icon name="edit" size={12} />
+                    </span>
+                  )}
+                  {states && (
+                    // Au clavier et au lecteur d'écran : Espace sur la ligne, qui dit son état.
+                    <input
+                      type="checkbox"
+                      tabIndex={-1}
+                      aria-hidden="true"
+                      title={t("prv.markViewed")}
+                      checked={states[f.path] === "viewed"}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onChange={() => mark(f)}
+                    />
                   )}
                 </>
               );
@@ -1078,6 +1124,14 @@ function Files({ path, ctx, d, want, onFinish }: { path: string; ctx: PullContex
               <StatusBadge status={file.status} />
               <DiffPath file={file} onContextMenu={(e) => openContextMenu(e, fileMenu(t, path, file.path, head ? { change: file, load: () => api.pullFileDiff(path, target, head, file.path, file.oldPath) } : undefined))} />
               {diff?.data && <DiffStats diff={diff.data} />}
+              <span className="status-spacer" />
+              {/* Un push a pu retirer le fichier ouvert de la PR / MR : rien à cocher. */}
+              {states && files.some((f) => f.path === file.path) && (
+                <label className="viewed-check" title={states[file.path] === "changed" ? t("prv.changed") : t("prv.markViewed")}>
+                  <input type="checkbox" checked={states[file.path] === "viewed"} onChange={() => mark(file)} />
+                  {t("prv.viewedLabel")}
+                </label>
+              )}
               <DiffViewToggle />
             </header>
             {head && (

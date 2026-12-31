@@ -39,7 +39,7 @@ Les étapes 1 à 14 et les demandes du 18/12 sont faites (cf. FAIT.md). Les limi
 
 ### Étape 15 — idées retenues le 31/12
 
-Les trois premières (conflits prévus, fixup vers un commit, branches empilées), la 7 (alerte avant un commit) et la 8 (travail perdu) sont faites, cf. FAIT.md. Ordre décidé ensuite : 9 et 10, 4 à 6, puis 11 à 13.
+Les trois premières (conflits prévus, fixup vers un commit, branches empilées), la 4 (fichiers vus) et les 7 à 10 (alerte avant un commit, travail perdu, agents) sont faites, cf. FAIT.md. Reste, dans l'ordre : 5, 6, puis 11 à 13.
 
 **Historique et branches**
 - [ ] **2. Fixup vers un commit**, fait (cf. FAIT.md) ; reste, plus tard peut-être :
@@ -47,8 +47,6 @@ Les trois premières (conflits prévus, fixup vers un commit, branches empilées
   - proposer le commit d'après le blame des lignes (comme `git absorb`).
 
 **Relecture de PR / MR**
-- [ ] **4. Fichiers « vus »** : une case par fichier, remise à zéro si le fichier change.
-  - Décidé : cases synchronisées avec GitHub ; sur GitLab, gardées en local.
 - [ ] **5. « Depuis ma dernière relecture »** : seulement ce qui a changé, même après un push forcé (`git range-diff`).
   - Par défaut : le dernier commit relu est retenu en local.
 - [ ] **6. Suggestions de code** : écrire un bloc `suggestion` depuis une ligne du diff, en appliquer un d'un clic.

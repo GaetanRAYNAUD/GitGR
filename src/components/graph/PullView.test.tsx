@@ -143,6 +143,20 @@ describe("onglet Fichiers", () => {
     await waitFor(() => expect(document.querySelector(".pull-file-list")).not.toBeNull());
   });
 
+  it("fichier ouvert retiré par un push : plus de case « Vu » au-dessus de son diff", async () => {
+    await show(12);
+    await files();
+    expect(await screen.findByRole("checkbox", { name: "Vu" })).toBeInTheDocument();
+    const detail = Object.values(usePullList.getState().details)[0].detail!;
+    const list = await api.pullFiles(REPO_A, "origin/main", detail.headSha!);
+    vi.spyOn(api, "pullDetail").mockResolvedValue({ ...detail, headSha: "f".repeat(40) });
+    vi.spyOn(api, "pullFiles").mockResolvedValue(list.slice(1));
+    vi.spyOn(api, "pullPrints").mockResolvedValue(Object.fromEntries(list.slice(1).map((f) => [f.path, "1"])));
+    await userEvent.click(screen.getByRole("button", { name: "Actualiser" }));
+    await screen.findByText(new RegExp(`^0 vu sur ${list.length - 1}`));
+    expect(screen.queryByRole("checkbox", { name: "Vu" })).toBeNull();
+  });
+
   it("diff d'un fichier en échec : la liste reste, « Réessayer » relit ce diff", async () => {
     await show(12);
     const diff = vi.spyOn(api, "pullFileDiff").mockRejectedValueOnce("network_unreachable");

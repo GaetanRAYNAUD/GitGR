@@ -667,6 +667,12 @@ export interface Api {
   ensurePullHead(path: string, remote: string, kind: ProviderKind, number: number, sha: string): Promise<void>;
   /** Fichiers modifiés par la PR / MR : de l'ancêtre commun avec `target` (origin/main) à head. */
   pullFiles(path: string, target: string, head: string): Promise<FileChange[]>;
+  /** Empreinte de chaque fichier de la PR / MR à `head` : elle change avec son contenu. */
+  pullPrints(path: string, target: string, head: string): Promise<Record<string, string>>;
+  /** Fichiers d'une PR GitHub cochés « Viewed » par le compte ; `changed` : modifiés depuis. */
+  pullViewed(url: string, repo: string, number: number, account: string | null): Promise<{ viewed: string[]; changed: string[] }>;
+  /** Coche ou décoche un fichier ; `sha` : la tête affichée. */
+  setPullViewed(url: string, repo: string, number: number, account: string | null, sha: string, file: string, viewed: boolean): Promise<void>;
   /** Ancêtre commun de la cible et de la tête : l'« avant » des fichiers de la PR / MR. */
   pullBase(path: string, target: string, head: string): Promise<string>;
   pullFileDiff(path: string, target: string, head: string, file: string, oldFile: string | null, opts?: DiffOpts): Promise<FileDiff>;
@@ -1122,6 +1128,9 @@ const tauriApi: Api = {
   ensurePullHead: (path, remote, kind, number, sha) => invoke("ensure_pull_head", { path, remote, kind, number, sha }),
   pullFiles: (path, target, head) => invoke("pull_files", { path, target, head }),
   pullBase: (path, target, head) => invoke("pull_base", { path, target, head }),
+  pullPrints: (path, target, head) => invoke("pull_prints", { path, target, head }),
+  pullViewed: (url, repo, number, account) => invoke("pull_viewed", { url, repo, number, account }),
+  setPullViewed: (url, repo, number, account, sha, file, viewed) => invoke("set_pull_viewed", { url, repo, number, account, sha, file, viewed }),
   pullFileDiff: (path, target, head, file, oldFile, opts) => invoke("pull_file_diff", { path, target, head, file, oldFile, ignoreWs: !!opts?.ignoreWs, full: !!opts?.full }),
   checkoutPull: (path, remote, kind, number, branch, fork, autoStash) => invoke("checkout_pull", { path, remote, kind, number, branch, fork, autoStash }),
   personAvatars: (kind, url, account, urls) => invoke("person_avatars", { kind, url, account, urls }),
@@ -1417,6 +1426,8 @@ if (typeof window !== "undefined") {
 /** Exécutions annulées pendant la session simulée. */
 const mockCanceled = new Set<number>();
 /** Jobs manuels lancés pendant la session simulée. */
+/** Fichiers « vus » des PR GitHub simulées. */
+const mockViewed = new Map<string, Set<string>>();
 const mockPlayed = new Set<number>();
 
 /** Jobs simulés : l'exécution 300 (en échec) a un job réussi et un job en échec avec trois
@@ -2814,6 +2825,21 @@ const mockApi: Api = {
   },
   async pullFiles(path, _target, head) {
     return mockPullFiles(path, head);
+  },
+  async pullPrints(path, _target, head) {
+    return Object.fromEntries(mockPullFiles(path, head).map((f) => [f.path, `${head} ${f.path}`]));
+  },
+  async pullViewed(url, repo, number) {
+    await mockDelay();
+    return { viewed: [...(mockViewed.get(`${url} ${repo} ${number}`) ?? [])], changed: [] };
+  },
+  async setPullViewed(url, repo, number, _account, _sha, file, viewed) {
+    await mockDelay();
+    const key = `${url} ${repo} ${number}`;
+    const files = mockViewed.get(key) ?? new Set<string>();
+    if (viewed) files.add(file);
+    else files.delete(file);
+    mockViewed.set(key, files);
   },
   async pullFileDiff(_path, _target, head, file, _oldFile, opts) {
     return mockIgnoreWs(mockPullFileDiff(head, file), opts?.ignoreWs);
