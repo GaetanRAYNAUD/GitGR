@@ -1,6 +1,7 @@
 # Essai
 
 Première ligne corrigée, « été »
-Deuxième ligne
-Troisième ligne
+Deux
+Deux bis
+Trois
 Dernière ligne
