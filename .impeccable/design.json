@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-27T17:43:49.000Z",
+  "generatedAt": "2026-12-31T15:43:32.000Z",
   "title": "Design System: GitGR",
   "extensions": {
     "source": "src/styles.css (:root = sombre, :root[data-theme=\"light\"] = clair)",
@@ -537,7 +537,7 @@
       {
         "name": "syntax",
         "value": "--syn-kw g3, --syn-str add, --syn-com faint, --syn-num g1, --syn-type g2, --syn-fn g0, --syn-attr g7, --syn-meta g6, --syn-tag g4",
-        "purpose": "Coloration syntaxique des blocs de code du Markdown (lib/syntax.ts) : alias des voies et sémantiques, suivent le thème ; jamais dans le chrome."
+        "purpose": "Coloration syntaxique des blocs de code du Markdown (src/lib/syntax.ts) : alias des voies et sémantiques, suivent le thème ; jamais dans le chrome."
       },
       {
         "name": "active-edge",
@@ -575,8 +575,13 @@
       },
       {
         "name": "toolbar-compact",
-        "value": "1000px",
-        "purpose": "Barre d'outils sur une ligne : libellés des outils masqués (lus par les lecteurs d'écran), pastilles réduites au compteur ou à l'icône."
+        "value": "1160px",
+        "purpose": "Libellés des outils masqués (lus par les lecteurs d'écran, et en infobulle), outils de 36px au moins."
+      },
+      {
+        "name": "toolbar-state-compact",
+        "value": "480px",
+        "purpose": "Requête de conteneur (zone à gauche des outils, `toolbar-state`) : pastilles réduites au compteur ou à l'icône ; le libellé reste lu."
       },
       {
         "name": "narrow",
@@ -614,9 +619,9 @@
       "name": "Barre d'outils",
       "kind": "custom",
       "refersTo": "tool-button",
-      "description": "Outils à libellé sous l'icône, role=toolbar à une tabulation ; action impossible focalisable (aria-disabled), grisée, raison en infobulle ; badge compteur sur accent-fill.",
+      "description": "Outils à libellé sous l'icône, role=toolbar à une tabulation ; action impossible focalisable (aria-disabled), grisée, raison en infobulle. Badge compteur sur accent-fill, qui fait partie du bouton : le cliquer lance l'outil, le survoler ouvre une bulle « Voir les commits… » dessous. La position des outils ne dépend que de la largeur de la fenêtre ; sous 1160px, libellés masqués.",
       "html": "<div class=\"ds-tools\" role=\"toolbar\" aria-label=\"Outils\"><button class=\"ds-tbtn\" title=\"Tirer (Ctrl+Maj+L)\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 4v12m-5-5 5 5 5-5M5 20h14\"/></svg><span>Pull</span><span class=\"ds-badge\">3</span></button><button class=\"ds-tbtn\" title=\"Récupérer (Ctrl+Maj+F)\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M7 17.5H6.5a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 17.6 8 4 4 0 0 1 18 16M12 11v9m-3.5-3.5L12 20l3.5-3.5\"/></svg><span>Fetch</span></button><button class=\"ds-tbtn\" aria-disabled=\"true\" aria-description=\"Merge en cours\" title=\"Merge en cours\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 4v12m-5-5 5 5 5-5M5 20h14\"/></svg><span>Push</span></button></div>",
-      "css": ".ds-tools { display: flex; gap: 2px; } .ds-tbtn { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 52px; min-height: 44px; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: 500 11px \"Inter Variable\", Inter, system-ui, sans-serif; cursor: pointer; } .ds-tbtn:hover:not([aria-disabled=\"true\"]) { background: var(--hover); color: var(--text); } .ds-tbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; } .ds-tbtn[aria-disabled=\"true\"] { opacity: 0.6; cursor: default; } .ds-badge { position: absolute; top: 2px; right: 6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent-fill); color: var(--accent-text); font: 600 10px/16px \"Inter Variable\", Inter, system-ui, sans-serif; text-align: center; }"
+      "css": ".ds-tools { display: flex; gap: 2px; } .ds-tbtn { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 52px; min-height: 44px; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: 500 11px \"Inter Variable\", Inter, system-ui, sans-serif; cursor: pointer; } .ds-tbtn:hover:not([aria-disabled=\"true\"]) { background: var(--hover); color: var(--text); } .ds-tbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; } .ds-tbtn[aria-disabled=\"true\"] { opacity: 0.6; cursor: default; } .ds-badge { position: absolute; top: 2px; right: 8px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--accent-fill); color: var(--accent-text); font: 600 11px/16px \"Inter Variable\", Inter, system-ui, sans-serif; text-align: center; }"
     },
     {
       "name": "Champ de saisie",
@@ -638,7 +643,7 @@
       "name": "Pastilles d'état",
       "kind": "chip",
       "refersTo": "op-pill",
-      "description": "Pilules de la barre d'outils : modifications en cours (fond mod 12 %) et opération en cours (fond transparent, icône alerte mod).",
+      "description": "Pilules de la barre d'outils : modifications en cours (fond mod 12 %) et opération en cours (fond transparent, icône alerte mod). Quand la zone à gauche des outils passe sous 480px, chacune se réduit à son compteur ou à son icône, sans décaler les outils.",
       "html": "<button class=\"ds-pill\"><i></i>4 modifications</button> <button class=\"ds-pill ds-op\"><svg width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3 2 20h20L12 3zM12 10v4M12 17h.01\"/></svg>Merge en cours</button>",
       "css": ".ds-pill { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border: 1px solid color-mix(in srgb, var(--mod) 45%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--mod) 12%, transparent); color: var(--text); font: 600 12px \"Inter Variable\", Inter, system-ui, sans-serif; white-space: nowrap; cursor: pointer; } .ds-pill:hover { background: color-mix(in srgb, var(--mod) 22%, transparent); } .ds-pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--mod); } .ds-op { gap: 6px; background: transparent; } .ds-op svg { color: var(--mod); } .ds-op:hover { background: color-mix(in srgb, var(--mod) 12%, transparent); } .ds-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }"
     },
@@ -696,7 +701,7 @@
       "refersTo": "file-list",
       "description": "Listbox (ou tree) à une seule tabulation : ligne 30px, lettre de statut cerclée colorée (add / mod / del), nom puis dossier en faint ; sélection multiple marquée d'un fond accent 16 % et d'un liseré gauche de l'accent ; boutons de ligne hors tabulation.",
       "html": "<ul class=\"ds-files\" role=\"listbox\" aria-multiselectable=\"true\"><li class=\"ds-file\" role=\"option\"><span class=\"ds-st add\">A</span>CommitBox.tsx<span class=\"ds-dir\">src/components/graph</span></li><li class=\"ds-file picked\" role=\"option\" aria-selected=\"true\"><span class=\"ds-st mod\">M</span>styles.css<span class=\"ds-dir\">src</span></li><li class=\"ds-file picked\" role=\"option\" aria-selected=\"true\"><span class=\"ds-st del\">D</span>old.ts<span class=\"ds-dir\">src/lib</span></li></ul>",
-      "css": ".ds-files { list-style: none; margin: 0; padding: 0; } .ds-file { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 16px; color: var(--text); font: 400 13px/1.45 \"Inter Variable\", Inter, \"Segoe UI\", system-ui, sans-serif; } .ds-file:hover { background: var(--hover); } .ds-file.picked { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 2px 0 0 var(--accent); } .ds-dir { color: var(--faint); font-size: 12px; } .ds-file.picked .ds-dir, .ds-file:hover .ds-dir { color: var(--muted); } .ds-st { display: inline-grid; place-items: center; width: 18px; height: 18px; border: 1px solid currentColor; border-radius: 4px; font-size: 11px; font-weight: 600; } .ds-st.add { color: var(--add); } .ds-st.mod { color: var(--mod); } .ds-st.del { color: var(--del); } .ds-file.picked .ds-st { background: var(--panel); }"
+      "css": ".ds-files { list-style: none; margin: 0; padding: 0; } .ds-file { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 16px; color: var(--text); font: 400 12.5px/1.45 \"Inter Variable\", Inter, \"Segoe UI\", system-ui, sans-serif; } .ds-file:hover { background: var(--hover); } .ds-file.picked { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 2px 0 0 var(--accent); } .ds-dir { color: var(--faint); font-size: 11.5px; } .ds-file.picked .ds-dir, .ds-file:hover .ds-dir { color: var(--muted); } .ds-st { display: inline-grid; place-items: center; width: 18px; height: 18px; border: 1px solid currentColor; border-radius: 4px; font-size: 10px; font-weight: 700; } .ds-st.add { color: var(--add); } .ds-st.mod { color: var(--mod); } .ds-st.del { color: var(--del); } .ds-file.picked .ds-st { background: var(--panel); }"
     },
     {
       "name": "Zone de commit",
@@ -704,7 +709,7 @@
       "refersTo": "commit-box",
       "description": "Identité du commit en muted (nom en text 600, teinte mod si aucune), raison du bouton grisé ou raccourci en faint 12px, Commiter seul bouton plein (accent-fill), Stash secondaire sans fond. Confirmation destructive : fond del-fill.",
       "html": "<div class=\"ds-commit\"><div class=\"ds-commit-as\">Commit en tant que <strong>Nom</strong> ‹nom@exemple.fr›</div><p class=\"ds-commit-hint\">Ctrl+Entrée pour commiter</p><div class=\"ds-commit-actions\"><button class=\"ds-commit-btn\">Commiter 3 fichiers</button><button class=\"ds-stash-btn\">Stash</button></div><button class=\"ds-btn-danger\">Supprimer</button></div>",
-      "css": ".ds-commit { display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--panel); color: var(--text); font: 400 13px/1.45 \"Inter Variable\", Inter, \"Segoe UI\", system-ui, sans-serif; } .ds-commit-as { font-size: 12.5px; color: var(--muted); } .ds-commit-as strong { color: var(--text); font-weight: 600; } .ds-commit-hint { margin: 0; font-size: 12px; color: var(--faint); } .ds-commit-actions { display: flex; gap: 6px; } .ds-commit-btn { flex: 1; min-height: 40px; border: 1px solid var(--accent-fill); border-radius: 8px; background: var(--accent-fill); color: var(--accent-text); font: inherit; font-weight: 500; cursor: pointer; } .ds-stash-btn { min-height: 40px; padding: 0 14px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; } .ds-stash-btn:hover { color: var(--text); } .ds-btn-danger { align-self: flex-start; min-height: 36px; padding: 0 14px; border: 1px solid var(--del-fill); border-radius: 8px; background: var(--del-fill); color: var(--accent-text); font: inherit; font-weight: 500; cursor: pointer; } .ds-btn-danger:hover { background: color-mix(in srgb, var(--del-fill) 88%, var(--text)); } .ds-commit button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }"
+      "css": ".ds-commit { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 14px; border-top: 1px solid var(--border); background: var(--side); color: var(--text); font: 400 13px/1.45 \"Inter Variable\", Inter, \"Segoe UI\", system-ui, sans-serif; } .ds-commit-as { font-size: 12.5px; color: var(--muted); } .ds-commit-as strong { color: var(--text); font-weight: 600; } .ds-commit-hint { margin: 0; font-size: 12px; color: var(--faint); } .ds-commit-actions { display: flex; gap: 6px; } .ds-commit-btn { flex: 1; min-height: 40px; border: 1px solid var(--accent-fill); border-radius: 8px; background: var(--accent-fill); color: var(--accent-text); font: inherit; font-weight: 500; cursor: pointer; } .ds-stash-btn { min-height: 40px; padding: 0 14px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; } .ds-stash-btn:hover { color: var(--text); } .ds-btn-danger { align-self: flex-start; min-height: 36px; padding: 0 14px; border: 1px solid var(--del-fill); border-radius: 8px; background: var(--del-fill); color: var(--accent-text); font: inherit; font-weight: 500; cursor: pointer; } .ds-btn-danger:hover { background: color-mix(in srgb, var(--del-fill) 88%, var(--text)); } .ds-commit button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }"
     }
   ],
   "narrative": {
