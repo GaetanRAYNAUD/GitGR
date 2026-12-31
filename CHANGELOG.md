@@ -16,7 +16,12 @@ site, qu'ouvre l'app.
 - **Sortir de la pile** : une fois une branche mergée (même par un squash), rejoue celles du dessus sans ses commits et change la cible de leur PR / MR ; proposé après un merge fait dans GitGR, sinon au clic droit sur la branche.
 - **Travail perdu** : retrouver un stash supprimé ou les commits d'une branche supprimée, voir leurs fichiers et les récupérer (palette de commandes, ou depuis le reflog).
 - **Alerte avant un commit** : si le stagé contient une clé privée, un token, un fichier `.env` ou un gros fichier hors LFS, GitGR montre où et propose de le retirer. Un agent, lui, est refusé.
+- **Agents** : ce qu'un agent a fait pendant que GitGR était fermé s'annule à la réouverture (Ctrl+Z), si le dépôt n'a pas bougé depuis.
 - **Agents** : le serveur MCP de GitGR fournit son icône, pour les agents qui l'affichent.
+
+### Corrections
+
+- **Agents** : le bouton « Annuler » du message d'un agent n'apparaît plus après une action qui ne s'annule pas (fetch, stage…), où il annulait l'action d'avant.
 
 ## [1.4.0] — 2026-12-28
 

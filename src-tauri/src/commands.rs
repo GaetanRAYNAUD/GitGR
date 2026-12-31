@@ -2009,6 +2009,12 @@ pub async fn agent_repo_free(path: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(wait).await.map_err(|e| e.to_string())
 }
 
+/// Actions d'agents faites GitGR fermé et encore annulables (cf. agent_undo.rs).
+#[tauri::command]
+pub async fn agent_undo_left(path: String) -> Result<Vec<crate::agent_undo::Entry>, String> {
+    blocking(move || crate::mcp::config_dir().map_or(Ok(vec![]), |dir| crate::agent_undo::read(&dir, Path::new(&path)))).await
+}
+
 /// Écriture Git que ferait un outil d'agent, à confirmer s'il le faut (cf. agent_write.rs).
 #[tauri::command]
 pub async fn agent_write_plan(root: String, tool: String, args: serde_json::Value, prefs: Prefs) -> Result<WritePlan, Refusal> {

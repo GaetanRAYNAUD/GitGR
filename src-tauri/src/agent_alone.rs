@@ -356,7 +356,14 @@ impl Alone {
         }
         (c.progress)(&format!("Running {tool}."));
         c.check_cancelled()?;
-        let mut data = agent_write::run(root, &plan.action).map_err(explain)?.data;
+        let before = crate::agent_undo::snapshot(root).ok();
+        let done = agent_write::run(root, &plan.action);
+        // Même en échec : l'action a pu déplacer une branche avant de s'arrêter. Pas noté (disque
+        // plein…) : elle ne s'annulera pas, mais elle est faite.
+        if let Some(before) = before {
+            let _ = crate::agent_undo::record(&self.dir, root, &c.call.client, &plan.action, before);
+        }
+        let mut data = done.map_err(explain)?.data;
         if let Some(then) = &plan.then {
             // La première écriture est faite : un push refusé ne la défait pas, l'agent sait pourquoi.
             let pushed = c.check_cancelled().and_then(|()| agent_write::run(root, then).map_err(explain));
@@ -487,6 +494,10 @@ mod tests {
         let done = b.call("commit", json!({ "message": "ajout" }));
         assert_eq!(done["profile"], json!({ "name": "Boulot", "signing": "off" }));
         assert_eq!(git(Some(p), &["log", "-1", "--format=%s|%ae"]).unwrap(), "ajout|camille@boulot.fr");
+        // De quoi l'annuler une fois GitGR ouvert ; indexer un fichier ne s'annule pas.
+        let undo = json!(crate::agent_undo::read(b.config.path(), Path::new(&b.root)).unwrap());
+        assert_eq!(undo.as_array().unwrap().len(), 1);
+        assert_eq!((&undo[0]["label"], &undo[0]["agent"], &undo[0]["after"]["headBranch"]), (&json!("commit"), &json!("Claude Code"), &json!("main")));
     }
 
     #[test]

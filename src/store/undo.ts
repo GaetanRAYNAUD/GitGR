@@ -1,7 +1,9 @@
 // Piles d'annulation / rétablissement par dépôt (en mémoire, pour la session). Remplies par
-// `store/ops.ts` et le commit (`store/worktree.ts`) ; rejouées par `useOps.undo / redo`.
+// `store/ops.ts`, le commit (`store/worktree.ts`) et ce que des agents ont fait GitGR fermé ; rejouées par `useOps.undo / redo`.
 
 import { create } from "zustand";
+import { api } from "../lib/api";
+import { repoFree } from "../lib/repoFree";
 import type { UndoEntry } from "../lib/undo";
 
 /** Opérations gardées par dépôt. */
@@ -40,6 +42,28 @@ export const useUndo = create<UndoStore>((set) => ({
     }),
   clear: (path) => set((s) => ({ stacks: { ...s.stacks, [path]: empty } })),
 }));
+
+/** Lectures de `restoreAgentUndo`, une par dépôt et par session. */
+const restored = new Map<string, Promise<void>>();
+
+/** Reprend ce que des agents ont fait dans ce dépôt GitGR fermé, si le dépôt n'a pas bougé depuis
+ *  (src-tauri/src/agent_undo.rs) : une fois par session, avant la première opération. */
+export function restoreAgentUndo(path: string): Promise<void> {
+  let done = restored.get(path);
+  if (!done) {
+    done = repoFree(path)
+      .then(() => api.agentUndoLeft(path))
+      .then(
+        (undo) => {
+          if (undo.length) useUndo.setState((s) => (s.stacks[path] ? s : { stacks: { ...s.stacks, [path]: { undo, redo: [] } } }));
+        },
+        // Pas lisible : rien à annuler, retenté à la prochaine occasion.
+        () => void restored.delete(path),
+      );
+    restored.set(path, done);
+  }
+  return done;
+}
 
 /** Prochaine opération à annuler (`undo`) ou à rétablir (`redo`). */
 export function nextEntry(path: string, dir: "undo" | "redo"): UndoEntry | undefined {

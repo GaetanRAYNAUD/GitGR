@@ -145,6 +145,29 @@ describe("copie de travail : indexation", () => {
     vi.restoreAllMocks();
   });
 
+  it("premier commit : ce qu'un agent a fait GitGR fermé est repris avant, sous lui dans la pile", async () => {
+    vi.resetModules();
+    const [{ api }, { useWork }, { useUndo }] = await Promise.all([import("../lib/api"), import("./worktree"), import("./undo")]);
+    const state = { head: "a", headBranch: "main", branches: {} };
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.spyOn(api, "agentUndoLeft").mockImplementation(async () => {
+      await held;
+      return [{ label: "commit", before: state, after: state, soft: true, agent: "Codex" }];
+    });
+    vi.spyOn(api, "stagedFindings").mockResolvedValue([]);
+    const refs = vi.spyOn(api, "repoRefs");
+    await useWork.getState().refresh(REPO_B);
+    useWork.getState().setDraft(REPO_B, { summary: "Après l'agent" });
+    const done = useWork.getState().commit(REPO_B);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(refs).not.toHaveBeenCalled();
+    release();
+    expect(await done).toBe(true);
+    expect(useUndo.getState().stacks[REPO_B]?.undo.map((e) => e.agent)).toEqual(["Codex", undefined]);
+    vi.restoreAllMocks();
+  });
+
   it("commit refusé par un hook : un nouvel essai part sans attendre la relecture du dépôt", async () => {
     await w().refresh(REPO_B);
     w().setDraft(REPO_B, { summary: "Encore" });

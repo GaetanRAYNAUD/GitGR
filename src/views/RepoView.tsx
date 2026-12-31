@@ -1,4 +1,4 @@
-import { useUndo } from "../store/undo";
+import { restoreAgentUndo, useUndo } from "../store/undo";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CommitGraph } from "../components/graph/CommitGraph";
@@ -1092,6 +1092,8 @@ export function RepoView({ path }: { path: string }) {
   const openFileHistory = useFileHistoryView((s) => s.open[path]);
   const openBlame = useBlameView((s) => s.open[path]);
   const openConflict = useConflictView((s) => s.open[path]);
+  // Ce que des agents ont fait ici GitGR fermé s'annule comme le reste.
+  useEffect(() => void restoreAgentUndo(path), [path]);
   // Vue d'une PR / MR au centre : le panneau des détails, sans rapport, lui laisse la place ;
   // il revient dès qu'un commit est choisi depuis la PR (SHA cité, lien d'un commit).
   const pullShown = !!openPull && !openConflict && !diff && !workDiff && !openBlame && !openFileHistory && !openSearch && !openReflog && !openLost && !openRange;

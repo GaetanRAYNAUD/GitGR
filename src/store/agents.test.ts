@@ -7,7 +7,7 @@ import { allowedRepos, authorized, cancelCall, levelOf, useAgents } from "./agen
 import { useApp } from "./app";
 import { useDialogs } from "./dialogs";
 import { type Mismatch, useProfiles } from "./profiles";
-import { nextEntry } from "./undo";
+import { nextEntry, useUndo } from "./undo";
 
 let seq = 0;
 const call = (tool: string, args: Record<string, unknown> = {}): McpCall => ({ id: ++seq, client: "Claude Code", tool, args: { repo: REPO_A, ...args } });
@@ -200,6 +200,20 @@ describe("agents (serveur MCP)", () => {
     expect(nextEntry(REPO_A, "undo")).toMatchObject({ label: "deleteBranch", agent: "Claude Code" });
     expect(error(await run("undo"))).toBeUndefined();
     expect(mockHistory(REPO_A).refs.refs.some((x) => x.short === "feature/profils" && x.kind === "local")).toBe(true);
+  });
+
+  it("message : « Annuler » seulement pour ce que l'agent vient de faire, pas pour une action d'avant", async () => {
+    const at = { head: "a", headBranch: "main", branches: {} };
+    useUndo.setState({ stacks: { [REPO_A]: { undo: [{ label: "commit", before: at, after: at, soft: true, agent: "Claude Code" }], redo: [] } } });
+    const notify = vi.spyOn(useApp.getState(), "notify");
+    expect(error(await run("fetch"))).toBeUndefined();
+    await vi.waitFor(() => expect(notify.mock.lastCall?.[0]).toContain("Claude Code"), 4000);
+    expect(notify.mock.lastCall?.[2]).toBeUndefined();
+    notify.mockClear();
+    expect(error(await run("create_branch", { name: "agent/annulable", checkout: false }))).toBeUndefined();
+    await vi.waitFor(() => expect(notify.mock.lastCall?.[0]).toContain("agent/annulable"), 4000);
+    expect(notify.mock.lastCall?.[2]).toHaveLength(1);
+    useUndo.setState({ stacks: {} });
   });
 
   it("annuler ne touche pas à une action de l'utilisateur", async () => {

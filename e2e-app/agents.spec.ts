@@ -1,7 +1,7 @@
 // Serveur MCP des agents, dans la vraie app : un client MCP de test lance `gitgr mcp` (le relais
 // stdio) avec le dossier de config du bac à sable, comme Claude Code le ferait.
 
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, git, launchApp, test } from "./app";
 import { McpClient } from "./mcp";
@@ -302,5 +302,41 @@ test("agent MCP : un worktree jamais ouvert a le profil et les réglages de son 
     expect(await commitIn(worktree("wt-ferme"))).toEqual(["Perso", "perso@exemple.fr"]);
   } finally {
     client.close();
+  }
+});
+
+test("agent MCP : ce qu'un agent a fait GitGR fermé s'annule à l'ouverture, si le dépôt n'a pas bougé", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  const moved = sandbox.clone("moved");
+  const settings = { agentsEnabled: true, agentRepos: [sandbox.top(mine), sandbox.top(moved)] };
+  // GitGR réglé, mais pas lancé.
+  mkdirSync(join(sandbox.root, "config"), { recursive: true });
+  writeFileSync(join(sandbox.root, "config", "state.json"), JSON.stringify({ settings }));
+  const client = new McpClient(sandbox);
+  try {
+    await client.request("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code" }, capabilities: {} });
+    for (const repo of [mine, moved]) {
+      sandbox.write(repo, "ferme.txt", "sans GitGR\n");
+      expect((await client.call("stage", { repo, paths: ["ferme.txt"] })).error).toBeUndefined();
+      expect((await client.call("commit", { repo, message: "commit GitGR fermé" })).error).toBeUndefined();
+    }
+  } finally {
+    client.close();
+  }
+  sandbox.commit(moved, "apres.txt", "x\n", "fait à la main ensuite");
+  const before = git(mine, "rev-parse", "HEAD~1");
+  const { page, close } = await launchApp(sandbox, [moved, mine], { settings });
+  try {
+    const undo = page.locator(".toolbar").getByRole("button", { name: "Annuler", exact: true }).first();
+    await expect(undo).toHaveAttribute("title", /commit de Claude Code/);
+    await undo.click();
+    await expect.poll(() => git(mine, "rev-parse", "HEAD")).toBe(before);
+    // Rien de perdu : le fichier est de nouveau indexé.
+    expect(git(mine, "diff", "--cached", "--name-only")).toBe("ferme.txt");
+    await page.getByRole("tab", { name: /moved/ }).click();
+    await expect(page.getByRole("tab", { name: /moved/ })).toHaveAttribute("aria-selected", "true");
+    await expect(undo).toHaveAttribute("title", "Rien à annuler");
+  } finally {
+    await close();
   }
 });
