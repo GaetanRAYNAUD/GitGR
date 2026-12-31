@@ -74,5 +74,6 @@ it("à l'ouverture puis après une récupération, le panneau montre la ligne ac
   read.mockResolvedValue([]);
   useGraph.setState((s) => ({ graphs: { ...s.graphs, [REPO_A]: { ...s.graphs[REPO_A]!, refs } } }));
   await screen.findByText(/^Rien de perdu/);
-  expect(document.activeElement?.tagName).toBe("BUTTON");
+  // Donné juste après l'affichage.
+  await waitFor(() => expect(document.activeElement?.tagName).toBe("BUTTON"));
 });
