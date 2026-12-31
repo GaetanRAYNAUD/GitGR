@@ -332,6 +332,21 @@ test("créer une merge request de la branche courante : cible par défaut lue su
     await view.getByRole("button", { name: "Actualiser" }).click();
     await expect(seen).not.toBeChecked();
     await expect(view.getByRole("option", { name: "b.txt" })).toHaveAccessibleDescription(/modifié depuis que vous l’avez vu/);
+    // Tous les fichiers étaient vus : version relue. La cible avance et la branche est réécrite
+    // dessus : seul le changement de b.txt se voit, pas ce qui vient de la cible.
+    git(mine, "switch", "-q", "main");
+    sandbox.commit(mine, "cible.txt", "c\n", "Avance la cible");
+    git(mine, "update-ref", "refs/remotes/gitlab/main", "main");
+    git(mine, "switch", "-q", "feature/mr");
+    git(mine, "rebase", "-q", "main");
+    gitlab.state.head = git(mine, "rev-parse", "HEAD").trim();
+    await view.getByRole("button", { name: "Actualiser" }).click();
+    await view.getByRole("button", { name: "Depuis ma relecture" }).click();
+    await expect(view.locator(".pull-file-list .file-row")).toHaveCount(1);
+    await expect(view.locator(".pull-file-diff .diff-stats")).toContainText("+1");
+    await expect(view.locator(".pull-file-diff .diff-stats")).toContainText("1 ligne supprimée");
+    await view.getByRole("button", { name: "Tout", exact: true }).click();
+    await expect(view.locator(".pull-file-diff .diff-stats")).toHaveText("1 ligne ajoutée+1");
     // Commentaire envoyé sur l'instance, puis relu.
     await view.getByRole("tab", { name: "Discussion" }).click();
     await view.getByRole("textbox", { name: "Commenter" }).fill("Prête pour relecture");

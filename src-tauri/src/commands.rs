@@ -1867,17 +1867,23 @@ pub async fn pull_act(kind: String, url: String, repo: String, number: u64, acco
     blocking(move || crate::pull_view::act(k, &api, &token, &repo, number, &action)).await
 }
 
-/// Récupère le commit de tête d'une PR / MR s'il manque (fork, branche pas encore récupérée).
+/// Récupère le commit de tête d'une PR / MR s'il manque (fork, branche pas encore récupérée), avec sa cible.
 #[tauri::command]
-pub async fn ensure_pull_head(path: String, remote: String, kind: String, number: u64, sha: String) -> Result<(), String> {
+pub async fn ensure_pull_head(path: String, remote: String, kind: String, number: u64, sha: String, target: String) -> Result<(), String> {
     let k = providers::Kind::parse(&kind)?;
-    blocking(move || crate::pull_view::ensure_head(Path::new(&path), &remote, k, number, &sha)).await
+    blocking(move || crate::pull_view::ensure_head(Path::new(&path), &remote, k, number, &sha, &target)).await
 }
 
 /// Fichiers modifiés par une PR / MR (depuis l'ancêtre commun avec `target`).
 #[tauri::command]
 pub async fn pull_files(path: String, target: String, head: String) -> Result<Vec<history::FileChange>, String> {
     crate::pull_view::files(Path::new(&path), &target, &head)
+}
+
+/// D'où comparer une PR / MR pour ne voir que ce qui a changé depuis la version `reviewed`.
+#[tauri::command]
+pub async fn pull_since(path: String, remote: String, target: String, reviewed: String, head: String) -> Result<crate::pull_view::Since, String> {
+    blocking(move || crate::pull_view::since(Path::new(&path), &remote, &target, &reviewed, &head)).await
 }
 
 /// Empreinte des fichiers d'une PR / MR, pour savoir lesquels ont changé depuis qu'ils ont été vus.

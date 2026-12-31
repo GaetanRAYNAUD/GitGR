@@ -536,6 +536,16 @@ export interface FileChange {
   oldPath: string | null;
 }
 
+/** D'où comparer une PR / MR depuis une version relue (`pull_since`). */
+export interface PullSince {
+  /** Arbre (ou commit) à comparer à la tête. */
+  base: string;
+  /** Fichiers qui portent des marqueurs de conflit dans `base`. */
+  conflicts: string[];
+  /** Le diff montre aussi ce qui vient de la cible. */
+  mixed: boolean;
+}
+
 /** Ce qui part au push / arrive au pull (`range_changes`). */
 export interface RangeChanges {
   /** Départ du diff cumulé (base commune de HEAD et de sa branche suivie). */

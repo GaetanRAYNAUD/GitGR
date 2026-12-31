@@ -13,6 +13,7 @@ import type { GitRef, ProviderKind, PullAction, PullDetail, PullList, PullSummar
 import { remoteMarkOf } from "../components/RemoteMark";
 import { useGraph } from "./graph";
 import { useProfiles } from "./profiles";
+import { markReviewed } from "./reviewed";
 
 /** Au-delà, la liste est relue en arrière-plan (elle reste affichée en attendant). */
 export const STALE_SECONDS = 120;
@@ -134,11 +135,15 @@ export const usePullList = create<PullListStore>((set, get) => {
       patchDetail(key, { busy: action.type, actionError: null });
       try {
         await api.pullAct(ctx.kind, ctx.url, ctx.repo, number, ctx.account, action);
+        if (action.type === "review" && action.sha) markReviewed(ctx, number, action.sha);
         patchDetail(key, { busy: null });
         await Promise.all([get().loadDetail(ctx, number), get().ensure(ctx, true)]);
         return true;
       } catch (e) {
-        patchDetail(key, { busy: null, actionError: errorCode(e) });
+        const error = errorCode(e);
+        // GitLab : commentaires publiés, seule la suite a échoué.
+        if (action.type === "review" && action.sha && error.startsWith("review_comments_published")) markReviewed(ctx, number, action.sha);
+        patchDetail(key, { busy: null, actionError: error });
         return false;
       }
     },

@@ -1419,15 +1419,28 @@ fn head_ref(kind: Kind, number: u64) -> String {
 
 /// S'assure que le commit de tête `sha` est là (PR d'un fork, branche pas encore récupérée) :
 /// sinon il est récupéré depuis `remote` par la référence de la PR / MR, sans créer de branche.
-pub fn ensure_head(path: &Path, remote: &str, kind: Kind, number: u64, sha: &str) -> Result<(), String> {
+/// La cible (`origin/main`) vient avec : après un rebase, la tête part d'une cible qui a avancé, et
+/// l'ancêtre commun avec l'ancienne ferait passer les commits de la cible pour ceux de la PR / MR.
+pub fn ensure_head(path: &Path, remote: &str, kind: Kind, number: u64, sha: &str, target: &str) -> Result<(), String> {
     crate::history::check_dir(path)?;
     check_sha(sha)?;
     check_ref(remote)?;
     if has_commit(path, sha) {
         return Ok(());
     }
-    run(Some(path), &["fetch", "-q", "--no-tags", remote, &head_ref(kind, number)]).map_err(|e| crate::branches::classify(&e))?;
-    if has_commit(path, sha) { Ok(()) } else { Err("pull_head_missing".into()) }
+    check_ref(target)?;
+    let from = head_ref(kind, number);
+    let fetch = |refs: &[&str]| run(Some(path), &[&["fetch", "-q", "--no-tags", remote], refs].concat()).map_err(|e| crate::branches::classify(&e));
+    let done = match target.strip_prefix(remote).and_then(|t| t.strip_prefix('/')) {
+        // Cible supprimée du serveur : la tête seule.
+        Some(branch) => fetch(&[&from, &format!("refs/heads/{branch}")]).or_else(|e| if e == "remote_ref_not_found" { fetch(&[&from]) } else { Err(e) }),
+        None => fetch(&[&from]),
+    };
+    if has_commit(path, sha) {
+        return Ok(());
+    }
+    done?;
+    Err("pull_head_missing".into())
 }
 
 /// Point de départ du diff : le dernier ancêtre commun de la cible et de la tête (ce que
@@ -1452,6 +1465,47 @@ pub fn files(path: &Path, target: &str, head: &str) -> Result<Vec<crate::history
     let base = merge_base(path, target, head)?;
     let raw = run_raw(Some(path), &["diff", "-M", "-z", "--name-status", "--no-ext-diff", "--ignore-submodules=none", &base, head, "--"])?;
     Ok(crate::history::parse_name_status(&raw))
+}
+
+/// Point de départ de « depuis ma relecture » (cf. [`since`]).
+#[derive(Debug, Serialize)]
+pub struct Since {
+    /// Arbre (ou commit) à comparer à la tête.
+    pub base: String,
+    /// Fichiers dont la version relue entre en conflit avec la nouvelle base : ils portent les
+    /// marqueurs de conflit.
+    pub conflicts: Vec<String>,
+    /// La version relue n'a pas pu être replacée sur la nouvelle base : le diff montre aussi ce qui
+    /// vient de la cible.
+    pub mixed: bool,
+}
+
+/// Ce que la PR / MR était à la version relue, replacée sur sa base d'aujourd'hui (fusion à blanc) :
+/// comparée à `head`, elle ne montre que ce que l'auteur a changé depuis, même après un rebase ou un
+/// merge de la cible. Version relue effacée par le nettoyage de Git : redemandée au serveur.
+pub fn since(path: &Path, remote: &str, target: &str, reviewed: &str, head: &str) -> Result<Since, String> {
+    crate::history::check_dir(path)?;
+    check_sha(reviewed)?;
+    check_ref(remote)?;
+    if !has_commit(path, reviewed) {
+        let fetched = run(Some(path), &["fetch", "-q", "--no-tags", remote, reviewed]);
+        if !has_commit(path, reviewed) {
+            // Serveur pas joint : la version y est peut-être encore.
+            let code = fetched.err().map(|e| crate::branches::classify(&e)).unwrap_or_default();
+            let unreached = ["network_unreachable", "network_stalled", "auth_failed", "host_key_unknown", "cancelled"].contains(&code.as_str());
+            return Err(if unreached { code } else { "pull_reviewed_missing".into() });
+        }
+    }
+    let as_is = |mixed| Since { base: reviewed.into(), conflicts: Vec::new(), mixed };
+    let (old, new) = (merge_base(path, target, reviewed)?, merge_base(path, target, head)?);
+    if old == new {
+        return Ok(as_is(false));
+    }
+    let merged = crate::branches::disabled_drivers(path).and_then(|d| crate::branches::merge_trees(path, &d, Some(&old), &new, reviewed));
+    Ok(match merged {
+        Some((base, conflicts)) => Since { base, conflicts: conflicts.unwrap_or_default(), mixed: false },
+        None => as_is(true),
+    })
 }
 
 /// Empreinte de chaque fichier de la PR / MR à `head` (mode et contenu) : dit si un fichier déjà vu
@@ -1988,6 +2042,58 @@ mod tests {
     }
 
     #[test]
+    fn since_a_review_ignores_what_comes_from_the_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        git(p, &["init", "-q", "-b", "main"]);
+        for (k, v) in [("user.name", "T"), ("user.email", "t@e.fr"), ("commit.gpgsign", "false"), ("core.autocrlf", "false")] {
+            git(p, &["config", k, v]);
+        }
+        let commit = |file: &str, text: &str| {
+            std::fs::write(p.join(file), text).unwrap();
+            git(p, &["add", "."]);
+            git(p, &["commit", "-q", "-m", file]);
+            git(p, &["rev-parse", "HEAD"])
+        };
+        let names = |s: &Since, head: &str| crate::history::compare_files(p, &s.base, head).unwrap().into_iter().map(|f| f.path).collect::<Vec<_>>();
+        commit("a.txt", "a\n");
+        git(p, &["update-ref", "refs/remotes/origin/main", "main"]);
+        git(p, &["switch", "-q", "-c", "feature"]);
+        let read = commit("b.txt", "b\n");
+        // Commits ajoutés : le diff part de la version relue.
+        let pushed = commit("c.txt", "c\n");
+        let s = since(p, "origin", "origin/main", &read, &pushed).unwrap();
+        assert_eq!((s.base.as_str(), names(&s, &pushed)), (read.as_str(), vec!["c.txt".to_string()]));
+
+        // Rebase sur une cible qui a avancé, puis un changement : ni a.txt ni d.txt n'apparaissent.
+        git(p, &["switch", "-q", "main"]);
+        commit("d.txt", "d\n");
+        commit("a.txt", "a2\n");
+        git(p, &["update-ref", "refs/remotes/origin/main", "main"]);
+        git(p, &["switch", "-q", "feature"]);
+        git(p, &["rebase", "-q", "main"]);
+        let rebased = git(p, &["rev-parse", "HEAD"]);
+        let s = since(p, "origin", "origin/main", &pushed, &rebased).unwrap();
+        assert!(names(&s, &rebased).is_empty() && s.conflicts.is_empty() && !s.mixed);
+        let changed = commit("b.txt", "b2\n");
+        assert_eq!(names(&since(p, "origin", "origin/main", &pushed, &changed).unwrap(), &changed), ["b.txt"]);
+
+        // Conflit avec la cible : le fichier est dit, le reste est comparé.
+        git(p, &["switch", "-q", "main"]);
+        commit("b.txt", "autre\n");
+        git(p, &["update-ref", "refs/remotes/origin/main", "main"]);
+        git(p, &["switch", "-q", "-c", "resolu"]);
+        let resolved = commit("b.txt", "autre et b2\n");
+        assert_eq!(since(p, "origin", "origin/main", &changed, &resolved).unwrap().conflicts, ["b.txt"]);
+
+        assert_eq!(since(p, "origin", "origin/main", &"1".repeat(40), &changed).unwrap_err(), "pull_reviewed_missing");
+        assert_eq!(since(p, "--x", "origin/main", &read, &changed).unwrap_err(), "pull_branch_invalid");
+        // Serveur injoignable : c'est ce qui est dit, la version relue y est peut-être encore.
+        git(p, &["remote", "add", "origin", "http://127.0.0.1:9/x.git"]);
+        assert_eq!(since(p, "origin", "origin/main", &"1".repeat(40), &changed).unwrap_err(), "network_unreachable");
+    }
+
+    #[test]
     fn files_and_diff_start_at_the_merge_base() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path();
@@ -2031,7 +2137,46 @@ mod tests {
         git(p, &["commit", "-q", "-am", "b2"]);
         assert_ne!(prints(p, "origin/main", &git(p, &["rev-parse", "feature"])).unwrap()["b.txt"], before["b.txt"]);
         assert_eq!(files(p, "--output=x", &head).unwrap_err(), "pull_branch_invalid");
-        ensure_head(p, "origin", Kind::GitHub, 1, &head).unwrap();
+        ensure_head(p, "origin", Kind::GitHub, 1, &head, "origin/main").unwrap();
+    }
+
+    #[test]
+    fn fetching_a_missing_head_also_updates_the_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let (server, p) = (dir.path().join("serveur"), dir.path().join("clone"));
+        std::fs::create_dir(&server).unwrap();
+        git(&server, &["init", "-q", "-b", "main"]);
+        for (k, v) in [("user.name", "T"), ("user.email", "t@e.fr"), ("commit.gpgsign", "false"), ("core.autocrlf", "false")] {
+            git(&server, &["config", k, v]);
+        }
+        let commit = |file: &str| {
+            std::fs::write(server.join(file), file).unwrap();
+            git(&server, &["add", "."]);
+            git(&server, &["commit", "-q", "-m", file]);
+            git(&server, &["rev-parse", "HEAD"])
+        };
+        commit("a.txt");
+        git(dir.path(), &["clone", "-q", "serveur", "clone"]);
+        // PR relue, puis la cible avance et la branche est réécrite dessus : rien n'a été fetché.
+        git(&server, &["switch", "-q", "-c", "pr"]);
+        let read = commit("b.txt");
+        git(&server, &["update-ref", "refs/pull/1/head", &read]);
+        ensure_head(&p, "origin", Kind::GitHub, 1, &read, "origin/main").unwrap();
+        git(&server, &["switch", "-q", "main"]);
+        commit("cible.txt");
+        git(&server, &["switch", "-q", "pr"]);
+        git(&server, &["rebase", "-q", "main"]);
+        let head = commit("c.txt");
+        git(&server, &["update-ref", "refs/pull/1/head", &head]);
+        ensure_head(&p, "origin", Kind::GitHub, 1, &head, "origin/main").unwrap();
+        assert_eq!(files(&p, "origin/main", &head).unwrap().iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["b.txt", "c.txt"]);
+        let s = since(&p, "origin", "origin/main", &read, &head).unwrap();
+        assert_eq!(crate::history::compare_files(&p, &s.base, &head).unwrap().iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["c.txt"]);
+        // Cible supprimée du serveur : la tête est récupérée quand même.
+        let last = commit("d.txt");
+        git(&server, &["update-ref", "refs/pull/1/head", &last]);
+        git(&server, &["branch", "-q", "-D", "main"]);
+        ensure_head(&p, "origin", Kind::GitHub, 1, &last, "origin/main").unwrap();
     }
 }
 

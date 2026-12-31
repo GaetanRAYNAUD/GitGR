@@ -12,8 +12,8 @@ import { api, errorCode } from "../../lib/api";
 import { errorMessage } from "../../lib/errors";
 import { personLabel, relativeTime } from "../../lib/format";
 import { pullRef } from "../../lib/pulls";
-import type { CiJob, FileChange, FileDiff, Hunk, MergeMethod, PullAction, PullCheck, PullDetail, PullThread } from "../../lib/types";
-import { hunkOf, noteKey, numberOf, rangeStarts, sideOf, type LineAt } from "../../lib/diffPos";
+import type { CiJob, FileChange, FileDiff, Hunk, MergeMethod, PullAction, PullCheck, PullDetail, PullSince, PullThread } from "../../lib/types";
+import { hunkOf, linePositions, noteKey, numberOf, rangeStarts, sideOf, type LineAt } from "../../lib/diffPos";
 import { draftsKey, useDrafts, useReviewDrafts } from "../../store/reviewDrafts";
 import { FinishReview } from "./FinishReview";
 import i18n from "../../i18n";
@@ -43,6 +43,7 @@ import { openContextMenu } from "../ContextMenu";
 import { useRefreshHint, useViewRefresh } from "../../lib/viewRefresh";
 import { copyGitgrLink } from "../../store/links";
 import { leaveStack } from "../../store/stack";
+import { markReviewed, reviewedHead } from "../../store/reviewed";
 import { setViewed, useViewedFiles } from "../../store/viewedFiles";
 
 type Tab = "conversation" | "files" | "checks";
@@ -883,15 +884,41 @@ function Files({ path, ctx, d, want, asked, onFinish }: { path: string; ctx: Pul
   const bodyRef = useRef<HTMLDivElement>(null);
   /** Après l'envoi ou la fermeture de la saisie : retour à la grille du diff. */
   const backToGrid = () => requestAnimationFrame(() => bodyRef.current?.querySelector<HTMLElement>("[role=grid]")?.focus());
-  useEffect(() => setComposing(null), [file]);
   const viewed = useViewedFiles(path, ctx, d.number, target, head, !!files, asked);
   const states = viewed.states;
-  const seen = files && states ? files.filter((f) => states[f.path] === "viewed").length : 0;
+  // « Depuis ma relecture » : la dernière version relue, retenue à l'arrivée de la tête affichée
+  // (la relecture qu'on envoie, ou le dernier fichier coché, ne vide pas la liste sous les yeux).
+  const live = d.state === "open" || d.state === "draft";
+  const key = draftsKey(ctx, d.number);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const reviewed = useMemo(() => reviewedHead(ctx, d.number), [key, head]);
+  const canSince = live && !!head && !!reviewed && reviewed !== head;
+  const [sinceOn, setSinceOn] = useState(false);
+  const since = sinceOn && canSince;
+  // D'un diff à l'autre, les numéros de l'ancien côté changent : la saisie serait sous une autre ligne.
+  useEffect(() => setComposing(null), [file, since]);
+  const [part, setPart] = useState<{ of: string; data?: PullSince & { files: FileChange[] }; error?: string } | null>(null);
+  const partOf = `${reviewed} ${head} ${target}`;
+  const changes = part?.of === partOf ? part.data : undefined;
+  const partError = part?.of === partOf ? part.error : undefined;
+  /** Fichiers de la liste : ceux de la PR / MR, ou ceux qui ont changé depuis la relecture. */
+  const shown = since ? (changes?.files ?? null) : files;
+  /** Départ du diff affiché ; `null` : l'ancêtre commun avec la cible. */
+  const from = since ? (changes?.base ?? null) : null;
+  const inPull = useMemo(() => new Map(files?.map((f) => [f.path, f])), [files]);
+  // Fichier revenu à sa version d'avant la PR / MR : il a changé, mais n'y est plus. Rien à cocher.
+  const checkable = shown?.filter((f) => inPull.has(f.path)) ?? [];
+  const seen = states ? checkable.filter((f) => states[f.path] === "viewed").length : 0;
+  const allSeen = live && !!states && !!files?.length && files.every((f) => states[f.path] === "viewed");
+  useEffect(() => {
+    if (allSeen && head) markReviewed(ctx, d.number, head);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allSeen, head, key]);
   const mark = (f: FileChange) => {
-    if (head && states) void setViewed(ctx, d.number, head, f.path, states[f.path] !== "viewed");
+    if (head && states && inPull.has(f.path)) void setViewed(ctx, d.number, head, f.path, states[f.path] !== "viewed");
   };
   /** Commenter une ligne (ou une ligne supprimée) d'un fichier texte, à la tête affichée. */
-  const canComment = !!head && !!file && !!diff?.data && !diff.data.binary;
+  const canComment = !!head && !!file && !!diff?.data && !diff.data.binary && (!since || inPull.has(file.path));
 
   useEffect(() => {
     let live = true;
@@ -904,7 +931,7 @@ function Files({ path, ctx, d, want, asked, onFinish }: { path: string; ctx: Pul
     }
     (async () => {
       try {
-        await api.ensurePullHead(path, ctx.remote, ctx.kind, d.number, head);
+        await api.ensurePullHead(path, ctx.remote, ctx.kind, d.number, head, target);
         const [list, from] = await Promise.all([api.pullFiles(path, target, head), api.pullBase(path, target, head).catch(() => null)]);
         if (!live) return;
         setFiles(list);
@@ -919,17 +946,36 @@ function Files({ path, ctx, d, want, asked, onFinish }: { path: string; ctx: Pul
   }, [path, ctx.remote, ctx.kind, d.number, head, target, reload]);
 
   useEffect(() => {
-    if (!file || !head) return;
+    if (!since || !files || !reviewed || !head || changes || partError) return;
+    let live = true;
+    setPart(null);
+    (async () => {
+      const r = await api.pullSince(path, ctx.remote, target, reviewed, head);
+      return { ...r, files: await api.compareFiles(path, r.base, head) };
+    })().then(
+      (data) => live && setPart({ of: partOf, data }),
+      (e) => live && setPart({ of: partOf, error: errorCode(e) }),
+    );
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [since, !files, path, ctx.remote, target, partOf, partError]);
+
+  const loadDiff = (f: FileChange, opts?: { ignoreWs: boolean; full: boolean }) => (from ? api.rangeDiff(path, from, head!, f.path, f.oldPath, opts) : api.pullFileDiff(path, target, head!, f.path, f.oldPath, opts));
+  useEffect(() => {
+    if (!file || !head || (since && !from)) return;
     let live = true;
     setDiff(null);
-    api.pullFileDiff(path, target, head, file.path, file.oldPath, { ignoreWs, full }).then(
+    loadDiff(file, { ignoreWs, full }).then(
       (data) => live && setDiff({ data, error: null }),
       (e) => live && setDiff({ data: null, error: errorCode(e) }),
     );
     return () => {
       live = false;
     };
-  }, [path, target, head, file, ignoreWs, full, diffReload]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path, target, head, file, from, since, ignoreWs, full, diffReload]);
 
   // Aucun fichier demandé : le premier qui a des commentaires (en attente, puis fils), sinon le
   // premier de la liste, ouvert d'office.
@@ -940,11 +986,26 @@ function Files({ path, ctx, d, want, asked, onFinish }: { path: string; ctx: Pul
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [files]);
 
+  // D'une liste à l'autre : le même fichier s'il y est (son statut peut différer), sinon le premier.
+  const wasSince = useRef(false);
+  useEffect(() => {
+    if (!shown) return;
+    const switched = since || wasSince.current;
+    wasSince.current = since;
+    setFile((cur) => {
+      const same = shown.find((f) => f.path === cur?.path);
+      if (same) return cur && same.status === cur.status && same.oldPath === cur.oldPath ? cur : same;
+      return switched ? (shown[0] ?? null) : cur;
+    });
+  }, [shown, since]);
+
   // Fichier demandé depuis un fil (« Voir dans le diff ») : ouvert dès que la liste est là.
   useEffect(() => {
     if (!want || !files) return;
     const f = files.find((x) => x.path === want.file);
-    if (f) setFile(f);
+    if (!f) return;
+    setSinceOn(false);
+    setFile(f);
   }, [want, files]);
 
   /** Fils sur le code, par fichier. */
@@ -962,15 +1023,20 @@ function Files({ path, ctx, d, want, asked, onFinish }: { path: string; ctx: Pul
     const byLine = new Map<string, PullThread[]>();
     for (const th of d.threads)
       if (th.path === file.path && th.line) {
+        // Depuis la relecture, l'ancien côté a d'autres numéros de ligne.
+        if (from && th.side === "old") continue;
         const k = noteKey(th.side === "old" ? "old" : "new", th.line);
         byLine.set(k, [...(byLine.get(k) ?? []), th]);
       }
     const mine = new Map<string, typeof pending>();
     for (const c of pending)
       if (c.path === file.path) {
+        if (from && sideOf(c.at) === "old") continue;
         const k = noteKey(sideOf(c.at), numberOf(c.at));
         mine.set(k, [...(mine.get(k) ?? []), c]);
       }
+    // Ancien nom : celui de la PR / MR, un renommage d'avant la relecture n'est pas dans ce diff.
+    const oldPath = (inPull.get(file.path) ?? file).oldPath ?? null;
     const composeKey = composing ? noteKey(sideOf(composing), numberOf(composing)) : null;
     const keys = new Set([...byLine.keys(), ...mine.keys(), ...(composeKey ? [composeKey] : [])]);
     for (const k of keys)
@@ -1007,10 +1073,10 @@ function Files({ path, ctx, d, want, asked, onFinish }: { path: string; ctx: Pul
               ctx={ctx}
               d={d}
               at={composing}
-              hunk={diff?.data ? hunkOf(diff.data.hunks, composing) : undefined}
+              hunk={diff?.data && !from ? hunkOf(diff.data.hunks, composing) : undefined}
               draft={draftKey(path, ctx, d.number, `line:${file.path}:${k}`)}
-              onSend={(body, from) => act(ctx, d.number, { type: "lineComment", path: file.path, oldPath: file.oldPath ?? null, at: composing, from, sha: head, body })}
-              onDraft={(body, from) => useReviewDrafts.getState().add(ctx, d.number, { path: file.path, oldPath: file.oldPath ?? null, at: composing, from, body: body.trim(), sha: head })}
+              onSend={(body, from) => act(ctx, d.number, { type: "lineComment", path: file.path, oldPath, at: composing, from, sha: head, body })}
+              onDraft={(body, from) => useReviewDrafts.getState().add(ctx, d.number, { path: file.path, oldPath, at: composing, from, body: body.trim(), sha: head })}
               onClose={() => {
                 setComposing(null);
                 backToGrid();
@@ -1020,7 +1086,28 @@ function Files({ path, ctx, d, want, asked, onFinish }: { path: string; ctx: Pul
         </div>,
       );
     return m;
-  }, [d, file, t, composing, head, path, ctx, act, diff, pending]);
+  }, [d, file, t, composing, head, path, ctx, act, diff, pending, from, inPull]);
+  /** Diff et fichier affichés : une réponse arrivée après un changement n'ouvre pas de saisie. */
+  const composeFor = useRef("");
+  composeFor.current = `${partOf} ${since} ${file?.path}`;
+  // Depuis la relecture, seules les lignes ajoutées se commentent, à leur place dans le diff de la
+  // PR / MR : la forge refuse une ligne qui n'y est pas (rétablie depuis), et avec elle toute la relecture.
+  const compose = (at: LineAt) => {
+    if (!from) return setComposing(at);
+    const refuse = () => useApp.getState().notify(t("prv.sinceComment"));
+    const f = file && inPull.get(file.path);
+    if (at.old !== null || !f) return refuse();
+    const asked = composeFor.current;
+    void api.pullFileDiff(path, target, head!, f.path, f.oldPath).then(
+      (data) => {
+        if (composeFor.current !== asked) return;
+        const own = data.hunks.flatMap(linePositions).find((x) => x.new === at.new);
+        if (own) setComposing(own);
+        else refuse();
+      },
+      (e) => useApp.setState({ error: errorCode(e) }),
+    );
+  };
 
   /** Brouillons écrits sur une autre version de la PR / MR (poussée depuis) : leurs lignes ne
    *  correspondent plus, on ne les publie pas. */
@@ -1033,13 +1120,28 @@ function Files({ path, ctx, d, want, asked, onFinish }: { path: string; ctx: Pul
     <div className="pull-files">
       <div className="pull-file-list">
         <div className="section-h">
-          <span>{t("details.files", { count: files.length })}</span>
-          <ChangeCounts files={files} />
+          <span>{t("details.files", { count: (shown ?? files).length })}</span>
+          <ChangeCounts files={shown ?? files} />
           {files.length > 0 && <FileViewToggle />}
         </div>
-        {files.length > 0 && states && (
+        {canSince && (
+          <div className="pull-filters" role="group" aria-label={t("prv.sinceGroup")}>
+            <button type="button" className={since ? undefined : "on"} aria-pressed={!since} onClick={() => setSinceOn(false)}>
+              {t("prv.sinceAll")}
+            </button>
+            <button type="button" className={since ? "on" : undefined} aria-pressed={since} title={t("prv.sinceHint", { sha: reviewed.slice(0, 7) })} onClick={() => setSinceOn(true)}>
+              {t("prv.since")}
+            </button>
+          </div>
+        )}
+        {since && changes && (changes.mixed || changes.conflicts.length > 0) && (
+          <p className="details-note muted" title={changes.conflicts.join("\n") || undefined}>
+            {changes.mixed ? t("prv.sinceMixed") : t("prv.sinceConflicts", { count: changes.conflicts.length })}
+          </p>
+        )}
+        {checkable.length > 0 && states && (
           <p className="details-note muted" title={t(ctx.kind === "github" ? "prv.viewedGithub" : "prv.viewedLocal")}>
-            <span role="status">{t("prv.viewedCount", { count: seen, total: files.length })}</span> · {t("prv.viewedKey")}
+            <span role="status">{t("prv.viewedCount", { count: seen, total: checkable.length })}</span> · {t("prv.viewedKey")}
           </p>
         )}
         {viewed.error && (
@@ -1050,20 +1152,24 @@ function Files({ path, ctx, d, want, asked, onFinish }: { path: string; ctx: Pul
             </button>
           </p>
         )}
-        {files.length === 0 ? (
-          <p className="details-note muted">{t("prv.noFiles")}</p>
+        {since && partError ? (
+          <RetryNotice error={partError} onRetry={() => setPart(null)} />
+        ) : !shown ? (
+          <p className="details-note muted">{t("prv.loading")}</p>
+        ) : shown.length === 0 ? (
+          <p className="details-note muted">{t(since ? "prv.sinceNone" : "prv.noFiles")}</p>
         ) : (
           <FileList
             repo={path}
-            files={files}
+            files={shown}
             view={fileView}
-            label={t("details.files", { count: files.length })}
+            label={t("details.files", { count: shown.length })}
             isActive={(f) => file?.path === f.path}
             onOpen={setFile}
             onSpace={states ? ([f]) => mark(f) : undefined}
             dim={(f) => states?.[f.path] === "viewed"}
             describe={(f) => (states?.[f.path] ? t(`prv.${states[f.path]}`) : null)}
-            onContextMenu={(e, f) => openContextMenu(e, fileMenu(t, path, f.path, head ? { change: f, load: () => api.pullFileDiff(path, target, head, f.path, f.oldPath) } : undefined))}
+            onContextMenu={(e, f) => openContextMenu(e, fileMenu(t, path, f.path, head ? { change: f, load: () => loadDiff(f) } : undefined))}
             // Fils de discussion sur le fichier : toujours visibles (cf. .pull-file-list .file-actions).
             actions={(f) => {
               const mine = pending.filter((c) => c.path === f.path).length;
@@ -1086,7 +1192,7 @@ function Files({ path, ctx, d, want, asked, onFinish }: { path: string; ctx: Pul
                       <Icon name="edit" size={12} />
                     </span>
                   )}
-                  {states && (
+                  {states && inPull.has(f.path) && (
                     // Au clavier et au lecteur d'écran : Espace sur la ligne, qui dit son état.
                     <input
                       type="checkbox"
@@ -1118,11 +1224,11 @@ function Files({ path, ctx, d, want, asked, onFinish }: { path: string; ctx: Pul
             </button>
           </div>
         )}
-        {file ? (
+        {file && (!since || shown?.length) ? (
           <>
             <header className="diff-head">
               <StatusBadge status={file.status} />
-              <DiffPath file={file} onContextMenu={(e) => openContextMenu(e, fileMenu(t, path, file.path, head ? { change: file, load: () => api.pullFileDiff(path, target, head, file.path, file.oldPath) } : undefined))} />
+              <DiffPath file={file} onContextMenu={(e) => openContextMenu(e, fileMenu(t, path, file.path, head ? { change: file, load: () => loadDiff(file) } : undefined))} />
               {diff?.data && <DiffStats diff={diff.data} />}
               <span className="status-spacer" />
               {/* Un push a pu retirer le fichier ouvert de la PR / MR : rien à cocher. */}
@@ -1152,10 +1258,10 @@ function Files({ path, ctx, d, want, asked, onFinish }: { path: string; ctx: Pul
                 resetKey={file.path}
                 copyAs={file}
                 notes={notes}
-                lineMenu={canComment ? (at) => (!at ? [] : [{ label: t("prv.lineComment", { line: lineName(t, at) }), onClick: () => setComposing(at) }]) : undefined}
-                onComment={canComment ? setComposing : undefined}
+                lineMenu={canComment ? (at) => (!at ? [] : [{ label: t("prv.lineComment", { line: lineName(t, at) }), onClick: () => compose(at) }]) : undefined}
+                onComment={canComment ? compose : undefined}
                 blame={file.status === "D" || !head ? undefined : { path, file: file.path, rev: head, beforeReveal: () => usePullList.getState().close(path) }}
-                binarySides={head && base ? commitSides(path, file, head, base) : undefined}
+                binarySides={head && (from ?? base) ? commitSides(path, file, head, from ?? base) : undefined}
               />
             </div>
           </>
