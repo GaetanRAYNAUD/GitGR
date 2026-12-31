@@ -68,7 +68,7 @@ import { hostMismatch, parseRemote, remoteProfile, suggestProfile } from "./prof
 import { mockAuthors, mockBlobPreview, mockLfsInfo, mockLfsLock, mockLfsLocks, mockLfsPull, mockLfsTrack, mockLfsUnlock, mockLfsUntrack, mockCommit, mockDetails, mockDiff, mockHeadMessage, mockHistory, mockIgnoreWs } from "./mockHistory";
 import { mockMarkNotificationRead, mockPollNotifications, mockSeenNotifications, mockSystemNotificationClicks, mockSystemNotifications } from "./mockNotifications";
 import { mockListPulls, mockPullAct, mockPullActions, mockPullDetail, mockPullFileDiff, mockPullFiles, mockPullsPath } from "./mockPulls";
-import { mockAddConflict, mockConflictSideDiff, mockConflictSides, mockConflictVersions, mockResolveConflict, mockResolveConflictWith,
+import { mockAddConflict, mockConflictSideDiff, mockConflictSides, mockConflictVersions, mockForgetResolution, mockResolveConflict, mockResolveConflictWith,
   mockChangeCount,
   mockCommitIndex,
   mockDiscard,
@@ -391,6 +391,8 @@ export interface Api {
   conflictSideDiff(path: string, file: string, side: "ours" | "theirs"): Promise<FileDiff>;
   /** Résout un conflit en entier : garder notre version, l'autre, ou supprimer le fichier. */
   resolveConflictWith(path: string, file: string, choice: "ours" | "theirs" | "delete"): Promise<void>;
+  /** Oublie la résolution réutilisée d'un fichier (`rerere`) et remet ses conflits. */
+  forgetResolution(path: string, file: string): Promise<void>;
   unstageFiles(path: string, files: string[]): Promise<void>;
   stageAll(path: string): Promise<void>;
   unstageAll(path: string): Promise<void>;
@@ -982,6 +984,7 @@ const tauriApi: Api = {
   conflictSides: (path, file) => invoke("conflict_sides", { path, file }),
   conflictSideDiff: (path, file, side) => invoke("conflict_side_diff", { path, file, side }),
   resolveConflictWith: (path, file, choice) => invoke("resolve_conflict_with", { path, file, choice }),
+  forgetResolution: (path, file) => invoke("forget_resolution", { path, file }),
   unstageFiles: (path, files) => invoke("unstage_files", { path, files }),
   stageAll: (path) => invoke("stage_all", { path }),
   unstageAll: (path) => invoke("unstage_all", { path }),
@@ -2029,6 +2032,10 @@ const mockApi: Api = {
   async conflictSideDiff(path, file, side) {
     await mockDelay();
     return mockConflictSideDiff(path, file, side);
+  },
+  async forgetResolution(path, file) {
+    await mockDelay();
+    mockForgetResolution(path, file);
   },
   async resolveConflictWith(path, file, choice) {
     await mockDelay();

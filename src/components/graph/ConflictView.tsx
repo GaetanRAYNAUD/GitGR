@@ -36,6 +36,7 @@ import {
   magic,
   merge3,
   splitText,
+  statesFrom,
   togglePickLine,
   type ChangeState,
   type Chunk,
@@ -130,6 +131,12 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
   const [versions, setVersions] = useState<ConflictVersions | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [states, setStates] = useState<ChangeState[]>([]);
+  /** États à l'ouverture : ceux d'une résolution reprise, sinon ceux de départ. */
+  const [start, setStart] = useState<ChangeState[]>([]);
+  /** La résolution reprise se retrouve dans les états (faux : elle change aussi le reste du fichier). */
+  const [restored, setRestored] = useState(false);
+  /** Résolution reprise oubliée : les versions sont relues. */
+  const [reload, setReload] = useState(0);
   /** Parties identiques dépliées (indice du morceau). */
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
   /** Modification courante (navigation F7). */
@@ -233,14 +240,19 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
         const d = load(v);
         setVersions(v);
         setData(d);
-        setStates(d.chunks.filter((c): c is Change => c.kind === "change").map((c) => initialState(c)));
+        const blank = d.chunks.filter((c): c is Change => c.kind === "change").map((c) => initialState(c));
+        const past = v.reused ? statesFrom(d.chunks, splitText(v.working).lines) : null;
+        const from = past ?? blank;
+        setRestored(!!past);
+        setStart(from);
+        setStates(from);
       },
       (e) => live && setError(errorCode(e)),
     );
     return () => {
       live = false;
     };
-  }, [path, file]);
+  }, [path, file, reload]);
 
   const changes = useMemo(() => (data?.chunks.filter((c): c is Change => c.kind === "change") ?? []), [data]);
   /** Ce qui ne dépend que des versions, calculé une fois (pas à chaque frappe dans un résultat) :
@@ -250,7 +262,7 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
   const resolved = changes.map((c, k) => !!states[k] && isResolved(c, states[k]));
   const conflictsLeft = changes.filter((c, k) => c.type === "conflict" && !resolved[k]).length;
   const changesLeft = changes.filter((c, k) => c.type !== "conflict" && !resolved[k]).length;
-  const touched = states.some((s, k) => changes[k] && JSON.stringify(s) !== JSON.stringify(initialState(changes[k])));
+  const touched = states.some((s, k) => changes[k] && JSON.stringify(s) !== JSON.stringify(start[k]));
   const magicCount = changes.filter((_, k) => !resolved[k] && prepared[k]?.magic).length;
 
   const status = conflictsLeft
@@ -406,6 +418,26 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
       },
     ];
   };
+  /** Résolution reprise oubliée : git remet les conflits, à régler de nouveau. */
+  const forget = async () => {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await api.forgetResolution(path, file);
+      await useWork.getState().refresh(path);
+      opened.current = false;
+      setReload((n) => n + 1);
+    } catch (e) {
+      setSaveError(errorCode(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const forgetLink = (
+    <button className="link" disabled={saving} onClick={() => void leave(() => void forget())} title={t("conflict.forgetHint")}>
+      {t("conflict.forget")}
+    </button>
+  );
   const markAsIs = async () => {
     setSaveError(null);
     // `stage` n'échoue pas : l'erreur part dans le toast global. On ne quitte que si le
@@ -814,12 +846,18 @@ export function ConflictView({ path, file }: { path: string; file: string }) {
               <span>{errorMessage(t, saveError)}</span>
             </p>
           )}
-          {data.noMarkers && (
+          {restored && (
+            <p className="details-note conflict-note" role="status">
+              <Icon name="clock" size={13} /> {t("conflict.reused")} {forgetLink}
+            </p>
+          )}
+          {data.noMarkers && !restored && (
             <p className="details-note muted conflict-note">
               {t("conflict.noMarkers")}{" "}
               <button className="link" onClick={() => void markAsIs()}>
                 {t("conflict.markAsIs")}
-              </button>
+              </button>{" "}
+              {versions?.reused && forgetLink}
             </p>
           )}
           <div className="mgrid-head" aria-hidden="true">

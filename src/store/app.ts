@@ -599,8 +599,8 @@ export const useApp = create<AppStore>((set, get) => ({
     const { repoUi } = get();
     const next = { ...repoUi };
     for (const [path, ui] of Object.entries(changed)) {
-      const { autoStash, skipHooks, pushAfterCommit } = ui;
-      next[path] = repoUi[path] ? { ...repoUi[path], autoStash, skipHooks, pushAfterCommit } : ui;
+      const { autoStash, skipHooks, pushAfterCommit, rerere } = ui;
+      next[path] = repoUi[path] ? { ...repoUi[path], autoStash, skipHooks, pushAfterCommit, rerere } : ui;
     }
     set({ repoUi: next });
   },

@@ -38,6 +38,8 @@ pub struct WorkStatus {
     /// Changements non indexés (index → copie de travail), fichiers non suivis compris.
     pub unstaged: Vec<StatusFile>,
     pub conflicted: Vec<StatusFile>,
+    /// Fichiers en conflit que git a résolus comme la dernière fois (`rerere`), à relire.
+    pub reused: Vec<String>,
     /// Opération laissée en cours par git : "merge", "rebase", "cherry-pick", "revert".
     pub operation: Option<String>,
     /// Message préparé par git pour terminer un merge.
@@ -50,6 +52,7 @@ pub fn status(path: &Path) -> Result<WorkStatus, String> {
     check_dir(path)?;
     let out = run_raw(Some(path), &["status", "--porcelain=v2", "-z", "--untracked-files=all"])?;
     let mut s = parse_status(&out);
+    s.reused = reused_resolutions(path, &s.conflicted.iter().map(|f| f.path.as_str()).collect::<Vec<_>>());
     s.operation = crate::branches::operation(path).map(str::to_string);
     if s.operation.as_deref() == Some("merge") {
         s.merge_message = crate::branches::merge_message(path);
@@ -104,6 +107,126 @@ fn parse_status(out: &str) -> WorkStatus {
 // ---------------------------------------------------------------------------
 // Diff d'un fichier de la copie de travail
 // ---------------------------------------------------------------------------
+
+/// Parmi ces fichiers en conflit, ceux dont git a repris une résolution déjà faite (`rerere`).
+fn reused_resolutions(path: &Path, conflicted: &[&str]) -> Vec<String> {
+    let mut found = maybe_reused(path, conflicted);
+    if !found.is_empty() {
+        let cache = rr_cache(path);
+        found.retain(|f| cache.as_deref().is_some_and(|c| was_replayed(c, &path.join(f))));
+    }
+    found
+}
+
+/// Dossier des résolutions retenues par git (commun aux worktrees).
+fn rr_cache(path: &Path) -> Option<PathBuf> {
+    run(Some(path), &["rev-parse", "--path-format=absolute", "--git-path", "rr-cache"]).ok().map(|p| PathBuf::from(p.trim()))
+}
+
+/// Git a-t-il écrit ce fichier d'après une résolution retenue ? Soit il en a le contenu
+/// (`postimage`), soit git a noté le conflit (`thisimage`) juste avant de l'écrire. Sans cette
+/// preuve, il a pu être corrigé à la main pendant une opération lancée sans `rerere` (terminal).
+fn was_replayed(cache: &Path, full: &Path) -> bool {
+    let (Ok(text), Ok(written)) = (std::fs::read(full), std::fs::metadata(full).and_then(|m| m.modified())) else { return false };
+    let entries = |dir: &Path| std::fs::read_dir(dir).into_iter().flatten().flatten().collect::<Vec<_>>();
+    entries(cache).iter().flat_map(|d| entries(&d.path())).any(|e| {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Ok(meta) = e.metadata() else { return false };
+        if name.starts_with("thisimage") {
+            meta.modified().is_ok_and(|noted| written.duration_since(noted).is_ok_and(|d| d.as_secs() < 2))
+        } else {
+            name.starts_with("postimage") && meta.len() == text.len() as u64 && std::fs::read(e.path()).is_ok_and(|post| post == text)
+        }
+    })
+}
+
+/// Parmi ces fichiers en conflit, ceux qui ont pu être repris : plus de marqueurs dans la copie
+/// de travail, et git ne les compte plus parmi ceux à régler (un fichier corrigé à la main y
+/// reste jusqu'à son indexation, si l'opération a été lancée avec `rerere`).
+fn maybe_reused(path: &Path, conflicted: &[&str]) -> Vec<String> {
+    if conflicted.is_empty() || !rerere_enabled(path) {
+        return Vec::new();
+    }
+    let Ok(out) = run_raw(Some(path), &["rerere", "remaining"]) else { return Vec::new() };
+    let remaining: Vec<&str> = out.lines().collect();
+    let marked = |text: &str| text.lines().any(|l| l.starts_with("<<<<<<< "));
+    conflicted
+        .iter()
+        .filter(|f| !remaining.contains(f) && conflict_text(path, f).is_ok_and(|text| !marked(&text)))
+        .map(|f| f.to_string())
+        .collect()
+}
+
+/// Comme git : `rerere.enabled`, sinon la présence de `rr-cache`.
+fn rerere_enabled(path: &Path) -> bool {
+    match run(Some(path), &["config", "--type=bool", "--get", "rerere.enabled"]) {
+        Ok(v) => v.trim() == "true",
+        Err(_) => rr_cache(path).is_some_and(|p| p.is_dir()),
+    }
+}
+
+/// Oublie la résolution réutilisée de ce fichier : la prochaine sera enregistrée à sa place.
+/// Git cherche la résolution d'après l'index, en LF : avec des fichiers en CRLF
+/// (`core.autocrlf`), il ne la trouve pas, et réussit quand même. Elle est alors retirée ici.
+fn forget_reused(path: &Path, file: &str) -> Result<(), String> {
+    run(Some(path), &["--literal-pathspecs", "rerere", "forget", "--", file])?;
+    // Oubliée par git : le fichier est de nouveau parmi ceux à régler.
+    if run_raw(Some(path), &["rerere", "remaining"])?.lines().any(|l| l == file) {
+        return Ok(());
+    }
+    let (dir, variant) = replayed_from(path, file).ok_or("resolution_not_found")?;
+    let image = |name: &str| dir.join(format!("{name}{variant}"));
+    let err = |e: std::io::Error| e.to_string();
+    std::fs::remove_file(image("postimage")).map_err(err)?;
+    // Le conflit d'aujourd'hui devient celui dont git notera la résolution (comme `rerere forget`).
+    if image("thisimage").is_file() {
+        std::fs::copy(image("thisimage"), image("preimage")).map_err(err)?;
+    }
+    // `MERGE_RR` : « identifiant[.variante]\tchemin\0 » par fichier à régler.
+    let list = run(Some(path), &["rev-parse", "--path-format=absolute", "--git-path", "MERGE_RR"])?;
+    let id = dir.file_name().unwrap_or_default().to_string_lossy();
+    let mut out = std::fs::OpenOptions::new().create(true).append(true).open(list.trim()).map_err(err)?;
+    std::io::Write::write_all(&mut out, format!("{id}{variant}\t{file}\0").as_bytes()).map_err(err)
+}
+
+/// Résolution retenue qui a donné ce fichier : son dossier dans `rr-cache`, et sa variante
+/// (« .1 »… ou rien). Vérifiée par le contenu, tel quel ou refait comme git (`merge-file`).
+fn replayed_from(path: &Path, file: &str) -> Option<(PathBuf, String)> {
+    let full = path.join(file);
+    let text = std::fs::read(&full).ok()?;
+    let written = std::fs::metadata(&full).and_then(|m| m.modified()).ok()?;
+    let entries = |dir: &Path| std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
+    let known: Vec<(PathBuf, String)> = entries(&rr_cache(path)?)
+        .iter()
+        .flat_map(|dir| entries(dir))
+        .filter_map(|f| Some((f.parent()?.to_path_buf(), f.file_name()?.to_str()?.strip_prefix("postimage")?.to_string())))
+        .collect();
+    let same = known.iter().find(|(dir, v)| std::fs::read(dir.join(format!("postimage{v}"))).is_ok_and(|post| post == text));
+    let replayed = || {
+        known.iter().find(|(dir, v)| {
+            let image = |name: &str| dir.join(format!("{name}{v}"));
+            let near = std::fs::metadata(image("thisimage")).and_then(|m| m.modified()).is_ok_and(|noted| match written.duration_since(noted) {
+                Ok(d) => d.as_secs() < 2,
+                Err(e) => e.duration().as_secs() < 2,
+            });
+            let [this, pre, post] = ["thisimage", "preimage", "postimage"].map(|n| image(n).to_string_lossy().into_owned());
+            near && run_raw(Some(path), &["merge-file", "-p", &this, &pre, &post]).is_ok_and(|out| out == String::from_utf8_lossy(&text))
+        })
+    };
+    same.or_else(replayed).cloned()
+}
+
+/// Oublie la résolution réutilisée de ce fichier et remet ses conflits dans la copie de travail.
+pub fn forget_resolution(path: &Path, file: &str) -> Result<(), String> {
+    check_dir(path)?;
+    repo_file(path, file)?;
+    // Plus en conflit, ou réglé autrement : `checkout -m` effacerait un travail en cours.
+    if reused_resolutions(path, &[file]).is_empty() || conflict_sides(path, file).is_err() {
+        return Err("not_conflicted".into());
+    }
+    forget_reused(path, file)?;
+    run(Some(path), &["--literal-pathspecs", "checkout", "-m", "--", file]).map(|_| ())
+}
 
 /// Côté du diff : "unstaged" (index → copie), "staged" (HEAD → index), "untracked", "conflicted".
 fn diff_args<'a>(area: &str, file: &'a str, old_file: Option<&'a str>) -> Result<Vec<&'a str>, String> {
@@ -748,6 +871,8 @@ pub struct ConflictVersions {
     pub ours: String,
     pub theirs: String,
     pub working: String,
+    /// La copie de travail porte une résolution déjà faite, reprise par git (`rerere`).
+    pub reused: bool,
 }
 
 /// Refusé comme [`conflict_text`], et `conflict_deleted` si le fichier a été supprimé d'un
@@ -798,7 +923,7 @@ pub fn conflict_versions(path: &Path, file: &str) -> Result<ConflictVersions, St
     let (Some(ours), Some(theirs)) = (blob(ours)?, blob(theirs)?) else {
         return Err("conflict_deleted".into());
     };
-    Ok(ConflictVersions { base: blob(base)?, ours, theirs, working })
+    Ok(ConflictVersions { base: blob(base)?, ours, theirs, working, reused: !reused_resolutions(path, &[file]).is_empty() })
 }
 
 /// Ce que git a gardé d'un fichier en conflit qu'on ne résout pas ligne à ligne (binaire,
@@ -917,6 +1042,11 @@ pub fn resolve_conflict_with(path: &Path, file: &str, choice: &str) -> Result<()
         "delete" => None,
         _ => return Err("invalid_choice".into()),
     };
+    if !maybe_reused(path, &[file]).is_empty() {
+        // Autre choix que la dernière fois : c'est lui que git doit retenir. Rien à oublier, ou
+        // mémoire illisible : la résolution se fait quand même.
+        let _ = forget_reused(path, file);
+    }
     match keep {
         Some(flag) => {
             run(Some(path), &["--literal-pathspecs", "checkout", flag, "--", file])?;
@@ -930,6 +1060,11 @@ pub fn resolve_conflict_with(path: &Path, file: &str, choice: &str) -> Result<()
 pub fn resolve_conflict(path: &Path, file: &str, content: &str) -> Result<(), String> {
     check_dir(path)?;
     let full = writable_file(path, file)?;
+    // Résolution reprise puis changée : sans l'oublier, git garderait l'ancienne (cf.
+    // `resolve_conflict_with`).
+    if std::fs::read(&full).is_ok_and(|now| now != content.as_bytes()) && !maybe_reused(path, &[file]).is_empty() {
+        let _ = forget_reused(path, file);
+    }
     std::fs::write(&full, content).map_err(|e| e.to_string())?;
     stage_files(path, &[file.to_string()])
 }
@@ -1175,6 +1310,134 @@ mod tests {
         run(Some(p), &["config", "commit.gpgsign", "true"]).unwrap();
         run(Some(p), &["config", "gpg.format", "ssh"]).unwrap();
         assert_eq!(commit_identity(p).unwrap().unwrap().sign.as_deref(), Some("ssh"));
+    }
+
+    #[test]
+    fn a_past_resolution_is_reused_shown_and_replaced() {
+        let repo = crate::git::tests::temp_repo();
+        let p = repo.path();
+        let text = || std::fs::read_to_string(p.join("c.txt")).unwrap();
+        crate::git::tests::commit_file(p, "c.txt", "un\n");
+        run(Some(p), &["checkout", "-q", "-b", "autre"]).unwrap();
+        crate::git::tests::commit_file(p, "c.txt", "deux\n");
+        run(Some(p), &["checkout", "-q", "main"]).unwrap();
+        crate::git::tests::commit_file(p, "c.txt", "trois\n");
+        let merge = || {
+            assert!(run(Some(p), &["merge", "-q", "autre"]).is_err());
+            status(p).unwrap()
+        };
+        let commit_then_back = || {
+            run(Some(p), &["commit", "-q", "-m", "merge"]).unwrap();
+            run(Some(p), &["reset", "-q", "--hard", "HEAD~1"]).unwrap();
+        };
+        crate::git::tests::set_repo_rerere(p, true);
+
+        // Première fois : un conflit comme un autre, même corrigé à la main sans être indexé.
+        assert!(merge().reused.is_empty());
+        assert_eq!(forget_resolution(p, "c.txt").unwrap_err(), "not_conflicted");
+        std::fs::write(p.join("c.txt"), "à la main\n").unwrap();
+        assert!(status(p).unwrap().reused.is_empty());
+        resolve_conflict(p, "c.txt", "deux\ntrois\n").unwrap();
+        commit_then_back();
+
+        // Même conflit : résolu, mais toujours en conflit pour être relu.
+        let s = merge();
+        assert_eq!((s.conflicted.len(), s.reused.as_slice()), (1, ["c.txt".to_string()].as_slice()));
+        assert_eq!(text(), "deux\ntrois\n");
+        assert!(conflict_versions(p, "c.txt").unwrap().reused);
+        // Une autre résolution prend sa place.
+        resolve_conflict(p, "c.txt", "autrement\n").unwrap();
+        commit_then_back();
+        assert_eq!(merge().reused, ["c.txt"]);
+        assert_eq!(text(), "autrement\n");
+        // Un côté pris en entier aussi.
+        resolve_conflict_with(p, "c.txt", "theirs").unwrap();
+        commit_then_back();
+        merge();
+        assert_eq!(text(), "deux\n");
+
+        // Oubliée : les marqueurs reviennent, ici et au conflit suivant.
+        forget_resolution(p, "c.txt").unwrap();
+        assert!(text().contains("<<<<<<<") && status(p).unwrap().reused.is_empty());
+        run(Some(p), &["merge", "--abort"]).unwrap();
+        assert!(merge().reused.is_empty());
+        resolve_conflict(p, "c.txt", "deux\ntrois\n").unwrap();
+        commit_then_back();
+
+        // « Jamais » : rien n'est repris, bien que `rr-cache` existe.
+        crate::git::tests::set_repo_rerere(p, false);
+        assert!(merge().reused.is_empty());
+        assert!(text().contains("<<<<<<<"));
+        assert!(run(Some(p), &["config", "--local", "--get", "rerere.enabled"]).is_err());
+    }
+
+    #[test]
+    fn a_reused_resolution_is_forgotten_or_replaced_with_crlf_files() {
+        let repo = crate::git::tests::temp_repo();
+        let p = repo.path();
+        run(Some(p), &["config", "core.autocrlf", "true"]).unwrap();
+        let text = || std::fs::read_to_string(p.join("c.txt")).unwrap();
+        crate::git::tests::commit_file(p, "c.txt", "a\r\nun\r\nz\r\n1\r\n2\r\n3\r\n4\r\nfin\r\n");
+        run(Some(p), &["checkout", "-q", "-b", "autre"]).unwrap();
+        crate::git::tests::commit_file(p, "c.txt", "a\r\ndeux\r\nz\r\n1\r\n2\r\n3\r\n4\r\nfin\r\n");
+        run(Some(p), &["checkout", "-q", "main"]).unwrap();
+        crate::git::tests::commit_file(p, "c.txt", "a\r\ntrois\r\nz\r\n1\r\n2\r\n3\r\n4\r\nfin\r\n");
+        let merge = || {
+            assert!(run(Some(p), &["merge", "-q", "autre"]).is_err());
+            status(p).unwrap().reused
+        };
+        let commit_then_back = || {
+            run(Some(p), &["commit", "-q", "-m", "merge"]).unwrap();
+            run(Some(p), &["reset", "-q", "--hard", "HEAD~1"]).unwrap();
+        };
+        let with = |mid: &str, end: &str| format!("a\r\n{mid}\r\nz\r\n1\r\n2\r\n3\r\n4\r\n{end}\r\n");
+        crate::git::tests::set_repo_rerere(p, true);
+        assert!(merge().is_empty());
+        resolve_conflict(p, "c.txt", &with("première", "fin")).unwrap();
+        commit_then_back();
+
+        // Remplacée.
+        assert_eq!(merge(), ["c.txt"]);
+        assert_eq!(text(), with("première", "fin"));
+        resolve_conflict(p, "c.txt", &with("seconde", "fin")).unwrap();
+        commit_then_back();
+        // Reprise dans un fichier changé ailleurs : son contenu n'est plus celui qui est retenu.
+        crate::git::tests::commit_file(p, "c.txt", &with("trois", "la fin"));
+        assert_eq!(merge(), ["c.txt"]);
+        assert_eq!(text(), with("seconde", "la fin"));
+        // Oubliée : ici et au conflit suivant.
+        forget_resolution(p, "c.txt").unwrap();
+        assert!(text().contains("<<<<<<<") && status(p).unwrap().reused.is_empty());
+        run(Some(p), &["merge", "--abort"]).unwrap();
+        assert!(merge().is_empty());
+        assert!(text().contains("<<<<<<<"));
+        // Et la suivante est retenue.
+        resolve_conflict(p, "c.txt", &with("troisième", "la fin")).unwrap();
+        commit_then_back();
+        assert_eq!(merge(), ["c.txt"]);
+        assert_eq!(text(), with("troisième", "la fin"));
+    }
+
+    #[test]
+    fn a_hand_made_resolution_is_not_taken_for_a_reused_one() {
+        let repo = crate::git::tests::temp_repo();
+        let p = repo.path();
+        crate::git::tests::commit_file(p, "c.txt", "un\n");
+        run(Some(p), &["checkout", "-q", "-b", "autre"]).unwrap();
+        crate::git::tests::commit_file(p, "c.txt", "deux\n");
+        run(Some(p), &["checkout", "-q", "main"]).unwrap();
+        crate::git::tests::commit_file(p, "c.txt", "trois\n");
+        // Merge lancé sans `rerere` (dans un terminal), corrigé à la main, puis vu dans GitGR.
+        crate::git::tests::set_repo_rerere(p, false);
+        assert!(run(Some(p), &["merge", "-q", "autre"]).is_err());
+        std::fs::write(p.join("c.txt"), "à la main\n").unwrap();
+        crate::git::tests::set_repo_rerere(p, true);
+        assert!(status(p).unwrap().reused.is_empty());
+        assert!(!conflict_versions(p, "c.txt").unwrap().reused);
+        assert_eq!(forget_resolution(p, "c.txt").unwrap_err(), "not_conflicted");
+        assert_eq!(std::fs::read_to_string(p.join("c.txt")).unwrap(), "à la main\n");
+        resolve_conflict(p, "c.txt", "autrement\n").unwrap();
+        assert!(status(p).unwrap().conflicted.is_empty());
     }
 
     #[test]

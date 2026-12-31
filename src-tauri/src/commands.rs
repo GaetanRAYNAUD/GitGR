@@ -298,6 +298,7 @@ pub fn answer_secret_prompt(id: u64, value: Option<String>) -> bool {
 pub fn set_repo_ui(path: String, ui: RepoUi, store: StoreState<'_>) -> Result<HashMap<String, RepoUi>, String> {
     let mut s = store.lock().unwrap();
     let followers = s.state.set_ui(path, ui);
+    git::set_rerere(s.state.rerere());
     s.save()?;
     Ok(followers)
 }
@@ -847,6 +848,12 @@ pub async fn conflict_side_diff(path: String, file: String, side: String) -> Res
 }
 
 /// Résout un conflit en entier : `ours`, `theirs` ou `delete`.
+/// Oublie la résolution réutilisée d'un fichier : ses conflits reviennent, à régler de nouveau.
+#[tauri::command]
+pub async fn forget_resolution(path: String, file: String) -> Result<(), String> {
+    worktree::forget_resolution(Path::new(&path), &file)
+}
+
 #[tauri::command]
 pub async fn resolve_conflict_with(path: String, file: String, choice: String) -> Result<(), String> {
     worktree::resolve_conflict_with(Path::new(&path), &file, &choice)
@@ -1150,6 +1157,7 @@ pub async fn watch_repo(path: Option<String>, app: AppHandle, watcher: State<'_,
 /// Met à jour les identités injectées dans git (après tout changement de profils).
 pub fn sync_identities(state: &AppState) {
     git::set_identities(state.identities());
+    git::set_rerere(state.rerere());
     crate::remotes::set_table(state.remote_table());
 }
 
@@ -1204,7 +1212,7 @@ pub async fn adopt_repo(path: String, store: StoreState<'_>) -> Result<Adopted, 
     let mut s = store.lock().unwrap();
     let ui = place.as_ref().is_some_and(|p| s.state.adopt_options(p)).then(|| s.state.repo_ui[&path].clone());
     let found = place.and_then(|p| s.state.adopt(&p));
-    if found.is_some() {
+    if found.is_some() || ui.is_some() {
         sync_identities(&s.state);
     }
     if found.is_some() || ui.is_some() {

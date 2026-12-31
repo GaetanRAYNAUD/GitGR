@@ -298,6 +298,56 @@ export function composeMerged(chunks: Chunk[], states: ChangeState[], eol: strin
   return out.join(eol) + (finalEol ? eol : "");
 }
 
+/** États qui redonnent `lines`, un fichier déjà résolu : chaque conflit reçoit ce qui se trouve
+ *  entre les parties connues qui l'entourent. `null` si le fichier a changé ailleurs que dans
+ *  les conflits (il ne se recompose pas à partir de ces morceaux). */
+export function statesFrom(chunks: Chunk[], lines: readonly string[]): ChangeState[] | null {
+  const states: ChangeState[] = [];
+  let at = 0;
+  let open: Extract<Chunk, { kind: "change" }> | null = null;
+  const close = (end: number) => {
+    if (!open) return;
+    const result = lines.slice(at, end);
+    const side = (["ours", "theirs"] as const).find((s) => eq(result, open![s]));
+    states.push({ ...initialState(open), result, applied: side ? [side] : [], edited: !side });
+    open = null;
+    at = end;
+  };
+  for (let i = 0; i < chunks.length; ) {
+    const c = chunks[i];
+    if (c.kind === "change" && c.type === "conflict") {
+      close(at);
+      open = c;
+      i++;
+      continue;
+    }
+    // Tout ce qui est connu jusqu'au conflit suivant, d'un bloc : une ligne banale (« } »)
+    // répétée dans un résultat ne suffit pas à dire où il finit.
+    const known: string[] = [];
+    const settled: ChangeState[] = [];
+    for (; i < chunks.length; i++) {
+      const k = chunks[i];
+      if (k.kind === "same") known.push(...k.lines);
+      else if (k.type === "conflict") break;
+      else {
+        const s = initialState(k);
+        known.push(...s.result);
+        settled.push(s);
+      }
+    }
+    const fits = (from: number) => known.every((l, j) => lines[from + j] === l);
+    // Dernier bloc : il finit le fichier. Sinon le premier endroit où il se trouve.
+    let from = open && i === chunks.length ? lines.length - known.length : at;
+    while (open && from >= at && from + known.length <= lines.length && !fits(from)) from++;
+    if (from < at || !fits(from)) return null;
+    close(from);
+    states.push(...settled);
+    at = from + known.length;
+  }
+  close(lines.length);
+  return at === lines.length ? states : null;
+}
+
 /** Découpe un texte en lignes (fins de ligne Windows comprises) et note sa dernière fin. */
 export function splitText(text: string): { lines: string[]; eol: string; finalEol: boolean } {
   const eol = text.includes("\r\n") ? "\r\n" : "\n";

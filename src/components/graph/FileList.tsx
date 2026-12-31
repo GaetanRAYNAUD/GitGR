@@ -108,6 +108,8 @@ interface Props<T extends ListFile> {
   onDelete?: (files: T[]) => void;
   /** Précision lue après le statut (« aussi en partie indexé »). */
   describe?: (f: T) => string | null;
+  /** Étiquette courte après le nom (« Déjà résolu »), lue par `describe`. */
+  tag?: (f: T) => string | null;
   /** Ligne en retrait (fichier déjà vu). */
   dim?: (f: T) => boolean;
   /** Dépôt des fichiers : un fichier suivi par Git LFS ou un submodule y porte sa marque. */
@@ -138,6 +140,7 @@ export function FileList<T extends ListFile>({
   onSpace,
   onDelete,
   describe,
+  tag,
   dim,
   repo,
 }: Props<T>) {
@@ -298,6 +301,11 @@ export function FileList<T extends ListFile>({
           {kind && (
             <span className="kind-tag file-kind" aria-hidden="true">
               {kind === "lfs" ? "LFS" : t("files.kind.submoduleShort")}
+            </span>
+          )}
+          {tag?.(f) && (
+            <span className="kind-tag file-kind" aria-hidden="true">
+              {tag(f)}
             </span>
           )}
           {lock && (

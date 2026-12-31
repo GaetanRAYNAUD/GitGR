@@ -176,6 +176,9 @@ export function StagingPanel({ path }: { path: string }) {
   /** Chemins présents dans les deux listes : fichiers en partie indexés. */
   const partly = new Set((st?.staged ?? []).map((f) => f.path).filter((p) => st?.unstaged.some((u) => u.path === p)));
 
+  /** Conflits que git a résolus comme la dernière fois : à relire, puis à garder. */
+  const reused = new Set(st?.reused ?? []);
+
   const section = (kind: ListKind, files: StatusFile[]) => {
     if (kind === "conflicted" && files.length === 0) return null;
     // Sélection de plusieurs fichiers de cette liste : ses actions remplacent « Tout … ».
@@ -195,6 +198,10 @@ export function StagingPanel({ path }: { path: string }) {
       ) : kind === "staged" ? (
         <button className="mini" disabled={busy} title={sel.length ? t("staging.unstageSelHint", { count: sel.length }) : undefined} onClick={() => (sel.length ? w.unstage(path, sel) : w.unstageAll(path))}>
           {sel.length ? t("staging.unstageSel", { count: sel.length }) : t("staging.unstageAll")}
+        </button>
+      ) : reused.size > 0 ? (
+        <button className="mini" disabled={busy} title={t("staging.keepReusedHint")} onClick={() => w.stage(path, files.filter((f) => reused.has(f.path)))}>
+          {t("staging.keepReused", { count: reused.size })}
         </button>
       ) : null;
 
@@ -239,7 +246,8 @@ export function StagingPanel({ path }: { path: string }) {
               onDoubleClick={(f) => (kind === "staged" ? w.unstage(path, [f]) : w.stage(path, [f]))}
               onSpace={kind === "conflicted" ? undefined : (list) => (kind === "staged" ? w.unstage(path, list) : w.stage(path, list))}
               onDelete={kind === "unstaged" ? (list) => void askDiscard(list) : undefined}
-              describe={(f) => (partly.has(f.path) ? t(kind === "staged" ? "staging.partlyStaged" : "staging.partlyUnstaged") : null)}
+              describe={(f) => (kind === "conflicted" ? (reused.has(f.path) ? t("staging.reusedHint") : null) : partly.has(f.path) ? t(kind === "staged" ? "staging.partlyStaged" : "staging.partlyUnstaged") : null)}
+              tag={kind === "conflicted" ? (f) => (reused.has(f.path) ? t("staging.reused") : null) : undefined}
               onContextMenu={(e, f) => fileContextMenu(e, kind, files, f)}
               onDirContextMenu={(e, dir, inside) => dirContextMenu(e, kind, dir, inside)}
               selected={picked?.kind === kind ? picked.paths : undefined}

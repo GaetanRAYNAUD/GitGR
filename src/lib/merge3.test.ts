@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acceptAll, applySide, autoResolve, composeMerged, ignoreSide, initialState, isResolved, magic, matchLines, merge3, splitText, togglePickLine, type Chunk } from "./merge3";
+import { acceptAll, applySide, autoResolve, composeMerged, ignoreSide, initialState, isResolved, magic, matchLines, merge3, splitText, statesFrom, togglePickLine, type Chunk } from "./merge3";
 
 type Change = Extract<Chunk, { kind: "change" }>;
 const changes = (chunks: Chunk[]) => chunks.filter((c): c is Change => c.kind === "change");
@@ -147,5 +147,53 @@ describe("état des modifications", () => {
     const chunks = merge3(lines, ["a", "B"], ["a", "b"]);
     expect(composeMerged(chunks, changes(chunks).map((c) => initialState(c)), eol, finalEol)).toBe("a\r\nB\r\n");
     expect(splitText("").lines).toEqual([]);
+  });
+});
+
+describe("statesFrom : retrouver une résolution déjà faite", () => {
+  const base = ["début", "a", "milieu", "b", "fin"];
+  const chunks = merge3(base, ["début", "A", "milieu", "nous", "fin"], ["début", "a", "milieu", "eux", "fin"]);
+  const back = (lines: string[]) => {
+    const states = statesFrom(chunks, lines);
+    return states && { text: composeMerged(chunks, states, "\n", false).split("\n"), states };
+  };
+
+  it("chaque conflit reçoit son résultat, et se dit réglé", () => {
+    const lines = ["début", "A", "milieu", "nous", "eux", "fin"];
+    const r = back(lines)!;
+    expect(r.text).toEqual(lines);
+    expect(changes(chunks).every((c, i) => isResolved(c, r.states[i]))).toBe(true);
+    expect(r.states[1]).toMatchObject({ result: ["nous", "eux"], edited: true, applied: [] });
+  });
+
+  it("un côté pris tel quel est reconnu, un conflit vidé aussi", () => {
+    expect(back(["début", "A", "milieu", "eux", "fin"])!.states[1]).toMatchObject({ applied: ["theirs"], edited: false });
+    expect(back(["début", "A", "milieu", "fin"])!.states[1]).toMatchObject({ result: [], edited: true });
+  });
+
+  it("une ligne de la fin répétée dans le résultat y reste", () => {
+    expect(back(["début", "A", "milieu", "fin", "x", "fin"])!.states[1].result).toEqual(["fin", "x"]);
+  });
+
+  it("une ligne banale répétée dans le résultat, avant une modification sans conflit", () => {
+    const c = merge3(["a", "}", "b", "fin"], ["nous", "}", "B", "fin"], ["eux", "}", "b", "fin"]);
+    const lines = ["x", "}", "y", "}", "B", "fin"];
+    const states = statesFrom(c, lines)!;
+    expect(states[0].result).toEqual(["x", "}", "y"]);
+    expect(composeMerged(c, states, "\n", false).split("\n")).toEqual(lines);
+  });
+
+  it("fichier changé ailleurs que dans les conflits : rien", () => {
+    expect(back(["autre", "A", "milieu", "eux", "fin"])).toBeNull();
+    expect(back(["début", "a", "milieu", "eux", "fin"])).toBeNull();
+    expect(back(["début", "A", "milieu", "eux", "fin", "de trop"])).toBeNull();
+    expect(back([])).toBeNull();
+  });
+
+  it("conflit au début ou à la fin du fichier, fichier entier en conflit", () => {
+    const whole = merge3(["a"], ["b"], ["c"]);
+    expect(statesFrom(whole, ["b", "c"])![0].result).toEqual(["b", "c"]);
+    const ends = merge3(["a", "m", "z"], ["b", "m", "y"], ["c", "m", "x"]);
+    expect(statesFrom(ends, ["1", "m", "2"])!.map((s) => s.result)).toEqual([["1"], ["2"]]);
   });
 });

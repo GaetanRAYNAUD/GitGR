@@ -124,3 +124,57 @@ test("résultat d'un conflit : une ligne glissée par son numéro change de plac
     await app.close();
   }
 });
+
+test("conflit déjà réglé une fois : résolu comme la dernière fois, à relire, sans toucher à la config Git", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  git(mine, "switch", "-q", "-c", "sujet");
+  sandbox.commit(mine, "a.txt", "sujet\n2\n3\n4\n5\n", "sujet");
+  git(mine, "switch", "-q", "main");
+  sandbox.commit(mine, "a.txt", "main\n2\n3\n4\n5\n", "main");
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    await page.getByRole("tab", { name: /mine/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Réutiliser les résolutions de conflit" }).click();
+    await page.getByRole("menu").last().getByRole("menuitemradio", { name: "Toujours" }).click();
+
+    const locals = page.getByRole("navigation", { name: "Branches et tags" }).locator(".side-group").first();
+    const merge = async () => {
+      await locals.getByRole("treeitem", { name: /^sujet/ }).click({ button: "right" });
+      await page.getByRole("menu").first().getByRole("menuitem", { name: "Merge dans main" }).click();
+    };
+    const view = page.getByRole("region", { name: "Résolution du conflit de a.txt" });
+    const save = view.getByRole("button", { name: /^Enregistrer/ });
+
+    await merge();
+    await expect(view.getByText(/Résolu comme la dernière fois/)).toHaveCount(0);
+    await view.getByRole("group", { name: /^Conflit 1/ }).getByRole("textbox").fill("sujet et main");
+    // Au clavier : le message du merge arrêté passe au-dessus du bouton.
+    await expect(save).toBeEnabled();
+    await page.keyboard.press("Control+s");
+    await expect(view).toHaveCount(0);
+    // Merge terminé puis annulé hors de l'app : le même conflit se présente de nouveau.
+    git(mine, "commit", "-qm", "merge");
+    git(mine, "reset", "-q", "--hard", "HEAD~1");
+    await page.keyboard.press("F5");
+    await expect(page.getByRole("button", { name: /modifications? en attente/ })).toHaveCount(0);
+
+    await merge();
+    await expect(view.getByText(/Résolu comme la dernière fois/)).toBeVisible();
+    await expect(view.getByRole("group", { name: /^Conflit 1/ }).getByRole("textbox")).toHaveValue("sujet et main");
+    await view.getByRole("button", { name: "Retour au graphe" }).click();
+    await page.getByRole("button", { name: "1 modification en attente" }).click();
+    const row = page.getByRole("listbox", { name: "Conflits" }).getByRole("option").filter({ hasText: "a.txt" });
+    await expect(row).toContainText("Déjà résolu");
+    await row.click();
+    // Oubliée : les marqueurs reviennent dans le fichier.
+    await view.getByRole("button", { name: "Oublier cette résolution" }).click();
+    await expect(view.getByText(/Résolu comme la dernière fois/)).toHaveCount(0);
+    await expect(save).toBeDisabled();
+    expect(readFileSync(join(mine, "a.txt"), "utf8")).toContain("<<<<<<<");
+    expect(git(mine, "config", "--local", "--list")).not.toContain("rerere");
+  } finally {
+    await app.close();
+  }
+});

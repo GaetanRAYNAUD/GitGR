@@ -81,6 +81,22 @@ export function autoStashSub(t: TFunction, path: string): MenuItem {
   };
 }
 
+/** Résolutions de conflit réutilisées (`rerere`) : comme la config Git, toujours, jamais. */
+export function rerereSub(t: TFunction, path: string): MenuItem {
+  const app = useApp.getState();
+  const ui = app.repoUi[path] ?? DEFAULT_REPO_UI;
+  const own = ui.rerere ?? null;
+  const choose = (v: boolean | null) => app.setRepoUi(path, { ...ui, rerere: v });
+  return {
+    label: t("tabs.rerere"),
+    items: [
+      { label: t("tabs.rerereConfig"), checked: own === null, onClick: () => choose(null) },
+      { label: t("tabs.autoStashOn"), title: t("tabs.rerereHint"), checked: own === true, onClick: () => choose(true) },
+      { label: t("tabs.autoStashOff"), checked: own === false, onClick: () => choose(false) },
+    ],
+  };
+}
+
 /** « Ajouter au groupe » d'un dépôt : un nouveau groupe, ou un groupe existant. Le nouveau
  *  groupe s'ouvre avec son nom en édition : `rename` (champ dans l'onglet), sinon la fenêtre
  *  « Renommer le groupe » ; annulé, il garde son nom par défaut. */

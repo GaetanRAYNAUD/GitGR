@@ -152,6 +152,7 @@
     "unstageLines_other": "Unstage de {{count}} lignes",
     "unstageFiles_one": "Unstage du fichier",
     "unstageFiles_other": "Unstage de {{count}} fichiers",
+    "keepReusedHint": "Stage des fichiers résolus comme la dernière fois",
     "resolvedHint": "Stage du fichier une fois les marqueurs de conflit retirés",
     "discardFile": "Les modifications unstagées de {{file}} seront perdues. Cette action est irréversible.",
     "discardFiles": "Les modifications unstagées de ces {{count}} fichiers seront perdues. Cette action est irréversible.",
