@@ -395,6 +395,7 @@ pub fn run() {
             commands::move_branch,
             commands::set_branch_tip,
             commands::rebase_onto,
+            commands::stack,
             commands::stack_below,
             commands::stack_behind,
             commands::restack,

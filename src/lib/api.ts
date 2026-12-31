@@ -164,6 +164,7 @@ import type { AgentCiPlan, AgentPullPlan, CiJob, CiLog,
   StashChanges,
   Restacked,
   StackBranch,
+  StackPush,
   StashEntry,
   ConflictVersions,
   IssueSummary,
@@ -460,7 +461,9 @@ export interface Api {
    *  destination choisie (`null` : celle de la branche suivie, sinon `origin`). */
   push(path: string, force: boolean, remote: string | null): Promise<void>;
   /** Pousse une branche locale, courante ou non (mêmes règles que `push`). */
-  pushBranch(path: string, branch: string, force: boolean, remote: string | null): Promise<void>;
+  /** `expected` : commit que la branche distante doit encore avoir pour un push forcé (absent :
+   *  celui du dernier fetch). */
+  pushBranch(path: string, branch: string, force: boolean, remote: string | null, expected?: string | null): Promise<void>;
   /** Avance rapide d'une autre branche que la courante depuis sa branche suivie (sans checkout). */
   fastForwardBranch(path: string, branch: string): Promise<boolean>;
   /** Branche suivie par `branch` (`upstream` : `origin/x` ; `null` : plus aucune). */
@@ -476,6 +479,8 @@ export interface Api {
   /** Rebase la branche courante sur la branche `branch` (nom complet). */
   /** `updateRefs` : déplacer aussi les branches de `stackBelow`, ou pas ; absent : au choix de git. */
   rebaseOnto(path: string, branch: string, autoStash: boolean, updateRefs?: boolean): Promise<OpResult>;
+  /** Pile dont fait partie `branch`, de bas en haut (vide : branche principale, ou sans commit à elle). */
+  stack(path: string, branch: string): Promise<StackPush[]>;
   /** Branches de la pile en dessous de la courante, qu'un rebase sur `branch` peut déplacer aussi. */
   stackBelow(path: string, branch: string): Promise<StackBranch[]>;
   /** Branches restées sur les anciens commits de la courante, réécrite de `old` à `new`. */
@@ -993,11 +998,12 @@ const tauriApi: Api = {
   pull: (path, strategy, autoStash, noVerify) => invoke("pull", { path, strategy, autoStash, noVerify: !!noVerify }),
   pullFrom: (path, remote, branch, strategy, autoStash, noVerify) => invoke("pull_from", { path, remote, branch, strategy, autoStash, noVerify: !!noVerify }),
   push: (path, force, remote) => invoke("push", { path, force, remote }),
-  pushBranch: (path, branch, force, remote) => invoke("push_branch", { path, branch, force, remote }),
+  pushBranch: (path, branch, force, remote, expected) => invoke("push_branch", { path, branch, force, remote, expected: expected ?? null }),
   fastForwardBranch: (path, branch) => invoke("fast_forward_branch", { path, branch }),
   setUpstream: (path, branch, upstream) => invoke("set_upstream", { path, branch, upstream }),
   mergeBranch: (path, branch, autoStash, noVerify) => invoke("merge_branch", { path, branch, autoStash, noVerify: !!noVerify }),
   rebaseOnto: (path, branch, autoStash, updateRefs) => invoke("rebase_onto", { path, branch, autoStash, updateRefs: updateRefs ?? null }),
+  stack: (path, branch) => invoke("stack", { path, branch }),
   stackBelow: (path, branch) => invoke("stack_below", { path, branch }),
   stackBehind: (path, old, next) => invoke("stack_behind", { path, old, new: next }),
   restack: (path, old, next, branches) => invoke("restack", { path, old, new: next, branches }),
@@ -2136,6 +2142,7 @@ const mockApi: Api = {
     return mockMergeOrRebase(path, branch, false, autoStash);
   },
   // Pas de pile dans l'historique simulé.
+  stack: async (_path, branch) => [{ name: branch, below: null, remote: "origin", remoteBranch: branch, remoteSha: null, state: "new" }],
   stackBelow: async () => [],
   stackBehind: async () => [],
   restack: async (_path, _old, _next, branches) => branches.map((branch) => ({ branch, conflict: null })),

@@ -983,6 +983,21 @@ export interface StackBranch {
   elsewhere: boolean;
 }
 
+/** Branche d'une pile à pousser. */
+export interface StackPush {
+  name: string;
+  /** Branche de la pile juste en dessous ; `null` : la branche principale. */
+  below: string | null;
+  remote: string;
+  remoteBranch: string;
+  /** Commit de la branche distante au dernier fetch. */
+  remoteSha: string | null;
+  /** Par rapport au dernier fetch. `gone` : suivie, mais disparue du serveur ; `force` : réécrite
+   *  ici ; `diverged` : la distante a aussi des commits que la locale n'a jamais eus ; `other` :
+   *  elle suit la branche principale ou celle d'une autre, jamais poussée. */
+  state: "new" | "gone" | "upToDate" | "ahead" | "behind" | "force" | "diverged" | "other";
+}
+
 /** Branche de la pile rejouée ; `conflict` : elle n'a pas bougé. */
 export interface Restacked {
   branch: string;

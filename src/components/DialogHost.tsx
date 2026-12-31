@@ -336,7 +336,7 @@ function InputDialog({ request }: { request: InputRequest }) {
                       {i.label}
                     </span>
                     {(i.hint || i.ref) && (
-                      <span className="muted pick-hint">
+                      <span className="muted pick-hint" title={[i.hint, i.ref].filter(Boolean).join(" ")}>
                         {i.hint}
                         {i.ref && <span className="mono"> {i.ref}</span>}
                       </span>

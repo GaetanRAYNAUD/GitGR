@@ -115,6 +115,37 @@ test("branches empilées : le rebase déplace celles du dessous, un message chan
   }
 });
 
+test("pousser la pile : une confirmation, push forcé seulement pour les branches réécrites", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  for (const b of ["bas", "milieu", "haut"]) {
+    git(mine, "switch", "-q", "-c", b);
+    sandbox.commit(mine, `${b}.txt`, "1\n", `commit ${b}`);
+  }
+  git(mine, "push", "-q", "-u", "origin", "bas", "milieu");
+  git(mine, "switch", "-q", "milieu");
+  git(mine, "commit", "-q", "--amend", "-m", "milieu réécrit");
+  git(mine, "rebase", "-q", "--onto", "milieu", "haut~1", "haut");
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    const locals = page.getByRole("navigation", { name: "Branches et tags" }).locator(".side-group").first();
+    await locals.getByRole("treeitem", { name: /^bas/ }).click({ button: "right" });
+    const item = page.getByRole("menuitem", { name: "Pousser la pile…" });
+    await expect(item).toContainText("3 branches");
+    await item.click();
+    const ask = page.getByRole("dialog", { name: "Pousser la pile" });
+    await expect(ask.getByText("à jour")).toBeVisible();
+    await expect(ask.getByText("push forcé", { exact: true })).toBeVisible();
+    await expect(ask.getByText("nouvelle", { exact: true })).toBeVisible();
+    await ask.getByRole("button", { name: "Pousser" }).click();
+    await expect(page.getByText("2 branches poussées : milieu, haut.")).toBeVisible();
+    for (const b of ["bas", "milieu", "haut"]) expect(git(sandbox.remote, "rev-parse", b)).toBe(git(mine, "rev-parse", b));
+  } finally {
+    await app.close();
+  }
+});
+
 test("checkout qui exige un stash : réappliqué ; en conflit, gardé et signalé", async ({ sandbox }) => {
   const mine = sandbox.clone("mine");
   git(mine, "switch", "-q", "-c", "feature");
