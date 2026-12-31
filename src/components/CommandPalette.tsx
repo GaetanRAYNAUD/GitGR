@@ -33,6 +33,7 @@ import { closeCenterViews, useBlameView, useCiView, useConflictView, useFileHist
 import { usePullList } from "../store/pullList";
 import { api } from "../lib/api";
 import { openLost } from "./graph/StashesSection";
+import { openAgentReview } from "../store/agents";
 import { useWork } from "../store/worktree";
 import { useSubmodules } from "../store/submodules";
 import { useWorktrees } from "../store/worktrees";
@@ -231,6 +232,7 @@ export function buildCommands(t: TFunction): Command[] {
       cmd("searchChanges", t("palette.searchChanges"), r, () => useSearchView.getState().show(path)),
       cmd("reflog", t("palette.reflog"), r, () => useReflogView.getState().show(path, "HEAD")),
       cmd("lost", t("palette.lost"), r, () => openLost(path)),
+      cmd("agentReview", t("agentReview.title"), r, () => openAgentReview(path)),
       cmd("ci", t("ci.title"), r, () => useCiView.getState().show(path, null), noRemote ? t("palette.noRemote") : null),
       cmd("ciDispatch", t("palette.ciDispatch"), r, () => useCiDispatch.getState().show(path), noRemote ? t("palette.noRemote") : null),
       cmd("createPull", t("palette.createPull"), r, () => usePullDialog.getState().show(path), noRemote ? t("palette.noRemote") : null),

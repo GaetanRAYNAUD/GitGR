@@ -40,7 +40,8 @@ import { usePullOptions, type OptionsContext } from "../store/pullOptions";
 import { pullCtxKey, usePullContexts, usePullList } from "../store/pullList";
 import { PullView } from "../components/graph/PullView";
 import { RangeView } from "../components/graph/RangeView";
-import { closeCenterViews, useCiView, useRebaseView, useConflictView, useBlameView, useFileHistoryView, useLostView, useRangeView, useReflogView, useSearchView } from "../store/range";
+import { closeCenterViews, useAgentReview, useCiView, useRebaseView, useConflictView, useBlameView, useFileHistoryView, useLostView, useRangeView, useReflogView, useSearchView } from "../store/range";
+import { AgentReviewView } from "../components/graph/AgentReviewView";
 import { LostView } from "../components/graph/LostView";
 import { ReflogView } from "../components/graph/ReflogView";
 import { RebaseView } from "../components/graph/RebaseView";
@@ -1088,6 +1089,7 @@ export function RepoView({ path }: { path: string }) {
   const openRelease = useReleases((s) => s.open[path]);
   const openReflog = useReflogView((s) => s.open[path]);
   const openLost = useLostView((s) => s.open[path]);
+  const openAgentReview = useAgentReview((s) => s.open[path]);
   const openSearch = useSearchView((s) => s.open[path]);
   const openFileHistory = useFileHistoryView((s) => s.open[path]);
   const openBlame = useBlameView((s) => s.open[path]);
@@ -1096,7 +1098,7 @@ export function RepoView({ path }: { path: string }) {
   useEffect(() => void restoreAgentUndo(path), [path]);
   // Vue d'une PR / MR au centre : le panneau des détails, sans rapport, lui laisse la place ;
   // il revient dès qu'un commit est choisi depuis la PR (SHA cité, lien d'un commit).
-  const pullShown = !!openPull && !openConflict && !diff && !workDiff && !openBlame && !openFileHistory && !openSearch && !openReflog && !openLost && !openRange;
+  const pullShown = !!openPull && !openConflict && !diff && !workDiff && !openBlame && !openFileHistory && !openSearch && !openReflog && !openLost && !openAgentReview && !openRange;
   const pullKey = openPull ? `${openPull.ctx.remote}#${openPull.number}` : null;
   const [pullSel, setPullSel] = useState<{ key: string | null; sel: string | null }>({ key: pullKey, sel: selected });
   if (pullSel.key !== pullKey) setPullSel({ key: pullKey, sel: selected });
@@ -1105,7 +1107,7 @@ export function RepoView({ path }: { path: string }) {
   // panneau des détails (un autre commit) n'a rien à y ajouter.
   // Recherche dans les modifications : chaque résultat a son diff dans la vue.
   const above = !!openConflict || !!diff || !!workDiff || !!openBlame || !!openFileHistory;
-  const ownPanel = !above && (!!openSearch || !!openRebase || !!openCi || !!openIssue || !!openRelease || (!openReflog && !!openRange));
+  const ownPanel = !above && (!!openSearch || !!openRebase || !!openCi || !!openIssue || !!openRelease || !!openAgentReview || (!openReflog && !!openRange));
   const hidePanel = ownPanel || (pullShown && pullSel.key === pullKey && (pullSel.sel === selected || selected === WIP));
   useEffect(() => {
     if (!pullsShown) return;
@@ -1336,6 +1338,8 @@ export function RepoView({ path }: { path: string }) {
             <ReflogView key={openReflog} path={path} refname={openReflog} />
           ) : openLost ? (
             <LostView path={path} />
+          ) : openAgentReview ? (
+            <AgentReviewView path={path} />
           ) : openIssue ? (
             <IssueView key={`${openIssue.ctx.remote}#${openIssue.number}`} path={path} ctx={openIssue.ctx} number={openIssue.number} />
           ) : openRelease ? (

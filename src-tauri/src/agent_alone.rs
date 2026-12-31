@@ -238,6 +238,9 @@ impl Alone {
             Err(refusal) => Outcome::Failed(refusal),
         };
         let ended = Ended { client: call.client.clone(), tool: call.tool.clone(), args: call.args.clone() };
+        if let Some(root) = root.as_deref() {
+            crate::agent_review::note(&self.dir, Path::new(root), &ended, &outcome);
+        }
         Some(agent_rules::finish(&ended, root.as_deref(), &outcome).0)
     }
 
@@ -494,6 +497,7 @@ mod tests {
         let done = b.call("commit", json!({ "message": "ajout" }));
         assert_eq!(done["profile"], json!({ "name": "Boulot", "signing": "off" }));
         assert_eq!(git(Some(p), &["log", "-1", "--format=%s|%ae"]).unwrap(), "ajout|camille@boulot.fr");
+        assert_eq!(crate::agent_review::batches(b.config.path(), p).unwrap()[0].tip, done["sha"], "à relire");
         // De quoi l'annuler une fois GitGR ouvert ; indexer un fichier ne s'annule pas.
         let undo = json!(crate::agent_undo::read(b.config.path(), Path::new(&b.root)).unwrap());
         assert_eq!(undo.as_array().unwrap().len(), 1);

@@ -29,6 +29,7 @@ import { useOps, type AgentOp, type OpName } from "./ops";
 import { openRepoAsking } from "./openRepo";
 import { activeProfile, useProfiles } from "./profiles";
 import { usePullList } from "./pullList";
+import { useAgentReview } from "./range";
 import { nextEntry, restoreAgentUndo } from "./undo";
 import { areaOf, useWork } from "./worktree";
 import { useWorktrees } from "./worktrees";
@@ -379,26 +380,36 @@ async function confirm(agent: string, root: string, tool: string, action: Words,
   return pick === "allow";
 }
 
+/** « Travail des agents à relire » à la place du graphe : un diff ou une PR ouverts le cacheraient. */
+export function openAgentReview(path: string) {
+  usePullList.getState().close(path);
+  useGraph.getState().closeDiff(path);
+  useWork.getState().closeDiff(path);
+  useAgentReview.getState().show(path);
+}
+
 // --- Messages regroupés ---------------------------------------------------------------------
 
-const batches = new Map<string, { agent: string; items: string[]; undo: UndoEntry | null; timer: ReturnType<typeof setTimeout> }>();
+const batches = new Map<string, { agent: string; items: string[]; undo: UndoEntry | null; commits: boolean; timer: ReturnType<typeof setTimeout> }>();
 
 /** Écriture réussie : ajoutée au message du lot en cours (« Claude Code : commit, push »).
  *  `undo` : ce que l'écriture a mis dans la pile d'annulation. Rien (CI, stage, push…) : pas
- *  d'« Annuler », qui viserait une action d'avant. */
-function announce(root: string, agent: string, item: string, undo: UndoEntry | null) {
+ *  d'« Annuler », qui viserait une action d'avant. `commits` : de quoi relire. */
+function announce(root: string, agent: string, item: string, undo: UndoEntry | null, commits: boolean) {
   if (settings().agentsNotifyOff) return;
   const key = `${root}\n${agent}`;
-  const batch = batches.get(key) ?? { agent, items: [], undo: null, timer: setTimeout(() => {}, 0) };
+  const batch = batches.get(key) ?? { agent, items: [], undo: null, commits: false, timer: setTimeout(() => {}, 0) };
   clearTimeout(batch.timer);
   batch.items.push(item);
   batch.undo = undo ?? batch.undo;
+  batch.commits ||= commits;
   batch.timer = setTimeout(() => {
     batches.delete(key);
-    const actions = batch.undo && nextEntry(root, "undo") === batch.undo
-      ? [{ label: t("agents.undo"), onClick: () => void useOps.getState().replay(root, "undo") }]
-      : undefined;
-    useApp.getState().notify(t("agents.notice", { agent, repo: repoLabel(root), actions: batch.items.join(", ") }), false, actions);
+    const actions = [
+      ...(batch.commits ? [{ label: t("agents.review"), onClick: () => void useApp.getState().openPath(root).then((opened) => opened && openAgentReview(opened)) }] : []),
+      ...(batch.undo && nextEntry(root, "undo") === batch.undo ? [{ label: t("agents.undo"), onClick: () => void useOps.getState().replay(root, "undo") }] : []),
+    ];
+    useApp.getState().notify(t("agents.notice", { agent, repo: repoLabel(root), actions: batch.items.join(", ") }), false, actions.length ? actions : undefined);
   }, NOTICE_BATCH_MS);
   batches.set(key, batch);
 }
@@ -790,6 +801,7 @@ export const useAgents = create<AgentsStore>((set, get) => ({
       .catch((e): Handled => ({ root: null, outcome: asResult(e) }))
       .finally(() => calls.delete(call.id));
     const entry = await api.mcpReply(call, done.root, done.outcome).catch(() => null);
+    if (call.tool === "commit") useAgentReview.setState((s) => ({ noted: s.noted + 1 }));
     if (entry) set((s) => ({ log: s.log ? [...s.log, entry].slice(-500) : s.log }));
     return done.outcome;
   },
@@ -901,7 +913,7 @@ async function execute(call: McpCall, args: Args, gate: Extract<AgentGate, { sta
   const last = nextEntry(root, "undo");
   const [outcome, message] = await act(call.tool, { root, args, st, op: { agent: call.client, tool: call.tool }, confirmed: gate.confirm }, prepared);
   const top = nextEntry(root, "undo");
-  if (message) announce(root, call.client, message, call.tool !== "undo" && top?.agent && top !== last ? top : null);
+  if (message) announce(root, call.client, message, call.tool !== "undo" && top?.agent && top !== last ? top : null, call.tool === "commit");
   return outcome;
 }
 

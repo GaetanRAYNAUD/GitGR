@@ -269,6 +269,10 @@
   "submodules": {
     "recordHint": "Stage le nouveau commit du submodule dans le dépôt parent, prêt à être commité"
   },
+  "agentReview": {
+    "revertHint_one": "Ajouter le commit inverse : celui-ci est déjà pushé, ou suivi d’autres commits",
+    "revertHint_other": "Ajouter un commit inverse pour chacun : ils sont déjà pushés, ou suivis d’autres commits"
+  },
   "agents": {
     "levelHint": {
       "common": "Stage, commit, pull, push, checkout… Les actions destructives (reset --hard, suppression de branche, push forcé, rebase…) et les lancements ou annulations de CI vous sont demandés ; relancer les jobs en échec d’une exécution, non."

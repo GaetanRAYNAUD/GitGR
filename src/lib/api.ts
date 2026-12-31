@@ -153,7 +153,7 @@ import type { AgentCiPlan, AgentPullPlan, CiJob, CiLog,
   SecretStorage,
   McpCall,
   AgentGate,
-  AgentLogEntry,
+  AgentBatch, AgentLogEntry,
   AgentOutcome,
   AgentRules,
   AgentPrefs,
@@ -275,6 +275,10 @@ export interface Api {
   agentRepoFree(path: string): Promise<void>;
   /** Actions d'agents faites GitGR fermé et encore annulables, la plus ancienne d'abord. */
   agentUndoLeft(path: string): Promise<UndoEntry[]>;
+  /** Commits des agents pas encore relus, par agent et par branche. */
+  agentReview(path: string): Promise<AgentBatch[]>;
+  /** Marque ces commits comme relus, ou de nouveau à relire. */
+  agentReviewed(path: string, shas: string[], reviewed: boolean): Promise<void>;
   /** Écriture Git que ferait un outil d'agent (refus : `AgentRefusal`), puis son exécution. */
   agentWritePlan(root: string, tool: string, args: Record<string, unknown>, prefs: AgentPrefs): Promise<AgentWritePlan>;
   agentWriteRun(root: string, action: AgentWrite): Promise<AgentWritten>;
@@ -910,6 +914,8 @@ const tauriApi: Api = {
   agentCiRun: (plan) => invoke("agent_ci_run", { plan }),
   agentRepoFree: (path) => invoke("agent_repo_free", { path }),
   agentUndoLeft: (path) => invoke("agent_undo_left", { path }),
+  agentReview: (path) => invoke("agent_review", { path }),
+  agentReviewed: (path, shas, reviewed) => invoke("agent_reviewed", { path, shas, reviewed }),
   agentWritePlan: (root, tool, args, prefs) => invoke("agent_write_plan", { root, tool, args, prefs }),
   agentWriteRun: (root, action) => invoke("agent_write_run", { root, action }),
   agentPullPlan: (root, args) => invoke("agent_pull_plan", { root, args }),
@@ -1382,6 +1388,8 @@ const mockMcpListeners = new Set<(call: McpCall) => void>();
 const mockMcpWaiting = new Map<number, (result: unknown) => void>();
 const mockMcpCancelListeners = new Set<(id: number) => void>();
 const mockAgentsLog: AgentLogEntry[] = [];
+/** Commits d'agents relus pendant la session simulée, par dépôt. */
+const mockReviewed = new Map<string, Set<string>>();
 const MOCK_AGENT_READ = ["status", "log", "show_commit", "diff", "branches", "pulls", "ci_runs", "ci_jobs", "ci_wait", "ci_log", "show_in_gitgr"];
 const MOCK_AGENT_DESTRUCTIVE = ["discard", "delete_branch", "drop_stash", "rebase", "abort_operation", "ci_play", "ci_dispatch", "ci_cancel"];
 const mockAgentSummary = (tool: string, args: Record<string, unknown>) =>
@@ -1735,6 +1743,19 @@ const mockApi: Api = {
     }
   },
   agentUndoLeft: async () => [],
+  async agentReview(path) {
+    const { commits, refs } = mockHistory(path);
+    const reviewed = mockReviewed.get(path) ?? new Set();
+    const tip = commits.findIndex((c) => c.sha === refs.head);
+    const own = commits.slice(tip, tip + 2).filter((c) => c.parents.length === 1 && !reviewed.has(c.sha));
+    if (!refs.headBranch || !own.length) return [];
+    return [{ agent: "Claude Code", branch: refs.headBranch, base: own[own.length - 1].parents[0], tip: own[0].sha, commits: own, last: own[0].sha === refs.head, pushed: false }];
+  },
+  async agentReviewed(path, shas, reviewed) {
+    const set = mockReviewed.get(path) ?? new Set<string>();
+    for (const sha of shas) if (reviewed) set.add(sha); else set.delete(sha);
+    mockReviewed.set(path, set);
+  },
   async agentRepoFree() {},
   async agentWriteRun(root, a) {
     const done = (data: Record<string, unknown>): AgentWritten => ({ data, lines: null });

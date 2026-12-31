@@ -55,8 +55,6 @@ Les trois premières (conflits prévus, fixup vers un commit, branches empilées
   - Par défaut : appliquée par un commit sur la branche de la PR, via la forge.
 
 **Agents**
-- [ ] **10. Relire le travail d'un agent** : les commits d'une session en un seul diff, puis les garder, les réunir ou les annuler.
-  - Décidé : regroupé par agent et par branche, depuis la dernière relecture.
 
 **Petits ajouts**
 - [ ] **11. Co-auteurs** : choisis parmi les auteurs du dépôt, ajoutés au message en `Co-authored-by`.

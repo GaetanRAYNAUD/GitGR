@@ -9,7 +9,7 @@ use serde::Serialize;
 use std::path::Path;
 
 /// Arbre vide de Git : sert de « parent » pour le diff d'un commit racine.
-const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+pub(crate) const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 /// Au-delà, le diff d'un fichier est tronqué (l'interface le signale).
 const MAX_DIFF_LINES: usize = 20_000;
 
@@ -90,6 +90,15 @@ fn cut(text: &str, max: usize) -> String {
         Some((i, _)) => format!("{}…", &text[..i]),
         None => text.to_string(),
     }
+}
+
+/// Commits des branches locales, et de `head` (HEAD détachée), depuis `time` (date de commit, en
+/// secondes), `limit` au plus.
+pub(crate) fn branches_since(path: &Path, head: Option<&str>, time: i64, limit: u32) -> Result<Vec<Commit>, String> {
+    let (since, limit) = (format!("--since=@{time} +0000"), format!("--max-count={limit}"));
+    let mut args = vec!["log", "--branches", "-z", LOG_FORMAT, &since, &limit];
+    args.extend(head);
+    Ok(parse_log(&run(Some(path), &args)?))
 }
 
 // ---------------------------------------------------------------------------

@@ -340,3 +340,49 @@ test("agent MCP : ce qu'un agent a fait GitGR fermé s'annule à l'ouverture, si
     await close();
   }
 });
+
+test("agent MCP : relire le travail d'un agent, réuni en un commit ou annulé", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  const settings = { agentsEnabled: true, agentRepos: [sandbox.top(mine)] };
+  mkdirSync(join(sandbox.root, "config"), { recursive: true });
+  writeFileSync(join(sandbox.root, "config", "state.json"), JSON.stringify({ settings }));
+  const start = git(mine, "rev-parse", "HEAD");
+  const client = new McpClient(sandbox);
+  const commit = async (n: number) => {
+    sandbox.write(mine, `etape-${n}.ts`, `export const etape = ${n};\n`);
+    expect((await client.call("stage", { repo: mine, paths: [`etape-${n}.ts`] })).error).toBeUndefined();
+    expect((await client.call("commit", { repo: mine, message: `Étape ${n} de l'agent` })).error).toBeUndefined();
+  };
+  try {
+    await client.request("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "claude-code" }, capabilities: {} });
+    // Une partie GitGR fermé, le reste GitGR ouvert.
+    await commit(1);
+    const { page, close } = await launchApp(sandbox, [mine], { settings });
+    try {
+      await commit(2);
+      await page.getByRole("button", { name: "Relire" }).click();
+      const view = page.getByRole("region", { name: "Travail des agents à relire" });
+      await expect(view).toContainText("2 commits de Claude Code sur main");
+      await expect(view.getByText("etape-1.ts").first()).toBeVisible();
+      await expect(view.getByText("etape-2.ts").first()).toBeVisible();
+      if (process.env.CAPTURE) await page.screenshot({ path: `${process.env.CAPTURE}-1.png` });
+
+      await view.getByRole("button", { name: "Réunir…" }).click();
+      await page.getByRole("dialog").getByRole("textbox").fill("Deux étapes");
+      await page.keyboard.press("Enter");
+      await expect(view).toContainText("Rien à relire");
+      expect(git(mine, "log", "-1", "--format=%s|%P")).toBe(`Deux étapes|${start}`);
+
+      // Le suivant, annulé : la branche recule, le commit réuni reste.
+      await commit(3);
+      await expect(view).toContainText("1 commit de Claude Code sur main");
+      await view.getByRole("button", { name: "Retirer le commit" }).click();
+      await expect(view).toContainText("Rien à relire");
+      expect(git(mine, "log", "-1", "--format=%s")).toBe("Deux étapes");
+    } finally {
+      await close();
+    }
+  } finally {
+    client.close();
+  }
+});
