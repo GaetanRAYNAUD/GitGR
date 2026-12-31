@@ -1005,6 +1005,18 @@ pub async fn stack(path: String, branch: String) -> Result<Vec<branches::StackPu
     blocking(move || branches::stack(Path::new(&path), &branch)).await
 }
 
+/// Ce que donnerait la sortie de `branch` de sa pile (après son merge).
+#[tauri::command]
+pub async fn stack_exit(path: String, branch: String, onto: Option<String>) -> Result<branches::StackExit, String> {
+    blocking(move || branches::stack_exit(Path::new(&path), &branch, onto.as_deref())).await
+}
+
+/// Rejoue sur `onto` les branches au-dessus de `branch`, sans les commits de celle-ci.
+#[tauri::command]
+pub async fn unstack(path: String, branch: String, onto: String, auto_stash: bool) -> Result<branches::Unstacked, String> {
+    blocking(move || branches::unstack(Path::new(&path), &branch, &onto, auto_stash)).await
+}
+
 /// Branches de la pile en dessous de la courante, qu'un rebase sur `branch` peut déplacer aussi.
 #[tauri::command]
 pub async fn stack_below(path: String, branch: String) -> Result<Vec<branches::StackBranch>, String> {

@@ -42,6 +42,7 @@ import { fileMenu } from "./menus";
 import { openContextMenu } from "../ContextMenu";
 import { useRefreshHint, useViewRefresh } from "../../lib/viewRefresh";
 import { copyGitgrLink } from "../../store/links";
+import { leaveStack } from "../../store/stack";
 
 type Tab = "conversation" | "files" | "checks";
 const TABS: Tab[] = ["conversation", "files", "checks"];
@@ -754,6 +755,9 @@ function MergeBox({ path, ctx, d, term }: { path: string; ctx: PullContext; d: P
       // La locale de la cible, si elle existe déjà, est mise à jour par le checkout lui-même.
       if (back) await ops.checkoutRemote(path, `${ctx.remote}/${d.targetBranch}`);
     }
+    // Des branches étaient empilées dessus : proposer de les rejouer sur la cible, sans ses commits.
+    const merged = d.fork ? undefined : refs?.refs.find((r) => r.kind === "local" && r.upstream === `${ctx.remote}/${d.sourceBranch}`);
+    if (merged) await leaveStack(path, merged.short, { onto: `refs/remotes/${ctx.remote}/${d.targetBranch}` });
   };
 
   const setOpen = async (value: boolean) => {

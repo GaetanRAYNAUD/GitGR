@@ -39,16 +39,12 @@ Les étapes 1 à 14 et les demandes du 18/12 sont faites (cf. FAIT.md). Les limi
 
 ### Étape 15 — idées retenues le 31/12
 
-Les deux premières (conflits prévus, fixup vers un commit) sont faites, cf. FAIT.md. La 3 est cadrée (31/12). Ordre décidé ensuite : 7 et 8, 9 et 10, 4 à 6, puis 11 à 13.
+Les trois premières (conflits prévus, fixup vers un commit, branches empilées) sont faites, cf. FAIT.md. Ordre décidé ensuite : 7 et 8, 9 et 10, 4 à 6, puis 11 à 13.
 
 **Historique et branches**
 - [ ] **2. Fixup vers un commit**, fait (cf. FAIT.md) ; reste, plus tard peut-être :
   - passer par un rebase arrêté sur le conflit au lieu de refuser ;
   - proposer le commit d'après le blame des lignes (comme `git absorb`).
-- [ ] **3. Branches empilées** (`main` ← A ← B ← C), pile déduite du graphe, rien d'enregistré. Une PR par lot :
-  - Garder la pile entière : fait, cf. FAIT.md.
-  - Pousser la pile : fait, cf. FAIT.md.
-  - Après le merge de A : rejouer B sur `main` sans les commits de A (même après un squash) et passer la cible de sa PR / MR sur `main`.
 
 **Relecture de PR / MR**
 - [ ] **4. Fichiers « vus »** : une case par fichier, remise à zéro si le fichier change.

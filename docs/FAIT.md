@@ -483,6 +483,11 @@ Compléments et retours d'utilisation, par thème.
   - Décochées d'office : une branche dont la distante a des commits que la locale n'a jamais eus (d'après son reflog), une branche supprimée du serveur, et la branche par défaut de la forge quand git ne la connaît pas. Jamais poussée : une branche qui suit la branche principale ou celle d'une autre (`git switch -c b origin/a`). La destination est dite quand son nom diffère.
   - Case décochée d'office « Créer les PR / MR qui manquent » : titre et description comme dans la fenêtre de création, cible = la branche du dessous.
   - Limites : pas de création depuis un fork, sans compte, avec plusieurs remotes, si la liste des PR est incomplète ou si la forge ne répond pas en 5 s ; la cible d'une PR qui existe déjà n'est pas corrigée ; pas de test contre une vraie forge.
+- **Branches empilées, après le merge d'une branche** (3, troisième lot) : menu d'une branche locale, « Sortir de la pile… » ; proposé aussi après un merge fait depuis la vue d'une PR / MR.
+  - `branches::stack_exit` : les branches du dessus, et où les rejouer (la principale si le contenu y est déjà, sinon la branche du dessous, prise sur le serveur sauf si la locale y est en avance, sinon la principale) ; dit si le contenu y est déjà, squash compris (une fusion à blanc n'apporte rien).
+  - `unstack` : la branche courante passe par un vrai rebase (`--onto`, qui s'arrête sur un conflit comme d'habitude), les autres sont rejouées sans checkout. Après un vrai merge, rien n'est à rejouer : seule la cible change.
+  - Case cochée d'office : la cible des PR / MR qui visaient la branche passe sur la nouvelle (`setBase`). Le message propose ensuite « Pusher la pile… ».
+  - Limites : un merge automatique ou fait sur la forge n'est pas détecté de lui-même (passer par le menu) ; un squash n'est plus reconnu si la cible a changé depuis les mêmes lignes (l'action reste possible) ; sur un conflit de la courante, rien d'autre ne bouge : les autres branches du dessus restent à rejouer ensuite (relancer l'action) ; une branche qui contient un merge n'est pas rejouée (dit) ; pas de test contre une vraie forge.
 - **Icône du serveur MCP** : `serverInfo.icons` (PNG de 128 px en `data:`). L'affichage dépend du client ; pas vérifié dans Claude.
 
 ### Retours de la 1.0.0 (issues #220 à #227)

@@ -1696,6 +1696,42 @@ fn once_had(path: &Path, name: &str, sha: &str) -> bool {
 /// parents, en dessous (jusqu'à la branche principale) et au-dessus. Vide pour la branche
 /// principale ou une branche qui n'a pas de commit à elle.
 pub fn stack(path: &Path, branch: &str) -> Result<Vec<StackPush>, String> {
+    let members = stack_line(path, branch)?;
+    let trunks = trunks(path);
+    let targets = members.iter().map(|(name, _)| push_target(path, name, None)).collect::<Result<Vec<_>, _>>()?;
+    let mut out = Vec::new();
+    for (i, (name, commits)) in members.iter().enumerate() {
+        let below = below_in(&members, commits);
+        let target = &targets[i];
+        let remote_branch = target.branch.strip_prefix("refs/heads/").unwrap_or(&target.branch).to_string();
+        let ancestor = |a: &str, b: &str| run(Some(path), &["merge-base", "--is-ancestor", a, b]).is_ok();
+        let remote_sha = run(Some(path), &["rev-parse", "-q", "--verify", &format!("refs/remotes/{}/{remote_branch}^{{commit}}", target.remote)]).ok();
+        // `git switch -c b origin/a` : b suit la branche de a, et `git push` irait dessus.
+        let shared = || targets.iter().enumerate().any(|(j, t)| j != i && t.remote == target.remote && t.branch == target.branch);
+        let other = trunks.contains(&remote_branch) || (remote_branch != *name && (local_exists(path, &remote_branch) || shared()));
+        let state = match &remote_sha {
+            _ if other => "other",
+            None if upstream_of(path, name).is_some_and(|(r, _)| r != ".") => "gone",
+            None => "new",
+            Some(there) if *there == commits[0] => "upToDate",
+            Some(there) if ancestor(there, &commits[0]) => "ahead",
+            Some(there) if ancestor(&commits[0], there) => "behind",
+            Some(there) if once_had(path, name, there) => "force",
+            Some(_) => "diverged",
+        };
+        out.push(StackPush { name: name.clone(), below: below.map(str::to_string), remote: target.remote.clone(), remote_branch, remote_sha, state });
+    }
+    Ok(out)
+}
+
+/// Branche de `members` ([`stack_line`]) juste en dessous de celle dont voici les commits.
+fn below_in<'a>(members: &'a [(String, Vec<String>)], commits: &[String]) -> Option<&'a str> {
+    commits.iter().skip(1).find_map(|c| members.iter().find(|(_, other)| other.first() == Some(c))).map(|(name, _)| name.as_str())
+}
+
+/// Branches de la pile de `branch` (cf. [`stack`]), de bas en haut, avec leurs commits absents de la
+/// branche principale, du plus récent au plus ancien. Ne demande pas de remote.
+fn stack_line(path: &Path, branch: &str) -> Result<Vec<(String, Vec<String>)>, String> {
     check_dir(path)?;
     if branch.starts_with('-') || !local_exists(path, branch) {
         return Err("branch_not_found".into());
@@ -1730,30 +1766,7 @@ pub fn stack(path: &Path, branch: &str) -> Result<Vec<StackPush>, String> {
         }
     }
     members.sort_by_key(|(_, commits)| commits.len());
-    let targets = members.iter().map(|(name, _)| push_target(path, name, None)).collect::<Result<Vec<_>, _>>()?;
-    let mut out = Vec::new();
-    for (i, (name, commits)) in members.iter().enumerate() {
-        let below = commits.iter().skip(1).find_map(|c| members.iter().find(|(_, other)| other.first() == Some(c)));
-        let target = &targets[i];
-        let remote_branch = target.branch.strip_prefix("refs/heads/").unwrap_or(&target.branch).to_string();
-        let ancestor = |a: &str, b: &str| run(Some(path), &["merge-base", "--is-ancestor", a, b]).is_ok();
-        let remote_sha = run(Some(path), &["rev-parse", "-q", "--verify", &format!("refs/remotes/{}/{remote_branch}^{{commit}}", target.remote)]).ok();
-        // `git switch -c b origin/a` : b suit la branche de a, et `git push` irait dessus.
-        let shared = || targets.iter().enumerate().any(|(j, t)| j != i && t.remote == target.remote && t.branch == target.branch);
-        let other = trunks.contains(&remote_branch) || (remote_branch != *name && (local_exists(path, &remote_branch) || shared()));
-        let state = match &remote_sha {
-            _ if other => "other",
-            None if upstream_of(path, name).is_some_and(|(r, _)| r != ".") => "gone",
-            None => "new",
-            Some(there) if *there == commits[0] => "upToDate",
-            Some(there) if ancestor(there, &commits[0]) => "ahead",
-            Some(there) if ancestor(&commits[0], there) => "behind",
-            Some(there) if once_had(path, name, there) => "force",
-            Some(_) => "diverged",
-        };
-        out.push(StackPush { name: name.clone(), below: below.map(|(n, _)| n.clone()), remote: target.remote.clone(), remote_branch, remote_sha, state });
-    }
-    Ok(out)
+    Ok(members)
 }
 
 /// Issue de [`restack`] pour une branche ; `conflict` : elle n'a pas bougé.
@@ -1782,12 +1795,18 @@ pub fn restack(path: &Path, old: &str, new: &str, names: &[String]) -> Result<Ve
     if names.iter().any(|n| !known.iter().any(|b| &b.name == n && !b.elsewhere)) {
         return Err("stack_stale".into());
     }
+    let (moved, oldest) = rewritten(path, old, new);
+    replay(path, moved, &oldest, names)
+}
+
+/// Rejoue sans checkout les branches `names`, qui partent de `oldest` ; `moved` : anciens commits
+/// déjà recréés → leur remplaçant.
+fn replay(path: &Path, mut moved: std::collections::HashMap<String, String>, oldest: &str, names: &[String]) -> Result<Vec<Restacked>, String> {
     let drivers = disabled_drivers(path).ok_or("stack_unavailable")?;
     let sign = signs_commits(path);
     let tree_of = |c: &str| run(Some(path), &["rev-parse", &format!("{c}^{{tree}}")]);
     // Ancien commit → recréé ; `trial` : les mêmes, provisoires et non signés, avec leur arbre
     // (absent : commit déjà contenu dans `new`, sauté comme le ferait un rebase).
-    let (mut moved, oldest) = rewritten(path, old, new);
     let mut trial = std::collections::HashMap::<String, (String, Option<String>)>::new();
     let mut results = Vec::new();
     let mut updates = String::from("start\n");
@@ -1845,6 +1864,185 @@ pub fn restack(path: &Path, old: &str, new: &str, names: &[String]) -> Result<Ve
     // Toutes ou aucune, et seulement si elles n'ont pas bougé entre-temps.
     crate::git::run_input_env(Some(path), &["update-ref", "-m", "GitGR: pile rejouée", "--stdin"], &updates, &[]).map_err(|e| classify(&e))?;
     Ok(results)
+}
+
+/// Branche au-dessus de celle qui sort de la pile ; `direct` : juste au-dessus (sa PR / MR la vise).
+#[derive(Serialize, Debug, PartialEq)]
+pub struct ExitBranch {
+    pub name: String,
+    pub elsewhere: bool,
+    pub direct: bool,
+    /// Un merge au-dessus de la branche qui sort : elle ne se rejoue pas.
+    pub merges: bool,
+}
+
+/// Ce que donnerait la sortie d'une branche de sa pile ([`stack_exit`]).
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct StackExit {
+    /// Où vont les branches du dessus : nom complet, puis court (`origin/main`).
+    pub onto: String,
+    pub onto_short: String,
+    /// Son contenu y est déjà (merge, squash ou rebase).
+    pub merged: bool,
+    /// Ses commits y sont tels quels : rien à rejouer.
+    pub contained: bool,
+    pub above: Vec<ExitBranch>,
+}
+
+/// `tip` est-il dans `onto` : tel quel, et par son contenu (merge, squash ou rebase : l'y fusionner
+/// encore n'apporterait rien).
+fn merged_into(path: &Path, tip: &str, onto: &str) -> (bool, bool) {
+    if run(Some(path), &["merge-base", "--is-ancestor", tip, onto]).is_ok() {
+        return (true, true);
+    }
+    let tree = disabled_drivers(path).and_then(|d| try_merge(path, &d, None, onto, tip)).and_then(Result::ok);
+    (false, tree.is_some() && tree == run(Some(path), &["rev-parse", &format!("{onto}^{{tree}}")]).ok())
+}
+
+/// Où rejouer les branches au-dessus de `branch` : la branche principale si le contenu de `branch` y
+/// est déjà, sinon la branche du dessous, sinon la principale. Celle du dessous est prise sur le
+/// serveur quand il n'y manque rien de la locale (elle vient peut-être d'y recevoir `branch`).
+fn exit_onto(path: &Path, branch: &str, tip: &str) -> Result<String, String> {
+    let trunk = match crate::git::push_base(path) {
+        Some(base) => Some(format!("refs/remotes/{base}")),
+        None => ["main", "master"].iter().find(|b| local_exists(path, b)).map(|b| format!("refs/heads/{b}")),
+    };
+    let members = stack_line(path, branch)?;
+    let below = members.iter().find(|(name, _)| name == branch).and_then(|(_, commits)| below_in(&members, commits));
+    let Some(below) = below.filter(|_| !trunk.as_ref().is_some_and(|t| merged_into(path, tip, t).1)) else {
+        return trunk.ok_or_else(|| "stack_no_trunk".into());
+    };
+    // Sans remote, `stack` échoue : la locale.
+    let pushed = stack(path, branch).unwrap_or_default().into_iter().find(|b| b.name == below);
+    Ok(match pushed {
+        Some(b) if ["upToDate", "behind", "diverged"].contains(&b.state) => format!("refs/remotes/{}/{}", b.remote, b.remote_branch),
+        _ => format!("refs/heads/{below}"),
+    })
+}
+
+/// Sortie de `branch` de sa pile, le plus souvent après son merge : les branches du dessus, et où
+/// les rejouer (`onto`, sinon cf. [`exit_onto`]).
+pub fn stack_exit(path: &Path, branch: &str, onto: Option<&str>) -> Result<StackExit, String> {
+    check_dir(path)?;
+    if branch.starts_with('-') || !local_exists(path, branch) {
+        return Err("branch_not_found".into());
+    }
+    let trunks = trunks(path);
+    if trunks.iter().any(|t| t == branch) {
+        return Err("stack_no_trunk".into());
+    }
+    let tip = run(Some(path), &["rev-parse", "--verify", &format!("refs/heads/{branch}")])?;
+    let full = match onto {
+        Some(full) => full.to_string(),
+        None => exit_onto(path, branch, &tip)?,
+    };
+    check_branch_ref(path, &full)?;
+    let onto = run(Some(path), &["rev-parse", "--verify", &format!("{full}^{{commit}}")])?;
+    let (contained, merged) = merged_into(path, &tip, &onto);
+    let current = current_branch(path);
+    let others = other_branches(path, &["--contains", &tip])?;
+    let mut above: Vec<(ExitBranch, Vec<String>)> = Vec::new();
+    for (name, _) in local_branches(path, &["--contains", &tip])? {
+        let ours = format!("refs/heads/{name}");
+        if trunks.contains(&name) || ours == full {
+            continue;
+        }
+        // Sans ce qui est déjà dans `onto` : toute la suite de la principale, pour une vieille branche.
+        let commits: Vec<String> = run(Some(path), &["rev-list", &ours, "--not", &tip, &onto])?.lines().map(str::to_string).collect();
+        if commits.is_empty() {
+            continue;
+        }
+        let merges = !contained && !run(Some(path), &["rev-list", "--merges", "-n", "1", &format!("{tip}..{ours}")])?.is_empty();
+        let elsewhere = current.as_ref() != Some(&name) && others.iter().any(|(b, _)| b.name == name && b.elsewhere);
+        above.push((ExitBranch { name, elsewhere, direct: true, merges }, commits));
+    }
+    above.sort_by_key(|(_, commits)| commits.len());
+    let tips: std::collections::HashSet<String> = above.iter().map(|(_, commits)| commits[0].clone()).collect();
+    let list = above.into_iter().map(|(b, commits)| ExitBranch { direct: !commits[1..].iter().any(|c| tips.contains(c)), ..b });
+    let onto_short = full.trim_start_matches("refs/heads/").trim_start_matches("refs/remotes/").to_string();
+    Ok(StackExit { above: list.collect(), onto_short, onto: full, merged, contained })
+}
+
+/// Issue de [`unstack`] ; `result` : le rebase de la branche courante, s'il a eu lieu ; `left` :
+/// branches restées où elles étaient, parce qu'il s'est arrêté sur un conflit, ou qu'elles n'ont pas
+/// pu être rejouées après lui (outil de merge configuré…).
+#[derive(Serialize, Debug, Default)]
+pub struct Unstacked {
+    pub result: OpResult,
+    pub branches: Vec<Restacked>,
+    pub left: Vec<String>,
+}
+
+/// Rejoue sur `onto` les branches au-dessus de `branch` sans les commits de celle-ci, qui ne bouge
+/// pas. La courante passe par un vrai rebase, qui déplace celles entre les deux et s'arrête sur un
+/// conflit comme d'habitude (alors rien d'autre ne bouge : l'abandonner rend la pile d'avant) ; les
+/// autres sont rejouées sans checkout.
+pub fn unstack(path: &Path, branch: &str, onto: &str, auto_stash: bool) -> Result<Unstacked, String> {
+    let exit = stack_exit(path, branch, Some(onto))?;
+    if operation(path).is_some() {
+        return Err("operation_in_progress".into());
+    }
+    if exit.contained {
+        return Ok(Unstacked::default());
+    }
+    let tip = run(Some(path), &["rev-parse", "--verify", &format!("refs/heads/{branch}")])?;
+    let new = run(Some(path), &["rev-parse", "--verify", &format!("{onto}^{{commit}}")])?;
+    let current = current_branch(path).filter(|c| exit.above.iter().any(|b| &b.name == c && !b.merges));
+    let sha_of = |rev: &str| run(Some(path), &["rev-parse", "--verify", rev]);
+    let free: Vec<String> = exit.above.iter().filter(|b| !b.elsewhere && !b.merges && current.as_ref() != Some(&b.name)).map(|b| b.name.clone()).collect();
+    let start = std::collections::HashMap::from([(tip.clone(), new.clone())]);
+    let Some(current) = current else {
+        return Ok(Unstacked { branches: replay(path, start, &tip, &free)?, ..Default::default() });
+    };
+
+    let head = sha_of("HEAD")?;
+    // Celles en dessous de la courante (avec leur commit), qu'elle emmène, et les autres.
+    let (mut under, mut rest) = (Vec::new(), Vec::new());
+    for name in free {
+        let sha = sha_of(&format!("refs/heads/{name}"))?;
+        if run(Some(path), &["merge-base", "--is-ancestor", &sha, &head]).is_ok() {
+            under.push((name, sha));
+        } else {
+            rest.push(name);
+        }
+    }
+    if !under.is_empty() && !has_update_refs() {
+        return Err("stack_unavailable".into());
+    }
+    let mut args = vec!["rebase"];
+    if has_update_refs() {
+        args.push("--update-refs");
+    }
+    args.extend(["--onto", &new, &tip]);
+    // En premier : s'il est refusé, rien n'a bougé.
+    let result = with_autostash(path, auto_stash, &current, || run_stoppable(path, &args))?;
+    if result.conflicts || operation(path).is_some() {
+        return Ok(Unstacked { result, branches: Vec::new(), left: rest });
+    }
+    let mut branches = Vec::new();
+    let mut moved = start;
+    let mut left = Vec::new();
+    // Les commits communs ne sont pas recréés une deuxième fois : la pile garde sa forme.
+    let now = sha_of("HEAD")?;
+    let line = |range: String| run(Some(path), &["rev-list", "--topo-order", &range]).unwrap_or_default();
+    let (before, after) = (line(format!("{tip}..{head}")), line(format!("{new}..{now}")));
+    if before.lines().count() == after.lines().count() {
+        moved.extend(before.lines().zip(after.lines()).map(|(a, b)| (a.to_string(), b.to_string())));
+    }
+    for (name, sha) in under {
+        moved.insert(sha, sha_of(&format!("refs/heads/{name}"))?);
+        branches.push(Restacked { branch: name, conflict: None });
+    }
+    moved.insert(head, now);
+    branches.push(Restacked { branch: current, conflict: None });
+    if !rest.is_empty() {
+        match replay(path, moved, &tip, &rest) {
+            Ok(done) => branches.extend(done),
+            Err(_) => left = rest,
+        }
+    }
+    Ok(Unstacked { result, branches, left })
 }
 
 /// Cherry-pick de `shas` (du plus ancien au plus récent) sur la branche locale `branch` **sans
@@ -3245,6 +3443,177 @@ mod tests {
         git(p, &["branch", "-q", "-u", "origin/main", "b"]);
         git(p, &["branch", "-q", "-u", "origin/b", "c"]);
         assert_eq!(states(), ["gone", "other", "other"]);
+    }
+
+    /// Le commit unique qui met `a` dans `main` (squash), après un autre commit.
+    fn squash_a_into_main(p: &Path) {
+        git(p, &["switch", "-q", "main"]);
+        commit_file(p, "m.txt", "m\n");
+        git(p, &["merge", "-q", "--squash", "a"]);
+        git(p, &["commit", "-q", "-m", "a (#1)"]);
+    }
+
+    #[test]
+    fn a_squashed_branch_leaves_its_stack() {
+        let repo = temp_repo();
+        let p = repo.path();
+        let [a, _, _] = stack(p);
+        git(p, &["switch", "-q", "a"]);
+        // Deux commits, dont le second reprend le premier : les rejouer sur `main` serait un conflit.
+        commit_file(p, "a.txt", "2\n");
+        git(p, &["rebase", "-q", "--onto", "a", &a, "b"]);
+        git(p, &["rebase", "-q", "--onto", "b", "c~1", "c"]);
+        assert!(!stack_exit(p, "a", None).unwrap().merged);
+        squash_a_into_main(p);
+        let exit = stack_exit(p, "a", None).unwrap();
+        assert!(exit.merged && !exit.contained);
+        assert_eq!(exit.onto_short, "main");
+        let above: Vec<_> = exit.above.iter().map(|b| (b.name.as_str(), b.direct)).collect();
+        assert_eq!(above, [("b", true), ("c", false)]);
+
+        // Depuis main : aucun checkout.
+        let done = unstack(p, "a", &exit.onto, false).unwrap();
+        assert!(done.branches.len() == 2 && done.branches.iter().all(|r| r.conflict.is_none()));
+        assert_eq!(git(p, &["rev-parse", "b~1", "c~1"]), git(p, &["rev-parse", "main", "b"]));
+        assert_eq!(git(p, &["log", "--format=%s", "main..c"]).lines().count(), 2);
+    }
+
+    #[test]
+    fn leaving_a_stack_from_one_of_its_branches() {
+        let repo = temp_repo();
+        let p = repo.path();
+        stack(p);
+        git(p, &["switch", "-q", "-c", "d", "a"]);
+        commit_file(p, "d.txt", "d\n");
+        squash_a_into_main(p);
+        // Sur b : c est au-dessus, d à part.
+        git(p, &["switch", "-q", "b"]);
+        let done = unstack(p, "a", "refs/heads/main", false).unwrap();
+        assert!(!done.result.conflicts);
+        let mut moved: Vec<_> = done.branches.iter().map(|r| r.branch.as_str()).collect();
+        moved.sort();
+        assert_eq!(moved, ["b", "c", "d"]);
+        assert_eq!(git(p, &["rev-parse", "b~1", "c~1", "d~1"]), git(p, &["rev-parse", "main", "b", "main"]));
+        assert_eq!(git(p, &["status", "--porcelain"]), "");
+    }
+
+    #[test]
+    fn leaving_a_stack_keeps_the_commits_shared_with_the_current_branch() {
+        let repo = temp_repo();
+        let p = repo.path();
+        let [_, b, _] = stack(p);
+        // e part de b, sous la courante c ; g d'un commit de c qui n'a pas de branche.
+        git(p, &["switch", "-q", "-c", "e", &b]);
+        commit_file(p, "e.txt", "e\n");
+        git(p, &["switch", "-q", "-c", "g", "c"]);
+        commit_file(p, "g.txt", "g\n");
+        git(p, &["switch", "-q", "c"]);
+        commit_file(p, "c2.txt", "c\n");
+        squash_a_into_main(p);
+        git(p, &["switch", "-q", "c"]);
+        // Une seconde passe après le rebase : b rejouée une deuxième fois serait un autre commit.
+        let hooks = p.join(".git/hooks");
+        std::fs::create_dir_all(&hooks).unwrap();
+        std::fs::write(hooks.join("post-rewrite"), "#!/bin/sh\nsleep 2\n").unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(hooks.join("post-rewrite"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let done = unstack(p, "a", "refs/heads/main", false).unwrap();
+        assert!(done.left.is_empty() && done.branches.len() == 4);
+        assert_eq!(git(p, &["rev-parse", "b~1", "c~2", "e~1", "g~1"]), git(p, &["rev-parse", "main", "b", "b", "c~1"]));
+    }
+
+    #[test]
+    fn a_conflict_moves_nothing_else_so_that_aborting_restores_the_stack() {
+        let repo = temp_repo();
+        let p = repo.path();
+        let [_, b, c] = stack(p);
+        git(p, &["switch", "-q", "-c", "d", "a"]);
+        commit_file(p, "d.txt", "d\n");
+        let d = git(p, &["rev-parse", "d"]);
+        squash_a_into_main(p);
+        commit_file(p, "b.txt", "autre\n");
+        git(p, &["switch", "-q", "b"]);
+        let done = unstack(p, "a", "refs/heads/main", false).unwrap();
+        assert!(done.result.conflicts && done.branches.is_empty());
+        let mut left = done.left;
+        left.sort();
+        assert_eq!(left, ["c", "d"]);
+        abort_operation(p).unwrap();
+        assert_eq!(git(p, &["rev-parse", "b", "c", "d"]), [b, c, d].join("\n"));
+    }
+
+    #[test]
+    fn a_branch_with_a_merge_is_said_and_left_in_place() {
+        let repo = temp_repo();
+        let p = repo.path();
+        stack(p);
+        // « Mettre à jour » la PR de b : a, qui a avancé, y est mergée.
+        git(p, &["switch", "-q", "a"]);
+        commit_file(p, "a2.txt", "a\n");
+        git(p, &["switch", "-q", "b"]);
+        git(p, &["merge", "-q", "--no-edit", "a"]);
+        let b = git(p, &["rev-parse", "b"]);
+        squash_a_into_main(p);
+        let above = stack_exit(p, "a", None).unwrap().above;
+        assert_eq!(above, [ExitBranch { name: "b".into(), elsewhere: false, direct: true, merges: true }]);
+        assert!(unstack(p, "a", "refs/heads/main", false).unwrap().branches.is_empty());
+        assert_eq!(git(p, &["rev-parse", "b"]), b);
+        // Un vrai merge : rien à rejouer, elle compte comme les autres (la cible de sa PR change).
+        git(p, &["merge", "-q", "--no-edit", "a"]);
+        let exit = stack_exit(p, "a", None).unwrap();
+        assert!(exit.contained && exit.above.len() == 1 && !exit.above[0].merges);
+    }
+
+    #[test]
+    fn a_refused_rebase_leaves_the_whole_stack_in_place() {
+        let repo = temp_repo();
+        let p = repo.path();
+        stack(p);
+        git(p, &["switch", "-q", "-c", "d", "a"]);
+        commit_file(p, "d.txt", "d\n");
+        let d = git(p, &["rev-parse", "d"]);
+        squash_a_into_main(p);
+        git(p, &["switch", "-q", "b"]);
+        std::fs::write(p.join("b.txt"), "modifié\n").unwrap();
+        assert_eq!(unstack(p, "a", "refs/heads/main", false).unwrap_err(), "local_changes_conflict");
+        assert_eq!(git(p, &["rev-parse", "d"]), d);
+    }
+
+    #[test]
+    fn leaving_the_middle_of_a_stack_goes_to_the_branch_below() {
+        let repo = temp_repo();
+        let p = repo.path();
+        stack(p);
+        // Sans remote : la locale, et non main, qui n'a pas les commits de a.
+        assert_eq!(stack_exit(p, "b", None).unwrap().onto, "refs/heads/a");
+        let server = tempfile::tempdir().unwrap();
+        git(server.path(), &["init", "-q", "--bare"]);
+        git(p, &["remote", "add", "origin", server.path().to_str().unwrap()]);
+        git(p, &["push", "-q", "origin", "main", "a", "b"]);
+        assert_eq!(stack_exit(p, "b", None).unwrap().onto, "refs/remotes/origin/a");
+        // a suit la principale (`git switch -c a origin/main`) : ce n'est pas a sur le serveur.
+        git(p, &["branch", "-q", "--set-upstream-to", "origin/main", "a"]);
+        assert_eq!(stack_exit(p, "b", None).unwrap().onto, "refs/heads/a");
+        // a et b mergées toutes les deux : c va sur la principale.
+        git(p, &["switch", "-q", "main"]);
+        git(p, &["merge", "-q", "--squash", "b"]);
+        git(p, &["commit", "-q", "-m", "a et b"]);
+        git(p, &["push", "-q", "origin", "main"]);
+        assert_eq!(stack_exit(p, "b", None).unwrap().onto, "refs/remotes/origin/main");
+    }
+
+    #[test]
+    fn leaving_a_stack_after_a_real_merge_replays_nothing() {
+        let repo = temp_repo();
+        let p = repo.path();
+        let [_, b, _] = stack(p);
+        git(p, &["switch", "-q", "main"]);
+        git(p, &["merge", "-q", "--no-ff", "--no-edit", "a"]);
+        let exit = stack_exit(p, "a", None).unwrap();
+        assert!(exit.contained && exit.above.len() == 2);
+        assert!(unstack(p, "a", &exit.onto, false).unwrap().branches.is_empty());
+        assert_eq!(git(p, &["rev-parse", "b"]), b);
+        assert_eq!(stack_exit(p, "main", None).unwrap_err(), "stack_no_trunk");
     }
 
     #[test]

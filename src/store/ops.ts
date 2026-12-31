@@ -21,7 +21,7 @@ import { remoteProfile } from "../lib/profiles";
 import { repoFree } from "../lib/repoFree";
 import { shortcutText } from "../lib/useShortcut";
 import { goneBranches, splitRemoteBranch } from "../lib/refs";
-import type { GitRef, OpResult, RebaseStep, ProviderKind, PullStrategy, ResetMode } from "../lib/types";
+import type { GitRef, OpResult, RebaseStep, Restacked, ProviderKind, PullStrategy, ResetMode } from "../lib/types";
 import { type NoticeAction, useApp } from "./app";
 import { useDialogs } from "./dialogs";
 import { useGraph, WIP } from "./graph";
@@ -124,6 +124,10 @@ interface OpsStore {
   /** Pousse ces branches dans l'ordre (`expected` : push forcé, si la distante a encore ce
    *  commit) ; celles en échec, ou `null` si tout s'est arrêté (dit, avec `retry` pour réessayer). */
   pushStack(path: string, branches: { name: string; expected: string | null }[], retry: () => unknown): Promise<{ name: string; error: string }[] | null>;
+  /** Rejoue sur `onto` (`label` : son nom court) les branches au-dessus de `branch`, sans ses commits ;
+   *  `push` : proposé ensuite, pour l'une des branches rejouées. Celles restées où elles étaient (la
+   *  courante, arrêtée sur un conflit, n'en est pas), ou `null` si rien n'a été fait. */
+  unstack(path: string, branch: string, onto: string, label: string, push: (moved: string) => void): Promise<string[] | null>;
   /** Rejoue `branches` sur la branche courante, réécrite de `old` à `next` (cf. store/stack.ts). */
   restack(path: string, branch: string, old: string, next: string, branches: string[]): Promise<boolean>;
   /** Déplace une branche qui n'est pas la courante sur un commit (confirmation). */
@@ -230,8 +234,8 @@ function undoable(path: string, text: string) {
   useApp.getState().notify(text, false, [{ label: t("undo.undoKeys", { keys: shortcutText("undo") }), onClick: () => void useOps.getState().replay(path, "undo") }]);
 }
 
-/** Conséquences d'une commande passée par l'auto-stash : stash gardé, conflits. */
-function report(r: OpResult, label: string) {
+/** Conséquences d'une commande passée par l'auto-stash : stash gardé, conflits (vide : rien). */
+function reportText(r: OpResult, label: string): string {
   // Arrêté sur des conflits avec un auto-stash : les deux messages, sinon les modifications
   // mises de côté passeraient inaperçues.
   const parts = [
@@ -239,7 +243,12 @@ function report(r: OpResult, label: string) {
     r.stopped && t("notice.rebaseStopped"),
     r.stashKept && t(r.stopped ? "notice.stashWaiting" : "notice.stashKept", { label: AUTOSTASH_PREFIX + label }),
   ].filter(Boolean);
-  if (parts.length) notify(parts.join(" "), true);
+  return parts.join(" ");
+}
+
+function report(r: OpResult, label: string) {
+  const text = reportText(r, label);
+  if (text) notify(text, true);
 }
 
 /** Après un changement de HEAD sans modifications en cours : le nouveau commit courant est sélectionné. */
@@ -350,6 +359,28 @@ export const useOps = create<OpsStore>((set, get) => {
     ...(error === "auth_failed" || error === "wrong_passphrase" || error === "push_workflow_scope" ? [{ label: t("errors.openProfiles"), onClick: () => useProfiles.getState().openPage() }] : []),
   ];
   const isNet = (error: string) => ["auth_failed", "network_unreachable", "host_key_unknown", "wrong_passphrase", "push_workflow_scope"].includes(error);
+
+  /** Dit quelles branches de la pile ont été rejouées sur `onto`, et celles qu'un conflit a
+   *  laissées où elles étaient (texte `conflict`). `said` : à dire dans le même message, qui
+   *  remplacerait sinon le précédent. */
+  const restacked = (all: Restacked[], onto: string, conflict: string, vars: Record<string, string> = {}, said = "", actions?: (done: string[]) => NoticeAction[]): boolean => {
+    const done = all.filter((r) => !r.conflict).map((r) => r.branch);
+    const stuck = all.filter((r) => r.conflict);
+    const text = done.length ? t("stack.done", { count: done.length, branches: done.join(", "), branch: onto }) : "";
+    if (said || text) useApp.getState().notify([said, text].filter(Boolean).join(" "), !!said, done.length ? actions?.(done) : undefined);
+    if (stuck.length === 0) return true;
+    const c = stuck[0].conflict!;
+    return fail(
+      t(conflict, {
+        ...vars,
+        count: stuck.length,
+        branches: stuck.map((r) => r.branch).join(", "),
+        sha: c.sha.slice(0, 7),
+        subject: c.subject,
+        files: c.files.slice(0, 5).join(", ") + (c.files.length > 5 ? "…" : ""),
+      }),
+    );
+  };
 
   /** Checkout générique : auto-stash, compte rendu, sélection du nouveau HEAD. Renvoie le
    *  résultat de la commande (`null` : échec, erreur affichée). */
@@ -898,20 +929,24 @@ export const useOps = create<OpsStore>((set, get) => {
     async restack(path, branch, old, next, branches) {
       const out = await exec(path, ["operation", "restack"], () => api.restack(path, old, next, branches));
       if (!out.ok) return fail(out.error);
-      const done = out.value.filter((r) => !r.conflict).map((r) => r.branch);
-      const stuck = out.value.filter((r) => r.conflict);
-      if (done.length) notify(t("stack.done", { count: done.length, branches: done.join(", "), branch }));
-      if (stuck.length === 0) return true;
-      const c = stuck[0].conflict!;
-      return fail(
-        t("stack.conflict", {
-          count: stuck.length,
-          branches: stuck.map((r) => r.branch).join(", "),
-          sha: c.sha.slice(0, 7),
-          subject: c.subject,
-          files: c.files.slice(0, 5).join(", ") + (c.files.length > 5 ? "…" : ""),
-        }),
-      );
+      return restacked(out.value, branch, "stack.conflict");
+    },
+
+    async unstack(path, branch, onto, label, push) {
+      // Lu avant : pendant un rebase arrêté, HEAD est détachée.
+      const current = currentBranch(path) ?? "HEAD";
+      const out = await exec(path, ["operation", "unstack"], () => api.unstack(path, branch, onto, autoStash(path)));
+      if (!out.ok) {
+        fail(out.error);
+        return null;
+      }
+      const { result, branches, left } = out.value;
+      const vars = { count: left.length, branches: left.join(", "), leaving: branch };
+      const said = [reportText(result, current), result.conflicts && left.length > 0 && t("stack.leaveLater", vars)].filter(Boolean).join(" ");
+      restacked(branches, label, "stack.leaveConflict", { leaving: branch }, said, (done) => [{ label: t("stack.menu"), onClick: () => push(done[0]) }]);
+      if (left.length && !result.conflicts) fail(t("stack.leaveLeft", vars));
+      if (!result.conflicts) await selectHead(path);
+      return [...branches.filter((b) => b.conflict).map((b) => b.branch), ...left];
     },
 
     async replay(path, dir) {

@@ -8,7 +8,7 @@ import type { FileDiff, GitRef, RefsInfo, RemoteInfo } from "../../lib/types";
 import { api, errorCode } from "../../lib/api";
 import { useApp } from "../../store/app";
 import { useGraph } from "../../store/graph";
-import { pushStack } from "../../store/stack";
+import { leaveStack, pushStack } from "../../store/stack";
 import { changedCount, useWork } from "../../store/worktree";
 import { useDialogs } from "../../store/dialogs";
 import { usePullList } from "../../store/pullList";
@@ -212,17 +212,25 @@ function integrateItems(t: TFunction, path: string, r: GitRef, refs: RefsInfo | 
   ];
 }
 
-/** Push de toute la pile de la branche ; la précision dit combien de branches elle compte. Rien
- *  sans remote, ni quand la branche est seule avec la principale. */
+/** Push de toute la pile de la branche (la précision dit combien de branches elle compte), et sa
+ *  sortie de la pile une fois mergée. Rien quand la branche est seule avec la principale. */
 function stackItem(t: TFunction, path: string, r: GitRef, refs: RefsInfo | null): MenuItem[] {
   const trunk = (name: string) => name === "main" || name === "master";
   const others = (refs?.refs ?? []).some((x) => x.kind === "local" && x.short !== r.short && !trunk(x.short));
-  if (!others || trunk(r.short) || !refs?.remotes.length) return [];
+  if (!others || trunk(r.short)) return [];
   const hint = async (): Promise<MenuHint> => {
     const count = (await api.stack(path, r.short)).length;
     return { text: count > 1 ? t("stack.menuCount", { count }) : t("stack.menuAlone") };
   };
-  return [{ label: t("stack.menu"), title: t("stack.menuHint"), hint, onClick: () => void pushStack(path, r.short) }];
+  const exit = async (): Promise<MenuHint> => {
+    const e = await api.stackExit(path, r.short);
+    return { text: e.above.length === 0 ? t("stack.leaveHintNone") : t(e.merged ? "stack.leaveHintMerged" : "stack.leaveHintUnmerged") };
+  };
+  const busy = !!useWork.getState().repos[path]?.status?.operation;
+  return [
+    ...(refs?.remotes.length ? [{ label: t("stack.menu"), title: t("stack.menuHint"), hint, onClick: () => void pushStack(path, r.short) }] : []),
+    { label: t("stack.leave"), disabled: busy, title: busy ? t("menu.why.operation") : t("stack.leaveHint"), hint: exit, onClick: () => void leaveStack(path, r.short) },
+  ];
 }
 
 /** Branche suivie : les branches du même nom sur chaque remote, une autre au choix, aucune. */

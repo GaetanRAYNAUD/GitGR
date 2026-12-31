@@ -164,7 +164,9 @@ import type { AgentCiPlan, AgentPullPlan, CiJob, CiLog,
   StashChanges,
   Restacked,
   StackBranch,
+  StackExit,
   StackPush,
+  Unstacked,
   StashEntry,
   ConflictVersions,
   IssueSummary,
@@ -481,6 +483,10 @@ export interface Api {
   rebaseOnto(path: string, branch: string, autoStash: boolean, updateRefs?: boolean): Promise<OpResult>;
   /** Pile dont fait partie `branch`, de bas en haut (vide : branche principale, ou sans commit à elle). */
   stack(path: string, branch: string): Promise<StackPush[]>;
+  /** Ce que donnerait la sortie de `branch` de sa pile ; `onto` absent : la branche du dessous, ou la principale. */
+  stackExit(path: string, branch: string, onto?: string): Promise<StackExit>;
+  /** Rejoue sur `onto` les branches au-dessus de `branch`, sans les commits de celle-ci. */
+  unstack(path: string, branch: string, onto: string, autoStash: boolean): Promise<Unstacked>;
   /** Branches de la pile en dessous de la courante, qu'un rebase sur `branch` peut déplacer aussi. */
   stackBelow(path: string, branch: string): Promise<StackBranch[]>;
   /** Branches restées sur les anciens commits de la courante, réécrite de `old` à `new`. */
@@ -1004,6 +1010,8 @@ const tauriApi: Api = {
   mergeBranch: (path, branch, autoStash, noVerify) => invoke("merge_branch", { path, branch, autoStash, noVerify: !!noVerify }),
   rebaseOnto: (path, branch, autoStash, updateRefs) => invoke("rebase_onto", { path, branch, autoStash, updateRefs: updateRefs ?? null }),
   stack: (path, branch) => invoke("stack", { path, branch }),
+  stackExit: (path, branch, onto) => invoke("stack_exit", { path, branch, onto: onto ?? null }),
+  unstack: (path, branch, onto, autoStash) => invoke("unstack", { path, branch, onto, autoStash }),
   stackBelow: (path, branch) => invoke("stack_below", { path, branch }),
   stackBehind: (path, old, next) => invoke("stack_behind", { path, old, new: next }),
   restack: (path, old, next, branches) => invoke("restack", { path, old, new: next, branches }),
@@ -2143,6 +2151,8 @@ const mockApi: Api = {
   },
   // Pas de pile dans l'historique simulé.
   stack: async (_path, branch) => [{ name: branch, below: null, remote: "origin", remoteBranch: branch, remoteSha: null, state: "new" }],
+  stackExit: async () => ({ onto: "refs/remotes/origin/main", ontoShort: "origin/main", merged: false, contained: false, above: [] }),
+  unstack: async () => ({ result: { stashed: false, stashKept: false, conflicts: false, stopped: false }, branches: [], left: [] }),
   stackBelow: async () => [],
   stackBehind: async () => [],
   restack: async (_path, _old, _next, branches) => branches.map((branch) => ({ branch, conflict: null })),
