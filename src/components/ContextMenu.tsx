@@ -202,13 +202,16 @@ function MenuList({ x, y, items, label, labelledBy, altX, onBack, focusFirst, on
   }, [focusFirst]);
 
   // Une indication arrivée après coup élargit le menu : ramené dans la fenêtre, sans grandir sous
-  // le pointeur s'il est ouvert vers la gauche.
+  // le pointeur s'il est ouvert vers la gauche. Un sous-menu passe à gauche de son parent plutôt que
+  // de le couvrir (le clic irait à une de ses actions), sauf si le pointeur y est déjà ou que
+  // la place y manque aussi.
   useLayoutEffect(() => {
     const el = ref.current;
     // À l'ouverture, l'effet ci-dessus place déjà le menu (position pas encore appliquée ici).
     if (!el || !Object.keys(hints).length) return;
     const { width, right } = el.getBoundingClientRect();
     const over = right + MARGIN - window.innerWidth;
+    if (over > 0 && altX !== undefined && altX - width >= MARGIN && !el.matches(":hover")) leftward.current = true;
     if (leftward.current) setPos((p) => ({ ...p, left: Math.max(MARGIN, (altX ?? x) - width) }));
     else if (over > 0) setPos((p) => ({ ...p, left: Math.max(MARGIN, p.left - over) }));
   }, [hints, x, altX]);

@@ -131,6 +131,7 @@ test("pousser la pile : une confirmation, push forcé seulement pour les branche
     const { page } = app;
     const locals = page.getByRole("navigation", { name: "Branches et tags" }).locator(".side-group").first();
     await locals.getByRole("treeitem", { name: /^bas/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Pile de branches", exact: true }).hover();
     const item = page.getByRole("menuitem", { name: "Pousser la pile…" });
     await expect(item).toContainText("3 branches");
     await item.click();
@@ -165,6 +166,7 @@ test("sortir de la pile une branche squashée sur le serveur : celles du dessus 
     const { page } = app;
     const locals = page.getByRole("navigation", { name: "Branches et tags" }).locator(".side-group").first();
     await locals.getByRole("treeitem", { name: /^bas/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Pile de branches", exact: true }).hover();
     await page.getByRole("menuitem", { name: "Sortir de la pile…" }).click();
     const ask = page.getByRole("alertdialog", { name: "Sortir bas de la pile" });
     await expect(ask).toContainText("Le contenu de bas est déjà dans origin/main.");

@@ -87,14 +87,18 @@ test.describe("dépôt propre", () => {
 
   test("la branche courante ne peut pas être supprimée depuis son menu", async ({ page }) => {
     await branch(page, "main").click({ button: "right" });
-    await expect(menu(page).getByRole("menuitem", { name: "Supprimer…" })).toBeDisabled();
-    await expect(menu(page).getByRole("menuitem", { name: "Supprimer…" })).toHaveAttribute("title", "Impossible de supprimer la branche courante.");
+    // Déjà dessus : ni checkout, ni reset sur elle-même.
+    for (const name of ["Checkout", "Reset de main ici…"]) await expect(menu(page).getByRole("menuitem", { name })).toHaveCount(0);
+    // Aussi sur le serveur : les suppressions possibles sont regroupées.
+    await menu(page).getByRole("menuitem", { name: "Supprimer", exact: true }).hover();
+    const del = page.getByRole("menuitem", { name: "Supprimer ici…" });
+    await expect(del).toBeDisabled();
+    await expect(del).toHaveAttribute("title", "Impossible de supprimer la branche courante.");
     // Pas de merge / rebase d'une branche sur elle-même.
     await expect(menu(page).getByRole("menuitem", { name: /^Merge de/ })).toHaveCount(0);
     await expect(menu(page).getByRole("menuitem", { name: "Push" })).toBeEnabled();
     // Au clavier : l'élément grisé reste atteignable, sa raison lue avec lui ; Début / Fin, une
     // lettre va à l'élément qui commence par elle, Tab ferme le menu.
-    const del = menu(page).getByRole("menuitem", { name: "Supprimer…" });
     await expect(del).toHaveAttribute("aria-disabled", "true");
     await expect(del).toHaveAttribute("aria-description", "Impossible de supprimer la branche courante. · Action destructive");
     await page.keyboard.press("End");
@@ -260,6 +264,35 @@ test.describe("dépôt propre", () => {
     const sub = (await page.getByRole("menu").nth(1).boundingBox())!;
     expect(sub.x).toBeGreaterThanOrEqual(parent.x + parent.width - 4);
     await expect(second).toBeFocused();
+  });
+
+  test("une indication qui élargit un sous-menu ne le fait pas passer sous le pointeur", async ({ page }) => {
+    const open = (x: number) =>
+      page.evaluate(async (at) => {
+        const { useContextMenu } = await import("/src/components/ContextMenu.tsx");
+        const hint = () => new Promise<{ text: string }>((done) => Object.assign(window, { reveal: () => done({ text: "12 branches, bien plus large que prévu" }) }));
+        useContextMenu.getState().open(at, 200, [{ label: "Pile de branches", items: [{ label: "Pousser la pile de feature/profils…", onClick: () => {}, hint }] }]);
+      }, x);
+    const parent = page.getByRole("menuitem", { name: "Pile de branches" });
+    const sub = page.getByRole("menu").nth(1);
+    await page.mouse.move(5, 5);
+    await open(300);
+    await parent.hover();
+    const box = (await sub.boundingBox())!;
+    await page.keyboard.press("Escape");
+    await expect(menu(page)).toHaveCount(0);
+
+    // Juste la place à droite tant que l'indication n'est pas arrivée.
+    await page.mouse.move(5, 5);
+    await open(Math.floor(300 + page.viewportSize()!.width - 8 - (box.x + box.width)));
+    await parent.hover();
+    const above = (await menu(page).boundingBox())!;
+    expect((await sub.boundingBox())!.x).toBeGreaterThan(above.x);
+    await page.evaluate(() => (window as unknown as { reveal(): void }).reveal());
+    await expect(sub.locator(".menu-forecast")).toHaveText(/bien plus large/);
+    // Passé à gauche, comme à l'ouverture quand la place manque : le menu n'est pas couvert.
+    const after = (await sub.boundingBox())!;
+    expect(after.x + after.width).toBeLessThanOrEqual(above.x + 4);
   });
 
   test("l'infobulle d'un titre sans lien laisse cliquer la ligne qu'elle couvre", async ({ page }) => {

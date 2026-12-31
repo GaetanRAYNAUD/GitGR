@@ -57,6 +57,7 @@ test("exécutions de CI : depuis la palette, filtres, relancer un échec, depuis
   await expect(view).toHaveCount(0);
   const locals = page.getByRole("navigation", { name: "Branches et tags" }).locator(".side-group").first();
   await locals.getByRole("treeitem", { name: /^main( |$)/ }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Plus", exact: true }).hover();
   await page.getByRole("menuitem", { name: "Voir ses exécutions de CI" }).click();
   await expect(view.getByRole("listbox").getByRole("option")).toHaveCount(2);
   await expect(view.getByRole("button", { name: /^Branche/ })).toContainText("main");
