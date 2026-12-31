@@ -31,7 +31,7 @@ export function FileDrop() {
           const folder = !isPatchFile(p) || (await api.findRepos(p).then(() => true, () => false));
           if (folder) await openPath(p);
           else if (waiting) continue;
-          else if (!active) notify(t("patch.noRepo"), true);
+          else if (!active) notify(t("patchFile.noRepo"), true);
           // Refusé ou arrêté sur un conflit : les patchs suivants attendent, pas les dossiers.
           else waiting = !(await useOps.getState().importPatch(active, p)) || !!useWork.getState().repos[active]?.status?.operation;
         }

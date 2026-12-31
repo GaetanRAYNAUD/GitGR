@@ -1259,7 +1259,7 @@ export const useOps = create<OpsStore>((set, get) => {
     },
 
     async importPatch(path, given) {
-      const file = given ?? (await api.pickPatch(t("patch.pick")));
+      const file = given ?? (await api.pickPatch(t("patchFile.pick")));
       if (!file) return false;
       let info: PatchInfo;
       try {
@@ -1268,16 +1268,16 @@ export const useOps = create<OpsStore>((set, get) => {
         return fail(errorCode(e));
       }
       const label = currentBranch(path) ?? "HEAD";
-      const files = t("patch.files", { count: info.files.length });
+      const files = t("patchFile.files", { count: info.files.length });
       const pick = await useDialogs.getState().choose({
         repo: path,
-        title: t("patch.title", { name: fileName(file) }),
-        body: info.total ? t("patch.bodyCommits", { commits: t("patch.commits", { count: info.total }), files, branch: label }) : t("patch.bodyDiff", { files }),
-        output: patchSummary(info, (count) => t("patch.more", { count })),
-        outputLabel: t("patch.content"),
+        title: t("patchFile.title", { name: fileName(file) }),
+        body: info.total ? t("patchFile.bodyCommits", { commits: t("patchFile.commits", { count: info.total }), files, branch: label }) : t("patchFile.bodyDiff", { files }),
+        output: patchSummary(info, (count) => t("patchFile.more", { count })),
+        outputLabel: t("patchFile.content"),
         choices: [
-          { id: "files", label: t(info.total ? "patch.filesOnly" : "patch.apply") },
-          ...(info.total ? [{ id: "commits", label: t("patch.create", { count: info.total }) }] : []),
+          { id: "files", label: t(info.total ? "patchFile.filesOnly" : "patchFile.apply") },
+          ...(info.total ? [{ id: "commits", label: t("patchFile.create", { count: info.total }) }] : []),
         ],
       });
       if (!pick) return false;
@@ -1288,25 +1288,25 @@ export const useOps = create<OpsStore>((set, get) => {
       if (out.value.conflicts) return true;
       if (commits) {
         // Stash gardé : l'avertissement posé par `report` reste affiché.
-        if (!out.value.stashKept) notify(t("patch.created", { count: info.total, branch: label }));
+        if (!out.value.stashKept) notify(t("patchFile.created", { count: info.total, branch: label }));
         await selectHead(path);
       } else {
-        notify(t("patch.applied", { files }));
+        notify(t("patchFile.applied", { files }));
         useGraph.getState().select(path, WIP);
       }
       return true;
     },
 
     async exportPatch(path, commits) {
-      const name = commits.length === 1 ? patchName(commits[0].subject) : t("patch.manyName", { count: commits.length });
-      const dest = await api.savePatchAs(t("patch.save"), `${name}.patch`);
+      const name = commits.length === 1 ? patchName(commits[0].subject) : t("patchFile.manyName", { count: commits.length });
+      const dest = await api.savePatchAs(t("patchFile.save"), `${name}.patch`);
       if (!dest) return false;
       try {
         await api.exportPatch(path, commits.map((c) => c.sha), dest);
       } catch (e) {
         return fail(errorCode(e));
       }
-      notify(t("patch.exported", { count: commits.length, name: fileName(dest) }));
+      notify(t("patchFile.exported", { count: commits.length, name: fileName(dest) }));
       return true;
     },
 

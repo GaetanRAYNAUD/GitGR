@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import ts from "typescript";
 import en from "./locales/en.json";
 import frGit from "./locales/fr-git.json";
+import enText from "./locales/en.json?raw";
+import frGitText from "./locales/fr-git.json?raw";
+import frText from "./locales/fr.json?raw";
 import fr from "./locales/fr.json";
 import i18n, { FR_GIT, resolveLanguage } from ".";
 
@@ -11,7 +15,31 @@ function keys(obj: object, prefix = ""): string[] {
   );
 }
 
+/** Clés écrites deux fois dans un même objet : la seconde remplace la première sans rien dire. */
+function doubles(text: string): string[] {
+  const found: string[] = [];
+  const walk = (node: ts.Node, prefix: string) => {
+    if (!ts.isObjectLiteralExpression(node)) return;
+    const seen = new Set<string>();
+    for (const p of node.properties) {
+      if (!ts.isPropertyAssignment(p) || !ts.isStringLiteral(p.name)) continue;
+      const key = prefix + p.name.text;
+      if (seen.has(key)) found.push(key);
+      seen.add(key);
+      walk(p.initializer, `${key}.`);
+    }
+  };
+  const [root] = ts.parseJsonText("x.json", text).statements;
+  walk(root.expression, "");
+  return found;
+}
+
 describe("traductions", () => {
+  it("aucune clé en double", () => {
+    expect(doubles('{ "a": { "b": 1, "b": 2 }, "a": {} }')).toEqual(["a.b", "a"]);
+    for (const text of [frText, enText, frGitText]) expect(doubles(text)).toEqual([]);
+  });
+
   it("FR et EN ont exactement les mêmes clés", () => {
     expect(keys(fr).sort()).toEqual(keys(en).sort());
   });

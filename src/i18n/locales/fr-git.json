@@ -205,7 +205,7 @@
     "menuHint": "Clic droit : profil du remote, push, pull",
     "fetchNow": "Fetch de ses branches tout de suite"
   },
-  "patch": {
+  "patchFile": {
     "exportMerge": "Un commit de merge ne s’exporte pas en patch."
   },
   "errors": {

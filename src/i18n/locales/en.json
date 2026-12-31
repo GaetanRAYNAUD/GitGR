@@ -3369,7 +3369,7 @@
     "undoKeys": "Undo ({{keys}})",
     "byAgent": "{{agent}}'s {{label}}"
   },
-  "patch": {
+  "patchFile": {
     "menu": "Apply a patch…",
     "menuHint": "A .patch or .diff file, shown before it is applied; you can also drop it on the window",
     "pick": "Patch to apply",

@@ -592,8 +592,8 @@ export function remoteMenu(t: TFunction, path: string, remote: RemoteInfo, refs:
 function exportItem(t: TFunction, path: string, shas: string[], merges: boolean): MenuItem {
   const subject = (sha: string) => useGraph.getState().graphs[path]?.commits.find((c) => c.sha === sha)?.subject ?? "";
   return {
-    label: t("patch.export"),
-    title: merges ? t("patch.exportMerge") : t("patch.exportHint"),
+    label: t("patchFile.export"),
+    title: merges ? t("patchFile.exportMerge") : t("patchFile.exportHint"),
     disabled: merges,
     onClick: () => void useOps.getState().exportPatch(path, shas.map((sha) => ({ sha, subject: subject(sha) }))),
   };

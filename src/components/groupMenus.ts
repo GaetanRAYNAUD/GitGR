@@ -108,7 +108,7 @@ export function patchItem(t: TFunction, path: string): MenuItem {
     } else if (app.active !== path) app.activate(path);
     await useOps.getState().importPatch(path);
   };
-  return { label: t("patch.menu"), title: t("patch.menuHint"), onClick: () => void run() };
+  return { label: t("patchFile.menu"), title: t("patchFile.menuHint"), onClick: () => void run() };
 }
 
 /** « Ajouter au groupe » d'un dépôt : un nouveau groupe, ou un groupe existant. Le nouveau
