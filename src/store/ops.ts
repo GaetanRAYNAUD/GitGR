@@ -67,6 +67,8 @@ interface OpsStore {
   /** Change le message d'un commit de la branche courante ; confirmation s'il est déjà poussé.
    *  Renvoie son nouveau SHA (`null` : rien de changé). */
   reword(path: string, sha: string, message: string): Promise<string | null>;
+  /** Ajoute ce qui est indexé au commit ; `false` : rien n'a changé (la raison est dite). */
+  fixup(path: string, sha: string): Promise<boolean>;
   /** Branche distante (`origin/x`) : passe sur la locale du même nom, créée au besoin (elle suit
    *  alors la distante). Une locale qui existait déjà est ensuite mise à jour depuis la distante,
    *  comme le bouton Pull (même stratégie, auto-stash, arrêt sur les conflits). */
@@ -1198,6 +1200,31 @@ export const useOps = create<OpsStore>((set, get) => {
       }
       notify(t("reword.done"));
       return out.value;
+    },
+
+    async fixup(path, sha) {
+      const run = (allowPushed: boolean) => exec(path, ["operation", "fixup"], () => api.fixup(path, sha, allowPushed), { soft: true });
+      let out = await run(false);
+      if (!out.ok && out.error === "fixup_pushed") {
+        const go = await useDialogs.getState().choose({
+          repo: path,
+          title: t("fixup.pushedTitle"),
+          body: t("fixup.pushedBody"),
+          choices: [{ id: "go", label: t("fixup.pushedGo"), danger: true }],
+        });
+        if (go !== "go") return false;
+        out = await run(true);
+      }
+      if (!out.ok) return fail(out.error);
+      const { conflict, sha: next } = out.value;
+      if (conflict) {
+        const files = conflict.files.slice(0, 5).join(", ") + (conflict.files.length > 5 ? "…" : "");
+        const key = !files ? "fixup.conflictNoFile" : conflict.sha === sha ? "fixup.conflictTarget" : "fixup.conflict";
+        return fail(t(key, { sha: conflict.sha.slice(0, 7), subject: conflict.subject, files }));
+      }
+      notify(t("fixup.done", { sha: next!.slice(0, 7) }));
+      await useGraph.getState().reveal(path, next!);
+      return true;
     },
 
     async revert(path, shas) {

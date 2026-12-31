@@ -468,8 +468,10 @@ Compléments et retours d'utilisation, par thème.
 ### Étape 15 — idées retenues le 31/12
 
 - **Conflits prévus d'un merge ou d'un rebase** (1) : à droite de l'action, dans le menu d'une branche et celui du glisser-déposer : « sans conflit », « déjà à jour », « 2 conflits », « conflit au commit 3/8 » (fichiers en infobulle), calculé après l'ouverture du menu (`MenuAction.hint`). `branches::forecast` : un `git merge-tree` pour un merge ; pour un rebase, un par commit rejoué, jusqu'au premier conflit (les commits déjà repris de l'autre côté sont sautés, comme `git rebase`). Rien n'est changé dans le dépôt. Un clic lance directement, même avec un conflit prévu.
-  - « Non vérifié » : plage avec des merges, plus de 50 commits, fichier confié à un outil de merge configuré (`merge.<nom>.driver`, jamais lancé pour une prévision), git trop ancien (2.38 pour un merge, 2.40 pour un rebase).
+  - « Non vérifié » : plage avec des merges, plus de 50 commits, fichier confié à un outil de merge configuré (`merge.<nom>.driver`, jamais lancé pour une prévision), git trop ancien (2.38 pour un merge, 2.45 pour un rebase).
   - Limites : les modifications en cours ne sont pas prises en compte ; la palette, qui reprend ces actions, ne montre pas la prévision ; les options de merge de la config (`merge.renames`…) peuvent donner un résultat un peu différent.
+- **Fixup vers un commit** (2) : menu d'un commit de la branche et palette › « Ajouter l'indexé à ce commit » (`branches::fixup`). L'ajout est la différence entre HEAD et l'index, fusionnée à blanc dans la cible ; les commits suivants sont rejoués de la même façon, puis recréés (`commit-tree`, auteur et message gardés) et HEAD avancé : index et copie de travail intacts. Confirmation si le commit est poussé ; annulable (l'ajout redevient indexé). Conflit : rien n'est changé, le commit et ses fichiers sont nommés.
+  - Limites : refusé avec un merge dans la plage, avec un fichier confié à un outil de merge configuré, ou avec git avant 2.40 ; les hooks ne sont pas lancés ; les autres branches qui contiennent l'ancien commit le gardent.
 - **Icône du serveur MCP** : `serverInfo.icons` (PNG de 128 px en `data:`). L'affichage dépend du client ; pas vérifié dans Claude.
 
 ### Retours de la 1.0.0 (issues #220 à #227)

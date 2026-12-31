@@ -1331,18 +1331,9 @@ pub fn squash(path: &Path, shas: &[String], message: &str, allow_pushed: bool, a
     })
 }
 
-/// Change le message d'un commit de la branche courante ; renvoie son nouveau SHA. Ni l'index
-/// ni la copie de travail ne bougent : le commit et ceux qui en descendent sont recréés avec le
-/// même arbre, le même auteur et la même forme (merges compris), puis HEAD avance d'un coup —
-/// pas de rebase, donc ni conflit ni auto-stash. Les hooks ne sont pas lancés. Sans
-/// `allow_pushed`, refusé si le commit est déjà sur une branche distante (`reword_pushed`).
-pub fn reword(path: &Path, sha: &str, message: &str, allow_pushed: bool) -> Result<String, String> {
-    check_dir(path)?;
-    check_sha(sha)?;
-    let message = message.trim();
-    if message.is_empty() {
-        return Err("empty_message".into());
-    }
+/// Contrôles avant de recréer le commit `sha` et ceux qui le suivent sur la branche courante ;
+/// renvoie les SHA complets du commit et de HEAD.
+fn check_rewrite(path: &Path, sha: &str, allow_pushed: bool) -> Result<(String, String), String> {
     if operation(path).is_some() {
         return Err("operation_in_progress".into());
     }
@@ -1360,19 +1351,37 @@ pub fn reword(path: &Path, sha: &str, message: &str, allow_pushed: bool) -> Resu
     if !allow_pushed && !run(Some(path), &["branch", "-r", "--contains", &sha])?.is_empty() {
         return Err("reword_pushed".into());
     }
-    // Arbre, parents, auteur et message, séparés par %x1f ; un commit par enregistrement (NUL).
-    // Un texte qui n'est pas de l'UTF-8 (vieux commit en Latin-1 sans le dire) serait abîmé en le
-    // recréant : rien n'est changé. Le message remplacé, lui, n'est pas lu.
-    let read = |body: &str, args: &[&str]| {
-        let format = format!("--format=%H%x1f%T%x1f%P%x1f%an%x1f%ae%x1f%ad%x1f{body}");
-        let base = ["log", "-z", "--no-show-signature", "--encoding=UTF-8", "--date=raw", &format];
-        let out = crate::git::run_bytes(Some(path), &[&base, args].concat())?;
-        String::from_utf8(out).map_err(|_| "reword_encoding".to_string())
-    };
-    let mut log = read("", &["-1", &sha])?;
+    Ok((sha, head))
+}
+
+/// Arbre, parents, auteur et message (`body` : son format) des commits à recréer, séparés par
+/// %x1f ; un commit par enregistrement (NUL). Un texte qui n'est pas de l'UTF-8 (vieux commit en
+/// Latin-1 sans le dire) serait abîmé en le recréant : refusé.
+fn read_commits(path: &Path, body: &str, args: &[&str]) -> Result<String, String> {
+    let format = format!("--format=%H%x1f%T%x1f%P%x1f%an%x1f%ae%x1f%ad%x1f{body}");
+    let base = ["log", "-z", "--no-show-signature", "--encoding=UTF-8", "--date=raw", &format];
+    let out = crate::git::run_bytes(Some(path), &[&base, args].concat())?;
+    String::from_utf8(out).map_err(|_| "reword_encoding".to_string())
+}
+
+/// Change le message d'un commit de la branche courante ; renvoie son nouveau SHA. Ni l'index
+/// ni la copie de travail ne bougent : le commit et ceux qui en descendent sont recréés avec le
+/// même arbre, le même auteur et la même forme (merges compris), puis HEAD avance d'un coup —
+/// pas de rebase, donc ni conflit ni auto-stash. Les hooks ne sont pas lancés. Sans
+/// `allow_pushed`, refusé si le commit est déjà sur une branche distante (`reword_pushed`).
+pub fn reword(path: &Path, sha: &str, message: &str, allow_pushed: bool) -> Result<String, String> {
+    check_dir(path)?;
+    check_sha(sha)?;
+    let message = message.trim();
+    if message.is_empty() {
+        return Err("empty_message".into());
+    }
+    let (sha, head) = check_rewrite(path, sha, allow_pushed)?;
+    // Le message remplacé n'est pas lu.
+    let mut log = read_commits(path, "", &["-1", &sha])?;
     if sha != head {
         log.push('\0');
-        log.push_str(&read("%B", &["--reverse", "--topo-order", "--ancestry-path", &format!("{sha}..{head}")])?);
+        log.push_str(&read_commits(path, "%B", &["--reverse", "--topo-order", "--ancestry-path", &format!("{sha}..{head}")])?);
     }
     let sign = signs_commits(path);
     let mut renamed = std::collections::HashMap::<String, String>::new();
@@ -1395,6 +1404,104 @@ pub fn reword(path: &Path, sha: &str, message: &str, allow_pushed: bool) -> Resu
     let subject = message.lines().next().unwrap_or("");
     run(Some(path), &["update-ref", "-m", &format!("reword: {subject}"), "HEAD", tip, &head]).map_err(|e| classify(&e))?;
     renamed.remove(&sha).ok_or_else(|| "git_unexpected_output".into())
+}
+
+/// Issue de [`fixup`] : `sha`, le commit recréé, ou `conflict`, et rien n'a changé.
+#[derive(Serialize, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Fixup {
+    pub sha: Option<String>,
+    pub conflict: Option<FixupConflict>,
+}
+
+/// Commit qui ne s'applique plus avec l'ajout, et ses fichiers en conflit.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct FixupConflict {
+    pub sha: String,
+    pub subject: String,
+    pub files: Vec<String>,
+}
+
+/// Ajoute ce qui est indexé au commit `sha` de la branche courante, sans changer son message. Le
+/// commit et ceux qui le suivent sont recréés par des fusions à blanc (cf. [`try_merge`]), puis
+/// HEAD avance d'un coup : l'index et la copie de travail ne bougent pas, il n'y a plus rien
+/// d'indexé par rapport au nouveau HEAD. Un conflit, sur ce commit ou un suivant : rien n'est
+/// changé. Les hooks ne sont pas lancés. Refusé avec un merge dans la plage (`fixup_merges`), et
+/// sans `allow_pushed` si le commit est déjà sur une branche distante (`fixup_pushed`).
+pub fn fixup(path: &Path, sha: &str, allow_pushed: bool) -> Result<Fixup, String> {
+    let fixup_code = |e: String| if e.starts_with("reword_") { e.replacen("reword_", "fixup_", 1) } else { e };
+    check_dir(path)?;
+    check_sha(sha)?;
+    let (sha, head) = check_rewrite(path, sha, allow_pushed).map_err(fixup_code)?;
+    // Stash réappliqué en conflit, sans opération en cours : l'index n'a pas d'arbre.
+    if has_conflicts(path) {
+        return Err("fixup_unmerged".into());
+    }
+    let index = run(Some(path), &["write-tree"])?;
+    if index == run(Some(path), &["rev-parse", &format!("{head}^{{tree}}")])? {
+        return Err("nothing_staged".into());
+    }
+    let mut log = read_commits(path, "%B", &["-1", &sha]).map_err(fixup_code)?;
+    if sha != head {
+        log.push('\0');
+        log.push_str(&read_commits(path, "%B", &["--reverse", "--topo-order", &format!("{sha}..{head}")]).map_err(fixup_code)?);
+    }
+    let mut commits = Vec::new();
+    for entry in log.split('\0').filter(|e| !e.trim().is_empty()) {
+        let fields: Vec<&str> = entry.splitn(7, '\x1f').collect();
+        let [old, _, parents, name, email, date, body] = fields[..] else {
+            return Err("git_unexpected_output".into());
+        };
+        commits.push((old.trim(), parents, name, email, format!("@{date}"), body));
+    }
+    // Un seul parent chacun (le premier commit du dépôt n'en a pas) : la plage est une ligne.
+    if commits.iter().any(|c| c.1.split_whitespace().count() > 1) {
+        return Err("fixup_merges".into());
+    }
+
+    // D'abord les arbres, avec des commits provisoires non signés (`merge-tree` ne prend des
+    // arbres que depuis git 2.45) : un conflit au milieu n'aura rien signé pour rien.
+    let drivers = disabled_drivers(path).ok_or("fixup_unavailable")?;
+    let wrap = |tree: &str| commit_tree(path, false, &[tree], "fixup", &[]);
+    let mut trees = Vec::with_capacity(commits.len());
+    let (mut base, mut theirs) = (head.clone(), wrap(&index)?);
+    let mut ours = sha.clone();
+    for (i, commit) in commits.iter().enumerate() {
+        if i > 0 {
+            (base, theirs) = (commits[i - 1].0.to_string(), commit.0.to_string());
+        }
+        match try_merge(path, &drivers, Some(&base), &ours, &theirs) {
+            None => return Err("fixup_unavailable".into()),
+            Some(Ok(tree)) => {
+                ours = wrap(&tree)?;
+                trees.push(tree);
+            }
+            Some(Err(files)) => {
+                let subject = commit.5.lines().next().unwrap_or("").to_string();
+                return Ok(Fixup { sha: None, conflict: Some(FixupConflict { sha: commit.0.to_string(), subject, files }) });
+            }
+        }
+    }
+    // Le haut de la branche doit être exactement ce qui est indexé, sinon des différences
+    // apparaîtraient dans la copie de travail.
+    if trees.last() != Some(&index) {
+        return Err("fixup_differs".into());
+    }
+
+    let sign = signs_commits(path);
+    let mut parent = commits[0].1.trim().to_string();
+    let mut fixed = None;
+    for ((_, _, name, email, date, body), tree) in commits.iter().zip(&trees) {
+        let mut args = vec![tree.as_str()];
+        if !parent.is_empty() {
+            args.extend(["-p", parent.as_str()]);
+        }
+        parent = commit_tree(path, sign, &args, body, &[("GIT_AUTHOR_NAME", name), ("GIT_AUTHOR_EMAIL", email), ("GIT_AUTHOR_DATE", date)])?;
+        fixed.get_or_insert_with(|| parent.clone());
+    }
+    let subject = commits[0].5.lines().next().unwrap_or("");
+    run(Some(path), &["update-ref", "-m", &format!("fixup: {subject}"), "HEAD", &parent, &head]).map_err(|e| classify(&e))?;
+    Ok(Fixup { sha: fixed, conflict: None })
 }
 
 /// Cherry-pick de `shas` (du plus ancien au plus récent) sur la branche locale `branch` **sans
@@ -2582,6 +2689,84 @@ mod tests {
         reword(p, &old, "été", false).unwrap();
         assert_eq!(git(p, &["log", "-1", "--format=%s"]).trim(), "été");
         reword(p, &a, "nouveau", false).unwrap();
+    }
+
+    #[test]
+    fn fixup_adds_the_index_to_an_older_commit() {
+        let repo = temp_repo();
+        let p = repo.path();
+        commit_file(p, "a.txt", "1\n2\n3\n4\n5\n6\n7\n8\n9\n");
+        git(p, &["commit", "-q", "--amend", "--author=Zoé <zoe@exemple.fr>", "--date=2020-01-02T03:04:05+0200", "-m", "cible\n\ndétail"]);
+        let target = git(p, &["rev-parse", "HEAD"]);
+        commit_file(p, "b.txt", "b\n");
+        commit_file(p, "a.txt", "1\n2\n3\n4\n5\n6\n7\n8\nneuf\n");
+        let head = git(p, &["rev-parse", "HEAD"]);
+        let who = |sha: &str| git(p, &["log", "-1", "--format=%an|%ae|%ad|%B", sha]);
+        assert_eq!(fixup(p, &target, false).unwrap_err(), "nothing_staged");
+
+        // Une modification indexée, un nouveau fichier, et une autre pas indexée.
+        std::fs::write(p.join("a.txt"), "un\n2\n3\n4\n5\n6\n7\n8\nneuf\n").unwrap();
+        std::fs::write(p.join("n.txt"), "n\n").unwrap();
+        git(p, &["add", "a.txt", "n.txt"]);
+        std::fs::write(p.join("b.txt"), "en cours\n").unwrap();
+        let index = git(p, &["write-tree"]);
+        let new = fixup(p, &target, false).unwrap().sha.unwrap();
+        assert_eq!(who(&new), who(&target));
+        assert_eq!(git(p, &["show", &format!("{new}:a.txt")]), "un\n2\n3\n4\n5\n6\n7\n8\n9");
+        assert_eq!(git(p, &["show", &format!("{new}:n.txt")]), "n");
+        assert_eq!(git(p, &["rev-parse", "HEAD~2"]), new);
+        assert_eq!(git(p, &["rev-parse", "HEAD^{tree}"]), index);
+        assert_eq!(git(p, &["log", "--format=%s", "-n", "2"]), git(p, &["log", "--format=%s", "-n", "2", &head]));
+        assert_eq!(git(p, &["status", "--porcelain"]), " M b.txt");
+        assert_eq!(read(p, "b.txt"), "en cours\n");
+
+        // Le commit courant : comme un amend.
+        git(p, &["add", "b.txt"]);
+        let tip = git(p, &["rev-parse", "HEAD"]);
+        let new = fixup(p, &tip, false).unwrap().sha.unwrap();
+        assert_eq!(git(p, &["rev-parse", "HEAD"]), new);
+        assert_eq!(git(p, &["status", "--porcelain"]), "");
+    }
+
+    #[test]
+    fn fixup_that_conflicts_or_cannot_be_done_changes_nothing() {
+        let (_origin, a) = with_remote();
+        let p = a.path();
+        let pushed = git(p, &["rev-parse", "HEAD"]);
+        commit_file(p, "a.txt", "1\n");
+        let target = git(p, &["rev-parse", "HEAD"]);
+        commit_file(p, "a.txt", "2\n");
+        let next = git(p, &["rev-parse", "HEAD"]);
+        commit_file(p, "c.txt", "c\n");
+        let state = || (git(p, &["rev-parse", "HEAD"]), git(p, &["status", "--porcelain"]), git(p, &["write-tree"]));
+
+        // La ligne vient du commit suivant : l'ajout ne s'applique pas à la cible.
+        std::fs::write(p.join("a.txt"), "3\n").unwrap();
+        git(p, &["add", "a.txt"]);
+        let before = state();
+        let conflict = fixup(p, &target, false).unwrap().conflict.unwrap();
+        assert_eq!((conflict.sha, conflict.files), (target.clone(), vec!["a.txt".to_string()]));
+        assert_eq!(state(), before);
+        assert!(fixup(p, &next, false).unwrap().sha.is_some());
+
+        // Déjà poussé : accord demandé.
+        std::fs::write(p.join("f.txt"), "f\n").unwrap();
+        git(p, &["add", "f.txt"]);
+        assert_eq!(fixup(p, &pushed, false).unwrap_err(), "fixup_pushed");
+        assert!(fixup(p, &pushed, true).unwrap().sha.is_some());
+        assert_eq!(fixup(p, &pushed, true).unwrap_err(), "fixup_not_on_branch");
+
+        // Un merge après la cible.
+        let target = git(p, &["rev-parse", "HEAD"]);
+        git(p, &["switch", "-q", "-c", "side", "HEAD~1"]);
+        commit_file(p, "s.txt", "s\n");
+        git(p, &["switch", "-q", "main"]);
+        git(p, &["merge", "-q", "--no-ff", "--no-edit", "side"]);
+        std::fs::write(p.join("f.txt"), "g\n").unwrap();
+        git(p, &["add", "f.txt"]);
+        let before = state();
+        assert_eq!(fixup(p, &target, true).unwrap_err(), "fixup_merges");
+        assert_eq!(state(), before);
     }
 
     #[test]

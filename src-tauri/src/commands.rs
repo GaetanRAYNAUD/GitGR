@@ -510,6 +510,12 @@ pub async fn squash(path: String, shas: Vec<String>, message: String, allow_push
     branches::squash(Path::new(&path), &shas, &message, allow_pushed, auto_stash)
 }
 
+/// Ajoute ce qui est indexé à un commit de la branche courante (conflit : rien n'est changé).
+#[tauri::command]
+pub async fn fixup(path: String, sha: String, allow_pushed: bool) -> Result<branches::Fixup, String> {
+    blocking(move || branches::fixup(Path::new(&path), &sha, allow_pushed)).await
+}
+
 /// Change le message d'un commit de la branche courante ; renvoie son nouveau SHA.
 #[tauri::command]
 pub async fn reword(path: String, sha: String, message: String, allow_pushed: bool) -> Result<String, String> {

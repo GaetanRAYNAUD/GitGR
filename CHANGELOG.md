@@ -10,6 +10,7 @@ site, qu'ouvre l'app.
 ### Nouveautés et améliorations
 
 - **Merge et rebase** : le menu d'une branche, et celui du glisser-déposer, disent avant de lancer s'il y aura des conflits, dans quels fichiers et, pour un rebase, à quel commit.
+- **Ajouter à un commit** : clic droit sur un commit de la branche › « Ajouter le stagé à ce commit », aussi dans la palette. Vos fichiers ne changent pas ; en cas de conflit avec un commit suivant, rien n'est fait et GitGR dit lequel.
 - **Agents** : le serveur MCP de GitGR fournit son icône, pour les agents qui l'affichent.
 
 ## [1.4.0] — 2026-12-28

@@ -2572,6 +2572,15 @@
     "already_a_repo": "Ce dossier est déjà un dépôt Git : ouvrez-le plutôt.",
     "reword_pushed": "Ce commit est déjà sur le serveur.",
     "reword_not_on_branch": "Message non modifié : ce commit n’est pas sur la branche courante.",
+    "fixup_not_on_branch": "Rien n’a été ajouté : ce commit n’est pas sur la branche courante.",
+    "fixup_pushed": "Ce commit est déjà sur le serveur.",
+    "fixup_shallow": "Rien n’a été ajouté : c’est le plus ancien commit de ce clone léger, ses parents manquent. Récupérez d’abord l’historique complet.",
+    "fixup_encoding": "Rien n’a été ajouté : un des commits à recréer a un texte qui n’est pas en UTF-8, le recréer l’abîmerait.",
+    "fixup_merges": "Rien n’a été ajouté : il y a un merge entre ce commit et le haut de la branche.",
+    "nothing_staged": "Rien d’indexé : indexez d’abord ce qu’il faut ajouter à ce commit.",
+    "fixup_unmerged": "Rien n’a été ajouté : des fichiers sont encore en conflit, résolvez-les d’abord.",
+    "fixup_unavailable": "Rien n’a été ajouté : Git est trop ancien (2.40 ou plus récent), ou un des fichiers dépend d’un outil de merge configuré.",
+    "fixup_differs": "Rien n’a été ajouté : les commits suivants, recréés, ne donneraient pas exactement vos fichiers.",
     "history_incomplete": "Il manque encore une partie de l’historique : les remotes de ce dépôt ne l’ont pas.",
     "reword_shallow": "Message non modifié : c’est le plus ancien commit de ce clone léger, ses parents manquent. Récupérez d’abord l’historique complet.",
     "git_unexpected_output": "Réponse de Git illisible : rien n’a été changé.",
@@ -3209,7 +3218,8 @@
       "revert": "revert",
       "commit": "commit",
       "amend": "amend",
-      "reword": "modification de message"
+      "reword": "modification de message",
+      "fixup": "ajout à un commit"
     },
     "undoKeys": "Annuler ({{keys}})",
     "byAgent": "{{label}} de {{agent}}"
@@ -3641,6 +3651,18 @@
     "pushedTitle": "Modifier un commit déjà poussé ?",
     "pushedBody": "Ce commit est déjà sur une branche distante. Son message changé, il faudra forcer le push, ce qui réécrit l’historique pour tous ceux qui l’ont récupéré.",
     "pushedGo": "Modifier quand même"
+  },
+  "fixup": {
+    "menu": "Ajouter l’indexé à ce commit",
+    "hint": "Ce qui est indexé rejoint ce commit ; ceux qui le suivent sont recréés, vos fichiers ne changent pas",
+    "nothingStaged": "Rien d’indexé : indexez d’abord ce qu’il faut ajouter à ce commit.",
+    "done": "Ajouté au commit, devenu {{sha}}.",
+    "conflict": "Rien n’a changé : avec cet ajout, le commit {{sha}} « {{subject}} » entrerait en conflit ({{files}}).",
+    "conflictTarget": "Rien n’a changé : ce qui est indexé ne s’applique pas au commit {{sha}} « {{subject}} », des commits plus récents ont changé les mêmes lignes ({{files}}).",
+    "conflictNoFile": "Rien n’a changé : avec cet ajout, le commit {{sha}} « {{subject}} » entrerait en conflit.",
+    "pushedTitle": "Ajouter à un commit déjà poussé ?",
+    "pushedBody": "Ce commit est déjà sur une branche distante. Une fois modifié, il faudra forcer le push, ce qui réécrit l’historique pour tous ceux qui l’ont récupéré.",
+    "pushedGo": "Ajouter quand même"
   },
   "groupBranch": {
     "createTitle": "Créer une branche dans {{group}}",

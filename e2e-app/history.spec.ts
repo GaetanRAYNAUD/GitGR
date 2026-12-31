@@ -365,6 +365,46 @@ test("message d'un commit au milieu de la branche : fichiers en cours intacts, p
   }
 });
 
+test("ajouter l'indexé à un commit plus ancien : fichiers intacts, conflit refusé, puis annulé", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  sandbox.commit(mine, "p.txt", "p\n", "cible");
+  sandbox.commit(mine, "q.txt", "q\n", "suite");
+  const head = git(mine, "rev-parse", "HEAD");
+  sandbox.write(mine, "p.txt", "p\najout\n");
+  git(mine, "add", "p.txt");
+  sandbox.write(mine, "q.txt", "en cours\n");
+  const status = git(mine, "status", "--porcelain");
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    const graph = page.getByRole("listbox", { name: "Historique des commits" });
+    const add = async (name: RegExp) => {
+      await graph.getByRole("option", { name }).click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Ajouter l’indexé à ce commit" }).click();
+    };
+    await add(/cible/);
+    await expect(page.getByText(/^Ajouté au commit, devenu/)).toBeVisible();
+    expect(git(mine, "log", "--format=%s", "-n", "2").split("\n")).toEqual(["suite", "cible"]);
+    expect(git(mine, "show", "HEAD~1:p.txt")).toBe("p\najout");
+    expect(git(mine, "status", "--porcelain")).toBe(" M q.txt");
+
+    await graph.focus();
+    await page.keyboard.press("Control+z");
+    await expect(page.getByText("Annulé : ajout à un commit.")).toBeVisible();
+    await expect.poll(() => git(mine, "rev-parse", "HEAD")).toBe(head);
+    expect(git(mine, "status", "--porcelain")).toBe(status);
+
+    // q.txt n'existe pas encore dans « cible » : refusé, rien ne change.
+    git(mine, "add", "q.txt");
+    await add(/cible/);
+    await expect(page.getByRole("alert").filter({ hasText: "q.txt" })).toBeVisible();
+    expect(git(mine, "rev-parse", "HEAD")).toBe(head);
+  } finally {
+    await app.close();
+  }
+});
+
 test("détails d'un commit : committer différent affiché, parent au clavier puis Alt+← pour revenir", async ({ sandbox }) => {
   const mine = sandbox.clone("mine");
   sandbox.commit(mine, "a.txt", "un\n", "premier");

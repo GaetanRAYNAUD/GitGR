@@ -208,6 +208,7 @@
     "release_tag_missing": "Le tag n’est pas sur le dépôt distant : pushez-le d’abord.",
     "release_push_failed": "Le tag n’a pas pu être pushé : la release n’a pas été créée (voir le message de l’envoi).",
     "nothing_to_commit": "Rien à commiter : stagez d’abord des modifications.",
+    "nothing_staged": "Rien de stagé : stagez d’abord ce qu’il faut ajouter à ce commit.",
     "branch_not_merged": "Cette branche n’est pas mergée.",
     "revert_merge": "Un commit de merge ne peut pas être annulé ici : retirez-le de la sélection.",
     "squash_merge": "Squash impossible : la sélection contient un commit de merge.",
@@ -322,5 +323,12 @@
   },
   "reword": {
     "pushedTitle": "Modifier un commit déjà pushé ?"
+  },
+  "fixup": {
+    "menu": "Ajouter le stagé à ce commit",
+    "hint": "Ce qui est stagé rejoint ce commit ; ceux qui le suivent sont recréés, vos fichiers ne changent pas",
+    "nothingStaged": "Rien de stagé : stagez d’abord ce qu’il faut ajouter à ce commit.",
+    "conflictTarget": "Rien n’a changé : ce qui est stagé ne s’applique pas au commit {{sha}} « {{subject}} », des commits plus récents ont changé les mêmes lignes ({{files}}).",
+    "pushedTitle": "Ajouter à un commit déjà pushé ?"
   }
 }

@@ -3,9 +3,9 @@
 
 import { mockHistory, mockNewCommit, setMockMessage } from "./mockHistory";
 type MockCommit = ReturnType<typeof mockHistory>["commits"][number];
-import { mockChangeCount, mockDiscardAll, mockRestore, mockRestoreFile, mockSnapshot } from "./mockWorktree";
+import { mockChangeCount, mockCommitIndex, mockDiscardAll, mockRestore, mockRestoreFile, mockSnapshot } from "./mockWorktree";
 import { AUTOSTASH_PREFIX, validBranchName, validRemoteName } from "./branchName";
-import type { AutoStash, BisectState, Forecast, RebasePlan, RebaseStep, Worktree, FileChange, GitRef, OpResult, PullStrategy, ReflogEntry, RemoteInfo, ResetMode, StashChanges, StashEntry } from "./types";
+import type { AutoStash, BisectState, FixupResult, Forecast, RebasePlan, RebaseStep, Worktree, FileChange, GitRef, OpResult, PullStrategy, ReflogEntry, RemoteInfo, ResetMode, StashChanges, StashEntry } from "./types";
 
 const OK: OpResult = { stashed: false, stashKept: false, conflicts: false };
 
@@ -402,6 +402,18 @@ export function mockReword(path: string, sha: string, message: string, allowPush
   h.commits = [...commits, ...h.commits.filter((c) => renamed.has(c.sha) && kept.has(c.sha))];
   setRefs(path, refs, head, h.refs.headBranch);
   return renamed.get(sha)!;
+}
+
+/** Fixup simulé : vide l'index et recrée les commits ; un commit dont le titre contient
+ *  « conflit » le refuse. */
+export function mockFixup(path: string, sha: string, allowPushed: boolean): FixupResult {
+  const h = mockHistory(path);
+  const c = h.commits.find((x) => x.sha === sha);
+  if (!c || !ancestors(path, h.refs.head).has(sha)) throw "fixup_not_on_branch";
+  if (!allowPushed && h.refs.refs.some((r) => r.kind === "remote" && ancestors(path, r.target).has(sha))) throw "fixup_pushed";
+  if (c.subject.includes("conflit")) return { sha: null, conflict: { sha, subject: c.subject, files: ["src/graph/lanes.ts"] } };
+  if (!mockCommitIndex(path, false)) throw "nothing_staged";
+  return { sha: mockReword(path, sha, c.subject, true), conflict: null };
 }
 
 /** Revert simulé : un commit « Revert "…" » par commit choisi (du plus récent au plus ancien). */
