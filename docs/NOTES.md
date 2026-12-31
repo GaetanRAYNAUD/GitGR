@@ -35,7 +35,42 @@ Voir [FAIT.md](FAIT.md).
 
 ## Reste à faire
 
-Rien pour l'instant : les étapes 1 à 14 et les demandes du 18/12 (branche sur plusieurs dépôts d'un groupe, marquage de la branche courante) sont faites (cf. FAIT.md). Les limites connues de ce qui est fait sont notées dans [FAIT.md](FAIT.md), à la fin de chaque partie.
+Les étapes 1 à 14 et les demandes du 18/12 sont faites (cf. FAIT.md). Les limites connues de ce qui est fait sont notées dans [FAIT.md](FAIT.md), à la fin de chaque partie.
+
+### Étape 15 — idées retenues le 31/12
+
+Les trois premières sont cadrées (31/12) et se font dans l'ordre ; l'ordre des autres n'est pas décidé.
+
+**Historique et branches**
+- [ ] **1. Prévoir les conflits avant un merge ou un rebase** : indication dans le menu d'une branche et celui du glisser-déposer (« 2 conflits », fichiers en infobulle), calculée après l'ouverture du menu.
+  - Merge : un `git merge-tree` entre les deux branches. Rebase : simulation commit par commit, arrêtée au premier conflit (« conflit au commit 3/8 »).
+  - Pas de prévision (plage avec des merges, plus de 50 commits, git trop ancien) : « non vérifié », jamais « sans conflit ». Les modifications en cours ne sont pas prises en compte.
+  - Décidé : un clic lance directement, même avec un conflit prévu (pas de confirmation).
+- [ ] **2. Fixup vers un commit** : clic droit sur un commit de la branche › « Ajouter l'indexé à ce commit », aussi dans la palette. Le commit et ses descendants sont recréés (`merge-tree` + `commit-tree`, comme `reword`) : copie de travail intacte, annulable. Confirmation si le commit est poussé ; refus si la plage contient un merge.
+  - Décidé : si un commit suivant entre en conflit, refus sans rien changer, en nommant le commit et les fichiers. Plus tard, peut-être : passer par un rebase arrêté sur le conflit.
+  - Plus tard : proposer le commit d'après le blame des lignes (comme `git absorb`).
+- [ ] **3. Branches empilées** (`main` ← A ← B ← C), pile déduite du graphe, rien d'enregistré. Une PR par lot :
+  - Garder la pile entière : un rebase de C déplace aussi A et B (`--update-refs`, git 2.38 et plus) ; après un amend, un fixup ou un changement de message de A, proposer de rejouer B et C. Décidé : case cochée d'office, avec le nom des branches. Une branche extraite dans un autre worktree n'est pas déplacée : le dire avant.
+  - Pousser la pile : une confirmation avec la liste des branches, `--force-with-lease` seulement où il le faut ; PR / MR créées avec la branche du dessous pour cible.
+  - Après le merge de A : rejouer B sur `main` sans les commits de A (même après un squash) et passer la cible de sa PR / MR sur `main`.
+
+**Relecture de PR / MR**
+- [ ] **4. Fichiers « vus »** : une case par fichier, remise à zéro si le fichier change.
+- [ ] **5. « Depuis ma dernière relecture »** : seulement ce qui a changé, même après un push forcé (`git range-diff`).
+- [ ] **6. Suggestions de code** : écrire un bloc `suggestion` depuis une ligne du diff, en appliquer un d'un clic.
+
+**Sécurité du travail**
+- [ ] **7. Alerte avant un commit** : clé privée, token, `.env`, gros fichier hors LFS.
+- [ ] **8. Retrouver un travail perdu** : stashes supprimés et commits orphelins (`git fsck`), au-delà du reflog.
+
+**Agents**
+- [ ] **9. Annuler depuis l'app ce qu'un agent a fait GitGR fermé** (limite notée dans FAIT.md, étape 11).
+- [ ] **10. Relire le travail d'un agent** : les commits d'une session en un seul diff, puis les garder, les réunir ou les annuler.
+
+**Petits ajouts**
+- [ ] **11. Co-auteurs** : choisis parmi les auteurs du dépôt, ajoutés au message en `Co-authored-by`.
+- [ ] **12. `rerere`** : réutiliser une résolution de conflit déjà faite, activable par dépôt.
+- [ ] **13. Patchs** : exporter des commits en `.patch`, en appliquer un par glisser-déposer.
 
 ---
 
