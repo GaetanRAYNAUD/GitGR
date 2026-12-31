@@ -1645,6 +1645,14 @@
         "acceptOurs": "Garder la branche courante",
         "acceptTheirs": "Prendre le commit repris"
       },
+      "patch": {
+        "ours": "Branche courante",
+        "theirs": "Commit du patch",
+        "oursHint": "La branche courante",
+        "theirsHint": "Le commit du patch en train d’être appliqué",
+        "acceptOurs": "Garder la branche courante",
+        "acceptTheirs": "Prendre le commit du patch"
+      },
       "revert": {
         "ours": "Branche courante",
         "theirs": "Commit annulé",
@@ -1746,6 +1754,7 @@
       "merge": "Merge",
       "pull": "Pull",
       "cherryPick": "Cherry-pick",
+      "patch": "Patch",
       "revert": "Revert",
       "branch": "Branche créée",
       "clone": "Clone",
@@ -2350,6 +2359,7 @@
   "op": {
     "merge": "Merge en cours",
     "rebase": "Rebase en cours",
+    "am": "Patch en cours",
     "cherry-pick": "Cherry-pick en cours",
     "revert": "Revert en cours",
     "rebaseEdit": "Rebase arrêté sur {{sha}} pour le modifier",
@@ -2437,6 +2447,14 @@
     "accountNone": "Aucun compte {{provider}} connecté pour ce profil"
   },
   "errors": {
+    "not_a_patch": "Ce fichier n’est pas un patch.",
+    "patch_too_large": "Ce patch est trop gros (plus de 50 Mo).",
+    "patch_merge": "Un commit de fusion ne s’exporte pas en patch.",
+    "patch_empty_commit": "Un commit sans changement ne s’exporte pas en patch.",
+    "patch_no_commits": "Ce patch ne contient pas de commit.",
+    "patch_does_not_apply": "Le patch ne s’applique pas : les fichiers ne sont pas dans l’état attendu. Rien n’a été changé.",
+    "patch_commit_stuck": "Un commit du patch ne s’applique pas, sans conflit à résoudre. Faites ses changements vous-même et indexez-les pour continuer, ou annulez l’opération.",
+    "patch_already_applied": "Les commits de ce patch sont déjà sur la branche.",
     "autostash_kept": "{{detail}} Vos modifications mises de côté avant l’opération n’ont pas pu être réappliquées proprement : elles restent dans la pile des stashes (auto-stash), à réappliquer quand ce sera possible.",
     "ci_dispatch_refused": "GitHub / GitLab refuse de lancer l’exécution.",
     "bisect_invalid_terms": "Termes refusés par Git : deux mots différents, sans espace, ni noms réservés (« start », « run »…), ni « good » et « bad » inversés.",
@@ -3337,6 +3355,7 @@
       "rebase": "rebase",
       "move": "déplacement de branche",
       "reset": "reset",
+      "patch": "application d’un patch",
       "cherryPick": "cherry-pick",
       "squash": "squash",
       "revert": "revert",
@@ -3349,6 +3368,36 @@
     },
     "undoKeys": "Annuler ({{keys}})",
     "byAgent": "{{label}} de {{agent}}"
+  },
+  "patch": {
+    "menu": "Appliquer un patch…",
+    "menuHint": "Un fichier .patch ou .diff, montré avant d’être appliqué ; se dépose aussi sur la fenêtre",
+    "pick": "Patch à appliquer",
+    "title": "Appliquer {{name}} ?",
+    "commits_one": "{{count}} commit",
+    "commits_other": "{{count}} commits",
+    "files_one": "{{count}} fichier",
+    "files_other": "{{count}} fichiers",
+    "bodyCommits": "{{commits}}, {{files}}. Recréez les commits sur {{branch}}, avec leur auteur et leur message, ou ne reprenez que les changements des fichiers, à commiter vous-même.",
+    "bodyDiff": "{{files}}. Les changements sont faits dans vos fichiers, à commiter ensuite.",
+    "content": "Contenu du patch",
+    "more_one": "… et {{count}} autre",
+    "more_other": "… et {{count}} autres",
+    "filesOnly": "Fichiers seulement",
+    "apply": "Appliquer",
+    "create_one": "Créer le commit",
+    "create_other": "Créer les {{count}} commits",
+    "created_one": "Commit du patch ajouté sur {{branch}}.",
+    "created_other": "{{count}} commits du patch ajoutés sur {{branch}}.",
+    "applied": "Patch appliqué : {{files}} à commiter.",
+    "noRepo": "Ouvrez d’abord le dépôt où appliquer ce patch.",
+    "export": "Exporter en .patch…",
+    "exportHint": "Un fichier à envoyer, que GitGR ou « git am » sait appliquer",
+    "exportMerge": "Un commit de fusion ne s’exporte pas en patch.",
+    "save": "Enregistrer le patch",
+    "manyName": "{{count}}-commits",
+    "exported_one": "Commit exporté dans {{name}}.",
+    "exported_other": "{{count}} commits exportés dans {{name}}."
   },
   "wip": {
     "stash": "Stasher les modifications",
@@ -3765,7 +3814,7 @@
   },
   "drop": {
     "over": "Déposez un dossier pour l’ouvrir",
-    "hint": "Un dépôt s’ouvre dans un onglet ; un dossier de dépôts les propose tous."
+    "hint": "Un dépôt s’ouvre dans un onglet ; un dossier de dépôts les propose tous. Un fichier .patch s’applique au dépôt affiché."
   },
   "reword": {
     "menu": "Modifier le message…",

@@ -6,6 +6,7 @@ describe("noms des côtés d'un conflit selon l'opération", () => {
     expect(sidesKey("merge")).toBe("merge");
     expect(sidesKey("rebase")).toBe("rebase");
     expect(sidesKey("cherry-pick")).toBe("pick");
+    expect(sidesKey("am")).toBe("patch");
     expect(sidesKey("revert")).toBe("revert");
     expect(sidesKey(null)).toBe("none");
     expect(sidesKey(undefined)).toBe("none");

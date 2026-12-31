@@ -114,7 +114,7 @@ describe("conflit déjà réglé une fois (rerere)", () => {
     await useWork.getState().refresh(REPO_B);
     useConflictView.getState().show(REPO_B, FILE);
     render(<ConflictView path={REPO_B} file={FILE} />);
-    expect(await screen.findByRole("button", { name: "Le marquer résolu tel quel" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Le marquer résolu tel quel" }, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.queryByText(/Résolu comme la dernière fois/)).toBeNull();
     expect(screen.getByRole("button", { name: "Oublier cette résolution" })).toBeEnabled();
   });

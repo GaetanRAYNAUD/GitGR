@@ -1007,7 +1007,16 @@ export interface WorkStatus {
   rebaseEdit?: string | null;
 }
 
-export type Operation = "merge" | "rebase" | "cherry-pick" | "revert";
+export type Operation = "merge" | "rebase" | "cherry-pick" | "revert" | "am";
+
+/** Contenu d'un fichier de patch, avant de l'appliquer (src-tauri/src/patch.rs). */
+export interface PatchInfo {
+  /** Commits du patch (les premiers ; `total` : leur nombre) ; aucun pour un simple diff. */
+  commits: { subject: string; author: string }[];
+  total: number;
+  /** Lignes ajoutées et retirées : `null` pour un fichier binaire. */
+  files: { path: string; additions: number | null; deletions: number | null }[];
+}
 
 // --- Branches et réseau (src-tauri/src/branches.rs) --------------------------
 

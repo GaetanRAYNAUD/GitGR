@@ -199,7 +199,9 @@ import type { AgentCiPlan, AgentPullPlan, CiJob, CiLog,
   SubmoduleLog,
   BlobSide,
   DispatchWorkflow,
+  PatchInfo,
 } from "./types";
+import { isPatchFile, PATCH_EXTENSIONS } from "./patchFile";
 import type { UndoEntry } from "./undo";
 
 /** Verdict d'un bisect. */
@@ -371,6 +373,16 @@ export interface Api {
   revert(path: string, shas: string[], autoStash: boolean): Promise<OpResult>;
   /** Cherry-pick des commits donnés, du plus ancien au plus récent, sur la branche courante. */
   cherryPick(path: string, shas: string[], autoStash: boolean): Promise<OpResult>;
+  /** Contenu d'un fichier de patch ; `not_a_patch` si ce n'en est pas un. */
+  inspectPatch(path: string, file: string): Promise<PatchInfo>;
+  /** Applique un patch : ses commits sont recréés (`commits`), sinon les fichiers seulement. */
+  applyPatch(path: string, file: string, commits: boolean, autoStash: boolean): Promise<OpResult>;
+  /** Écrit ces commits (du plus ancien au plus récent) dans le fichier `dest`. */
+  exportPatch(path: string, shas: string[], dest: string): Promise<void>;
+  /** Fenêtre « Ouvrir » pour un patch ; `null` si annulée. */
+  pickPatch(title: string): Promise<string | null>;
+  /** Fenêtre « Enregistrer » pour un patch nommé `name` ; `null` si annulée. */
+  savePatchAs(title: string, name: string): Promise<string | null>;
   /** Diff cumulé d'un fichier entre `base` et `tip`. */
   rangeDiff(path: string, base: string, tip: string, file: string, oldFile: string | null, opts?: DiffOpts): Promise<FileDiff>;
   // Copie de travail
@@ -971,6 +983,23 @@ const tauriApi: Api = {
   blame: (path, file, rev) => invoke("blame", { path, file, rev }),
   resetTo: (path, sha, mode) => invoke("reset_to", { path, sha, mode }),
   cherryPick: (path, shas, autoStash) => invoke("cherry_pick", { path, shas, autoStash }),
+  inspectPatch: (path, file) => invoke("inspect_patch", { path, file }),
+  applyPatch: (path, file, commits, autoStash) => invoke("apply_patch", { path, file, commits, autoStash }),
+  exportPatch: (path, shas, dest) => invoke("export_patch", { path, shas, dest }),
+  async pickPatch(title) {
+    // Tests de la vraie app : comme `pickImage`.
+    const forced = (window as unknown as { __gitgrPickPatch?: string }).__gitgrPickPatch;
+    if (forced !== undefined) return forced;
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const res = await open({ directory: false, multiple: false, title, filters: [{ name: "Patch", extensions: PATCH_EXTENSIONS }, { name: "*", extensions: ["*"] }] });
+    return typeof res === "string" ? res : null;
+  },
+  async savePatchAs(title, name) {
+    const forced = (window as unknown as { __gitgrPickPatch?: string }).__gitgrPickPatch;
+    if (forced !== undefined) return forced;
+    const { save } = await import("@tauri-apps/plugin-dialog");
+    return save({ title, defaultPath: name, filters: [{ name: "Patch", extensions: ["patch"] }] });
+  },
   revert: (path, shas, autoStash) => invoke("revert", { path, shas, autoStash }),
   squash: (path, shas, message, allowPushed, autoStash) => invoke("squash", { path, shas, message, allowPushed, autoStash }),
   fixup: (path, sha, allowPushed) => invoke("fixup", { path, sha, allowPushed }),
@@ -1553,6 +1582,7 @@ const mockApi: Api = {
     return entry;
   },
   async findRepos(path) {
+    if (isPatchFile(path)) throw "path_not_found";
     // Interface simulée : « projets » contient deux dépôts, « pas-un-depot » aucun.
     if (!path.includes("projets")) return [];
     const sep = path.includes("\\") ? "\\" : "/";
@@ -1893,6 +1923,29 @@ const mockApi: Api = {
     return [...files.values()];
   },
   cherryPick: async (path, shas, autoStash) => mockCherryPick(path, shas, autoStash),
+  // Conventions des tests : « .diff » n'a pas de commits, « .txt » n'est pas un patch.
+  async inspectPatch(_path, file) {
+    await mockDelay();
+    if (file.endsWith(".txt")) throw "not_a_patch";
+    const files = [
+      { path: "src/graph/render.ts", additions: 12, deletions: 3 },
+      { path: "docs/logo.png", additions: null, deletions: null },
+    ];
+    if (file.endsWith(".diff")) return { commits: [], total: 0, files };
+    return { commits: [{ subject: "Graphe : dessine les voies en une passe", author: "Zoé Martin" }, { subject: "Logo plus net", author: "Zoé Martin" }], total: 2, files };
+  },
+  async applyPatch(path, file, commits, autoStash) {
+    const shas = mockHistory(path).commits.filter((c) => c.parents.length === 1).slice(0, 2).map((c) => c.sha);
+    if (commits && !file.endsWith(".diff")) return mockCherryPick(path, shas, autoStash);
+    return { stashed: false, stashKept: false, conflicts: false, stopped: false };
+  },
+  async exportPatch() {},
+  async pickPatch() {
+    return "C:/Users/demo/Downloads/graphe.patch";
+  },
+  async savePatchAs(_title, name) {
+    return `C:/Users/demo/Downloads/${name}`;
+  },
   revert: async (path, shas, autoStash) => mockRevert(path, shas, autoStash),
   squash: async (path, shas, message, allowPushed) => mockSquash(path, shas, message, allowPushed),
   fixup: async (path, sha, allowPushed) => mockFixup(path, sha, allowPushed),

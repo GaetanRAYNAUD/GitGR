@@ -588,6 +588,17 @@ export function remoteMenu(t: TFunction, path: string, remote: RemoteInfo, refs:
   return items;
 }
 
+/** « Exporter en .patch… » : ces commits (du plus ancien au plus récent) dans un fichier. */
+function exportItem(t: TFunction, path: string, shas: string[], merges: boolean): MenuItem {
+  const subject = (sha: string) => useGraph.getState().graphs[path]?.commits.find((c) => c.sha === sha)?.subject ?? "";
+  return {
+    label: t("patch.export"),
+    title: merges ? t("patch.exportMerge") : t("patch.exportHint"),
+    disabled: merges,
+    onClick: () => void useOps.getState().exportPatch(path, shas.map((sha) => ({ sha, subject: subject(sha) }))),
+  };
+}
+
 /** Clic droit sur une sélection de plusieurs commits (`ordered` : dans l'ordre du graphe,
  *  du plus récent au plus ancien). */
 export function pickedMenu(t: TFunction, path: string, ordered: { sha: string; parents: string[]; subject: string }[], refs: RefsInfo | null): MenuItem[] {
@@ -614,6 +625,7 @@ export function pickedMenu(t: TFunction, path: string, ordered: { sha: string; p
       onClick: () => void useOps.getState().squash(path, ordered),
     },
     "sep",
+    exportItem(t, path, ordered.map((c) => c.sha).reverse(), merges),
     { label: t("multi.copyShas"), onClick: () => copy(ordered.map((c) => c.sha).join("\n")) },
   ];
 }
@@ -700,6 +712,7 @@ export function commitMenu(t: TFunction, path: string, sha: string, refs: RefsIn
     "sep",
     ...bisectItems(t, path, sha),
     "sep",
+    exportItem(t, path, [sha], (useGraph.getState().graphs[path]?.commits.find((c) => c.sha === sha)?.parents.length ?? 0) > 1),
     { label: t("menu.copySha"), onClick: () => copy(sha) },
     ...(() => {
       const ctx = linkContextOf(path, refs?.remotes);

@@ -11,6 +11,7 @@ import { repoColor, repoName, useApp } from "../store/app";
 import { useDialogs } from "../store/dialogs";
 import { branchGroup, commitGroup, fetchGroup, pullGroup, pushGroup, stageGroup, switchGroup } from "../store/groupOps";
 import { openRepoAsking } from "../store/openRepo";
+import { useOps } from "../store/ops";
 import { useProfiles } from "../store/profiles";
 import type { MenuItem } from "./ContextMenu";
 import { DEFAULT_REPO_UI } from "./graph/RefsSidebar";
@@ -95,6 +96,19 @@ export function rerereSub(t: TFunction, path: string): MenuItem {
       { label: t("tabs.autoStashOff"), checked: own === false, onClick: () => choose(false) },
     ],
   };
+}
+
+/** « Appliquer un patch… » : un fichier choisi, montré avant d'être appliqué à ce dépôt, affiché
+ *  d'abord (la fenêtre du patch et ses conflits s'ouvrent sur son onglet). */
+export function patchItem(t: TFunction, path: string): MenuItem {
+  const run = async () => {
+    const app = useApp.getState();
+    if (!app.tabs.includes(path)) {
+      if (!(await app.openPath(path))) return;
+    } else if (app.active !== path) app.activate(path);
+    await useOps.getState().importPatch(path);
+  };
+  return { label: t("patch.menu"), title: t("patch.menuHint"), onClick: () => void run() };
 }
 
 /** « Ajouter au groupe » d'un dépôt : un nouveau groupe, ou un groupe existant. Le nouveau

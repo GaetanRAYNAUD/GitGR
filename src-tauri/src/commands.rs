@@ -540,6 +540,23 @@ pub async fn revert(path: String, shas: Vec<String>, auto_stash: bool) -> Result
     branches::revert(Path::new(&path), &shas, auto_stash)
 }
 
+/// Contenu d'un fichier de patch, avant de l'appliquer.
+#[tauri::command]
+pub async fn inspect_patch(path: String, file: String) -> Result<crate::patch::PatchInfo, String> {
+    blocking(move || crate::patch::inspect(Path::new(&path), Path::new(&file))).await
+}
+
+#[tauri::command]
+pub async fn apply_patch(path: String, file: String, commits: bool, auto_stash: bool) -> Result<OpResult, String> {
+    blocking(move || crate::patch::apply(Path::new(&path), Path::new(&file), commits, auto_stash)).await
+}
+
+/// Écrit ces commits (du plus ancien au plus récent) dans le fichier `dest`.
+#[tauri::command]
+pub async fn export_patch(path: String, shas: Vec<String>, dest: String) -> Result<(), String> {
+    blocking(move || crate::patch::export(Path::new(&path), &shas, Path::new(&dest))).await
+}
+
 #[tauri::command]
 pub async fn cherry_pick(path: String, shas: Vec<String>, auto_stash: bool) -> Result<OpResult, String> {
     branches::cherry_pick(Path::new(&path), &shas, auto_stash)

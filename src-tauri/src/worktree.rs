@@ -40,7 +40,7 @@ pub struct WorkStatus {
     pub conflicted: Vec<StatusFile>,
     /// Fichiers en conflit que git a résolus comme la dernière fois (`rerere`), à relire.
     pub reused: Vec<String>,
-    /// Opération laissée en cours par git : "merge", "rebase", "cherry-pick", "revert".
+    /// Opération laissée en cours par git : "merge", "rebase", "cherry-pick", "revert", "am".
     pub operation: Option<String>,
     /// Message préparé par git pour terminer un merge.
     pub merge_message: Option<String>,

@@ -66,8 +66,9 @@ const CONTEXT = 3;
 let justSaved: string | null = null;
 
 /** Clé des libellés des côtés selon l'opération (`conflict.sides.*`). */
-export function sidesKey(op: Operation | null | undefined): "merge" | "rebase" | "pick" | "revert" | "none" {
+export function sidesKey(op: Operation | null | undefined): "merge" | "rebase" | "pick" | "revert" | "patch" | "none" {
   if (op === "cherry-pick") return "pick";
+  if (op === "am") return "patch";
   return op ?? "none";
 }
 

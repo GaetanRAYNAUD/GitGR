@@ -374,7 +374,7 @@ const CONFIG_OVERRIDES: [&str; 6] = [
 ];
 
 /// Prépare une commande `git` qui n'ouvre pas de fenêtre console sous Windows.
-fn git_command() -> Command {
+pub(crate) fn git_command() -> Command {
     let mut cmd = quiet_command("git");
     // Sortie stable, non traduite, sans pager ni invite interactive.
     // GIT_OPTIONAL_LOCKS=0 : nos lectures en arrière-plan (status…) ne prennent pas

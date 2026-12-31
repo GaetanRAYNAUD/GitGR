@@ -52,6 +52,7 @@ mod links;
 mod submodule;
 mod icons;
 mod lost;
+mod patch;
 mod precheck;
 mod profiles;
 mod notifications;
@@ -361,6 +362,9 @@ pub fn run() {
             commands::blame,
             commands::reset_to,
             commands::cherry_pick,
+            commands::inspect_patch,
+            commands::apply_patch,
+            commands::export_patch,
             commands::revert,
             commands::squash,
             commands::reword,
