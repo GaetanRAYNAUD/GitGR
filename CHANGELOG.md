@@ -9,30 +9,23 @@ site, qu'ouvre l'app.
 
 ### Nouveautés et améliorations
 
-- **Merge et rebase** : le menu d'une branche, et celui du glisser-déposer, disent avant de lancer s'il y aura des conflits, dans quels fichiers et, pour un rebase, à quel commit.
-- **Ajouter à un commit** : clic droit sur un commit de la branche › « Ajouter le stagé à ce commit », aussi dans la palette. Vos fichiers ne changent pas ; en cas de conflit, GitGR dit avec quel commit et propose de le résoudre, sans rien changer avant votre accord. « Ajouter le stagé à un commit… » propose lequel, d'après les lignes modifiées.
-- **Menu d'un commit** : plus court. Tag et worktree passent dans « Créer ici » ; export, lien et bisect dans « Plus » (les verdicts en sortent pendant un bisect). « Commits de … » s'ouvre par un clic droit sur le nom de l'auteur, dans le graphe ou les détails du commit.
-- **Menu d'une branche** : plus court. « Checkout » est au premier niveau ; les suppressions, la pile et le reste (branche suivie, worktree, CI, couleur, cherry-pick, revert…) passent dans « Supprimer », « Pile de branches » et « Plus ».
-- **Branches empilées** : un rebase déplace aussi les branches du dessous (case cochée d'office). Quand une branche est réécrite (amend, message, squash, rebase…), GitGR propose de rejouer celles du dessus, sans toucher à vos fichiers.
-- **Pusher la pile** : au clic droit sur une branche › « Pile de branches », pushe toutes les branches empilées avec elle après une seule confirmation, en forçant seulement où il le faut, et crée si vous le voulez les PR / MR qui manquent, chacune vers la branche du dessous.
-- **Sortir de la pile** : une fois une branche mergée (même par un squash), rejoue celles du dessus sans ses commits et change la cible de leur PR / MR ; proposé après un merge fait dans GitGR, sinon au clic droit sur la branche › « Pile de branches ».
-- **Travail perdu** : retrouver un stash supprimé ou les commits d'une branche supprimée, voir leurs fichiers et les récupérer (palette de commandes, ou depuis le reflog).
+- **Branches empilées** : un rebase déplace aussi les branches du dessous, et GitGR propose de rejouer celles du dessus quand une branche est réécrite. Clic droit sur une branche › « Pile de branches » : pusher toute la pile, avec ses PR / MR, ou en sortir une branche mergée.
+- **PR / MR** : proposer un changement de code depuis le diff et appliquer d'un clic celui d'un relecteur. L'onglet Fichiers peut ne montrer que ce qui a changé depuis votre dernière relecture, et chaque fichier se coche comme « vu » (synchronisé avec GitHub).
+- **Conflits prévus** : avant un merge ou un rebase, le menu d'une branche et celui du glisser-déposer disent s'il y aura des conflits, et dans quels fichiers.
+- **Conflits déjà réglés** : un conflit qui se présente de nouveau revient résolu comme la dernière fois, à relire avant d'enregistrer. À activer par un clic droit sur l'onglet du dépôt › « Réutiliser les résolutions de conflit ».
+- **Agents** : relire les commits d'un agent en un seul diff, pour les garder, les réunir en un commit ou les retirer. Ce qu'un agent a fait pendant que GitGR était fermé s'annule à la réouverture (Ctrl+Z).
+- **Ajouter à un commit** : clic droit sur un commit › « Ajouter le stagé à ce commit ». « Ajouter le stagé à un commit… », dans la palette, propose lequel d'après les lignes modifiées. En cas de conflit, GitGR propose de le résoudre.
+- **Travail perdu** : retrouver et récupérer un stash supprimé ou les commits d'une branche supprimée, depuis la palette de commandes ou le reflog.
 - **Alerte avant un commit** : si le stagé contient une clé privée, un token, un fichier `.env` ou un gros fichier hors LFS, GitGR montre où et propose de le retirer. Un agent, lui, est refusé.
-- **Co-auteurs** : « Co-auteurs », dans la zone de commit, propose les auteurs du dépôt et ajoute au message les lignes `Co-authored-by` que GitHub et GitLab affichent.
-- **Patchs** : exporter un ou plusieurs commits dans un fichier `.patch`, et en appliquer un en le déposant sur la fenêtre (ou clic droit sur l'onglet du dépôt) : ses commits sont recréés, ou seulement les changements des fichiers. L'export prévient si un message de commit doit être coupé à l'import.
-- **Conflits déjà réglés** : un conflit qui se présente de nouveau revient résolu comme la dernière fois, à relire avant d'enregistrer (clic droit sur l'onglet du dépôt › « Réutiliser les résolutions de conflit »).
-- **Suggestions de code** : dans une PR / MR, proposer un changement depuis une ligne ou une plage du diff (« Suggérer un changement »), et appliquer d'un clic celui d'un relecteur, par un commit ajouté à la branche sur le serveur.
-- **Depuis ma relecture** : l'onglet Fichiers d'une PR / MR peut ne montrer que ce qui a changé depuis votre dernière relecture, même après un rebase ou un push forcé.
-- **Fichiers « vus » d'une PR / MR** : une case par fichier (Espace dans la liste), décochée quand le fichier change. Sur GitHub, ce sont les cases « Viewed » du site ; sur GitLab, elles sont gardées sur l'ordinateur.
-- **Relire le travail d'un agent** : ses commits d'une branche en un seul diff, à garder, réunir en un commit ou retirer (« Relire » dans son message, ou palette de commandes).
-- **Agents** : ce qu'un agent a fait pendant que GitGR était fermé s'annule à la réouverture (Ctrl+Z), si le dépôt n'a pas bougé depuis.
-- **Agents** : le serveur MCP de GitGR fournit son icône, pour les agents qui l'affichent.
+- **Patchs** : exporter des commits dans un fichier `.patch`, et en appliquer un en le déposant sur la fenêtre.
+- **Co-auteurs** : la zone de commit propose les auteurs du dépôt et les ajoute au message (`Co-authored-by`).
+- **Clic droit** : menus d'un commit et d'une branche plus courts, « Checkout » au premier niveau et les actions rares dans des sous-menus. « Commits de … » s'ouvre par un clic droit sur le nom de l'auteur.
 
 ### Corrections
 
 - **Conflits** : annuler un merge ou un rebase referme la résolution de conflit restée ouverte.
-- **Auto-stash** : quand une opération s'arrête sur des conflits, le message dit de réappliquer le stash à la fin, et plus de le supprimer.
-- **Agents** : le bouton « Annuler » du message d'un agent n'apparaît plus après une action qui ne s'annule pas (fetch, stage…), où il annulait l'action d'avant.
+- **Auto-stash** : quand une opération s'arrête sur des conflits, le message dit de réappliquer le stash à la fin, et non plus de le supprimer.
+- **Agents** : le bouton « Annuler » du message d'un agent n'apparaît plus après un fetch ou un stage, où il annulait l'action d'avant.
 
 ## [1.4.0] — 2026-12-28
 
