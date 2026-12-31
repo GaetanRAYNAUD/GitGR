@@ -41,6 +41,38 @@ describe("noms de branche", () => {
   });
 });
 
+describe("ajouter l'indexé à un commit", () => {
+  it("recrée le commit, vide l'index et montre le nouveau commit", async () => {
+    await open(REPO_B);
+    expect(useWork.getState().repos[REPO_B].status!.staged.length).toBeGreaterThan(0);
+    const head = refs(REPO_B).head!;
+    expect(await ops().fixup(REPO_B, head)).toBe(true);
+    expect(refs(REPO_B).head).not.toBe(head);
+    expect(useWork.getState().repos[REPO_B].status!.staged).toEqual([]);
+    expect(useGraph.getState().graphs[REPO_B].selected).toBe(refs(REPO_B).head);
+  });
+
+  it("commit déjà poussé : demande l'accord, rien sans lui", async () => {
+    await open(REPO_B);
+    const spy = vi.spyOn(api, "fixup").mockRejectedValue("fixup_pushed");
+    const refused = ops().fixup(REPO_B, "abc");
+    await answer(null);
+    expect(await refused).toBe(false);
+    expect(spy).toHaveBeenCalledTimes(1);
+    const accepted = ops().fixup(REPO_B, "abc");
+    await answer("go");
+    await accepted;
+    expect(spy).toHaveBeenLastCalledWith(REPO_B, "abc", true);
+  });
+
+  it("conflit : nomme le commit et ses fichiers", async () => {
+    await open(REPO_B);
+    vi.spyOn(api, "fixup").mockResolvedValue({ sha: null, conflict: { sha: "1234567890", subject: "suite", files: ["a.txt"] } });
+    expect(await ops().fixup(REPO_B, "abc")).toBe(false);
+    expect(useApp.getState().error).toMatch(/1234567.*suite.*a\.txt/);
+  });
+});
+
 describe("checkout", () => {
   it("passe sur une branche locale et sélectionne son commit", async () => {
     await open(REPO_A);

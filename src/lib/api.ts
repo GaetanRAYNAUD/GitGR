@@ -56,6 +56,7 @@ import {
   mockStashDrop,
   mockStashRename,
   mockStashPop,
+  mockFixup,
   mockForecast,
   mockStashConflicts,
   mockStashRestoreFile,
@@ -109,6 +110,7 @@ import type { AgentCiPlan, AgentPullPlan, CiJob, CiLog,
   DiffArea,
   FileChange,
   FileDiff,
+  FixupResult,
   Forecast,
   NotificationPoll,
   GitInfo,
@@ -341,6 +343,9 @@ export interface Api {
   /** Change le message d'un commit de la branche courante ; renvoie son nouveau SHA
    *  (`reword_pushed` sans `allowPushed` s'il est déjà sur une branche distante). */
   reword(path: string, sha: string, message: string, allowPushed: boolean): Promise<string>;
+  /** Ajoute ce qui est indexé à un commit de la branche courante, sans toucher aux fichiers
+   *  (`fixup_pushed` sans `allowPushed` s'il est déjà sur une branche distante). */
+  fixup(path: string, sha: string, allowPushed: boolean): Promise<FixupResult>;
   /** Annule les commits donnés (du plus récent au plus ancien) par de nouveaux commits. */
   revert(path: string, shas: string[], autoStash: boolean): Promise<OpResult>;
   /** Cherry-pick des commits donnés, du plus ancien au plus récent, sur la branche courante. */
@@ -915,6 +920,7 @@ const tauriApi: Api = {
   cherryPick: (path, shas, autoStash) => invoke("cherry_pick", { path, shas, autoStash }),
   revert: (path, shas, autoStash) => invoke("revert", { path, shas, autoStash }),
   squash: (path, shas, message, allowPushed, autoStash) => invoke("squash", { path, shas, message, allowPushed, autoStash }),
+  fixup: (path, sha, allowPushed) => invoke("fixup", { path, sha, allowPushed }),
   reword: (path, sha, message, allowPushed) => invoke("reword", { path, sha, message, allowPushed }),
   workStatus: (path) => invoke("work_status", { path }),
   workDiff: (path, file, oldFile, area, opts) => invoke("work_diff", { path, file, oldFile, area, ignoreWs: !!opts?.ignoreWs, full: !!opts?.full }),
@@ -1806,6 +1812,7 @@ const mockApi: Api = {
   cherryPick: async (path, shas, autoStash) => mockCherryPick(path, shas, autoStash),
   revert: async (path, shas, autoStash) => mockRevert(path, shas, autoStash),
   squash: async (path, shas, message, allowPushed) => mockSquash(path, shas, message, allowPushed),
+  fixup: async (path, sha, allowPushed) => mockFixup(path, sha, allowPushed),
   reword: async (path, sha, message, allowPushed) => mockReword(path, sha, message, allowPushed),
   async searchChanges(path, text, regex, file) {
     await mockDelay();

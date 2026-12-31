@@ -656,6 +656,10 @@ export function commitMenu(t: TFunction, path: string, sha: string, refs: RefsIn
       const why = rewordWhy(t, path, sha, refs);
       return { label: t("reword.menu"), title: why ?? t("reword.hint"), disabled: !!why, onClick: () => void startReword(path, sha) };
     })(),
+    (() => {
+      const why = fixupWhy(t, path, sha, refs);
+      return { label: t("fixup.menu"), title: why ?? t("fixup.hint"), disabled: !!why, onClick: () => void ops.fixup(path, sha) };
+    })(),
     { label: t("tag.newHere"), onClick: () => void ops.newTag(path, sha, sha.slice(0, 7)) },
     "sep",
     {
@@ -687,6 +691,11 @@ export function rewordWhy(t: TFunction, path: string, sha: string, refs: RefsInf
   if (useWork.getState().repos[path]?.status?.operation) return t("menu.why.operation");
   if (!onHead(useGraph.getState().graphs[path]?.commits ?? [], refs.head, sha)) return t("reword.notOnBranch", { branch: refs.headBranch });
   return null;
+}
+
+/** Pourquoi l'indexé ne s'ajoute pas à un commit (`null` : il s'ajoute). */
+function fixupWhy(t: TFunction, path: string, sha: string, refs: RefsInfo | null): string | null {
+  return rewordWhy(t, path, sha, refs) ?? (useWork.getState().repos[path]?.status?.staged.length ? null : t("fixup.nothingStaged"));
 }
 
 /** Marques de bisect d'un commit (commencent le bisect au besoin). */

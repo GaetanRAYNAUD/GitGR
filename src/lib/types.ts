@@ -977,6 +977,12 @@ export interface OpResult {
   stopped?: boolean;
 }
 
+/** Ajout de l'indexé à un commit : `sha`, le commit recréé, ou `conflict`, et rien n'a changé. */
+export interface FixupResult {
+  sha: string | null;
+  conflict: { sha: string; subject: string; files: string[] } | null;
+}
+
 /** Ce que donnerait un merge ou un rebase, calculé sans toucher au dépôt. */
 export interface Forecast {
   /** `unknown` : pas vérifié (plage avec des merges ou trop longue, outil de merge configuré, git trop ancien). */

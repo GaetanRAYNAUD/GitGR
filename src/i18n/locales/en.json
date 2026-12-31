@@ -2572,6 +2572,15 @@
     "already_a_repo": "This folder is already a Git repository: open it instead.",
     "reword_pushed": "This commit is already on the server.",
     "reword_not_on_branch": "Message not changed: this commit is not on the current branch.",
+    "fixup_not_on_branch": "Nothing was added: this commit is not on the current branch.",
+    "fixup_pushed": "This commit is already on the server.",
+    "fixup_shallow": "Nothing was added: this is the oldest commit of this shallow clone, its parents are missing. Fetch the full history first.",
+    "fixup_encoding": "Nothing was added: one of the commits to recreate has text that is not UTF-8, recreating it would damage it.",
+    "fixup_merges": "Nothing was added: there is a merge between this commit and the top of the branch.",
+    "nothing_staged": "Nothing staged: first stage what to add to this commit.",
+    "fixup_unmerged": "Nothing was added: some files are still in conflict, resolve them first.",
+    "fixup_unavailable": "Nothing was added: Git is too old (2.40 or later), or one of the files depends on a configured merge driver.",
+    "fixup_differs": "Nothing was added: the following commits, once recreated, would not give exactly your files.",
     "history_incomplete": "Part of the history is still missing: this repository’s remotes do not have it.",
     "reword_shallow": "Message not changed: this is the oldest commit of this shallow clone, its parents are missing. Fetch the full history first.",
     "git_unexpected_output": "Git gave an unreadable answer: nothing was changed.",
@@ -3209,7 +3218,8 @@
       "revert": "revert",
       "commit": "commit",
       "amend": "amend",
-      "reword": "message edit"
+      "reword": "message edit",
+      "fixup": "adding to a commit"
     },
     "undoKeys": "Undo ({{keys}})",
     "byAgent": "{{agent}}'s {{label}}"
@@ -3641,6 +3651,18 @@
     "pushedTitle": "Edit a commit that was already pushed?",
     "pushedBody": "This commit is already on a remote branch. Once its message is changed, you will have to force push, which rewrites history for everyone who fetched it.",
     "pushedGo": "Edit anyway"
+  },
+  "fixup": {
+    "menu": "Add staged changes to this commit",
+    "hint": "What is staged joins this commit; the ones after it are recreated, your files do not change",
+    "nothingStaged": "Nothing staged: first stage what to add to this commit.",
+    "done": "Added to the commit, now {{sha}}.",
+    "conflict": "Nothing changed: with this addition, commit {{sha}} “{{subject}}” would conflict ({{files}}).",
+    "conflictTarget": "Nothing changed: what is staged does not apply to commit {{sha}} “{{subject}}”, more recent commits changed the same lines ({{files}}).",
+    "conflictNoFile": "Nothing changed: with this addition, commit {{sha}} “{{subject}}” would conflict.",
+    "pushedTitle": "Add to a commit that was already pushed?",
+    "pushedBody": "This commit is already on a remote branch. Once changed, you will have to force push, which rewrites history for everyone who fetched it.",
+    "pushedGo": "Add anyway"
   },
   "groupBranch": {
     "createTitle": "Create a branch in {{group}}",
