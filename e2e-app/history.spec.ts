@@ -409,7 +409,7 @@ test("message d'un commit au milieu de la branche : fichiers en cours intacts, p
   }
 });
 
-test("ajouter l'indexé à un commit plus ancien : fichiers intacts, conflit refusé, puis annulé", async ({ sandbox }) => {
+test("ajouter l'indexé à un commit plus ancien : fichiers intacts, annulé, puis en conflit : résolu ou rendu", async ({ sandbox }) => {
   const mine = sandbox.clone("mine");
   sandbox.commit(mine, "p.txt", "p\n", "cible");
   sandbox.commit(mine, "q.txt", "q\n", "suite");
@@ -423,9 +423,15 @@ test("ajouter l'indexé à un commit plus ancien : fichiers intacts, conflit ref
   try {
     const { page } = app;
     const graph = page.getByRole("listbox", { name: "Historique des commits" });
+    const item = page.getByRole("menuitem", { name: "Ajouter l’indexé à ce commit" });
     const add = async (name: RegExp) => {
-      await graph.getByRole("option", { name }).click({ button: "right" });
-      await page.getByRole("menuitem", { name: "Ajouter l’indexé à ce commit" }).click();
+      // Le menu dit l'état à son ouverture : rouvert tant que la branche ou l'index n'est pas relu.
+      await expect(async () => {
+        await page.keyboard.press("Escape");
+        await graph.getByRole("option", { name }).click({ button: "right", timeout: 2000 });
+        await expect(item).toBeEnabled({ timeout: 500 });
+      }).toPass();
+      await item.click();
     };
     await add(/cible/);
     await expect(page.getByText(/^Ajouté au commit, devenu/)).toBeVisible();
@@ -439,11 +445,46 @@ test("ajouter l'indexé à un commit plus ancien : fichiers intacts, conflit ref
     await expect.poll(() => git(mine, "rev-parse", "HEAD")).toBe(head);
     expect(git(mine, "status", "--porcelain")).toBe(status);
 
-    // q.txt n'existe pas encore dans « cible » : refusé, rien ne change.
+    // q.txt n'existe pas encore dans « cible » : rien ne change sans accord.
     git(mine, "add", "q.txt");
+    const staged = git(mine, "status", "--porcelain");
+    const dialog = page.getByRole("alertdialog", { name: "L’ajout entre en conflit" });
     await add(/cible/);
-    await expect(page.getByRole("alert").filter({ hasText: "q.txt" })).toBeVisible();
+    await expect(dialog).toContainText("q.txt");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
     expect(git(mine, "rev-parse", "HEAD")).toBe(head);
+    expect(git(mine, "status", "--porcelain")).toBe(staged);
+
+    // Commencé puis annulé : tout revient, l'ajout de nouveau indexé.
+    const changes = page.getByRole("complementary", { name: "Modifications en cours" });
+    await add(/cible/);
+    await dialog.getByRole("button", { name: "Résoudre les conflits" }).click();
+    await expect(page.getByRole("region", { name: "Résolution du conflit de q.txt" })).toBeVisible();
+    await changes.getByRole("button", { name: "Annuler l’opération" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Annuler l’opération" }).click();
+    await expect.poll(() => git(mine, "status", "--porcelain")).toBe(staged);
+    expect(git(mine, "rev-parse", "HEAD")).toBe(head);
+
+    // Résolu : l'ajout est dans « cible », et « suite » rejoué dessus.
+    await add(/cible/);
+    await dialog.getByRole("button", { name: "Résoudre les conflits" }).click();
+    const next = changes.getByRole("button", { name: "Continuer" });
+    await expect(next).toBeVisible();
+    await expect.poll(() => git(mine, "diff", "--name-only", "--diff-filter=U")).toBe("q.txt");
+    sandbox.write(mine, "q.txt", "début\n");
+    git(mine, "add", "q.txt");
+    await expect(changes.getByRole("listbox", { name: "Conflits" })).toHaveCount(0);
+    await next.click();
+    await expect.poll(() => git(mine, "diff", "--name-only", "--diff-filter=U")).toBe("q.txt");
+    sandbox.write(mine, "q.txt", "en cours\n");
+    git(mine, "add", "q.txt");
+    await expect(changes.getByRole("listbox", { name: "Conflits" })).toHaveCount(0);
+    await next.click();
+    await expect.poll(() => git(mine, "status", "--porcelain", "--branch")).toMatch(/^## main[^\n]*$/);
+    expect(git(mine, "log", "--format=%s", "-n", "2").split("\n")).toEqual(["suite", "cible"]);
+    expect(git(mine, "show", "HEAD~1:q.txt")).toBe("début");
+    expect(git(mine, "show", "HEAD~1:p.txt")).toBe("p\najout");
   } finally {
     await app.close();
   }

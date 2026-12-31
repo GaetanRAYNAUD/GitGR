@@ -190,7 +190,17 @@ fn commit_tree(path: &Path, sign: bool, args: &[&str], message: &str, author: &[
 pub fn abort_operation(path: &Path) -> Result<(), String> {
     check_dir(path)?;
     let op = operation(path).ok_or("no_operation")?;
-    run(Some(path), &[op, "--abort"]).map(|_| ())
+    let fixup = if op == "rebase" { fixup_start(path) } else { None };
+    run(Some(path), &[op, "--abort"])?;
+    // Ajout à un commit : le commit provisoire de l'ajout est défait, il redevient indexé, et ce
+    // que l'auto-stash avait mis de côté revient.
+    let Some(FixupStart { added, head, stash }) = fixup else { return Ok(()) };
+    unwrap_fixup(path, &added, &head)?;
+    let stashes = run(Some(path), &["stash", "list", "--format=%H"]).unwrap_or_default();
+    match stash.and_then(|sha| stashes.lines().position(|l| l == sha)) {
+        Some(n) if !unstash(path, &format!("stash@{{{n}}}"), true) => Err("autostash_kept:".into()),
+        _ => Ok(()),
+    }
 }
 
 /// Le commit du patch en cours était-il en conflit, réglé depuis ? L'index garde les versions
@@ -1567,6 +1577,151 @@ pub fn fixup(path: &Path, sha: &str, allow_pushed: bool) -> Result<Fixup, String
     let subject = commits[0].5.lines().next().unwrap_or("");
     run(Some(path), &["update-ref", "-m", &format!("fixup: {subject}"), "HEAD", &parent, &head]).map_err(|e| classify(&e))?;
     Ok(Fixup { sha: fixed, conflict: None })
+}
+
+/// Fichier posé dans le dossier du rebase de [`fixup_rebase`] (git l'efface avec lui) : les champs
+/// de [`FixupStart`], séparés par des espaces.
+const FIXUP_START: &str = "gitgr-fixup";
+
+struct FixupStart {
+    /// Commit provisoire de l'ajout.
+    added: String,
+    /// HEAD d'avant.
+    head: String,
+    /// Auto-stash qui attend la fin du rebase.
+    stash: Option<String>,
+}
+
+fn fixup_start(path: &Path) -> Option<FixupStart> {
+    let text = std::fs::read_to_string(git_dir(path).ok()?.join("rebase-merge").join(FIXUP_START)).ok()?;
+    let mut fields = text.split_whitespace().map(str::to_string);
+    Some(FixupStart { added: fields.next()?, head: fields.next()?, stash: fields.next() })
+}
+
+/// Fichier ignoré par git qu'un retour à `sha` écraserait sans prévenir : suivi par un commit de
+/// `sha..tip`, retiré depuis (`git rm --cached`), et toujours sur le disque. L'auto-stash ne
+/// prend pas les fichiers ignorés.
+fn ignored_in_the_way(path: &Path, sha: &str, tip: &str) -> Result<Option<String>, String> {
+    let range = format!("{sha}..{tip}");
+    let removed = run_raw(Some(path), &["log", "--no-show-signature", "--format=", "--name-only", "--no-renames", "--diff-filter=D", "-z", &range])?;
+    for file in removed.split('\0').map(|f| f.trim_start_matches('\n')).filter(|f| !f.is_empty()) {
+        // Un fichier peut aussi avoir pris la place d'un de ses dossiers.
+        let on_disk = |p: &&Path| path.join(p).symlink_metadata().is_ok_and(|m| *p == Path::new(file) || !m.is_dir());
+        let Some(found) = Path::new(file).ancestors().filter(|p| !p.as_os_str().is_empty()).find(on_disk) else { continue };
+        let found = found.to_string_lossy();
+        let ignored = run_raw(Some(path), &["--literal-pathspecs", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", &found])?;
+        if let Some(first) = ignored.split('\0').find(|f| !f.is_empty()) {
+            return Ok(Some(first.to_string()));
+        }
+    }
+    Ok(None)
+}
+
+/// Fichier modifié que git tient pour inchangé (`update-index --assume-unchanged`) : `status` et
+/// le stash ne le voient pas, mais annuler un rebase (`reset --hard`) le remettrait à sa version
+/// commitée. `--skip-worktree`, lui, protège ses fichiers.
+fn assumed_unchanged_edit(path: &Path) -> Result<Option<String>, String> {
+    // « h mode sha étape<tab>fichier » ; `h` minuscule : tenu pour inchangé.
+    let list = run_raw(Some(path), &["ls-files", "-v", "--stage", "-z"])?;
+    let assumed: Vec<(&str, &str)> = list
+        .split('\0')
+        .filter_map(|l| l.strip_prefix("h ")?.split_once('\t'))
+        .filter(|(info, file)| !info.starts_with("160000") && path.join(file).is_file())
+        .filter_map(|(info, file)| Some((info.split(' ').nth(1)?, file)))
+        .collect();
+    if assumed.is_empty() {
+        return Ok(None);
+    }
+    let names: String = assumed.iter().map(|(_, file)| format!("{file}\n")).collect();
+    let now = run_input(Some(path), &["hash-object", "--stdin-paths"], &names)?;
+    Ok(assumed.iter().zip(now.lines()).find(|((sha, _), now)| sha != now).map(|((_, file), _)| file.to_string()))
+}
+
+/// Remet HEAD sous le commit provisoire de l'ajout, sans toucher à l'index ni aux fichiers :
+/// l'ajout redevient indexé. Refusé par git si HEAD n'est plus ce commit.
+fn unwrap_fixup(path: &Path, added: &str, head: &str) -> Result<(), String> {
+    run(Some(path), &["update-ref", "-m", "fixup: abort", "HEAD", head, added]).map(|_| ()).map_err(|e| classify(&e))
+}
+
+/// Comme [`fixup`], quand il entre en conflit : un rebase qui s'arrête dessus, à résoudre puis à
+/// continuer depuis l'interface. L'ajout devient d'abord un commit provisoire « fixup! … » au bout
+/// de la branche : s'il arrive quoi que ce soit, il n'est pas perdu. [`abort_operation`] le remet
+/// dans l'index. Refusé si un fichier que git ne surveille pas serait écrasé : ignoré
+/// (`fixup_ignored:fichier`) ou tenu pour inchangé (`fixup_assumed:fichier`).
+pub fn fixup_rebase(path: &Path, sha: &str, allow_pushed: bool, auto_stash: bool) -> Result<OpResult, String> {
+    check_dir(path)?;
+    check_sha(sha)?;
+    let (sha, head) = check_rewrite(path, sha, allow_pushed).map_err(|e| if e.starts_with("reword_") { e.replacen("reword_", "fixup_", 1) } else { e })?;
+    if has_conflicts(path) {
+        return Err("fixup_unmerged".into());
+    }
+    let index = run(Some(path), &["write-tree"])?;
+    if index == run(Some(path), &["rev-parse", &format!("{head}^{{tree}}")])? {
+        return Err("nothing_staged".into());
+    }
+    let parents = run(Some(path), &["log", "-1", "--no-show-signature", "--format=%P", &sha])?;
+    if parents.contains(' ') || !run(Some(path), &["rev-list", "--merges", "-n", "1", &format!("{sha}..{head}")])?.is_empty() {
+        return Err("fixup_merges".into());
+    }
+    let after = run(Some(path), &["rev-list", "--reverse", &format!("{sha}..{head}")])?;
+    let subject = run(Some(path), &["log", "-1", "--no-show-signature", "--format=%s", &sha])?;
+    let label = current_branch(path).unwrap_or_else(|| "HEAD".into());
+
+    let added = commit_tree(path, false, &[&index, "-p", &head], &format!("fixup! {subject}"), &[])?;
+    if let Some(file) = ignored_in_the_way(path, &sha, &added)? {
+        return Err(format!("fixup_ignored:{file}"));
+    }
+    if let Some(file) = assumed_unchanged_edit(path)? {
+        return Err(format!("fixup_assumed:{file}"));
+    }
+    let picks: String = after.lines().map(|c| format!("pick {c}\n")).collect();
+    let dir = git_dir(path)?.join("gitgr-rebase");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let list = dir.join("todo");
+    // Message remis tel quel : après un conflit, git en retirerait les lignes en « # ». L'ajout est
+    // un `pick`, fondu ensuite dans la cible : avec `fixup`, git reprendrait le message de la cible,
+    // et resterait bloqué s'il n'en gardait rien (« #42 … »).
+    let message = dir.join("msg");
+    let text = crate::git::run_bytes(Some(path), &["log", "-1", "--no-show-signature", "--encoding=UTF-8", "--format=%B", &sha])?;
+    std::fs::write(&message, text).map_err(|e| e.to_string())?;
+    // En cas d'échec (signature…), HEAD revient sur l'ajout : « Continuer » refait cette étape.
+    let amend = format!(
+        "exec h=$(git rev-parse HEAD) && git reset -q --soft {sha} && git -c i18n.commitEncoding=UTF-8 commit --amend -q --allow-empty --allow-empty-message --no-verify --cleanup=whitespace -F {} || {{ git reset -q --soft $h; exit 1; }}",
+        crate::rebase::sh_path(&message)
+    );
+    std::fs::write(&list, format!("pick {added}\n{amend}\n{picks}")).map_err(|e| e.to_string())?;
+    // Posé avec la liste, avant que git ne touche à rien : le rebase peut toujours être défait.
+    let start = dir.join("start");
+    std::fs::write(&start, format!("{added} {head}\n")).map_err(|e| e.to_string())?;
+    let mark = git_dir(path)?.join("rebase-merge").join(FIXUP_START);
+    let editor = format!("cp {} {} && cp {}", crate::rebase::sh_path(&start), crate::rebase::sh_path(&mark), crate::rebase::sh_path(&list));
+
+    run(Some(path), &["update-ref", "-m", &format!("fixup: {subject}"), "HEAD", &added, &head]).map_err(|e| classify(&e))?;
+    let result = with_autostash(path, auto_stash, &label, || {
+        // Un commit dont l'ajout reprend tous les changements disparaît, comme dans un rebase simple.
+        // Une résolution reprise par `rerere` reste à relire : indexée d'office
+        // (`rerere.autoUpdate`), l'arrêt passerait pour un échec sans conflit.
+        let args = ["rebase", "-i", "--no-autosquash", "--empty=drop", "--reschedule-failed-exec", "--no-rerere-autoupdate", &sha];
+        match run_signing(path, &args, &[("GIT_SEQUENCE_EDITOR", &editor), ("GIT_EDITOR", "true")]) {
+            Ok(_) => Ok(OpResult::default()),
+            Err(_) if operation(path) == Some("rebase") && has_conflicts(path) => Ok(OpResult { conflicts: true, ..Default::default() }),
+            Err(e) => {
+                if operation(path) == Some("rebase") {
+                    let _ = run(Some(path), &["rebase", "--abort"]);
+                }
+                Err(classify(&e))
+            }
+        }
+    });
+    if result.is_err() && operation(path).is_none() {
+        unwrap_fixup(path, &added, &head)?;
+    }
+    // Mises de côté jusqu'à la fin du rebase : notées, pour les rendre s'il est annulé.
+    if let (Ok(OpResult { conflicts: true, stash_kept: true, .. }), Some(stash)) = (&result, top_stash(path)) {
+        let _ = std::fs::write(&mark, format!("{added} {head} {stash}\n"));
+    }
+    result
 }
 
 /// Branche d'une pile (`main` ← A ← B ← C), déduite du graphe.
@@ -3346,6 +3501,171 @@ mod tests {
         let before = state();
         assert_eq!(fixup(p, &target, true).unwrap_err(), "fixup_merges");
         assert_eq!(state(), before);
+    }
+
+    #[test]
+    fn fixup_in_conflict_is_resolved_or_given_back() {
+        let repo = temp_repo();
+        let p = repo.path();
+        commit_file(p, "b.txt", "b\n");
+        commit_file(p, "a.txt", "1\n");
+        git(p, &["commit", "-q", "--amend", "--cleanup=verbatim", "--author=Zoé <zoe@exemple.fr>", "-m", "cible\n\n# gardé\ndétail"]);
+        let target = git(p, &["rev-parse", "HEAD"]);
+        commit_file(p, "a.txt", "2\n");
+        commit_file(p, "c.txt", "c\n");
+        let state = || (git(p, &["rev-parse", "HEAD"]), git(p, &["symbolic-ref", "HEAD"]), git(p, &["status", "--porcelain"]), git(p, &["write-tree"]));
+        assert_eq!(fixup_rebase(p, &target, false, true).unwrap_err(), "nothing_staged");
+
+        std::fs::write(p.join("a.txt"), "3\n").unwrap();
+        git(p, &["add", "a.txt"]);
+        let before = state();
+        assert!(fixup(p, &target, false).unwrap().conflict.is_some());
+        assert!(fixup_rebase(p, &target, false, true).unwrap().conflicts);
+        assert_eq!(operation(p), Some("rebase"));
+        abort_operation(p).unwrap();
+        assert_eq!(state(), before);
+
+        // Avec une modification pas indexée et un nouveau fichier : mis de côté, puis rendus.
+        std::fs::write(p.join("b.txt"), "en cours\n").unwrap();
+        std::fs::write(p.join("n.txt"), "n\n").unwrap();
+        let dirty = state();
+        assert_eq!(fixup_rebase(p, &target, false, false).unwrap_err(), "local_changes_conflict");
+        assert_eq!(state(), dirty);
+        let r = fixup_rebase(p, &target, false, true).unwrap();
+        assert!(r.conflicts && r.stash_kept);
+        // Un stash fait entre-temps n'est pas pris pour l'auto-stash.
+        let other = git(p, &["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-p", "HEAD~1", "-m", "autre"]);
+        git(p, &["stash", "store", "-m", "autre", &other]);
+        abort_operation(p).unwrap();
+        assert_eq!(state(), dirty);
+        assert_eq!(read(p, "b.txt"), "en cours\n");
+        assert_eq!(git(p, &["stash", "list", "--format=%H"]), other);
+        git(p, &["stash", "drop", "-q"]);
+
+        // Résolu : l'ajout dans la cible, le commit suivant (« 2 ») garde sa place.
+        assert!(fixup_rebase(p, &target, false, true).unwrap().conflicts);
+        std::fs::write(p.join("a.txt"), "1 bis\n").unwrap();
+        git(p, &["add", "a.txt"]);
+        assert!(continue_operation(p).unwrap().conflicts);
+        std::fs::write(p.join("a.txt"), "3\n").unwrap();
+        git(p, &["add", "a.txt"]);
+        assert!(!continue_operation(p).unwrap().conflicts);
+        assert_eq!(operation(p), None);
+        assert_eq!(git(p, &["log", "-1", "--format=%an|%B", "HEAD~2"]).trim(), "Zoé|cible\n\n# gardé\ndétail");
+        assert_eq!(git(p, &["show", "HEAD~2:a.txt"]), "1 bis");
+        assert_eq!(git(p, &["show", "HEAD:a.txt"]), "3");
+        assert!(!git(p, &["log", "--format=%s"]).contains("fixup!"));
+        assert!(pop_stash(p));
+        assert_eq!(read(p, "b.txt"), "en cours\n");
+    }
+
+    #[test]
+    fn fixup_rebase_never_overwrites_an_ignored_file() {
+        let repo = temp_repo();
+        let p = repo.path();
+        commit_file(p, "a.txt", "1\n");
+        std::fs::create_dir(p.join("conf")).unwrap();
+        commit_file(p, "conf/local.env", "suivi\n");
+        let target = git(p, &["rev-parse", "HEAD~1"]);
+        commit_file(p, "a.txt", "2\n");
+        std::fs::write(p.join("a.txt"), "3\n").unwrap();
+        std::fs::write(p.join(".gitignore"), "*.env\n").unwrap();
+        std::fs::write(p.join("conf/local.env"), "à moi\n").unwrap();
+        git(p, &["rm", "-q", "--cached", "conf/local.env"]);
+        git(p, &["add", "a.txt", ".gitignore"]);
+        let state = || (git(p, &["rev-parse", "HEAD"]), git(p, &["status", "--porcelain", "--ignored"]));
+        let before = state();
+        assert_eq!(fixup_rebase(p, &target, false, true).unwrap_err(), "fixup_ignored:conf/local.env");
+        assert_eq!(state(), before);
+        assert_eq!(read(p, "conf/local.env"), "à moi\n");
+
+        // Plus sur le disque : rien à écraser.
+        std::fs::remove_file(p.join("conf/local.env")).unwrap();
+        let before = state();
+        assert!(fixup_rebase(p, &target, false, true).unwrap().conflicts);
+        abort_operation(p).unwrap();
+        assert_eq!(state(), before);
+    }
+
+    #[test]
+    fn fixup_rebase_keeps_edits_git_does_not_watch() {
+        let repo = temp_repo();
+        let p = repo.path();
+        commit_file(p, "local.conf", "partagé\n");
+        commit_file(p, "a.txt", "1\n");
+        let target = git(p, &["rev-parse", "HEAD"]);
+        commit_file(p, "a.txt", "2\n");
+        std::fs::write(p.join("a.txt"), "3\n").unwrap();
+        git(p, &["add", "a.txt"]);
+        let head = git(p, &["rev-parse", "HEAD"]);
+        // Tenu pour inchangé, et modifié : git l'écraserait en annulant.
+        git(p, &["update-index", "--assume-unchanged", "local.conf"]);
+        std::fs::write(p.join("local.conf"), "à moi\n").unwrap();
+        assert_eq!(fixup_rebase(p, &target, false, true).unwrap_err(), "fixup_assumed:local.conf");
+        assert_eq!((git(p, &["rev-parse", "HEAD"]), read(p, "local.conf")), (head, "à moi\n".to_string()));
+
+        // Pas modifié : rien à perdre. `--skip-worktree` : gardé par git.
+        std::fs::write(p.join("local.conf"), "partagé\n").unwrap();
+        assert!(fixup_rebase(p, &target, false, true).unwrap().conflicts);
+        abort_operation(p).unwrap();
+        git(p, &["update-index", "--no-assume-unchanged", "--skip-worktree", "local.conf"]);
+        std::fs::write(p.join("local.conf"), "à moi\n").unwrap();
+        std::fs::write(p.join("n.txt"), "n\n").unwrap();
+        assert!(fixup_rebase(p, &target, false, true).unwrap().conflicts);
+        abort_operation(p).unwrap();
+        assert_eq!(read(p, "local.conf"), "à moi\n");
+    }
+
+    /// Conflit déjà résolu une fois, que git réglerait et indexerait seul : toujours arrêté dessus.
+    #[test]
+    fn fixup_rebase_stops_on_a_conflict_known_to_rerere() {
+        let repo = temp_repo();
+        let p = repo.path();
+        git(p, &["config", "rerere.enabled", "true"]);
+        git(p, &["config", "rerere.autoUpdate", "true"]);
+        commit_file(p, "a.txt", "1\n");
+        let target = git(p, &["rev-parse", "HEAD"]);
+        commit_file(p, "a.txt", "2\n");
+        std::fs::write(p.join("a.txt"), "3\n").unwrap();
+        git(p, &["add", "a.txt"]);
+        for _ in 0..2 {
+            assert!(fixup_rebase(p, &target, false, true).unwrap().conflicts);
+            std::fs::write(p.join("a.txt"), "1 bis\n").unwrap();
+            git(p, &["add", "a.txt"]);
+            assert!(continue_operation(p).unwrap().conflicts);
+            abort_operation(p).unwrap();
+        }
+    }
+
+    /// Le premier commit du dépôt, au message dont git ne garderait rien après un conflit.
+    #[test]
+    fn fixup_rebase_into_a_root_commit_titled_with_a_hash() {
+        let repo = temp_repo();
+        let p = repo.path();
+        git(p, &["switch", "-q", "--orphan", "neuve"]);
+        std::fs::write(p.join("a.txt"), "1\n").unwrap();
+        git(p, &["add", "a.txt"]);
+        git(p, &["commit", "-q", "--cleanup=verbatim", "-m", "#42 cible"]);
+        let target = git(p, &["rev-parse", "HEAD"]);
+        commit_file(p, "a.txt", "2\n");
+        std::fs::write(p.join("a.txt"), "3\n").unwrap();
+        git(p, &["add", "a.txt"]);
+        let state = || (git(p, &["rev-parse", "HEAD"]), git(p, &["status", "--porcelain"]));
+        let before = state();
+        assert!(fixup_rebase(p, &target, false, true).unwrap().conflicts);
+        abort_operation(p).unwrap();
+        assert_eq!(state(), before);
+
+        assert!(fixup_rebase(p, &target, false, true).unwrap().conflicts);
+        std::fs::write(p.join("a.txt"), "1 bis\n").unwrap();
+        git(p, &["add", "a.txt"]);
+        assert!(continue_operation(p).unwrap().conflicts);
+        std::fs::write(p.join("a.txt"), "3\n").unwrap();
+        git(p, &["add", "a.txt"]);
+        assert!(!continue_operation(p).unwrap().conflicts);
+        assert_eq!(git(p, &["rev-list", "--count", "HEAD"]), "2");
+        assert_eq!(git(p, &["log", "-1", "--format=%s", "HEAD~1"]), "#42 cible");
+        assert_eq!(git(p, &["show", "HEAD~1:a.txt"]), "1 bis");
     }
 
     /// `main` ← a ← b ← c, un commit par branche, sur `a` ; renvoie le commit de chacune.

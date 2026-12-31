@@ -22,7 +22,8 @@ let nextPort = 9333 + workerIndex * 100;
 /** `git` dans `cwd` ; renvoie stdout sans les blancs de fin. Le remote nu des tests est lu
  *  depuis son dossier : accepté même si l'utilisateur a réglé `safe.bareRepository = explicit`. */
 export function git(cwd: string, ...args: string[]): string {
-  const env = { ...process.env, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "safe.bareRepository", GIT_CONFIG_VALUE_0: "all" };
+  // Sans verrou facultatif : un `status` relu en boucle ferait échouer ce que l'app lance en même temps.
+  const env = { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "safe.bareRepository", GIT_CONFIG_VALUE_0: "all" };
   return execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trimEnd();
 }
 

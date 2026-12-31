@@ -322,7 +322,7 @@ fn locale() -> &'static Value {
 
 /// Codes suivis d'une autre erreur (`code:erreur`), reprise dans leur message (cf. `errorMessage`,
 /// src/lib/errors.ts).
-const WITH_DETAIL: &[&str] = &["review_comments_published", "token_rejected", "token_other_account", "autostash_kept"];
+const WITH_DETAIL: &[&str] = &["review_comments_published", "token_rejected", "token_other_account", "autostash_kept", "fixup_ignored", "fixup_assumed"];
 
 /// Phrase anglaise d'un code d'erreur ; un texte de git est rendu tel quel.
 fn english(error: &str) -> String {

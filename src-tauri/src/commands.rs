@@ -528,6 +528,12 @@ pub async fn fixup(path: String, sha: String, allow_pushed: bool) -> Result<bran
     blocking(move || branches::fixup(Path::new(&path), &sha, allow_pushed)).await
 }
 
+/// Le même ajout, quand il entre en conflit : un rebase arrêté dessus, à résoudre.
+#[tauri::command]
+pub async fn fixup_rebase(path: String, sha: String, allow_pushed: bool, auto_stash: bool) -> Result<OpResult, String> {
+    blocking(move || branches::fixup_rebase(Path::new(&path), &sha, allow_pushed, auto_stash)).await
+}
+
 /// Change le message d'un commit de la branche courante ; renvoie son nouveau SHA.
 #[tauri::command]
 pub async fn reword(path: String, sha: String, message: String, allow_pushed: bool) -> Result<String, String> {

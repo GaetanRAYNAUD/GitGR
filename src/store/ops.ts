@@ -249,10 +249,11 @@ function undoable(path: string, text: string) {
 function reportText(r: OpResult, label: string): string {
   // Arrêté sur des conflits avec un auto-stash : les deux messages, sinon les modifications
   // mises de côté passeraient inaperçues.
+  // Tant qu'elle est arrêtée, le stash n'a pas été réappliqué : surtout ne pas dire de le supprimer.
   const parts = [
     r.conflicts && t("notice.conflicts"),
     r.stopped && t("notice.rebaseStopped"),
-    r.stashKept && t(r.stopped ? "notice.stashWaiting" : "notice.stashKept", { label: AUTOSTASH_PREFIX + label }),
+    r.stashKept && t(r.stopped || r.conflicts ? "notice.stashWaiting" : "notice.stashKept", { label: AUTOSTASH_PREFIX + label }),
   ].filter(Boolean);
   return parts.join(" ");
 }
@@ -335,6 +336,8 @@ export const useOps = create<OpsStore>((set, get) => {
           useWork.getState().closeDiff(path);
           useConflictView.getState().show(path, status.conflicted[0].path);
         }
+        // Terminée ou annulée : plus de conflit à montrer, le graphe revient.
+        if (opBefore && status && !pending) useConflictView.getState().close(path);
         if (label && before && refs && !pending) {
           const after = snapshot(refs);
           if (!unchanged(before, after)) {
@@ -1381,7 +1384,11 @@ export const useOps = create<OpsStore>((set, get) => {
 
     async fixup(path, sha) {
       if (!(await clearToCommit(path))) return false;
-      const run = (allowPushed: boolean) => exec(path, ["operation", "fixup"], () => api.fixup(path, sha, allowPushed), { soft: true });
+      let pushed = false;
+      const run = (allowPushed: boolean) => {
+        pushed = allowPushed;
+        return exec(path, ["operation", "fixup"], () => api.fixup(path, sha, allowPushed), { soft: true });
+      };
       let out = await run(false);
       if (!out.ok && out.error === "fixup_pushed") {
         const go = await useDialogs.getState().choose({
@@ -1398,7 +1405,21 @@ export const useOps = create<OpsStore>((set, get) => {
       if (conflict) {
         const files = conflict.files.slice(0, 5).join(", ") + (conflict.files.length > 5 ? "…" : "");
         const key = !files ? "fixup.conflictNoFile" : conflict.sha === sha ? "fixup.conflictTarget" : "fixup.conflict";
-        return fail(t(key, { sha: conflict.sha.slice(0, 7), subject: conflict.subject, files }));
+        const go = await useDialogs.getState().choose({
+          repo: path,
+          title: t("fixup.conflictTitle"),
+          body: `${t(key, { sha: conflict.sha.slice(0, 7), subject: conflict.subject, files })} ${t("fixup.conflictBody")}`,
+          choices: [{ id: "go", label: t("fixup.conflictGo") }],
+        });
+        if (go !== "go") return false;
+        const label = currentBranch(path) ?? "HEAD";
+        const started = await exec(path, ["operation", "fixup"], () => api.fixupRebase(path, sha, pushed, autoStash(path)), { soft: true });
+        if (!started.ok) return fail(started.error);
+        report(started.value, label);
+        // Continuer et Annuler sont dans le panneau des modifications, caché par le commit choisi.
+        if (started.value.conflicts) useGraph.getState().select(path, WIP);
+        else await selectHead(path);
+        return true;
       }
       notify(t("fixup.done", { sha: next!.slice(0, 7) }));
       await useGraph.getState().reveal(path, next!);
@@ -1531,6 +1552,8 @@ export const useOps = create<OpsStore>((set, get) => {
       });
       if (!ok) return false;
       const out = await exec(path, "operation", () => api.abortOperation(path));
+      // Annulée : le message qui demande de résoudre ses conflits n'a plus lieu d'être.
+      if (useApp.getState().notice?.text.includes(t("notice.conflicts"))) useApp.getState().dismissNotice();
       return out.ok || fail(out.error);
     },
 
