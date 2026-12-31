@@ -162,6 +162,8 @@ import type { AgentCiPlan, AgentPullPlan, CiJob, CiLog,
   SshKeyInfo,
   WorkStatus,
   StashChanges,
+  Restacked,
+  StackBranch,
   StashEntry,
   ConflictVersions,
   IssueSummary,
@@ -472,7 +474,14 @@ export interface Api {
   /** Déplace une branche qui n'est pas la courante sur `sha` (`git branch -f`). */
   moveBranch(path: string, branch: string, sha: string): Promise<void>;
   /** Rebase la branche courante sur la branche `branch` (nom complet). */
-  rebaseOnto(path: string, branch: string, autoStash: boolean): Promise<OpResult>;
+  /** `updateRefs` : déplacer aussi les branches de `stackBelow`, ou pas ; absent : au choix de git. */
+  rebaseOnto(path: string, branch: string, autoStash: boolean, updateRefs?: boolean): Promise<OpResult>;
+  /** Branches de la pile en dessous de la courante, qu'un rebase sur `branch` peut déplacer aussi. */
+  stackBelow(path: string, branch: string): Promise<StackBranch[]>;
+  /** Branches restées sur les anciens commits de la courante, réécrite de `old` à `new`. */
+  stackBehind(path: string, old: string, next: string): Promise<StackBranch[]>;
+  /** Rejoue ces branches sur `next`, sans checkout ; celles en conflit ne bougent pas. */
+  restack(path: string, old: string, next: string, branches: string[]): Promise<Restacked[]>;
   /** Conflits prévus du merge de `theirs` dans `ours`, ou (`rebase`) du rebase de `ours` sur
    *  `theirs` (noms complets), sans rien changer. Ne compte pas les modifications en cours. */
   forecast(path: string, rebase: boolean, ours: string, theirs: string): Promise<Forecast>;
@@ -988,7 +997,10 @@ const tauriApi: Api = {
   fastForwardBranch: (path, branch) => invoke("fast_forward_branch", { path, branch }),
   setUpstream: (path, branch, upstream) => invoke("set_upstream", { path, branch, upstream }),
   mergeBranch: (path, branch, autoStash, noVerify) => invoke("merge_branch", { path, branch, autoStash, noVerify: !!noVerify }),
-  rebaseOnto: (path, branch, autoStash) => invoke("rebase_onto", { path, branch, autoStash }),
+  rebaseOnto: (path, branch, autoStash, updateRefs) => invoke("rebase_onto", { path, branch, autoStash, updateRefs: updateRefs ?? null }),
+  stackBelow: (path, branch) => invoke("stack_below", { path, branch }),
+  stackBehind: (path, old, next) => invoke("stack_behind", { path, old, new: next }),
+  restack: (path, old, next, branches) => invoke("restack", { path, old, new: next, branches }),
   moveBranch: (path, branch, sha) => invoke("move_branch", { path, branch, sha }),
   setBranchTip: (path, branch, expected, target, mode) => invoke("set_branch_tip", { path, branch, expected, target, mode }),
   addRemote: (path, name, url) => invoke("add_remote", { path, name, url }),
@@ -2123,6 +2135,10 @@ const mockApi: Api = {
     await mockDelay();
     return mockMergeOrRebase(path, branch, false, autoStash);
   },
+  // Pas de pile dans l'historique simulé.
+  stackBelow: async () => [],
+  stackBehind: async () => [],
+  restack: async (_path, _old, _next, branches) => branches.map((branch) => ({ branch, conflict: null })),
   async rebaseOnto(path, branch, autoStash) {
     await mockDelay();
     return mockMergeOrRebase(path, branch, true, autoStash);

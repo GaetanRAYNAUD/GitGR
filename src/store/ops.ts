@@ -28,6 +28,7 @@ import { useGraph, WIP } from "./graph";
 import { useProfiles } from "./profiles";
 import { useWork } from "./worktree";
 import { matches, plan, snapshot, unchanged, type UndoEntry } from "../lib/undo";
+import { offerRestack } from "./stack";
 import { nextEntry, useUndo } from "./undo";
 
 export type OpName = "checkout" | "branch" | "fetch" | "pull" | "push" | "stash" | "pop" | "operation" | "remote" | "submodules" | "work";
@@ -120,6 +121,8 @@ interface OpsStore {
   mergeInto(path: string, ref: GitRef): Promise<boolean>;
   /** Rebase la branche courante sur une branche (locale ou distante). */
   rebaseOnto(path: string, ref: GitRef): Promise<boolean>;
+  /** Rejoue `branches` sur la branche courante, réécrite de `old` à `next` (cf. store/stack.ts). */
+  restack(path: string, branch: string, old: string, next: string, branches: string[]): Promise<boolean>;
   /** Déplace une branche qui n'est pas la courante sur un commit (confirmation). */
   moveBranch(path: string, branch: string, sha: string): Promise<boolean>;
   /** Cherry-pick de commits (du plus ancien au plus récent) sur une branche : checkout de
@@ -310,7 +313,11 @@ export const useOps = create<OpsStore>((set, get) => {
         }
         if (label && before && refs && !pending) {
           const after = snapshot(refs);
-          if (!unchanged(before, after)) useUndo.getState().record(path, { label, before, after, soft: !!opts.soft, agent: opts.agent?.agent });
+          if (!unchanged(before, after)) {
+            useUndo.getState().record(path, { label, before, after, soft: !!opts.soft, agent: opts.agent?.agent });
+            // Sans attendre : la question, puis son opération, passent après celle-ci.
+            if (out.ok && !opts.agent) void offerRestack(path, label, before, after);
+          }
         }
       } finally {
         set((s) => ({ running: { ...s.running, [path]: undefined }, agentOps: { ...s.agentOps, [path]: undefined } }));
@@ -838,7 +845,24 @@ export const useOps = create<OpsStore>((set, get) => {
     async rebaseOnto(path, ref) {
       const label = currentBranch(path);
       if (!label) return fail("detached_head");
-      const out = await exec(path, ["operation", "rebase"], () => api.rebaseOnto(path, ref.name, autoStash(path)));
+      // Pile : les branches du dessous suivent, sauf si la case est décochée.
+      const below = await api.stackBelow(path, ref.name).catch(() => []);
+      const names = below.filter((b) => !b.elsewhere).map((b) => b.name);
+      let updateRefs: boolean | undefined;
+      // Aussi quand aucune ne peut suivre : dit avant, la pile sera coupée.
+      if (below.length) {
+        const away = below.filter((b) => b.elsewhere).map((b) => b.name);
+        const answer = await useDialogs.getState().chooseWith({
+          repo: path,
+          title: t("stack.rebaseTitle", { branch: label, onto: ref.short }),
+          body: [t("stack.rebaseBody", { branch: label }), away.length && t("stack.rebaseAway", { count: away.length, branches: away.join(", ") })].filter(Boolean).join(" "),
+          choices: [{ id: "go", label: t("stack.rebaseGo") }],
+          checks: names.length ? [{ id: "refs", label: t("stack.rebaseCheck", { count: names.length, branches: names.join(", ") }), hint: t("stack.rebaseCheckHint"), checked: true }] : [],
+        });
+        if (!answer) return false;
+        if (names.length) updateRefs = answer.checks.includes("refs");
+      }
+      const out = await exec(path, ["operation", "rebase"], () => api.rebaseOnto(path, ref.name, autoStash(path), updateRefs));
       if (!out.ok) return fail(out.error);
       report(out.value, label);
       if (!out.value.conflicts) {
@@ -846,6 +870,25 @@ export const useOps = create<OpsStore>((set, get) => {
         await selectHead(path);
       }
       return true;
+    },
+
+    async restack(path, branch, old, next, branches) {
+      const out = await exec(path, ["operation", "restack"], () => api.restack(path, old, next, branches));
+      if (!out.ok) return fail(out.error);
+      const done = out.value.filter((r) => !r.conflict).map((r) => r.branch);
+      const stuck = out.value.filter((r) => r.conflict);
+      if (done.length) notify(t("stack.done", { count: done.length, branches: done.join(", "), branch }));
+      if (stuck.length === 0) return true;
+      const c = stuck[0].conflict!;
+      return fail(
+        t("stack.conflict", {
+          count: stuck.length,
+          branches: stuck.map((r) => r.branch).join(", "),
+          sha: c.sha.slice(0, 7),
+          subject: c.subject,
+          files: c.files.slice(0, 5).join(", ") + (c.files.length > 5 ? "…" : ""),
+        }),
+      );
     },
 
     async replay(path, dir) {

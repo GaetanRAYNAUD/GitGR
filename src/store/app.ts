@@ -637,7 +637,8 @@ useApp.subscribe((s, prev) => {
 useDialogs.subscribe((s, prev) => {
   if (s.waiting === prev.waiting) return;
   const path = s.waiting.find((w) => !prev.waiting.includes(w))?.request.repo;
-  if (!path) return;
+  // Même onglet : elle attend seulement la fermeture de la fenêtre affichée (`patient`).
+  if (!path || path === s.shown.active) return;
   const entry = useApp.getState().repos.find((r) => r.path === path);
   useApp.getState().notify(i18n.t("dialog.waiting", { repo: entry ? repoName(entry) : folderName(path) }), false, [
     { label: i18n.t("dialog.waitingShow"), onClick: () => useApp.getState().activate(path) },

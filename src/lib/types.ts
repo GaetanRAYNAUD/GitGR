@@ -977,6 +977,18 @@ export interface OpResult {
   stopped?: boolean;
 }
 
+/** Branche d'une pile (`main` ← A ← B) ; `elsewhere` : extraite dans un autre worktree, jamais déplacée. */
+export interface StackBranch {
+  name: string;
+  elsewhere: boolean;
+}
+
+/** Branche de la pile rejouée ; `conflict` : elle n'a pas bougé. */
+export interface Restacked {
+  branch: string;
+  conflict: FixupResult["conflict"];
+}
+
 /** Ajout de l'indexé à un commit : `sha`, le commit recréé, ou `conflict`, et rien n'a changé. */
 export interface FixupResult {
   sha: string | null;

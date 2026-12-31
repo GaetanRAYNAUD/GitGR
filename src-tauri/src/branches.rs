@@ -823,6 +823,12 @@ pub fn merge_branch_with(path: &Path, full: &str, auto_stash: bool, no_verify: b
 
 /// Rejoue les commits de la branche courante sur la branche `full`, avec l'auto-stash.
 pub fn rebase_onto(path: &Path, full: &str, auto_stash: bool) -> Result<OpResult, String> {
+    rebase_onto_with(path, full, auto_stash, None)
+}
+
+/// Comme [`rebase_onto`] ; `update_refs` : déplacer aussi les branches de la pile en dessous
+/// (cf. [`stack_below`]), ou pas ; absent : au choix de la config de git (`rebase.updateRefs`).
+pub fn rebase_onto_with(path: &Path, full: &str, auto_stash: bool, update_refs: Option<bool>) -> Result<OpResult, String> {
     check_dir(path)?;
     check_branch_ref(path, full)?;
     let branch = current_branch(path).ok_or("detached_head")?;
@@ -836,7 +842,10 @@ pub fn rebase_onto(path: &Path, full: &str, auto_stash: bool) -> Result<OpResult
     if contains(path, full) {
         return Ok(OpResult::default());
     }
-    with_autostash(path, auto_stash, &branch, || run_stoppable(path, &["rebase", full]))
+    let mut args = vec!["rebase"];
+    args.extend(update_refs.map(|on| if on { "--update-refs" } else { "--no-update-refs" }));
+    args.push(full);
+    with_autostash(path, auto_stash, &branch, || run_stoppable(path, &args))
 }
 
 /// Pousse la branche courante. `to` : remote choisi (« Pousser vers… ») ; absent : celui de la
@@ -1364,6 +1373,20 @@ fn read_commits(path: &Path, body: &str, args: &[&str]) -> Result<String, String
     String::from_utf8(out).map_err(|_| "reword_encoding".to_string())
 }
 
+/// Commits lus par [`read_commits`] : SHA, parents, auteur, e-mail, date (`@…`), message.
+fn parse_commits(log: &str) -> Result<Vec<(&str, &str, &str, &str, String, &str)>, String> {
+    let entries = log.split('\0').filter(|e| !e.trim().is_empty());
+    entries
+        .map(|entry| {
+            let fields: Vec<&str> = entry.splitn(7, '\x1f').collect();
+            let [sha, _, parents, name, email, date, body] = fields[..] else {
+                return Err("git_unexpected_output".to_string());
+            };
+            Ok((sha.trim(), parents, name, email, format!("@{date}"), body))
+        })
+        .collect()
+}
+
 /// Change le message d'un commit de la branche courante ; renvoie son nouveau SHA. Ni l'index
 /// ni la copie de travail ne bougent : le commit et ceux qui en descendent sont recréés avec le
 /// même arbre, le même auteur et la même forme (merges compris), puis HEAD avance d'un coup —
@@ -1446,14 +1469,7 @@ pub fn fixup(path: &Path, sha: &str, allow_pushed: bool) -> Result<Fixup, String
         log.push('\0');
         log.push_str(&read_commits(path, "%B", &["--reverse", "--topo-order", &format!("{sha}..{head}")]).map_err(fixup_code)?);
     }
-    let mut commits = Vec::new();
-    for entry in log.split('\0').filter(|e| !e.trim().is_empty()) {
-        let fields: Vec<&str> = entry.splitn(7, '\x1f').collect();
-        let [old, _, parents, name, email, date, body] = fields[..] else {
-            return Err("git_unexpected_output".into());
-        };
-        commits.push((old.trim(), parents, name, email, format!("@{date}"), body));
-    }
+    let commits = parse_commits(&log)?;
     // Un seul parent chacun (le premier commit du dépôt n'en a pas) : la plage est une ligne.
     if commits.iter().any(|c| c.1.split_whitespace().count() > 1) {
         return Err("fixup_merges".into());
@@ -1502,6 +1518,221 @@ pub fn fixup(path: &Path, sha: &str, allow_pushed: bool) -> Result<Fixup, String
     let subject = commits[0].5.lines().next().unwrap_or("");
     run(Some(path), &["update-ref", "-m", &format!("fixup: {subject}"), "HEAD", &parent, &head]).map_err(|e| classify(&e))?;
     Ok(Fixup { sha: fixed, conflict: None })
+}
+
+/// Branche d'une pile (`main` ← A ← B ← C), déduite du graphe.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct StackBranch {
+    pub name: String,
+    /// Extraite (ou en cours de rebase) dans un autre worktree : jamais déplacée, sa copie de
+    /// travail ne suivrait pas.
+    pub elsewhere: bool,
+}
+
+/// Refs qu'un rebase en cours, dans n'importe quel worktree, déplacera à la fin : `worktree list`
+/// y donne une HEAD détachée, sans nommer la branche.
+fn rebasing_refs(path: &Path) -> Vec<String> {
+    let Ok(common) = run(Some(path), &["rev-parse", "--git-common-dir"]) else { return Vec::new() };
+    let common = path.join(common);
+    let mut dirs = vec![common.clone()];
+    dirs.extend(std::fs::read_dir(common.join("worktrees")).into_iter().flatten().flatten().map(|e| e.path()));
+    let files = dirs.iter().flat_map(|d| ["rebase-merge/head-name", "rebase-merge/update-refs", "rebase-apply/head-name"].map(|f| d.join(f)));
+    let texts: Vec<String> = files.filter_map(|f| std::fs::read_to_string(f).ok()).collect();
+    texts.iter().flat_map(|t| t.lines()).filter(|l| l.starts_with("refs/heads/")).map(str::to_string).collect()
+}
+
+/// Branches locales autres que la courante (`args` : filtres de `for-each-ref`), avec leur commit.
+/// Sans les refs symboliques (`master` → `main`) : elles suivent la branche qu'elles désignent, et
+/// git refuse de déplacer les deux à la fois.
+fn other_branches(path: &Path, args: &[&str]) -> Result<Vec<(StackBranch, String)>, String> {
+    let current = current_branch(path);
+    let used = run(Some(path), &["worktree", "list", "--porcelain"]).unwrap_or_default();
+    let rebasing = rebasing_refs(path);
+    let base = ["for-each-ref", "--format=%(objectname) %(refname) %(symref)"];
+    let out = run(Some(path), &[&base, args, &["refs/heads/"]].concat())?;
+    let all = out.lines().filter_map(|l| {
+        let mut fields = l.split_whitespace();
+        let (sha, full, None) = (fields.next()?, fields.next()?, fields.next()) else { return None };
+        let name = full.strip_prefix("refs/heads/")?.to_string();
+        let elsewhere = used.lines().any(|l| l.strip_prefix("branch ") == Some(full)) || rebasing.iter().any(|r| r == full);
+        (current.as_deref() != Some(&name)).then(|| (StackBranch { name, elsewhere }, sha.to_string()))
+    });
+    Ok(all.collect())
+}
+
+/// Branches principales : `main`, `master` et la branche par défaut de chaque remote. Elles
+/// servent de base aux piles et n'en font pas partie : un amend sur une branche neuve ne doit pas
+/// proposer de déplacer `main`, dont elle part.
+fn trunks(path: &Path) -> Vec<String> {
+    let heads = remotes(path).into_iter().filter_map(|r| {
+        let full = run(Some(path), &["symbolic-ref", "-q", &format!("refs/remotes/{r}/HEAD")]).ok()?;
+        full.strip_prefix(&format!("refs/remotes/{r}/")).map(str::to_string)
+    });
+    heads.chain(["main".into(), "master".into()]).collect()
+}
+
+/// `git rebase --update-refs` existe depuis git 2.38.
+fn has_update_refs() -> bool {
+    let version = run(None, &["--version"]).unwrap_or_default();
+    let mut parts = version.split_whitespace().nth(2).unwrap_or("").split('.').map(|n| n.parse::<u32>().unwrap_or(0));
+    (parts.next().unwrap_or(0), parts.next().unwrap_or(0)) >= (2, 38)
+}
+
+/// Branches de la pile en dessous de la courante, qu'un rebase sur `full` laisserait sur les
+/// anciens commits : celles dont le commit fait partie de ceux à rejouer.
+pub fn stack_below(path: &Path, full: &str) -> Result<Vec<StackBranch>, String> {
+    check_dir(path)?;
+    check_branch_ref(path, full)?;
+    if contains(path, full) || !has_update_refs() {
+        return Ok(Vec::new());
+    }
+    let replayed = run(Some(path), &["rev-list", &format!("{full}..HEAD")])?;
+    let replayed: std::collections::HashSet<&str> = replayed.lines().collect();
+    let all = other_branches(path, &["--no-contains", full])?;
+    Ok(all.into_iter().filter(|(b, sha)| replayed.contains(sha.as_str()) && format!("refs/heads/{}", b.name) != full).map(|(b, _)| b).collect())
+}
+
+/// Commits de la branche courante recréés un pour un entre `old` et `new` (message changé,
+/// ajout à un commit, amend) : ancien → nouveau. Seulement `old` → `new` quand ils ne se
+/// correspondent pas (rebase, squash…). Et le plus ancien de ces anciens commits.
+fn rewritten(path: &Path, old: &str, new: &str) -> (std::collections::HashMap<String, String>, String) {
+    let mut map = std::collections::HashMap::from([(old.to_string(), new.to_string())]);
+    let mut oldest = old.to_string();
+    let Ok(base) = run(Some(path), &["merge-base", old, new]) else { return (map, oldest) };
+    let list = |tip: &str| -> Vec<(String, String)> {
+        let out = run(Some(path), &["log", "--no-show-signature", "--topo-order", "--format=%H%x1f%P%x1f%an%x1f%ae%x1f%at", &format!("{base}..{tip}")]).unwrap_or_default();
+        let mut commits = Vec::new();
+        for line in out.lines() {
+            let mut fields = line.splitn(3, '\x1f');
+            let (sha, parents, who) = (fields.next().unwrap_or(""), fields.next().unwrap_or(""), fields.next().unwrap_or(""));
+            if parents.contains(' ') {
+                return Vec::new();
+            }
+            commits.push((sha.to_string(), who.to_string()));
+        }
+        commits
+    };
+    let (before, after) = (list(old), list(new));
+    if before.len() == after.len() && before.iter().zip(&after).all(|(a, b)| a.1 == b.1) {
+        oldest = before.last().map_or(oldest, |c| c.0.clone());
+        map.extend(before.into_iter().zip(after).map(|(a, b)| (a.0, b.0)));
+    }
+    (map, oldest)
+}
+
+/// Branches restées sur les anciens commits quand la branche courante est passée de `old` à
+/// `new` en réécrivant son historique : celles qui contiennent `old` ou un des commits recréés un
+/// pour un (au-dessus, ou partie du milieu de la branche), et celles qui pointent dessus. Aucune
+/// si `new` contient `old` (simple avance), et sans celles qui ont un merge au-dessus de ces
+/// commits (elles ne se rejouent pas) ni la branche principale (cf. [`trunks`]).
+pub fn stack_behind(path: &Path, old: &str, new: &str) -> Result<Vec<StackBranch>, String> {
+    check_dir(path)?;
+    check_sha(old)?;
+    check_sha(new)?;
+    if run(Some(path), &["merge-base", "--is-ancestor", old, new]).is_ok() {
+        return Ok(Vec::new());
+    }
+    let (moved, oldest) = rewritten(path, old, new);
+    let above = other_branches(path, &["--contains", &oldest])?;
+    let above: std::collections::HashSet<String> = above
+        .into_iter()
+        .filter(|(_, sha)| run(Some(path), &["rev-list", "--merges", "-n", "1", &format!("{oldest}..{sha}")]).is_ok_and(|m| m.is_empty()))
+        .map(|(b, _)| b.name)
+        .collect();
+    let trunks = trunks(path);
+    let all = other_branches(path, &[])?.into_iter().filter(|(b, _)| !trunks.contains(&b.name));
+    Ok(all.filter(|(b, sha)| moved.contains_key(sha) || above.contains(&b.name)).map(|(b, _)| b).collect())
+}
+
+/// Issue de [`restack`] pour une branche ; `conflict` : elle n'a pas bougé.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Restacked {
+    pub branch: String,
+    pub conflict: Option<FixupConflict>,
+}
+
+/// Rejoue sur `new` les branches `names` restées sur `old` (cf. [`stack_behind`]), sans checkout :
+/// fusions à blanc puis `commit-tree`, comme [`fixup`]. Les commits communs à plusieurs branches
+/// ne sont recréés qu'une fois : la pile garde sa forme. Une branche en conflit ne bouge pas, les
+/// autres sont déplacées d'un coup.
+pub fn restack(path: &Path, old: &str, new: &str, names: &[String]) -> Result<Vec<Restacked>, String> {
+    check_dir(path)?;
+    check_sha(old)?;
+    check_sha(new)?;
+    if operation(path).is_some() {
+        return Err("operation_in_progress".into());
+    }
+    // La branche courante a encore bougé depuis la question.
+    if run(Some(path), &["rev-parse", "HEAD"])? != new {
+        return Err("stack_stale".into());
+    }
+    let known = stack_behind(path, old, new)?;
+    if names.iter().any(|n| !known.iter().any(|b| &b.name == n && !b.elsewhere)) {
+        return Err("stack_stale".into());
+    }
+    let drivers = disabled_drivers(path).ok_or("stack_unavailable")?;
+    let sign = signs_commits(path);
+    let tree_of = |c: &str| run(Some(path), &["rev-parse", &format!("{c}^{{tree}}")]);
+    // Ancien commit → recréé ; `trial` : les mêmes, provisoires et non signés, avec leur arbre
+    // (absent : commit déjà contenu dans `new`, sauté comme le ferait un rebase).
+    let (mut moved, oldest) = rewritten(path, old, new);
+    let mut trial = std::collections::HashMap::<String, (String, Option<String>)>::new();
+    let mut results = Vec::new();
+    let mut updates = String::from("start\n");
+    for name in names {
+        let full = format!("refs/heads/{name}");
+        let tip = run(Some(path), &["rev-parse", "--verify", &full])?;
+        let mut conflict = None;
+        if !moved.contains_key(&tip) {
+            let log = read_commits(path, "%B", &["--reverse", "--topo-order", &format!("{oldest}..{tip}")]).map_err(|e| e.replacen("reword_", "stack_", 1))?;
+            let commits = parse_commits(&log)?;
+            for (sha, parent, _, _, _, body) in &commits {
+                if trial.contains_key(*sha) || moved.contains_key(*sha) {
+                    continue;
+                }
+                let ours = trial.get(*parent).map(|t| &t.0).or(moved.get(*parent)).ok_or("stack_stale")?.clone();
+                match try_merge(path, &drivers, Some(parent), &ours, sha) {
+                    None => return Err("stack_unavailable".into()),
+                    Some(Ok(tree)) if tree == tree_of(&ours)? && tree_of(sha)? != tree_of(parent)? => {
+                        trial.insert(sha.to_string(), (ours, None));
+                    }
+                    Some(Ok(tree)) => {
+                        let wrapped = commit_tree(path, false, &[&tree], "restack", &[])?;
+                        trial.insert(sha.to_string(), (wrapped, Some(tree)));
+                    }
+                    Some(Err(files)) => {
+                        let subject = body.lines().next().unwrap_or("").to_string();
+                        conflict = Some(FixupConflict { sha: sha.to_string(), subject, files });
+                        break;
+                    }
+                }
+            }
+            if conflict.is_none() {
+                for (sha, parent, author, email, date, body) in &commits {
+                    if moved.contains_key(*sha) {
+                        continue;
+                    }
+                    let onto = moved.get(*parent).ok_or("stack_stale")?.clone();
+                    let next = match &trial[*sha].1 {
+                        None => onto,
+                        Some(tree) => {
+                            let who = [("GIT_AUTHOR_NAME", *author), ("GIT_AUTHOR_EMAIL", *email), ("GIT_AUTHOR_DATE", date.as_str())];
+                            commit_tree(path, sign, &[tree, "-p", &onto], body, &who)?
+                        }
+                    };
+                    moved.insert(sha.to_string(), next);
+                }
+            }
+        }
+        if conflict.is_none() {
+            updates.push_str(&format!("update {full} {} {tip}\n", moved[&tip]));
+        }
+        results.push(Restacked { branch: name.clone(), conflict });
+    }
+    updates.push_str("commit\n");
+    // Toutes ou aucune, et seulement si elles n'ont pas bougé entre-temps.
+    crate::git::run_input_env(Some(path), &["update-ref", "-m", "GitGR: pile rejouée", "--stdin"], &updates, &[]).map_err(|e| classify(&e))?;
+    Ok(results)
 }
 
 /// Cherry-pick de `shas` (du plus ancien au plus récent) sur la branche locale `branch` **sans
@@ -2767,6 +2998,162 @@ mod tests {
         let before = state();
         assert_eq!(fixup(p, &target, true).unwrap_err(), "fixup_merges");
         assert_eq!(state(), before);
+    }
+
+    /// `main` ← a ← b ← c, un commit par branche, sur `a` ; renvoie le commit de chacune.
+    fn stack(p: &Path) -> [String; 3] {
+        commit_file(p, "f.txt", "1\n");
+        git(p, &["branch", "-M", "main"]);
+        ["a", "b", "c"].map(|b| {
+            git(p, &["switch", "-q", "-c", b]);
+            commit_file(p, &format!("{b}.txt"), "1\n");
+            git(p, &["rev-parse", "HEAD"])
+        })
+    }
+
+    fn names(list: Vec<StackBranch>) -> Vec<String> {
+        list.into_iter().map(|b| if b.elsewhere { format!("{} ailleurs", b.name) } else { b.name }).collect()
+    }
+
+    #[test]
+    fn rebase_moves_the_branches_below() {
+        let repo = temp_repo();
+        let p = repo.path();
+        stack(p);
+        git(p, &["switch", "-q", "main"]);
+        commit_file(p, "m.txt", "m\n");
+        git(p, &["switch", "-q", "c"]);
+        let main = "refs/heads/main";
+        assert_eq!(names(stack_below(p, main).unwrap()), ["a", "b"]);
+        assert!(!rebase_onto_with(p, main, false, Some(true)).unwrap().conflicts);
+        assert_eq!(git(p, &["rev-parse", "c~1", "c~2", "c~3"]), git(p, &["rev-parse", "b", "a", "main"]));
+        assert!(stack_below(p, main).unwrap().is_empty());
+        // Refusé : elles restent où elles sont, même si la config de git dit le contraire.
+        git(p, &["config", "rebase.updateRefs", "true"]);
+        git(p, &["switch", "-q", "main"]);
+        commit_file(p, "m.txt", "n\n");
+        git(p, &["switch", "-q", "c"]);
+        let b = git(p, &["rev-parse", "b"]);
+        rebase_onto_with(p, main, false, Some(false)).unwrap();
+        assert_eq!(git(p, &["rev-parse", "b"]), b);
+    }
+
+    #[test]
+    fn restack_replays_the_branches_above() {
+        let repo = temp_repo();
+        let p = repo.path();
+        let [old, _, _] = stack(p);
+        git(p, &["switch", "-q", "a"]);
+        git(p, &["branch", "jumelle"]);
+        // Un nouveau commit n'est pas une réécriture.
+        assert!(stack_behind(p, &git(p, &["rev-parse", "main"]), &old).unwrap().is_empty());
+        std::fs::write(p.join("a.txt"), "2\n").unwrap();
+        git(p, &["commit", "-q", "-a", "--amend", "--no-edit"]);
+        let new = git(p, &["rev-parse", "HEAD"]);
+        assert_eq!(names(stack_behind(p, &old, &new).unwrap()), ["b", "c", "jumelle"]);
+        std::fs::write(p.join("f.txt"), "local\n").unwrap();
+        let all = ["b", "c", "jumelle"].map(String::from);
+        let done = restack(p, &old, &new, &all).unwrap();
+        assert!(done.iter().all(|r| r.conflict.is_none()));
+        assert_eq!(git(p, &["rev-parse", "c~1", "c~2", "b~1", "jumelle"]), git(p, &["rev-parse", "b", "a", "a", "a"]));
+        assert_eq!(git(p, &["show", "refs/heads/c:a.txt"]), "2");
+        assert_eq!(git(p, &["show", "refs/heads/c:c.txt"]), "1");
+        assert_eq!(read(p, "f.txt"), "local\n");
+        assert_eq!(restack(p, &old, &new, &all).unwrap_err(), "stack_stale");
+    }
+
+    #[test]
+    fn the_main_branch_is_never_part_of_a_stack() {
+        let repo = temp_repo();
+        let p = repo.path();
+        commit_file(p, "f.txt", "1\n");
+        git(p, &["branch", "-M", "develop"]);
+        git(p, &["branch", "main"]);
+        git(p, &["branch", "autre"]);
+        git(p, &["remote", "add", "origin", "https://exemple.invalid/x.git"]);
+        git(p, &["update-ref", "refs/remotes/origin/develop", "HEAD"]);
+        git(p, &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop"]);
+        // Branche neuve, sans commit à elle, puis un amend.
+        git(p, &["switch", "-q", "-c", "neuve"]);
+        let old = git(p, &["rev-parse", "HEAD"]);
+        git(p, &["commit", "-q", "--amend", "-m", "autre message"]);
+        let new = git(p, &["rev-parse", "HEAD"]);
+        assert_eq!(names(stack_behind(p, &old, &new).unwrap()), ["autre"]);
+    }
+
+    #[test]
+    fn restack_moves_branches_inside_and_leaves_conflicts_and_worktrees() {
+        let repo = temp_repo();
+        let p = repo.path();
+        let [a, _, old] = stack(p);
+        // Sur c : le message du commit de a change, a et b suivent.
+        reword(p, &a, "a renommé", false).unwrap();
+        let new = git(p, &["rev-parse", "HEAD"]);
+        assert_eq!(names(stack_behind(p, &old, &new).unwrap()), ["a", "b"]);
+        restack(p, &old, &new, &["a".into(), "b".into()]).unwrap();
+        assert_eq!(git(p, &["rev-parse", "c~1", "c~2"]), git(p, &["rev-parse", "b", "a"]));
+
+        // b touche la même ligne que le nouvel a : ni b ni c ne bougent, d si.
+        git(p, &["switch", "-q", "b"]);
+        commit_file(p, "a.txt", "de b\n");
+        git(p, &["switch", "-q", "-c", "d", "a"]);
+        commit_file(p, "d.txt", "d\n");
+        git(p, &["switch", "-q", "a"]);
+        let old = git(p, &["rev-parse", "HEAD"]);
+        std::fs::write(p.join("a.txt"), "de a\n").unwrap();
+        git(p, &["commit", "-q", "-a", "--amend", "--no-edit"]);
+        let new = git(p, &["rev-parse", "HEAD"]);
+        let b = git(p, &["rev-parse", "b"]);
+        let done = restack(p, &old, &new, &["b".into(), "d".into()]).unwrap();
+        assert_eq!(done[0].conflict.as_ref().unwrap().files, ["a.txt"]);
+        assert_eq!(done[1], Restacked { branch: "d".into(), conflict: None });
+        assert_eq!(git(p, &["rev-parse", "b"]), b);
+        assert_eq!(git(p, &["rev-parse", "d~1"]), new);
+
+        // Extraite dans un autre worktree : dite, jamais déplacée.
+        let tmp = tempfile::tempdir().unwrap();
+        git(p, &["worktree", "add", "-q", &tmp.path().join("w").to_string_lossy(), "b"]);
+        assert_eq!(names(stack_behind(p, &old, &new).unwrap()), ["b ailleurs", "c"]);
+        assert_eq!(restack(p, &old, &new, &["b".into()]).unwrap_err(), "stack_stale");
+    }
+
+    #[test]
+    fn restack_follows_a_branch_from_the_middle_and_skips_symbolic_refs() {
+        let repo = temp_repo();
+        let p = repo.path();
+        let [a, _, old] = stack(p);
+        git(p, &["switch", "-q", "-c", "d", "a"]);
+        commit_file(p, "d.txt", "d\n");
+        git(p, &["symbolic-ref", "refs/heads/alias", "refs/heads/b"]);
+        git(p, &["switch", "-q", "c"]);
+        reword(p, &a, "a renommé", false).unwrap();
+        let new = git(p, &["rev-parse", "HEAD"]);
+        let list = names(stack_behind(p, &old, &new).unwrap());
+        assert_eq!(list, ["a", "b", "d"]);
+        let done = restack(p, &old, &new, &list).unwrap();
+        assert!(done.iter().all(|r| r.conflict.is_none()));
+        assert_eq!(git(p, &["rev-parse", "c~1", "c~2", "d~1"]), git(p, &["rev-parse", "b", "a", "a"]));
+        assert_eq!(git(p, &["show", "refs/heads/d:d.txt"]), "d");
+        assert_eq!(git(p, &["rev-parse", "alias"]), git(p, &["rev-parse", "b"]));
+    }
+
+    #[test]
+    fn restack_leaves_a_branch_being_rebased_in_another_worktree() {
+        let repo = temp_repo();
+        let p = repo.path();
+        let [old, _, _] = stack(p);
+        git(p, &["switch", "-q", "main"]);
+        commit_file(p, "b.txt", "de main\n");
+        git(p, &["switch", "-q", "a"]);
+        let tmp = tempfile::tempdir().unwrap();
+        let w = tmp.path().join("w");
+        git(p, &["worktree", "add", "-q", &w.to_string_lossy(), "b"]);
+        // Arrêté sur un conflit : HEAD y est détachée, mais b sera déplacée à la fin.
+        assert!(rebase_onto(&w, "refs/heads/main", false).unwrap().conflicts);
+        git(p, &["commit", "-q", "--amend", "-m", "a renommé"]);
+        let new = git(p, &["rev-parse", "HEAD"]);
+        assert_eq!(names(stack_behind(p, &old, &new).unwrap()), ["b ailleurs", "c"]);
+        assert_eq!(restack(p, &old, &new, &["b".into()]).unwrap_err(), "stack_stale");
     }
 
     #[test]

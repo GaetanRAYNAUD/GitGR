@@ -44,7 +44,7 @@ function ChoiceDialog({ request }: { request: ChoiceRequest }) {
   const radio = request.radio;
   const [picked, setPicked] = useState(radio?.initial ?? "");
   const option = radio?.options.find((o) => o.id === picked);
-  const [checks, setChecks] = useState<string[]>([]);
+  const [checks, setChecks] = useState<string[]>(() => (request.checks ?? []).filter((c) => c.checked).map((c) => c.id));
   // Focus sur « Retour » : Entrée par réflexe ne lance rien. Avec un choix exclusif, sur
   // l'option proposée (les flèches changent d'option, rien ne part sans le bouton).
   useEffect(() => {

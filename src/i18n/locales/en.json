@@ -2581,6 +2581,9 @@
     "fixup_unmerged": "Nothing was added: some files are still in conflict, resolve them first.",
     "fixup_unavailable": "Nothing was added: Git is too old (2.40 or later), or one of the files depends on a configured merge driver.",
     "fixup_differs": "Nothing was added: the following commits, once recreated, would not give exactly your files.",
+    "stack_stale": "Nothing was replayed: the branches moved in the meantime.",
+    "stack_unavailable": "Nothing was replayed: Git is too old (2.40 or later), or one of the files depends on a configured merge driver.",
+    "stack_encoding": "Nothing was replayed: one of the commits has text that is not UTF-8, recreating it would damage it.",
     "history_incomplete": "Part of the history is still missing: this repository’s remotes do not have it.",
     "reword_shallow": "Message not changed: this is the oldest commit of this shallow clone, its parents are missing. Fetch the full history first.",
     "git_unexpected_output": "Git gave an unreadable answer: nothing was changed.",
@@ -3219,7 +3222,8 @@
       "commit": "commit",
       "amend": "amend",
       "reword": "message edit",
-      "fixup": "adding to a commit"
+      "fixup": "adding to a commit",
+      "restack": "replaying the stack"
     },
     "undoKeys": "Undo ({{keys}})",
     "byAgent": "{{agent}}'s {{label}}"
@@ -3663,6 +3667,27 @@
     "pushedTitle": "Add to a commit that was already pushed?",
     "pushedBody": "This commit is already on a remote branch. Once changed, you will have to force push, which rewrites history for everyone who fetched it.",
     "pushedGo": "Add anyway"
+  },
+  "stack": {
+    "title": "Replay the branches above?",
+    "body": "{{branch}} was rewritten. These branches still start from its old commits; they will be replayed on the new ones, without touching your files. Those already pushed will need a force push.",
+    "pick": "Branches to replay",
+    "elsewhere": "checked out in another worktree",
+    "leftAway_one": "{{branches}} still starts from the old commits of {{branch}}: checked out in another worktree, it is not replayed.",
+    "leftAway_other": "{{branches}} still start from the old commits of {{branch}}: checked out in another worktree, they are not replayed.",
+    "submit": "Replay",
+    "done_one": "{{branches}} replayed onto {{branch}}.",
+    "done_other": "{{count}} branches replayed onto {{branch}}: {{branches}}.",
+    "conflict_one": "{{branches}} did not move: commit {{sha}} “{{subject}}” conflicts ({{files}}). Check it out and rebase it to resolve.",
+    "conflict_other": "{{branches}} did not move: commit {{sha}} “{{subject}}” conflicts ({{files}}). Check them out and rebase them to resolve.",
+    "rebaseTitle": "Rebase {{branch}} onto {{onto}}",
+    "rebaseBody": "{{branch}} sits on top of other branches, whose commits will be replayed with it.",
+    "rebaseAway_one": "{{branches}} is checked out in another worktree and will not move.",
+    "rebaseAway_other": "{{branches}} are checked out in another worktree and will not move.",
+    "rebaseCheck_one": "Also move {{branches}}",
+    "rebaseCheck_other": "Also move {{branches}}",
+    "rebaseCheckHint": "Otherwise they stay on their old commits and the stack is cut",
+    "rebaseGo": "Rebase"
   },
   "groupBranch": {
     "createTitle": "Create a branch in {{group}}",

@@ -2,6 +2,7 @@
 // brouillon du message de commit, actions d'indexation et commit.
 
 import { snapshot, unchanged } from "../lib/undo";
+import { offerRestack } from "./stack";
 import { useUndo } from "./undo";
 import { create } from "zustand";
 import { api, errorCode } from "../lib/api";
@@ -277,7 +278,9 @@ export const useWork = create<WorkStore>((set, get) => {
       if (ok) patch(path, { draft: emptyDraft() });
       const refs = useGraph.getState().graphs[path]?.refs;
       if (ok && before && refs && !unchanged(before, snapshot(refs))) {
-        useUndo.getState().record(path, { label: draft.amend ? "amend" : "commit", before, after: snapshot(refs), soft: true });
+        const label = draft.amend ? "amend" : "commit";
+        useUndo.getState().record(path, { label, before, after: snapshot(refs), soft: true });
+        void offerRestack(path, label, before, snapshot(refs));
       }
       return ok;
     },

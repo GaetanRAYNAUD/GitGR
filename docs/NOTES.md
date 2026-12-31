@@ -46,7 +46,7 @@ Les deux premières (conflits prévus, fixup vers un commit) sont faites, cf. FA
   - passer par un rebase arrêté sur le conflit au lieu de refuser ;
   - proposer le commit d'après le blame des lignes (comme `git absorb`).
 - [ ] **3. Branches empilées** (`main` ← A ← B ← C), pile déduite du graphe, rien d'enregistré. Une PR par lot :
-  - Garder la pile entière : un rebase de C déplace aussi A et B (`--update-refs`, git 2.38 et plus) ; après un amend, un fixup ou un changement de message de A, proposer de rejouer B et C. Décidé : case cochée d'office, avec le nom des branches. Une branche extraite dans un autre worktree n'est pas déplacée : le dire avant.
+  - Garder la pile entière : fait, cf. FAIT.md.
   - Pousser la pile : une confirmation avec la liste des branches, `--force-with-lease` seulement où il le faut ; PR / MR créées avec la branche du dessous pour cible.
   - Après le merge de A : rejouer B sur `main` sans les commits de A (même après un squash) et passer la cible de sa PR / MR sur `main`.
 
