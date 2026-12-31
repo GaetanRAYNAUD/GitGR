@@ -106,6 +106,8 @@ describe("conflit déjà réglé une fois (rerere)", () => {
     expect(button).toBeEnabled();
     await userEvent.click(button);
     await waitFor(() => expect(save).toHaveBeenLastCalledWith(REPO_B, FILE, "avant\nnous et eux\naprès\n"));
+    // Jusqu'au bout : la fin de l'enregistrement retirerait le conflit posé par le test suivant.
+    await waitFor(() => expect(opened()).not.toBe(FILE));
   });
 
   it("résolution qui change aussi le reste du fichier : pas annoncée comme affichée, mais oubliable", async () => {
@@ -114,7 +116,7 @@ describe("conflit déjà réglé une fois (rerere)", () => {
     await useWork.getState().refresh(REPO_B);
     useConflictView.getState().show(REPO_B, FILE);
     render(<ConflictView path={REPO_B} file={FILE} />);
-    expect(await screen.findByRole("button", { name: "Le marquer résolu tel quel" }, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Le marquer résolu tel quel" })).toBeInTheDocument();
     expect(screen.queryByText(/Résolu comme la dernière fois/)).toBeNull();
     expect(screen.getByRole("button", { name: "Oublier cette résolution" })).toBeEnabled();
   });
