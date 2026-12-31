@@ -20,6 +20,7 @@ import { accessOf, mainIn, samePath } from "../lib/agentAccess";
 import { actionText, explicit, fail, ok, safeRelative, str } from "../lib/agents";
 import type { AgentCiPlan, AgentGate, AgentLevel, AgentLogEntry, AgentOutcome, AgentRefusal, AgentRules, AgentWrite, AgentWritePlan, AgentWritten, DiffArea, McpCall, StatusFile } from "../lib/types";
 import { groupOf } from "../lib/groups";
+import type { UndoEntry } from "../lib/undo";
 import { useApp, whenReady } from "./app";
 import { runTitle, useCiDispatch } from "./ciRuns";
 import { useDialogs, type ChoiceRequest } from "./dialogs";
@@ -28,7 +29,7 @@ import { useOps, type AgentOp, type OpName } from "./ops";
 import { openRepoAsking } from "./openRepo";
 import { activeProfile, useProfiles } from "./profiles";
 import { usePullList } from "./pullList";
-import { nextEntry } from "./undo";
+import { nextEntry, restoreAgentUndo } from "./undo";
 import { areaOf, useWork } from "./worktree";
 import { useWorktrees } from "./worktrees";
 
@@ -380,21 +381,21 @@ async function confirm(agent: string, root: string, tool: string, action: Words,
 
 // --- Messages regroupés ---------------------------------------------------------------------
 
-const batches = new Map<string, { agent: string; items: string[]; undoable: boolean; timer: ReturnType<typeof setTimeout> }>();
+const batches = new Map<string, { agent: string; items: string[]; undo: UndoEntry | null; timer: ReturnType<typeof setTimeout> }>();
 
 /** Écriture réussie : ajoutée au message du lot en cours (« Claude Code : commit, push »).
- *  `undoable` faux (CI) : pas d'« Annuler », qui viserait une action d'avant. */
-function announce(root: string, agent: string, item: string, undoable: boolean) {
+ *  `undo` : ce que l'écriture a mis dans la pile d'annulation. Rien (CI, stage, push…) : pas
+ *  d'« Annuler », qui viserait une action d'avant. */
+function announce(root: string, agent: string, item: string, undo: UndoEntry | null) {
   if (settings().agentsNotifyOff) return;
   const key = `${root}\n${agent}`;
-  const batch = batches.get(key) ?? { agent, items: [], undoable: false, timer: setTimeout(() => {}, 0) };
+  const batch = batches.get(key) ?? { agent, items: [], undo: null, timer: setTimeout(() => {}, 0) };
   clearTimeout(batch.timer);
   batch.items.push(item);
-  batch.undoable ||= undoable;
+  batch.undo = undo ?? batch.undo;
   batch.timer = setTimeout(() => {
     batches.delete(key);
-    const undo = batch.undoable ? nextEntry(root, "undo") : null;
-    const actions = undo?.agent
+    const actions = batch.undo && nextEntry(root, "undo") === batch.undo
       ? [{ label: t("agents.undo"), onClick: () => void useOps.getState().replay(root, "undo") }]
       : undefined;
     useApp.getState().notify(t("agents.notice", { agent, repo: repoLabel(root), actions: batch.items.join(", ") }), false, actions);
@@ -653,6 +654,7 @@ async function createPull(c: Ctx): Promise<[AgentOutcome, string | null]> {
 
 /** Annule la dernière action, si elle est d'un agent. */
 async function undo(root: string): Promise<[AgentOutcome, string | null]> {
+  await restoreAgentUndo(root);
   const entry = nextEntry(root, "undo");
   if (!entry?.agent) return [fail("nothing_to_undo"), null];
   useApp.setState({ error: null });
@@ -893,8 +895,13 @@ async function execute(call: McpCall, args: Args, gate: Extract<AgentGate, { sta
   useAgents.setState((s) => ({ active: { ...s.active, [root]: { agent: call.client, at: Date.now() } } }));
   clearTimeout(idleTimers.get(root));
   idleTimers.set(root, setTimeout(() => useAgents.getState().idle(root), ACTIVE_MS));
+  // Pile relue avant l'action : ce qui y est déjà (fait GitGR fermé compris) n'est pas d'elle.
+  await restoreAgentUndo(root);
+  if (st.cancelled) return fail("cancelled");
+  const last = nextEntry(root, "undo");
   const [outcome, message] = await act(call.tool, { root, args, st, op: { agent: call.client, tool: call.tool }, confirmed: gate.confirm }, prepared);
-  if (message) announce(root, call.client, message, !call.tool.startsWith("ci_"));
+  const top = nextEntry(root, "undo");
+  if (message) announce(root, call.client, message, call.tool !== "undo" && top?.agent && top !== last ? top : null);
   return outcome;
 }
 

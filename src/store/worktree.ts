@@ -4,7 +4,7 @@
 import { snapshot, unchanged } from "../lib/undo";
 import { clearToCommit } from "./precheck";
 import { offerRestack } from "./stack";
-import { useUndo } from "./undo";
+import { restoreAgentUndo, useUndo } from "./undo";
 import { create } from "zustand";
 import { api, errorCode } from "../lib/api";
 import { mapLines } from "../lib/diffMap";
@@ -280,6 +280,8 @@ export const useWork = create<WorkStore>((set, get) => {
       let draft: CommitDraft;
       let before: ReturnType<typeof snapshot> | null;
       try {
+        // Un relais d'agent a pu commiter jusque-là : son action passe dans la pile avant celle-ci.
+        await restoreAgentUndo(path);
         if (!(await clearToCommit(path))) return false;
         draft = repo(path).draft;
         // Pour Ctrl+Z : refs relues juste avant, puis celles du graphe relu après le commit.

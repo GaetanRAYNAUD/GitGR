@@ -30,7 +30,7 @@ import { useWork } from "./worktree";
 import { matches, plan, snapshot, unchanged, type UndoEntry } from "../lib/undo";
 import { clearToCommit } from "./precheck";
 import { offerRestack } from "./stack";
-import { nextEntry, useUndo } from "./undo";
+import { nextEntry, restoreAgentUndo, useUndo } from "./undo";
 
 export type OpName = "checkout" | "branch" | "fetch" | "pull" | "push" | "stash" | "pop" | "operation" | "remote" | "submodules" | "work";
 
@@ -305,6 +305,7 @@ export const useOps = create<OpsStore>((set, get) => {
     const run = async (): Promise<Outcome<T>> => {
       set((s) => ({ running: { ...s.running, [path]: name }, agentOps: { ...s.agentOps, [path]: opts.agent } }));
       await repoFree(path);
+      await restoreAgentUndo(path);
       // État avant, relu à l'instant (pas celui de l'interface, qui peut dater).
       const before = label ? await api.repoRefs(path).then(snapshot, () => null) : null;
       const opBefore = useWork.getState().repos[path]?.status?.operation ?? null;
