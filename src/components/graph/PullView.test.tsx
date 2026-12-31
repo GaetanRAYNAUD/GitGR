@@ -268,6 +268,26 @@ describe("depuis ma relecture", () => {
   });
 });
 
+describe("suggestion de code", () => {
+  it("relecture en attente : appliquer demande d'abord confirmation", async () => {
+    await show(12);
+    const sha = Object.values(usePullList.getState().details)[0].detail!.headSha!;
+    useReviewDrafts.getState().add(ctx, 12, { path: "src/lib/graph.ts", oldPath: null, at: { old: null, new: 1 } as never, from: null, body: "À revoir", sha });
+    const act = vi.spyOn(api, "pullAct").mockResolvedValue(undefined);
+    const apply = () => userEvent.click(screen.getByRole("button", { name: "Appliquer" }));
+    await apply();
+    await waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
+    useDialogs.getState().answer(null);
+    await waitFor(() => expect(useDialogs.getState().current).toBeNull());
+    expect(act).not.toHaveBeenCalled();
+    await apply();
+    await waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
+    useDialogs.getState().answer("ok");
+    await waitFor(() => expect(act).toHaveBeenCalledTimes(1));
+    expect(act.mock.calls[0][5]).toMatchObject({ type: "applySuggestion", suggestion: 7 });
+  });
+});
+
 describe("terminer la relecture", () => {
   const draft = async () => {
     await show(12);

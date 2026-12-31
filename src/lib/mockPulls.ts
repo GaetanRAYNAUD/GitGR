@@ -78,7 +78,16 @@ function seed(path: string, kind: ProviderKind, url: string, repo: string): Pull
           replyable: true,
           path: "src/lib/graph.ts",
           line: 42,
-          comments: [{ id: "c2", author: MAX, body: "Pourquoi 8 couleurs et pas 10 ?", at: t - 5400 }],
+          comments: [
+            { id: "c2", author: MAX, body: "Pourquoi 8 couleurs et pas 10 ?", at: t - 5400 },
+            {
+              id: "c3",
+              author: MAX,
+              body: "Je propose :\n\n```suggestion:-0+0\nconst COLORS = 10;\n```",
+              at: t - 5300,
+              suggestions: [{ id: 7, start: 42, line: 42, before: ["const COLORS = 8;"], appliable: true, applied: false }],
+            },
+          ],
         },
       ],
       // Jobs des exécutions simulées (mockCiJobs) : leur journal se lit dans l'onglet Checks.
@@ -181,6 +190,13 @@ export function mockPullAct(kind: ProviderKind, url: string, repo: string, numbe
       const th = p.threads.find((x) => x.id === action.thread);
       if (!th) throw "thread_invalid";
       th.comments.push(comment(action.body));
+      break;
+    }
+    case "applySuggestion": {
+      if (action.sha !== p.headSha) throw "pull_head_changed";
+      const th = p.threads.find((x) => x.id === action.thread);
+      if (th) th.resolved = true;
+      for (const s of th?.comments.flatMap((c) => c.suggestions ?? []) ?? []) Object.assign(s, { appliable: false, applied: true });
       break;
     }
     case "resolve": {

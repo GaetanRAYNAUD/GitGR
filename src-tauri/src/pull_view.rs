@@ -76,6 +76,9 @@ pub struct Review {
 #[derive(Serialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Comment {
+    /// Suggestions de code du commentaire, dans l'ordre (GitHub : une seule, ses lignes valent pour toutes).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub suggestions: Vec<Suggestion>,
     pub id: String,
     pub author: Option<Person>,
     pub body: String,
@@ -99,6 +102,20 @@ pub struct Thread {
     /// Première ligne d'un fil sur une plage (même côté que `line`).
     pub start_line: Option<u32>,
     pub comments: Vec<Comment>,
+}
+
+/// Suggestion de code : remplace les lignes `start` à `line` de la nouvelle version.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Suggestion {
+    /// Numéro chez GitLab.
+    pub id: Option<u64>,
+    pub start: u32,
+    pub line: u32,
+    /// Contenu actuel de ces lignes.
+    pub before: Vec<String>,
+    pub appliable: bool,
+    pub applied: bool,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -200,6 +217,21 @@ pub enum PullAction {
         sha: String,
     },
     Resolve { thread: String, resolved: bool },
+    /// Applique une suggestion de code : un commit de la forge sur la branche de la PR / MR.
+    ApplySuggestion {
+        /// Numéro chez GitLab, qui sait l'appliquer seul.
+        suggestion: Option<u64>,
+        thread: String,
+        path: String,
+        start: u32,
+        line: u32,
+        /// Lignes proposées (vide : les lignes sont retirées).
+        lines: Vec<String>,
+        /// Tête affichée : un commit poussé depuis fait refuser.
+        sha: String,
+        /// Auteur de la suggestion, cité dans le commit.
+        author: Option<Person>,
+    },
     /// `event` : "approve", "changes" (GitHub seulement) ou "comment". `comments` : la
     /// relecture en brouillon (commentaires sur des lignes), publiée avec elle, au commit `sha`.
     Review {
@@ -302,6 +334,10 @@ fn graphql(api: &str, token: &str, query: &str, variables: Value) -> Result<Valu
     }
     if let Some(errors) = r.json["errors"].as_array().filter(|e| !e.is_empty()) {
         let has = |t: &str| errors.iter().any(|e| e["type"].as_str() == Some(t));
+        // Commit demandé sur une branche qui a bougé (`expectedHeadOid`).
+        if has("STALE_DATA") {
+            return Err("pull_head_changed".into());
+        }
         if has("NOT_FOUND") {
             return Err("pull_not_found".into());
         }
@@ -437,6 +473,46 @@ fn github_list(api: &str, token: &str, repo: &str) -> Result<PullList, String> {
     Ok(PullList { pulls, fetched_at: now(), truncated: prs["pageInfo"]["hasNextPage"].as_bool().unwrap_or(false) })
 }
 
+/// Lignes que remplacent les suggestions d'un commentaire de GitHub (celles du fil), si son texte en
+/// a une. `hunk` (son `diffHunk`) finit sur la ligne commentée.
+fn gh_suggestion(t: &Value, c: &Value, hunk: &str) -> Option<Suggestion> {
+    if !c["body"].as_str()?.contains("```suggestion") || t["diffSide"].as_str() == Some("LEFT") {
+        return None;
+    }
+    // Plage qui commence sur une ligne supprimée : son début est un numéro de l'ancienne version.
+    if t["startDiffSide"].as_str() == Some("LEFT") {
+        return None;
+    }
+    // Les deux bouts dans la même version : ceux d'aujourd'hui, sinon ceux d'origine.
+    let current = t["line"].is_u64() && (t["startLine"].is_u64() || !t["originalStartLine"].is_u64());
+    let (start, line) = if current { (&t["startLine"], &t["line"]) } else { (&t["originalStartLine"], &t["originalLine"]) };
+    let line = line.as_u64()? as u32;
+    let start = start.as_u64().map_or(line, |n| n as u32).min(line);
+    let hunk: Vec<&str> = hunk.lines().skip(1).filter(|l| !l.starts_with(['-', '\\'])).collect();
+    let before = hunk[hunk.len().saturating_sub((line - start + 1) as usize)..].iter().map(|l| l.get(1..).unwrap_or_default().to_string()).collect();
+    let appliable = current && t["isOutdated"].as_bool() != Some(true);
+    Some(Suggestion { id: None, start, line, before, appliable, applied: false })
+}
+
+/// `diffHunk` des commentaires qui ont une suggestion, par identifiant. Lus à part : il va du début du
+/// bloc à la ligne commentée, et pour chaque commentaire la réponse du détail deviendrait trop grosse.
+/// Vide si la lecture échoue : la suggestion s'affiche sans les lignes actuelles.
+fn gh_hunks(api: &str, token: &str, threads: &Value) -> std::collections::HashMap<String, String> {
+    let ids: Vec<&str> = threads["nodes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|t| t["comments"]["nodes"].as_array().into_iter().flatten().filter(|c| gh_suggestion(t, c, "").is_some()))
+        .filter_map(|c| c["id"].as_str())
+        .take(100)
+        .collect();
+    if ids.is_empty() {
+        return Default::default();
+    }
+    let data = graphql(api, token, "query($ids: [ID!]!) { nodes(ids: $ids) { ... on PullRequestReviewComment { id diffHunk } } }", json!({ "ids": ids })).unwrap_or_default();
+    data["nodes"].as_array().into_iter().flatten().filter_map(|c| Some((text(c, "id")?, c["diffHunk"].as_str()?.to_string()))).collect()
+}
+
 fn github_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<PullDetail, String> {
     let (owner, name) = github_repo(repo)?;
     let query = format!(
@@ -448,7 +524,7 @@ fn github_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
     reviews(last: 100) {{ pageInfo {{ hasPreviousPage }} nodes {{ id state submittedAt body authorCanPushToRepository author {{ ...A }} }} }}
     latestOpinionatedReviews(first: 100, writersOnly: false) {{ pageInfo {{ hasNextPage }} nodes {{ state submittedAt authorCanPushToRepository author {{ ...A }} }} }}
     comments(last: 100) {{ pageInfo {{ hasPreviousPage }} nodes {{ id body createdAt author {{ ...A }} }} }}
-    reviewThreads(first: 100) {{ pageInfo {{ hasNextPage }} nodes {{ id isResolved path line originalLine startLine originalStartLine diffSide comments(first: 50) {{ pageInfo {{ hasNextPage }} nodes {{ id body createdAt author {{ ...A }} }} }} }} }}
+    reviewThreads(first: 100) {{ pageInfo {{ hasNextPage }} nodes {{ id isResolved isOutdated path line originalLine startLine originalStartLine diffSide startDiffSide comments(first: 50) {{ pageInfo {{ hasNextPage }} nodes {{ id body createdAt author {{ ...A }} }} }} }} }}
     lastCommit: commits(last: 1) {{ nodes {{ commit {{ statusCheckRollup {{ state contexts(first: 100) {{ pageInfo {{ hasNextPage }} nodes {{
       __typename
       ... on CheckRun {{ databaseId name status conclusion detailsUrl checkSuite {{ workflowRun {{ databaseId }} }} }}
@@ -492,7 +568,7 @@ fn github_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
                 line: None,
                 side: None,
                 start_line: None,
-                comments: vec![Comment { id, author: Some(author.clone()), body: body.into(), at: at.unwrap_or(0) }],
+                comments: vec![Comment { suggestions: Vec::new(), id, author: Some(author.clone()), body: body.into(), at: at.unwrap_or(0) }],
             });
         }
         match reviews.iter_mut().find(|x| x.author.login.eq_ignore_ascii_case(&author.login)) {
@@ -531,6 +607,7 @@ fn github_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
     }
 
     let comment = |c: &Value| Comment {
+        suggestions: Vec::new(),
         id: c["id"].as_str().unwrap_or_default().into(),
         author: gh_person(&c["author"]),
         body: c["body"].as_str().unwrap_or_default().into(),
@@ -540,6 +617,8 @@ fn github_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
         let c = comment(c);
         general.push(Thread { id: c.id.clone(), resolvable: false, resolved: false, replyable: false, path: None, line: None, side: None, start_line: None, comments: vec![c] });
     }
+    let hunks = gh_hunks(api, token, &v["reviewThreads"]);
+    let hunk_of = |c: &Value| c["id"].as_str().and_then(|id| hunks.get(id)).map_or("", String::as_str);
     let mut threads: Vec<Thread> = v["reviewThreads"]["nodes"]
         .as_array()
         .into_iter()
@@ -553,7 +632,7 @@ fn github_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
             line: t["line"].as_u64().or(t["originalLine"].as_u64()).map(|n| n as u32),
             side: Some(if t["diffSide"].as_str() == Some("LEFT") { "old" } else { "new" }.into()),
             start_line: t["startLine"].as_u64().or(t["originalStartLine"].as_u64()).map(|n| n as u32),
-            comments: t["comments"]["nodes"].as_array().into_iter().flatten().map(comment).collect(),
+            comments: t["comments"]["nodes"].as_array().into_iter().flatten().map(|c| Comment { suggestions: gh_suggestion(t, c, hunk_of(c)).into_iter().collect(), ..comment(c) }).collect(),
         })
         .filter(|t| !t.comments.is_empty())
         .collect();
@@ -830,6 +909,21 @@ fn gitlab_detail(api: &str, token: &str, repo: &str, number: u64) -> Result<Pull
                 comments: notes
                     .iter()
                     .map(|n| Comment {
+                        suggestions: n["suggestions"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|s| {
+                                Some(Suggestion {
+                                    id: Some(s["id"].as_u64()?),
+                                    start: s["from_line"].as_u64()? as u32,
+                                    line: s["to_line"].as_u64()? as u32,
+                                    before: s["from_content"].as_str().unwrap_or_default().lines().map(str::to_string).collect(),
+                                    appliable: s["appliable"].as_bool().unwrap_or(false),
+                                    applied: s["applied"].as_bool().unwrap_or(false),
+                                })
+                            })
+                            .collect(),
                         id: n["id"].as_u64().map(|i| i.to_string()).unwrap_or_default(),
                         author: parse_person(kind, &n["author"]),
                         body: n["body"].as_str().unwrap_or_default().into(),
@@ -1106,6 +1200,78 @@ pub fn set_viewed(api: &str, token: &str, repo: &str, number: u64, sha: &str, fi
     graphql(api, token, query, json!({ "input": { "pullRequestId": id, "path": file } })).map(|_| ())
 }
 
+/// `text` avec ses lignes `start` à `line` remplacées par `lines`, dans ses fins de ligne. `None` :
+/// ces lignes n'existent pas.
+fn replace_lines(text: &[u8], start: u32, line: u32, lines: &[String]) -> Option<Vec<u8>> {
+    let old: Vec<&[u8]> = text.split_inclusive(|b| *b == b'\n').collect();
+    let (from, to) = ((start as usize).checked_sub(1)?, line as usize);
+    if from >= to || to > old.len() {
+        return None;
+    }
+    // Dernière ligne sans fin de ligne : celle d'avant dit laquelle prendre.
+    let like = if old[from].ends_with(b"\n") { from } else { from.saturating_sub(1) };
+    let eol = if old[like].ends_with(b"\r\n") { "\r\n" } else { "\n" };
+    let mut new: Vec<u8> = lines.iter().flat_map(|l| [l.trim_end_matches('\r'), eol]).collect::<String>().into_bytes();
+    // Fichier sans fin de ligne au bout : il le reste.
+    if !old[to - 1].ends_with(b"\n") && !lines.is_empty() {
+        new.truncate(new.len() - eol.len());
+    }
+    Some([old[..from].concat(), new, old[to..].concat()].concat())
+}
+
+/// Applique une suggestion sur GitHub, dont l'API n'a pas d'appel pour ça : le fichier est lu à la
+/// tête affichée, puis récrit par un commit que GitHub signe et refuse si la branche a bougé.
+#[allow(clippy::too_many_arguments)]
+fn github_suggestion(api: &str, token: &str, repo: &str, number: u64, file: &str, range: (u32, u32), lines: &[String], sha: &str, author: Option<&Person>) -> Result<(), String> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let (owner, name) = github_repo(repo)?;
+    check_head_sha(sha)?;
+    let data = graphql(
+        api,
+        token,
+        "query($owner: String!, $name: String!, $number: Int!, $sha: GitObjectID!, $path: String!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { headRefOid headRefName headRepository { nameWithOwner } } object(oid: $sha) { ... on Commit { file(path: $path) { mode } } } } }",
+        json!({ "owner": owner, "name": name, "number": number, "sha": sha, "path": file }),
+    )?;
+    let pr = &data["repository"]["pullRequest"];
+    if pr["headRefOid"].as_str() != Some(sha) {
+        return Err("pull_head_changed".into());
+    }
+    // L'API ne dit pas ce que devient un fichier exécutable ou un lien : on n'y touche pas.
+    if data["repository"]["object"]["file"]["mode"].as_u64() != Some(0o100644) {
+        return Err("suggestion_mode".into());
+    }
+    let head = text(&pr["headRepository"], "nameWithOwner").ok_or("pull_forbidden")?;
+    let branch = text(pr, "headRefName").ok_or("pull_not_found")?;
+
+    let encoded: Vec<String> = file.split('/').map(enc).collect();
+    let r = get_ok(Kind::GitHub, api, &format!("{}/contents/{}?ref={sha}", project(Kind::GitHub, repo), encoded.join("/")), token)?;
+    // Au-delà d'un mégaoctet, GitHub ne donne pas le contenu.
+    if r["encoding"].as_str() != Some("base64") {
+        return Err("suggestion_too_large".into());
+    }
+    let content: String = r["content"].as_str().unwrap_or_default().split_whitespace().collect();
+    let old = STANDARD.decode(content).map_err(|_| "provider_unexpected")?;
+    // Les lignes proposées sont en UTF-8 : dans un fichier d'un autre encodage, elles l'abîmeraient.
+    if std::str::from_utf8(&old).is_err() && lines.iter().any(|l| !l.is_ascii()) {
+        return Err("suggestion_encoding".into());
+    }
+    let new = replace_lines(&old, range.0, range.1, lines).ok_or("suggestion_outdated")?;
+    if new == old {
+        return Err("suggestion_same".into());
+    }
+    // Comme sur le site : l'auteur de la suggestion est co-auteur du commit.
+    let body = author
+        .filter(|a| a.id > 0 && api.starts_with("https://api.github.com"))
+        .map(|a| format!("Co-authored-by: {} <{}+{}@users.noreply.github.com>", a.name.as_deref().unwrap_or(&a.login).replace(['<', '>', '\n', '\r'], ""), a.id, a.login));
+    let input = json!({
+        "branch": { "repositoryNameWithOwner": head, "branchName": branch },
+        "message": { "headline": "Apply suggestion from code review", "body": body.unwrap_or_default() },
+        "fileChanges": { "additions": [{ "path": file, "contents": STANDARD.encode(new) }] },
+        "expectedHeadOid": sha,
+    });
+    graphql(api, token, "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { clientMutationId } }", json!({ "input": input })).map(|_| ())
+}
+
 fn github_action(api: &str, token: &str, repo: &str, number: u64, action: &PullAction) -> Result<(), String> {
     let kind = Kind::GitHub;
     github_repo(repo)?;
@@ -1138,6 +1304,12 @@ fn github_action(api: &str, token: &str, repo: &str, number: u64, action: &PullA
                 "mutation($input: UnresolveReviewThreadInput!) { unresolveReviewThread(input: $input) { clientMutationId } }"
             };
             mutation(q, json!({ "threadId": thread }))
+        }
+        PullAction::ApplySuggestion { thread, path, start, line, lines, sha, author, .. } => {
+            github_suggestion(api, token, repo, number, path, (*start, *line), lines, sha, author.as_ref())?;
+            // Comme sur le site, le fil est résolu ; le commit est fait, un refus ici ne le défait pas.
+            let _ = github_action(api, token, repo, number, &PullAction::Resolve { thread: thread.clone(), resolved: true });
+            Ok(())
         }
         PullAction::Review { event, body, comments, sha } => {
             let event = match event.as_str() {
@@ -1287,6 +1459,18 @@ fn gitlab_action(api: &str, token: &str, repo: &str, number: u64, action: &PullA
         }
         PullAction::Resolve { thread, resolved } => {
             send(kind, api, token, &format!("{base}/discussions/{}?resolved={resolved}", thread_id(thread)?), Method::Put(&json!({ "resolved": resolved })), false).map(|_| ())
+        }
+        PullAction::ApplySuggestion { suggestion, thread, .. } => {
+            let id = suggestion.ok_or("suggestion_outdated")?;
+            let r = request(kind, api, &format!("/suggestions/{id}/apply"), token, Method::Put(&json!({})))?;
+            match r.status {
+                200..=299 => {}
+                // Lignes changées depuis, ou déjà appliquée.
+                400 | 409 | 422 => return Err("suggestion_outdated".into()),
+                s => return Err(action_refused(s, false)),
+            }
+            let _ = gitlab_action(api, token, repo, number, &PullAction::Resolve { thread: thread.clone(), resolved: true });
+            Ok(())
         }
         // Relecture en brouillon : chaque commentaire devient un brouillon de GitLab
         // (`draft_notes`), puis tous sont publiés d'un coup ; ensuite l'approbation ou le texte.
@@ -1948,6 +2132,101 @@ mod tests {
         let code = gitlab_line_code("a.rs", &pos(None, Some(4), 4, 4));
         assert!(code.ends_with("_4_4") && code.len() == 40 + 4, "{code}");
         assert!(r.contains(r#""line_range""#) && r.contains(&format!(r#""line_code":"{code}""#)) && r.contains(r#""type":"new""#), "{r}");
+    }
+
+    #[test]
+    fn suggestion_replaces_the_commented_lines() {
+        let l = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let r = |t: &str, a, b, v: &[&str]| replace_lines(t.as_bytes(), a, b, &l(v)).map(|v| String::from_utf8(v).unwrap());
+        assert_eq!(r("a\nb\nc\n", 2, 2, &["x", "y"]).unwrap(), "a\nx\ny\nc\n");
+        assert_eq!(r("a\r\nb\r\nc\r\n", 1, 2, &["x"]).unwrap(), "x\r\nc\r\n");
+        assert_eq!(r("a\nb", 2, 2, &["x"]).unwrap(), "a\nx");
+        assert_eq!(r("a\r\nb", 2, 2, &["x", "y"]).unwrap(), "a\r\nx\r\ny");
+        assert_eq!(r("a\nb\nc", 2, 3, &[]).unwrap(), "a\n");
+        assert!(r("a\n", 2, 2, &["x"]).is_none() && r("a\n", 0, 1, &["x"]).is_none());
+    }
+
+    #[test]
+    fn github_suggestion_is_read_then_committed_on_the_shown_head() {
+        let t: Value = serde_json::from_str(r#"{"line":7,"originalLine":3,"startLine":6,"originalStartLine":2,"isOutdated":false,"diffSide":"RIGHT","startDiffSide":"RIGHT"}"#).unwrap();
+        let c = json!({ "id": "C1", "body": "Plutôt :\n```suggestion\nx\n```" });
+        let hunk = "@@ -4,3 +4,4 @@\n a\n-b\n+c\n+d";
+        let s = gh_suggestion(&t, &c, hunk).unwrap();
+        assert_eq!((s.start, s.line, s.before, s.appliable), (6, 7, vec!["c".to_string(), "d".to_string()], true));
+        assert!(gh_suggestion(&t, &json!({ "body": "Rien" }), hunk).is_none());
+        // Début de plage perdu, puis début sur une ligne supprimée : rien à appliquer.
+        let mut lost = t.clone();
+        lost["startLine"] = Value::Null;
+        let s = gh_suggestion(&lost, &c, hunk).unwrap();
+        assert_eq!((s.start, s.line, s.appliable), (2, 3, false));
+        let mut left = t.clone();
+        left["startDiffSide"] = json!("LEFT");
+        assert!(gh_suggestion(&left, &c, hunk).is_none());
+
+        // Lignes actuelles : lues pour les seuls commentaires qui ont une suggestion.
+        let mut plain = t.clone();
+        plain["comments"] = json!({ "nodes": [{ "id": "C0", "body": "Rien" }] });
+        assert!(gh_hunks("http://127.0.0.1:9", "ghp", &json!({ "nodes": [plain.clone()] })).is_empty());
+        plain["comments"]["nodes"].as_array_mut().unwrap().push(c.clone());
+        let (url, requests) = serve(vec![(200, r#"{"data":{"nodes":[{"id":"C1","diffHunk":"@@ -1 +1 @@\n+c"}]}}"#)]);
+        assert_eq!(gh_hunks(&url, "ghp", &json!({ "nodes": [plain] })).get("C1").map(String::as_str), Some("@@ -1 +1 @@\n+c"));
+        let asked = requests.recv().unwrap();
+        assert!(asked.contains(r#""ids":["C1"]"#), "{asked}");
+
+        let sha = "a".repeat(40);
+        let pr = |mode: u32| -> &'static str {
+            Box::leak(
+                format!(r#"{{"data":{{"repository":{{"pullRequest":{{"headRefOid":"{sha}","headRefName":"feat","headRepository":{{"nameWithOwner":"alix/r"}}}},"object":{{"file":{{"mode":{mode}}}}}}}}}}}"#).into_boxed_str(),
+            )
+        };
+        let action = |sha: &str| PullAction::ApplySuggestion {
+            suggestion: None,
+            thread: "T1".into(),
+            path: "src/a b.rs".into(),
+            start: 2,
+            line: 2,
+            lines: vec!["B".into()],
+            sha: sha.into(),
+            author: None,
+        };
+        // « a\nb\n » ; puis « a\nB\n ».
+        let (url, requests) = serve(vec![(200, pr(33188)), (200, r#"{"encoding":"base64","content":"YQpi\nCg=="}"#), (200, r#"{"data":{}}"#), (200, r#"{"data":{}}"#)]);
+        act(Kind::GitHub, &url, "ghp", "o/r", 12, &action(&sha)).unwrap();
+        requests.recv().unwrap();
+        assert!(requests.recv().unwrap().starts_with(&format!("GET /repos/o/r/contents/src/a%20b.rs?ref={sha} ")));
+        let commit = requests.recv().unwrap();
+        for part in [r#""repositoryNameWithOwner":"alix/r""#, r#""branchName":"feat""#, r#""contents":"YQpCCg==""#, &format!(r#""expectedHeadOid":"{sha}""#)] {
+            assert!(commit.contains(part), "{part} : {commit}");
+        }
+        assert!(requests.recv().unwrap().contains("resolveReviewThread"));
+
+        let refused = |body: &'static str, sha: &str| {
+            let (url, _r) = serve(vec![(200, body)]);
+            act(Kind::GitHub, &url, "ghp", "o/r", 12, &action(sha)).unwrap_err()
+        };
+        assert_eq!(refused(pr(33188), &"b".repeat(40)), "pull_head_changed");
+        assert_eq!(refused(pr(33261), &sha), "suggestion_mode");
+        // Fichier en Latin-1 (« a\né\n ») : une ligne proposée avec un accent le mélangerait à de l'UTF-8.
+        let (url, _r) = serve(vec![(200, pr(33188)), (200, r#"{"encoding":"base64","content":"YQrpCg=="}"#)]);
+        let mut accent = action(&sha);
+        if let PullAction::ApplySuggestion { lines, .. } = &mut accent {
+            *lines = vec!["è".into()];
+        }
+        assert_eq!(act(Kind::GitHub, &url, "ghp", "o/r", 12, &accent).unwrap_err(), "suggestion_encoding");
+        // Branche avancée entre la lecture et le commit.
+        let (url, _r) = serve(vec![(200, pr(33188)), (200, r#"{"encoding":"base64","content":"YQpiCg=="}"#), (200, r#"{"errors":[{"type":"STALE_DATA","message":"x"}]}"#)]);
+        assert_eq!(act(Kind::GitHub, &url, "ghp", "o/r", 12, &action(&sha)).unwrap_err(), "pull_head_changed");
+    }
+
+    #[test]
+    fn gitlab_applies_its_own_suggestion() {
+        let action = PullAction::ApplySuggestion { suggestion: Some(9), thread: "abc123".into(), path: "a".into(), start: 1, line: 1, lines: vec![], sha: "a".repeat(40), author: None };
+        let (url, requests) = serve(vec![(200, "{}"), (200, "{}")]);
+        act(Kind::GitLab, &url, "glpat", "g/p", 4, &action).unwrap();
+        assert!(requests.recv().unwrap().starts_with("PUT /suggestions/9/apply "));
+        assert!(requests.recv().unwrap().starts_with("PUT /projects/g%2Fp/merge_requests/4/discussions/abc123?resolved=true "));
+        let (url, _r) = serve(vec![(400, "{}")]);
+        assert_eq!(act(Kind::GitLab, &url, "glpat", "g/p", 4, &action).unwrap_err(), "suggestion_outdated");
     }
 
     #[test]

@@ -189,7 +189,7 @@ async function fakeGitlabWithMergeRequests() {
   const created: Record<string, unknown>[] = [];
   const notes: string[] = [];
   /** Commit de tête de la MR créée (posé par le test). */
-  const state = { head: "" };
+  const state = { head: "", suggested: false, applied: false };
   const mr = () => ({
     iid: 5,
     title: (created[0]?.title as string) ?? "",
@@ -246,8 +246,36 @@ async function fakeGitlabWithMergeRequests() {
       if (req.url === "/api/v4/projects/groupe%2Fprojet/merge_requests/5/discussions?per_page=100")
         return json(
           200,
-          notes.map((n, i) => ({ id: `d${i}`, individual_note: true, notes: [{ id: i, body: n, system: false, author: { id: 7, username: "camille" }, created_at: "2026-11-17T10:00:00Z" }] })),
+          [
+            ...(state.suggested
+              ? [
+                  {
+                    id: "abc",
+                    individual_note: false,
+                    notes: [
+                      {
+                        id: 90,
+                        body: "```suggestion:-0+0\nb3\n```",
+                        system: false,
+                        resolvable: true,
+                        resolved: state.applied,
+                        author: { id: 8, username: "max" },
+                        created_at: "2026-11-17T10:00:00Z",
+                        position: { new_path: "b.txt", old_path: "b.txt", new_line: 1, old_line: null },
+                        suggestions: [{ id: 9, from_line: 1, to_line: 1, appliable: !state.applied, applied: state.applied, from_content: "b2\n", to_content: "b3\n" }],
+                      },
+                    ],
+                  },
+                ]
+              : []),
+            ...notes.map((n, i) => ({ id: `d${i}`, individual_note: true, notes: [{ id: i, body: n, system: false, author: { id: 7, username: "camille" }, created_at: "2026-11-17T10:00:00Z" }] })),
+          ],
         );
+      if (req.url === "/api/v4/suggestions/9/apply" && req.method === "PUT") {
+        state.applied = true;
+        return json(200, { id: 9, applied: true });
+      }
+      if (req.url === "/api/v4/projects/groupe%2Fprojet/merge_requests/5/discussions/abc?resolved=true" && req.method === "PUT") return json(200, {});
       if (req.url === "/api/v4/projects/groupe%2Fprojet/merge_requests/5/notes" && req.method === "POST") {
         notes.push(JSON.parse(body).body);
         return json(201, { id: notes.length });
@@ -354,6 +382,15 @@ test("créer une merge request de la branche courante : cible par défaut lue su
     await expect.poll(() => gitlab.notes).toEqual(["Prête pour relecture"]);
     await expect(view.locator(".pull-thread")).toContainText("Prête pour relecture");
     await expect(view.getByRole("textbox", { name: "Commenter" })).toHaveValue("");
+    // Suggestion d'un relecteur : appliquée par GitLab, puis relue.
+    gitlab.state.suggested = true;
+    await view.getByRole("button", { name: "Actualiser" }).click();
+    const block = view.getByRole("tabpanel", { name: /^Discussion/ }).locator(".suggestion");
+    await expect(block.locator("del")).toHaveText("-b2");
+    await expect(block.locator("ins")).toHaveText("+b3");
+    await block.getByRole("button", { name: "Appliquer" }).click();
+    await expect.poll(() => gitlab.requests).toContain("PUT /api/v4/suggestions/9/apply");
+    await expect(block).toContainText("Appliquée");
     // Notifications : la To-Do du compte, lue dès sa connexion.
     await expect(page.locator(".notif-badge")).toHaveText("1");
     await page.locator(".notif-wrap > button").click();

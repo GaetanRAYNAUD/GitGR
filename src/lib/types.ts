@@ -1341,7 +1341,20 @@ export interface PullReview {
   counts: boolean;
 }
 
+/** Suggestion de code d'un commentaire. */
+export interface PullSuggestion {
+  /** Numéro chez GitLab. */
+  id: number | null;
+  /** Lignes remplacées (nouvelle version), et leur contenu. */
+  start: number;
+  line: number;
+  before: string[];
+  appliable: boolean;
+  applied: boolean;
+}
+
 export interface PullComment {
+  suggestions?: PullSuggestion[];
   id: string;
   author: Person | null;
   body: string;
@@ -1426,6 +1439,9 @@ export type PullAction =
   /** Nouveau fil sur une ligne ou une plage (`from` → `at`) du diff, au commit `sha` (tête affichée). */
   | ({ type: "lineComment"; sha: string } & LineTarget)
   | { type: "resolve"; thread: string; resolved: boolean }
+  /** Remplace les lignes `start` à `line` par `lines` (vide : les retire), par un commit de la forge
+   *  sur la branche de la PR / MR. `suggestion` : son numéro chez GitLab. */
+  | { type: "applySuggestion"; suggestion: number | null; thread: string; path: string; start: number; line: number; lines: string[]; sha: string; author: Person | null }
   /** `comments` : la relecture en brouillon, publiée avec elle (écrite à la tête `sha`). */
   | { type: "review"; event: "approve" | "changes" | "comment"; body: string; comments?: LineTarget[]; sha?: string }
   | { type: "unapprove" }

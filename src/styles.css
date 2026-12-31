@@ -7631,6 +7631,64 @@ p.pf-account-keys.bad,
   overflow: auto;
 }
 
+/* Suggestion de code dans un commentaire de relecture. */
+.suggestion {
+  margin: 0 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.suggestion-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-height: 36px;
+  padding: 4px 6px 4px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.md .suggestion pre {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.suggestion pre > * {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  min-height: 1.5em;
+  padding: 0 10px;
+  text-decoration: none;
+  line-height: 1.5;
+}
+
+.suggestion .sign {
+  display: inline-block;
+  width: 2ch;
+  user-select: none;
+}
+
+.suggestion ins {
+  background: color-mix(in srgb, var(--add) 14%, transparent);
+}
+
+.suggestion del {
+  background: color-mix(in srgb, var(--del) 14%, transparent);
+}
+
+.suggestion ins .sign {
+  color: color-mix(in srgb, var(--add) 82%, var(--text));
+}
+
+.suggestion del .sign {
+  color: color-mix(in srgb, var(--del) 82%, var(--text));
+}
+
 /* Travail perdu (LostView) : liste à parcourir, l'état collé au nom. */
 .lost-recover {
   margin-left: auto;
@@ -10740,6 +10798,10 @@ body.row-dragging * {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  /* Largeur visible du diff, même si une longue ligne l'élargit. */
+  position: sticky;
+  left: 12px;
+  width: calc(100cqw - 24px);
   max-width: 110ch;
 }
 
@@ -10886,7 +10948,17 @@ tr:hover > .ln > .ln-add,
   opacity: 1;
 }
 
+.diff-compose textarea.code {
+  font: 400 12px/1.6 "JetBrains Mono", ui-monospace, monospace;
+}
+
+.diff-compose .pull-compose-actions .link:disabled {
+  color: var(--muted);
+}
+
 .diff-compose .pull-compose-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
   margin-top: 0;
 }
 

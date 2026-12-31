@@ -39,7 +39,7 @@ Les étapes 1 à 14 et les demandes du 18/12 sont faites (cf. FAIT.md). Les limi
 
 ### Étape 15 — idées retenues le 31/12
 
-Les trois premières (conflits prévus, fixup vers un commit, branches empilées), la 4 (fichiers vus), la 5 (depuis ma relecture) et les 7 à 10 (alerte avant un commit, travail perdu, agents) sont faites, cf. FAIT.md. Reste, dans l'ordre : 6, puis 11 à 13.
+Les trois premières (conflits prévus, fixup vers un commit, branches empilées), les 4 à 6 (fichiers vus, depuis ma relecture, suggestions de code) et les 7 à 10 (alerte avant un commit, travail perdu, agents) sont faites, cf. FAIT.md. Reste, dans l'ordre : 11 à 13.
 
 **Historique et branches**
 - [ ] **2. Fixup vers un commit**, fait (cf. FAIT.md) ; reste, plus tard peut-être :
@@ -47,7 +47,6 @@ Les trois premières (conflits prévus, fixup vers un commit, branches empilées
   - proposer le commit d'après le blame des lignes (comme `git absorb`).
 
 **Relecture de PR / MR**
-- [ ] **6. Suggestions de code** : écrire un bloc `suggestion` depuis une ligne du diff, en appliquer un d'un clic.
   - Par défaut : appliquée par un commit sur la branche de la PR, via la forge.
 
 **Agents**
