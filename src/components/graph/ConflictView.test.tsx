@@ -106,6 +106,8 @@ describe("conflit déjà réglé une fois (rerere)", () => {
     expect(button).toBeEnabled();
     await userEvent.click(button);
     await waitFor(() => expect(save).toHaveBeenLastCalledWith(REPO_B, FILE, "avant\nnous et eux\naprès\n"));
+    // Jusqu'au bout : la fin de l'enregistrement retirerait le conflit posé par le test suivant.
+    await waitFor(() => expect(opened()).not.toBe(FILE));
   });
 
   it("résolution qui change aussi le reste du fichier : pas annoncée comme affichée, mais oubliable", async () => {
