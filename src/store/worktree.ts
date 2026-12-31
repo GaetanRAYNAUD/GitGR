@@ -7,6 +7,7 @@ import { offerRestack } from "./stack";
 import { restoreAgentUndo, useUndo } from "./undo";
 import { create } from "zustand";
 import { api, errorCode } from "../lib/api";
+import { splitCoAuthors, withCoAuthors } from "../lib/coAuthors";
 import { mapLines } from "../lib/diffMap";
 import { repoFree } from "../lib/repoFree";
 import type { DiffArea, FileDiff, LineRef, StatusFile, WorkStatus } from "../lib/types";
@@ -17,8 +18,10 @@ export interface CommitDraft {
   summary: string;
   body: string;
   amend: boolean;
+  /** Co-auteurs (`Nom <e-mail>`), ajoutés à la fin du message. */
+  coAuthors?: string[];
   /** Message saisi avant de cocher « amend », restauré si on la décoche. */
-  saved?: { summary: string; body: string };
+  saved?: Pick<CommitDraft, "summary" | "body" | "coAuthors">;
 }
 
 export interface WorkDiff {
@@ -60,7 +63,7 @@ interface WorkStore {
   stashFiles(path: string, message: string, files: string[]): Promise<void>;
   /** Lignes du diff ouvert : indexer, retirer de l'index, ou abandonner. */
   applyLines(path: string, lines: LineRef[], action: "stage" | "unstage" | "discard"): Promise<void>;
-  setDraft(path: string, patch: Partial<Pick<CommitDraft, "summary" | "body">>): void;
+  setDraft(path: string, patch: Partial<Pick<CommitDraft, "summary" | "body" | "coAuthors">>): void;
   setAmend(path: string, amend: boolean): Promise<void>;
   /** Vrai si le commit a été créé. */
   commit(path: string): Promise<boolean>;
@@ -77,9 +80,9 @@ export function areaOf(file: StatusFile, list: "staged" | "unstaged" | "conflict
   return file.status === "?" ? "untracked" : "unstaged";
 }
 
-/** Message complet : résumé, ligne vide, description. */
+/** Message complet : résumé, ligne vide, description et co-auteurs. */
 export function fullMessage(d: CommitDraft): string {
-  const body = d.body.trim();
+  const body = withCoAuthors(d.body, d.coAuthors);
   return body ? `${d.summary.trim()}\n\n${body}` : d.summary.trim();
 }
 
@@ -269,7 +272,7 @@ export const useWork = create<WorkStore>((set, get) => {
       }
       const [summary, ...rest] = message.split("\n");
       patch(path, {
-        draft: { summary, body: rest.join("\n").trim(), amend: true, saved: { summary: d.summary, body: d.body } },
+        draft: { summary, ...splitCoAuthors(rest.join("\n")), amend: true, saved: { summary: d.summary, body: d.body, coAuthors: d.coAuthors } },
       });
     },
 
