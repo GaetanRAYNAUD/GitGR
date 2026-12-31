@@ -84,3 +84,46 @@ describe("conflits : ce que l'écran fait d'un échec", () => {
     expect(useApp.getState().notice?.text).toMatch(/^Copie impossible/);
   });
 });
+
+describe("conflit déjà réglé une fois (rerere)", () => {
+  const versions = { base: "avant\nbase\naprès\n", ours: "avant\nnous\naprès\n", theirs: "avant\neux\naprès\n", reused: true };
+  const open = async () => {
+    mockAddConflict(REPO_B, FILE, "avant\nnous et eux\naprès\n", versions);
+    await useGraph.getState().refresh(REPO_B);
+    await useWork.getState().refresh(REPO_B);
+    useConflictView.getState().show(REPO_B, FILE);
+    render(<ConflictView path={REPO_B} file={FILE} />);
+  };
+
+  it("s'ouvre avec le résultat de la dernière fois, prêt à enregistrer", async () => {
+    const save = vi.spyOn(api, "resolveConflict");
+    await open();
+    expect(await screen.findByText(/Résolu comme la dernière fois/)).toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toHaveValue("nous et eux");
+    // Pas le message des marqueurs retirés à la main.
+    expect(screen.queryByRole("button", { name: "Le marquer résolu tel quel" })).toBeNull();
+    const button = screen.getByRole("button", { name: /^Enregistrer/ });
+    expect(button).toBeEnabled();
+    await userEvent.click(button);
+    await waitFor(() => expect(save).toHaveBeenLastCalledWith(REPO_B, FILE, "avant\nnous et eux\naprès\n"));
+  });
+
+  it("résolution qui change aussi le reste du fichier : pas annoncée comme affichée, mais oubliable", async () => {
+    mockAddConflict(REPO_B, FILE, "ailleurs\nnous et eux\naprès\n", versions);
+    await useGraph.getState().refresh(REPO_B);
+    await useWork.getState().refresh(REPO_B);
+    useConflictView.getState().show(REPO_B, FILE);
+    render(<ConflictView path={REPO_B} file={FILE} />);
+    expect(await screen.findByRole("button", { name: "Le marquer résolu tel quel" })).toBeInTheDocument();
+    expect(screen.queryByText(/Résolu comme la dernière fois/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Oublier cette résolution" })).toBeEnabled();
+  });
+
+  it("oubliée : le conflit revient, à régler", async () => {
+    await open();
+    await userEvent.click(await screen.findByRole("button", { name: "Oublier cette résolution" }));
+    await waitFor(() => expect(screen.queryByText(/Résolu comme la dernière fois/)).toBeNull());
+    expect(screen.getByRole("textbox")).toHaveValue("base");
+    expect(screen.getByRole("button", { name: /^Enregistrer/ })).toBeDisabled();
+  });
+});

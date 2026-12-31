@@ -44,12 +44,12 @@ fn is_worktree(root: &Path) -> bool {
 
 impl RepoUi {
     /// Réglages de commande : ceux qu'un worktree reprend, à la différence de l'affichage.
-    fn options(&self) -> (Option<bool>, bool, bool) {
-        (self.auto_stash, self.skip_hooks, self.push_after_commit)
+    fn options(&self) -> (Option<bool>, bool, bool, Option<bool>) {
+        (self.auto_stash, self.skip_hooks, self.push_after_commit, self.rerere)
     }
 
     fn set_options(&mut self, from: &RepoUi) {
-        (self.auto_stash, self.skip_hooks, self.push_after_commit) = from.options();
+        (self.auto_stash, self.skip_hooks, self.push_after_commit, self.rerere) = from.options();
     }
 }
 
@@ -280,17 +280,21 @@ mod tests {
         s.set_ui("/r".into(), ui(Some(false), true));
         assert!(s.adopt_options(&place("/wt")));
         assert!(!s.adopt_options(&place("/wt")));
-        assert_eq!((s.repo_ui["/wt"].options(), s.repo_ui["/wt"].collapsed.as_slice()), ((Some(false), false, true), ["tags".to_string()].as_slice()));
+        assert_eq!((s.repo_ui["/wt"].options(), s.repo_ui["/wt"].collapsed.as_slice()), ((Some(false), false, true, None), ["tags".to_string()].as_slice()));
         // Affichage changé : il suit toujours.
         s.set_ui("/wt".into(), RepoUi { hidden: vec!["ci".into()], ..s.repo_ui["/wt"].clone() });
         let followers = s.set_ui("/r".into(), ui(None, true));
         assert_eq!(followers.keys().collect::<Vec<_>>(), ["/wt"]);
-        assert_eq!((s.repo_ui["/wt"].options(), s.repo_ui["/wt"].hidden.as_slice()), ((None, false, true), ["ci".to_string()].as_slice()));
+        assert_eq!((s.repo_ui["/wt"].options(), s.repo_ui["/wt"].hidden.as_slice()), ((None, false, true, None), ["ci".to_string()].as_slice()));
         // Réglage changé chez lui, même pour revenir aux valeurs par défaut : c'est un choix.
         s.set_ui("/wt".into(), ui(None, false));
         assert!(!s.adopt_options(&place("/wt")));
         assert!(s.set_ui("/r".into(), ui(Some(true), true)).is_empty());
-        assert_eq!(s.repo_ui["/wt"].options(), (None, false, false));
+        assert_eq!(s.repo_ui["/wt"].options(), (None, false, false, None));
+        // La réutilisation des résolutions en fait partie.
+        s.set_ui("/r".into(), RepoUi { rerere: Some(true), ..Default::default() });
+        assert!(s.adopt_options(&place("/wt2")));
+        assert_eq!(s.rerere(), [("/r".to_string(), true), ("/wt2".to_string(), true)].into());
         // Réglé avant ce suivi : laissé tel quel.
         s.repo_ui.insert("/ancien".into(), ui(Some(true), false));
         assert!(!s.adopt_options(&place("/ancien")));

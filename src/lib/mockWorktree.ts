@@ -73,6 +73,14 @@ export function mockAddConflict(path: string, file: string, text: string, versio
   if (mockIsSubmodule(path, file)) mockConflictSubmodule(path, file);
 }
 
+/** Résolution déjà faite (versions données avec `reused`) oubliée : les conflits reviennent. */
+export function mockForgetResolution(path: string, file: string) {
+  const c = conflicts.get(path)?.get(file);
+  if (!c?.versions?.reused) throw "not_conflicted";
+  const { ours, theirs } = c.versions;
+  conflicts.get(path)!.set(file, { text: `<<<<<<< ours\n${ours}=======\n${theirs}>>>>>>> theirs\n`, versions: { ...c.versions, reused: false } });
+}
+
 /** Les versions données, sinon tirées des marqueurs : parties communes, plus le côté voulu
  *  de chaque bloc (version commune : celle du bloc en diff3, sinon aucune). */
 export function mockConflictVersions(path: string, file: string): ConflictVersions {
@@ -131,6 +139,7 @@ export function mockStatus(path: string): WorkStatus {
     staged: fs.filter((f) => changed(f.staged)).map((f) => entry(f, f.staged!)),
     unstaged: fs.filter((f) => changed(f.unstaged)).map((f) => entry(f, f.unstaged!)),
     conflicted: conflicted.map((p) => ({ path: p, oldPath: null, status: "U" })),
+    reused: conflicted.filter((p) => conflicts.get(path)?.get(p)?.versions?.reused),
     operation: conflicted.length ? "merge" : null,
     mergeMessage: null,
   };

@@ -264,6 +264,8 @@ export interface RepoUi {
   skipHooks?: boolean;
   /** Auto-stash propre au dépôt ; absent : celui des réglages. */
   autoStash?: boolean | null;
+  /** Réutiliser les résolutions de conflit déjà faites (`rerere`) ; absent : la config Git. */
+  rerere?: boolean | null;
   /** Hauteurs des sections du panneau de gauche (`h:local`, `h:pulls`…), en px ; absent : jamais
    *  réglées dans ce dépôt, celles de `settings.layout` (d'avant le réglage par dépôt). */
   heights?: Record<string, number>;
@@ -995,6 +997,8 @@ export interface WorkStatus {
   /** Index → copie de travail, fichiers non suivis compris. */
   unstaged: StatusFile[];
   conflicted: StatusFile[];
+  /** Fichiers en conflit que git a résolus comme la dernière fois (`rerere`), à relire. */
+  reused?: string[];
   /** Opération laissée en cours par git (conflits à résoudre). */
   operation: Operation | null;
   /** Message préparé par git pour terminer un merge. */
@@ -1490,6 +1494,8 @@ export interface ConflictVersions {
   ours: string;
   theirs: string;
   working: string;
+  /** La copie de travail porte une résolution déjà faite, reprise par git (`rerere`). */
+  reused?: boolean;
 }
 
 /** Options d'affichage d'un diff (réglages « Ignorer les espaces », « Fichier entier »). */

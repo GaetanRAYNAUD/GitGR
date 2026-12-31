@@ -128,6 +128,26 @@ pub fn set_identities(map: HashMap<String, Identity>) {
     *IDENTITIES.write().unwrap() = map;
 }
 
+/// Réutilisation des résolutions de conflit (`rerere`) réglée par dépôt, indexée par
+/// [`repo_key`] ; absent : ce que dit la configuration Git.
+static RERERE: LazyLock<RwLock<HashMap<String, bool>>> = LazyLock::new(Default::default);
+
+/// Remplace tous les réglages de `rerere` (clés : [`repo_key`]).
+pub fn set_rerere(map: HashMap<String, bool>) {
+    *RERERE.write().unwrap() = map;
+}
+
+/// Arguments du réglage de `rerere` de ce dépôt. `rerere.autoUpdate` est coupé : un fichier
+/// résolu comme la dernière fois reste en conflit, à relire, au lieu d'être indexé d'office.
+/// « Jamais » est écrit aussi : git l'active de lui-même dès que `.git/rr-cache` existe.
+fn rerere_args(dir: &Path) -> Vec<String> {
+    match RERERE.read().unwrap().get(&repo_key(dir)) {
+        Some(true) => ["-c", "rerere.enabled=true", "-c", "rerere.autoUpdate=false"].map(String::from).to_vec(),
+        Some(false) => ["-c", "rerere.enabled=false"].map(String::from).to_vec(),
+        None => Vec::new(),
+    }
+}
+
 /// Identité injectée dans ce dépôt (profil actif), s'il y en a une.
 pub fn identity_for(cwd: &Path) -> Option<Identity> {
     let map = IDENTITIES.read().unwrap();
@@ -182,6 +202,7 @@ fn injected(cwd: Option<&Path>, network: bool) -> (Vec<String>, Vec<(&'static st
     let Some(dir) = cwd else { return (Vec::new(), Vec::new()) };
     let id = identity_for(dir);
     let mut args: Vec<String> = id.iter().flat_map(Identity::config).flat_map(|(k, v)| ["-c".to_string(), format!("{k}={v}")]).collect();
+    args.extend(rerere_args(dir));
     let mut keys = id.as_ref().map(Identity::askpass_keys).unwrap_or_default();
     let mut env = Vec::new();
     let mut accounts = Vec::new();
@@ -1333,6 +1354,11 @@ pub(crate) mod tests {
         std::fs::write(repo.join(name), content).unwrap();
         run(Some(repo), &["add", name]).unwrap();
         run(Some(repo), &["commit", "-q", "-m", "test"]).unwrap();
+    }
+
+    /// Comme [`set_identity`], pour le réglage de `rerere`.
+    pub(crate) fn set_repo_rerere(repo: &Path, on: bool) {
+        RERERE.write().unwrap().insert(repo_key(repo), on);
     }
 
     /// Ajoute (ou retire) une seule identité : les tests tournent en parallèle, remplacer toute

@@ -320,6 +320,7 @@ pub fn run() {
             commands::conflict_sides,
             commands::conflict_side_diff,
             commands::resolve_conflict_with,
+            commands::forget_resolution,
             commands::list_worktrees,
             commands::suggest_worktree_dir,
             commands::add_worktree,

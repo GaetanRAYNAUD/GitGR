@@ -176,6 +176,9 @@ pub struct RepoUi {
     /// Auto-stash propre au dépôt ; absent : celui des réglages.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_stash: Option<bool>,
+    /// Réutiliser les résolutions de conflit déjà faites (`rerere`) ; absent : la config Git.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rerere: Option<bool>,
     /// Hauteurs des sections du panneau de gauche (`h:local`, `h:pulls`…), en px ; absent :
     /// jamais réglées dans ce dépôt (celles des réglages généraux, d'avant le réglage par dépôt).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -311,6 +314,10 @@ impl AppState {
     }
 
     /// Identité à injecter par dépôt (cf. `git::Identity`), d'après son profil actif.
+    pub fn rerere(&self) -> HashMap<String, bool> {
+        self.repo_ui.iter().filter_map(|(path, ui)| Some((crate::git::repo_key(std::path::Path::new(path)), ui.rerere?))).collect()
+    }
+
     pub fn identities(&self) -> HashMap<String, crate::git::Identity> {
         self.repo_profiles
             .iter()
