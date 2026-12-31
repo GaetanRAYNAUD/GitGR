@@ -120,9 +120,12 @@ export function CommitBox({ path, onStash }: { path: string; onStash?: () => voi
     !busy && draft.summary.trim() !== "" && (draft.amend || staged > 0 || operation === "merge") && conflicts === 0;
   const length = draft.summary.length;
   // Champ des co-auteurs : ouvert à la demande (pour ce dépôt), et dès que le message en a.
-  const [coOpen, setCoOpen] = useState<string | null>(null);
+  // `focus` : ouvert par son bouton, le curseur y va.
+  const [coOpen, setCoOpen] = useState<{ path: string; focus: boolean } | null>(null);
+  // Au retour sur ce dépôt, le champ ne reprend pas le curseur.
+  useEffect(() => () => setCoOpen(null), [path]);
   const coAuthors = draft.coAuthors ?? [];
-  const coShown = coOpen === path || coAuthors.length > 0;
+  const coShown = coOpen?.path === path || coAuthors.length > 0;
 
   const submit = async () => {
     if (!canCommit) return;
@@ -168,7 +171,7 @@ export function CommitBox({ path, onStash }: { path: string; onStash?: () => voi
       <div className="commit-label">
         <label htmlFor={`summary-${path}`}>{t("commit.message")}</label>
         {!coShown && (
-          <button type="button" className="link commit-coauthors-add" disabled={busy} aria-label={t("commit.coAuthorsAdd")} title={t("commit.coAuthorsHint")} onClick={() => setCoOpen(path)}>
+          <button type="button" className="link commit-coauthors-add" disabled={busy} aria-label={t("commit.coAuthorsAdd")} title={t("commit.coAuthorsHint")} onClick={() => setCoOpen({ path, focus: true })}>
             {t("commit.coAuthors")}
           </button>
         )}
@@ -202,9 +205,14 @@ export function CommitBox({ path, onStash }: { path: string; onStash?: () => voi
           path={path}
           me={identity?.email ?? null}
           selected={coAuthors}
-          focus={coOpen === path}
+          focus={coOpen?.path === path && coOpen.focus}
           disabled={busy}
-          onChange={(people) => setDraft(path, { coAuthors: people })}
+          onChange={(people) => {
+            setDraft(path, { coAuthors: people });
+            // Le dernier retiré : le champ reste, pour en choisir un autre.
+            if (!people.length) setCoOpen((o) => o ?? { path, focus: false });
+          }}
+          onSubmit={() => void submit()}
         />
       )}
       <div className="commit-options">

@@ -3396,6 +3396,9 @@
     "exportMerge": "A merge commit cannot be exported as a patch.",
     "save": "Save the patch",
     "manyName": "{{count}}-commits",
+    "cutOne": "Its message will be cut when imported: Git stops at a “---” line or at a diff pasted in it.",
+    "cut_one": "{{count}} message will be cut when imported: Git stops at a “---” line or at a diff pasted in it.",
+    "cut_other": "{{count}} messages will be cut when imported: Git stops at a “---” line or at a diff pasted in it.",
     "exported_one": "Commit exported to {{name}}.",
     "exported_other": "{{count}} commits exported to {{name}}."
   },

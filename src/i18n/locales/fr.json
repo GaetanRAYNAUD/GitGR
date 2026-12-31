@@ -3396,6 +3396,9 @@
     "exportMerge": "Un commit de fusion ne s’exporte pas en patch.",
     "save": "Enregistrer le patch",
     "manyName": "{{count}}-commits",
+    "cutOne": "Son message sera coupé à l’import : Git s’arrête à une ligne « --- » ou à un diff collé dedans.",
+    "cut_one": "{{count}} message sera coupé à l’import : Git s’arrête à une ligne « --- » ou à un diff collé dedans.",
+    "cut_other": "{{count}} messages seront coupés à l’import : Git s’arrête à une ligne « --- » ou à un diff collé dedans.",
     "exported_one": "Commit exporté dans {{name}}.",
     "exported_other": "{{count}} commits exportés dans {{name}}."
   },

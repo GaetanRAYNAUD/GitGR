@@ -1301,12 +1301,15 @@ export const useOps = create<OpsStore>((set, get) => {
       const name = commits.length === 1 ? patchName(commits[0].subject) : t("patchFile.manyName", { count: commits.length });
       const dest = await api.savePatchAs(t("patchFile.save"), `${name}.patch`);
       if (!dest) return false;
+      let cut: number;
       try {
-        await api.exportPatch(path, commits.map((c) => c.sha), dest);
+        cut = await api.exportPatch(path, commits.map((c) => c.sha), dest);
       } catch (e) {
         return fail(errorCode(e));
       }
-      notify(t("patchFile.exported", { count: commits.length, name: fileName(dest) }));
+      const done = t("patchFile.exported", { count: commits.length, name: fileName(dest) });
+      if (cut) notify(`${done} ${commits.length === 1 ? t("patchFile.cutOne") : t("patchFile.cut", { count: cut })}`, true);
+      else notify(done);
       return true;
     },
 

@@ -45,8 +45,24 @@ pub struct PatchInfo {
 // Exporter
 // ---------------------------------------------------------------------------
 
-/// Écrit ces commits (du plus ancien au plus récent) dans le fichier `dest`, à la suite.
-pub fn export(path: &Path, shas: &[String], dest: &Path) -> Result<(), String> {
+/// Le message de ce commit revient-il entier de son patch ? `git am` le coupe à une ligne `---`
+/// (commits de Dependabot) ou à un diff collé dedans, et retire un « From: » en tête.
+fn message_survives(path: &Path, scratch: &Scratch, sha: &str, patch: &[u8]) -> Result<bool, String> {
+    let file = scratch.file("export");
+    std::fs::write(&file, patch).map_err(|e| e.to_string())?;
+    if split(path, scratch, &file)? != 1 {
+        return Ok(false);
+    }
+    read_mail(path, scratch, 1)?;
+    let read = std::fs::read(scratch.file("msg")).map_err(|e| e.to_string())?;
+    let body = run_bytes(Some(path), &["-c", "i18n.logOutputEncoding=UTF-8", "log", "-1", "--no-show-signature", "--format=%b", sha])?;
+    let lines = |b: &[u8]| String::from_utf8_lossy(b).trim().lines().map(|l| l.trim_end().to_string()).collect::<Vec<_>>();
+    Ok(lines(&read) == lines(&body))
+}
+
+/// Écrit ces commits (du plus ancien au plus récent) dans le fichier `dest`, à la suite. Renvoie le
+/// nombre de ceux dont une partie du message sera perdue à l'import.
+pub fn export(path: &Path, shas: &[String], dest: &Path) -> Result<usize, String> {
     check_dir(path)?;
     if shas.is_empty() {
         return Err("no_commits".into());
@@ -54,7 +70,10 @@ pub fn export(path: &Path, shas: &[String], dest: &Path) -> Result<(), String> {
     if !dest.is_absolute() {
         return Err("invalid_path".into());
     }
-    let mut out = Vec::new();
+    // Relire les messages n'est qu'un contrôle : s'il échoue (dépôt en lecture seule…), l'export se
+    // fait quand même, sans avertissement.
+    let scratch = Scratch::new(path).ok();
+    let (mut out, mut cut) = (Vec::new(), 0);
     for sha in shas {
         check_sha(sha)?;
         if run(Some(path), &["rev-list", "--parents", "-n", "1", sha])?.split_whitespace().count() > 2 {
@@ -74,9 +93,13 @@ pub fn export(path: &Path, shas: &[String], dest: &Path) -> Result<(), String> {
                 "--binary", "--full-index", sha,
             ],
         )?;
+        if scratch.as_ref().is_some_and(|s| message_survives(path, s, sha, &one) == Ok(false)) {
+            cut += 1;
+        }
         out.extend(one);
     }
-    std::fs::write(dest, out).map_err(|e| e.to_string())
+    std::fs::write(dest, out).map_err(|e| e.to_string())?;
+    Ok(cut)
 }
 
 // ---------------------------------------------------------------------------
@@ -164,7 +187,9 @@ fn split(path: &Path, scratch: &Scratch, patch: &str) -> Result<usize, String> {
 fn read_mail(path: &Path, scratch: &Scratch, n: usize) -> Result<(String, String), String> {
     let mail = std::fs::File::open(Path::new(&scratch.file("mails")).join(format!("{n:04}"))).map_err(|e| e.to_string())?;
     let diff = scratch.file("mail-diff");
-    let out = git_command().current_dir(path).args(["mailinfo", "-b", &scratch.file("msg"), &diff]).stdin(mail).output().map_err(|e| e.to_string())?;
+    // En UTF-8 même si le dépôt commite dans un autre encodage (`i18n.commitEncoding`).
+    let args = ["-c", "i18n.commitEncoding=UTF-8", "mailinfo", "-b", &scratch.file("msg"), &diff];
+    let out = git_command().current_dir(path).args(args).stdin(mail).output().map_err(|e| e.to_string())?;
     if !out.status.success() {
         return Err("not_a_patch".into());
     }
@@ -582,6 +607,29 @@ mod tests {
             apply(p, &file, false, false).unwrap();
             assert_eq!(read(p, "a.txt"), "hiver\n2\n");
         }
+    }
+
+    #[test]
+    fn a_message_cut_at_import_is_told() {
+        let (repo, out) = (temp_repo(), tempfile::tempdir().unwrap());
+        let (p, file) = (repo.path(), out.path().join("x.patch"));
+        commit_file(p, "a.txt", "0\n");
+        let messages = [
+            ("Titre\n\nCorps été, une liste :\n\n  - un\n  -- deux\n\nCo-authored-by: Zoé <z@exemple.fr>", 0),
+            ("Titre sur\ndeux lignes\n\nCorps", 0),
+            ("Bump x\n\nUpdates x\n\n---\nupdated-dependencies:\n- x\n", 1),
+            ("Collé\n\ndiff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n", 1),
+        ];
+        let mut shas = Vec::new();
+        for (i, (message, cut)) in messages.iter().enumerate() {
+            shas.push(commit(p, "a.txt", &format!("{}\n", i + 1), message));
+            assert_eq!(export(p, &shas[i..], &file).unwrap(), *cut, "{message}");
+        }
+        assert_eq!(export(p, &shas, &file).unwrap(), 2);
+        // Dépôt qui commite en latin-1 : les accents ne passent pas pour une coupure.
+        run(Some(p), &["config", "i18n.commitEncoding", "ISO-8859-1"]).unwrap();
+        assert_eq!(export(p, &shas[..1], &file).unwrap(), 0);
+        no_scratch(p);
     }
 
     #[test]

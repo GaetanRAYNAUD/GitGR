@@ -551,9 +551,10 @@ pub async fn apply_patch(path: String, file: String, commits: bool, auto_stash: 
     blocking(move || crate::patch::apply(Path::new(&path), Path::new(&file), commits, auto_stash)).await
 }
 
-/// Écrit ces commits (du plus ancien au plus récent) dans le fichier `dest`.
+/// Écrit ces commits (du plus ancien au plus récent) dans le fichier `dest` ; renvoie le nombre de
+/// messages qui seront coupés à l'import.
 #[tauri::command]
-pub async fn export_patch(path: String, shas: Vec<String>, dest: String) -> Result<(), String> {
+pub async fn export_patch(path: String, shas: Vec<String>, dest: String) -> Result<usize, String> {
     blocking(move || crate::patch::export(Path::new(&path), &shas, Path::new(&dest))).await
 }
 
