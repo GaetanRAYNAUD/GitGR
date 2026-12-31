@@ -318,6 +318,20 @@ test("créer une merge request de la branche courante : cible par défaut lue su
     await view.locator(".pull-file-list .file-row").click();
     // Pas de « −0 » ; le libellé masqué est lu par les lecteurs d’écran.
     await expect(view.locator(".pull-file-diff .diff-stats")).toHaveText("1 ligne ajoutée+1");
+    // Fichier vu (gardé en local sur GitLab) : la case tient d'un onglet à l'autre, et se décoche
+    // quand un push change le fichier.
+    const seen = view.getByRole("checkbox", { name: "Vu" });
+    await view.locator(".pull-file-list .file-row").press("Space");
+    await expect(seen).toBeChecked();
+    await expect(view.locator(".pull-file-list")).toContainText("1 vu sur 1");
+    await view.getByRole("tab", { name: "Discussion" }).click();
+    await view.getByRole("tab", { name: "Fichiers" }).click();
+    await expect(seen).toBeChecked();
+    sandbox.commit(mine, "b.txt", "b2\n", "Change b");
+    gitlab.state.head = git(mine, "rev-parse", "HEAD").trim();
+    await view.getByRole("button", { name: "Actualiser" }).click();
+    await expect(seen).not.toBeChecked();
+    await expect(view.getByRole("option", { name: "b.txt" })).toHaveAccessibleDescription(/modifié depuis que vous l’avez vu/);
     // Commentaire envoyé sur l'instance, puis relu.
     await view.getByRole("tab", { name: "Discussion" }).click();
     await view.getByRole("textbox", { name: "Commenter" }).fill("Prête pour relecture");

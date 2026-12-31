@@ -1880,6 +1880,26 @@ pub async fn pull_files(path: String, target: String, head: String) -> Result<Ve
     crate::pull_view::files(Path::new(&path), &target, &head)
 }
 
+/// Empreinte des fichiers d'une PR / MR, pour savoir lesquels ont changé depuis qu'ils ont été vus.
+#[tauri::command]
+pub async fn pull_prints(path: String, target: String, head: String) -> Result<std::collections::HashMap<String, String>, String> {
+    crate::pull_view::prints(Path::new(&path), &target, &head)
+}
+
+/// Fichiers d'une PR GitHub cochés « Viewed » par le compte.
+#[tauri::command]
+pub async fn pull_viewed(url: String, repo: String, number: u64, account: Option<String>, store: StoreState<'_>) -> Result<crate::pull_view::Viewed, String> {
+    let (_, api, token) = pull_access(&store, account, "github", &url).await?;
+    blocking(move || crate::pull_view::viewed(&api, &token, &repo, number)).await
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn set_pull_viewed(url: String, repo: String, number: u64, account: Option<String>, sha: String, file: String, viewed: bool, store: StoreState<'_>) -> Result<(), String> {
+    let (_, api, token) = pull_access(&store, account, "github", &url).await?;
+    blocking(move || crate::pull_view::set_viewed(&api, &token, &repo, number, &sha, &file, viewed)).await
+}
+
 /// Ancêtre commun de la cible et de la tête d'une PR / MR (avant des fichiers dans le diff).
 #[tauri::command]
 pub async fn pull_base(path: String, target: String, head: String) -> Result<String, String> {

@@ -379,6 +379,31 @@ test("infobulle du titre : un défilement ferme celle d'avant, sans annuler la s
   await expect(tip).toContainText("(!12)");
 });
 
+test("fichiers vus : Espace dans la liste, la case du diff, et le compte", async ({ page }) => {
+  await seed(page);
+  await item(page, "!12").click();
+  await view(page).getByRole("tab", { name: "Fichiers" }).click();
+  const list = view(page).locator(".pull-file-list");
+  const rows = list.getByRole("option");
+  await expect(rows.first()).toBeVisible();
+  const total = await rows.count();
+  expect(total).toBeGreaterThan(1);
+  await expect(list).toContainText(`0 vu sur ${total}`);
+  await rows.first().focus();
+  await page.keyboard.press("Space");
+  await expect(rows.first()).toHaveAccessibleDescription(/, vu$/);
+  const box = view(page).getByRole("checkbox", { name: "Vu" });
+  await expect(box).toBeChecked();
+  await page.keyboard.press("ArrowDown");
+  await expect(box).not.toBeChecked();
+  await box.click();
+  await expect(list).toContainText(`2 vus sur ${total}`);
+  // À la souris, dans la liste : la ligne ouverte ne change pas.
+  await list.locator("input").first().click();
+  await expect(list).toContainText(`1 vu sur ${total}`);
+  await expect(rows.nth(1)).toHaveAttribute("aria-selected", "true");
+});
+
 test("ligne supprimée, plage de lignes, relecture en brouillon publiée d'un coup", async ({ page }) => {
   await seed(page);
   // !13 : de max, à relire par camille.dupont (on ne peut pas approuver sa propre MR).

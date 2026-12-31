@@ -108,6 +108,8 @@ interface Props<T extends ListFile> {
   onDelete?: (files: T[]) => void;
   /** Précision lue après le statut (« aussi en partie indexé »). */
   describe?: (f: T) => string | null;
+  /** Ligne en retrait (fichier déjà vu). */
+  dim?: (f: T) => boolean;
   /** Dépôt des fichiers : un fichier suivi par Git LFS ou un submodule y porte sa marque. */
   repo?: string;
 }
@@ -136,6 +138,7 @@ export function FileList<T extends ListFile>({
   onSpace,
   onDelete,
   describe,
+  dim,
   repo,
 }: Props<T>) {
   const { t } = useTranslation();
@@ -275,7 +278,7 @@ export function FileList<T extends ListFile>({
     return (
       <li key={f.path} className="file-item" role="none">
         <button
-          className={["file-row", isActive(f) && "on", picked && "picked"].filter(Boolean).join(" ")}
+          className={["file-row", isActive(f) && "on", picked && "picked", dim?.(f) && "dim"].filter(Boolean).join(" ")}
           role={inTree ? "treeitem" : "option"}
           aria-selected={isActive(f) || !!selected?.has(f.path)}
           aria-label={f.path.slice(slash + 1)}

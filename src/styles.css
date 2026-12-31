@@ -6916,7 +6916,48 @@ p.pf-account-keys.bad,
 
 .pull-file-list .file-actions {
   display: flex;
+  align-items: center;
   pointer-events: none;
+}
+
+/* Fichiers « vus » d'une PR / MR : la case au bout de la ligne, le nom en retrait. */
+.pull-file-list .file-actions input {
+  margin: 0 4px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.pull-file-list .file-item:has(.file-actions input) .file-row {
+  padding-right: 40px;
+}
+
+.pull-file-list .file-item:has(.file-actions .side-meta, .file-actions .viewed-changed) .file-row {
+  padding-right: 72px;
+}
+
+.pull-file-list .file-item:has(.file-actions input:nth-child(n + 3)) .file-row {
+  padding-right: 112px;
+}
+
+.file-row.dim .file-name {
+  color: var(--muted);
+}
+
+.viewed-changed {
+  display: inline-flex;
+  color: var(--muted);
+}
+
+.viewed-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.viewed-check input {
+  margin: 0;
 }
 
 .pull-card {
