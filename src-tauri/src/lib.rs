@@ -369,6 +369,7 @@ pub fn run() {
             commands::squash,
             commands::reword,
             commands::fixup,
+            commands::fixup_rebase,
             commands::work_status,
             commands::work_diff,
             commands::stage_files,

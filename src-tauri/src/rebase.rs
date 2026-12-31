@@ -229,7 +229,7 @@ fn shape(commits: Vec<PlanCommit>, parents: &std::collections::HashMap<String, V
 
 /// Chemin pour la commande shell lancée par git (`sh`, celui de Git pour Windows aussi) :
 /// `/` partout, entre apostrophes.
-fn sh_path(p: &Path) -> String {
+pub(crate) fn sh_path(p: &Path) -> String {
     format!("'{}'", p.to_string_lossy().replace('\\', "/").replace('\'', r"'\''"))
 }
 

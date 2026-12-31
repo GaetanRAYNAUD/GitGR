@@ -361,7 +361,8 @@
     "menu": "Ajouter le stagé à ce commit",
     "hint": "Ce qui est stagé rejoint ce commit ; ceux qui le suivent sont recréés, vos fichiers ne changent pas",
     "nothingStaged": "Rien de stagé : stagez d’abord ce qu’il faut ajouter à ce commit.",
-    "conflictTarget": "Rien n’a changé : ce qui est stagé ne s’applique pas au commit {{sha}} « {{subject}} », des commits plus récents ont changé les mêmes lignes ({{files}}).",
+    "conflictTarget": "Ce qui est stagé ne s’applique pas au commit {{sha}} « {{subject}} » : des commits plus récents ont changé les mêmes lignes ({{files}}).",
+    "conflictBody": "Vous pouvez résoudre maintenant : un rebase s’arrête sur chaque conflit. L’annuler remet tout comme avant, l’ajout de nouveau stagé.",
     "pushedTitle": "Ajouter à un commit déjà pushé ?"
   }
 }

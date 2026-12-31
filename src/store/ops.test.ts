@@ -5,7 +5,7 @@ import { mockHistory } from "../lib/mockHistory";
 import { REPO_A, REPO_B, REPO_C } from "../test/utils";
 import { useApp } from "./app";
 import { useDialogs, type InputAnswer } from "./dialogs";
-import { useGraph } from "./graph";
+import { useGraph, WIP } from "./graph";
 import { useOps } from "./ops";
 import { useProfiles } from "./profiles";
 import { useWork } from "./worktree";
@@ -65,11 +65,22 @@ describe("ajouter l'indexé à un commit", () => {
     expect(spy).toHaveBeenLastCalledWith(REPO_B, "abc", true);
   });
 
-  it("conflit : nomme le commit et ses fichiers", async () => {
+  it("conflit : nomme le commit et ses fichiers, et ne lance le rebase qu'avec l'accord", async () => {
     await open(REPO_B);
     vi.spyOn(api, "fixup").mockResolvedValue({ sha: null, conflict: { sha: "1234567890", subject: "suite", files: ["a.txt"] } });
-    expect(await ops().fixup(REPO_B, "abc")).toBe(false);
-    expect(useApp.getState().error).toMatch(/1234567.*suite.*a\.txt/);
+    const rebase = vi.spyOn(api, "fixupRebase");
+    const refused = ops().fixup(REPO_B, "abc");
+    await vi.waitFor(() => expect(JSON.stringify(useDialogs.getState())).toMatch(/1234567.*suite.*a\.txt/));
+    await answer(null);
+    expect(await refused).toBe(false);
+    expect(rebase).not.toHaveBeenCalled();
+
+    const accepted = ops().fixup(REPO_B, "abc");
+    await answer("go");
+    expect(await accepted).toBe(true);
+    expect(rebase).toHaveBeenCalledWith(REPO_B, "abc", false, expect.any(Boolean));
+    expect(useApp.getState().notice?.text).toContain("arrêtée sur des conflits");
+    expect(useGraph.getState().graphs[REPO_B].selected).toBe(WIP);
   });
 });
 
@@ -548,6 +559,14 @@ describe("réseau", () => {
     expect(notice?.sticky).toBe(true);
     expect(notice?.text).toMatch(/conflits/);
     expect(notice?.text).toContain("GitGR-autostash: main");
+    // Le stash n'a pas encore été réappliqué : le supprimer perdrait les modifications.
+    expect(notice?.text).not.toContain("supprimez");
+
+    vi.spyOn(api, "abortOperation").mockResolvedValue(undefined as never);
+    const aborted = ops().abortOperation(REPO_C);
+    await answer("abort");
+    expect(await aborted).toBe(true);
+    expect(useApp.getState().notice).toBeNull();
   });
 
   it("tirer depuis un autre remote : la branche du même nom, la branche suivie ne change pas", async () => {
