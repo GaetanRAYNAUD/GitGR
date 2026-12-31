@@ -464,6 +464,7 @@ pub fn run() {
             commands::ensure_pull_head,
             commands::pull_files,
             commands::pull_base,
+            commands::pull_since,
             commands::pull_prints,
             commands::pull_viewed,
             commands::set_pull_viewed,

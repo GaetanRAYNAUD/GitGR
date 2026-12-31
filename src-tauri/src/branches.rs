@@ -1072,7 +1072,7 @@ const FORECAST_MAX_COMMITS: usize = 50;
 /// échec : `merge-tree` les lancerait, et certains écrivent dans la copie de travail (`%P`,
 /// `npm install`…). Le message sur la sortie d'erreur fait échouer la lecture de l'arbre même
 /// avec un git qui prendrait ce code pour un conflit. `None` : nom que `-c` ne sait pas porter.
-fn disabled_drivers(path: &Path) -> Option<Vec<String>> {
+pub(crate) fn disabled_drivers(path: &Path) -> Option<Vec<String>> {
     let names = run(Some(path), &["config", "--name-only", "-z", "--get-regexp", r"^merge\..*\.driver$"]).unwrap_or_default();
     let names = names.split('\0').filter(|n| !n.is_empty());
     names.map(|n| (!n.contains('=')).then(|| format!("{n}=echo merge driver >&2; exit 129"))).collect()
@@ -1084,6 +1084,15 @@ fn disabled_drivers(path: &Path) -> Option<Vec<String>> {
 /// `None` quand git ne sait pas la faire (trop ancien, historiques sans rapport…), ou quand un
 /// fichier passe par un des outils de merge `drivers` (cf. [`disabled_drivers`]).
 fn try_merge(path: &Path, drivers: &[String], base: Option<&str>, ours: &str, theirs: &str) -> Option<Result<String, Vec<String>>> {
+    let (tree, conflicts) = merge_trees(path, drivers, base, ours, theirs)?;
+    Some(match conflicts {
+        None => Ok(tree),
+        Some(files) => Err(files),
+    })
+}
+
+/// Comme [`try_merge`], avec l'arbre même en conflit (ses fichiers portent alors les marqueurs).
+pub(crate) fn merge_trees(path: &Path, drivers: &[String], base: Option<&str>, ours: &str, theirs: &str) -> Option<(String, Option<Vec<String>>)> {
     let base = base.map(|b| format!("--merge-base={b}"));
     let mut args: Vec<&str> = drivers.iter().flat_map(|d| ["-c", d.as_str()]).collect();
     args.extend(["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z"]);
@@ -1096,11 +1105,11 @@ fn try_merge(path: &Path, drivers: &[String], base: Option<&str>, ours: &str, th
     let mut parts = out.split('\0');
     let tree = parts.next().filter(|t| check_sha(t).is_ok())?.to_string();
     if clean {
-        return Some(Ok(tree));
+        return Some((tree, None));
     }
     let mut files: Vec<String> = parts.filter(|f| !f.is_empty()).map(str::to_string).collect();
     files.dedup();
-    Some(Err(files))
+    Some((tree, Some(files)))
 }
 
 /// Prévoit le merge de `theirs` dans `ours`, ou (`rebase`) le rebase de `ours` sur `theirs` :

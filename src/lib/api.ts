@@ -134,6 +134,7 @@ import type { AgentCiPlan, AgentPullPlan, CiJob, CiLog,
   PullDraft,
   PullList,
   PullOptions,
+  PullSince,
   PullStrategy,
   RangeChanges,
   RangeDirection,
@@ -664,9 +665,11 @@ export interface Api {
   /** Action sur une PR / MR (commentaire, relecture, merge…). */
   pullAct(kind: ProviderKind, url: string, repo: string, number: number, account: string | null, action: PullAction): Promise<void>;
   /** Récupère le commit de tête sha s'il manque (depuis la référence de la PR / MR sur `remote`). */
-  ensurePullHead(path: string, remote: string, kind: ProviderKind, number: number, sha: string): Promise<void>;
+  ensurePullHead(path: string, remote: string, kind: ProviderKind, number: number, sha: string, target: string): Promise<void>;
   /** Fichiers modifiés par la PR / MR : de l'ancêtre commun avec `target` (origin/main) à head. */
   pullFiles(path: string, target: string, head: string): Promise<FileChange[]>;
+  /** D'où comparer la PR / MR pour ne voir que ce qui a changé depuis la version relue. */
+  pullSince(path: string, remote: string, target: string, reviewed: string, head: string): Promise<PullSince>;
   /** Empreinte de chaque fichier de la PR / MR à `head` : elle change avec son contenu. */
   pullPrints(path: string, target: string, head: string): Promise<Record<string, string>>;
   /** Fichiers d'une PR GitHub cochés « Viewed » par le compte ; `changed` : modifiés depuis. */
@@ -1125,9 +1128,10 @@ const tauriApi: Api = {
   listPulls: (kind, url, repo, account) => invoke("list_pulls", { kind, url, repo, account }),
   pullDetail: (kind, url, repo, number, account) => invoke("pull_detail", { kind, url, repo, number, account }),
   pullAct: (kind, url, repo, number, account, action) => invoke("pull_act", { kind, url, repo, number, account, action }),
-  ensurePullHead: (path, remote, kind, number, sha) => invoke("ensure_pull_head", { path, remote, kind, number, sha }),
+  ensurePullHead: (path, remote, kind, number, sha, target) => invoke("ensure_pull_head", { path, remote, kind, number, sha, target }),
   pullFiles: (path, target, head) => invoke("pull_files", { path, target, head }),
   pullBase: (path, target, head) => invoke("pull_base", { path, target, head }),
+  pullSince: (path, remote, target, reviewed, head) => invoke("pull_since", { path, remote, target, reviewed, head }),
   pullPrints: (path, target, head) => invoke("pull_prints", { path, target, head }),
   pullViewed: (url, repo, number, account) => invoke("pull_viewed", { url, repo, number, account }),
   setPullViewed: (url, repo, number, account, sha, file, viewed) => invoke("set_pull_viewed", { url, repo, number, account, sha, file, viewed }),
@@ -2825,6 +2829,10 @@ const mockApi: Api = {
   },
   async pullFiles(path, _target, head) {
     return mockPullFiles(path, head);
+  },
+  async pullSince(_path, _remote, _target, reviewed) {
+    await mockDelay();
+    return { base: reviewed, conflicts: [], mixed: false };
   },
   async pullPrints(path, _target, head) {
     return Object.fromEntries(mockPullFiles(path, head).map((f) => [f.path, `${head} ${f.path}`]));

@@ -6939,6 +6939,11 @@ p.pf-account-keys.bad,
   padding-right: 112px;
 }
 
+/* Colonne étroite : le dossier se coupe avant le nom. */
+.pull-file-list .file-row .file-dir {
+  flex-shrink: 100;
+}
+
 .file-row.dim .file-name {
   color: var(--muted);
 }

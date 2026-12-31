@@ -8,6 +8,7 @@ import { useGraph } from "../../store/graph";
 import { useOps } from "../../store/ops";
 import { resetPullList, usePullList, type PullContext } from "../../store/pullList";
 import { useReviewDrafts } from "../../store/reviewDrafts";
+import { markReviewed, reviewedHead } from "../../store/reviewed";
 import { REPO_A } from "../../test/utils";
 import { PullsSection } from "./PullsSection";
 import { PullView } from "./PullView";
@@ -166,6 +167,104 @@ describe("onglet Fichiers", () => {
     await userEvent.click(screen.getByRole("button", { name: "Réessayer" }));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(diff).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("depuis ma relecture", () => {
+  const file = (path: string) => ({ path, oldPath: null, status: "M" as const });
+  const group = () => screen.findByRole("group", { name: "Changements à montrer" });
+  const names = () => screen.getAllByRole("option").map((o) => o.getAttribute("aria-label"));
+  beforeEach(() => localStorage.clear());
+  /** Onglet Fichiers d'une MR relue à une version d'avant ; seul b.ts a changé depuis. */
+  const open = async () => {
+    markReviewed(ctx, 12, "a".repeat(40));
+    vi.spyOn(api, "pullFiles").mockResolvedValue([file("a.ts"), file("b.ts")]);
+    vi.spyOn(api, "compareFiles").mockResolvedValue([file("b.ts"), file("revenu.ts")]);
+    await show(12);
+    await userEvent.click(screen.getByRole("tab", { name: /Fichiers/ }));
+    return within(await group());
+  };
+
+  it("montre ce qui a changé depuis la version relue, puis revient à tout", async () => {
+    const diff = vi.spyOn(api, "rangeDiff");
+    const choice = await open();
+    await waitFor(() => expect(names()).toEqual(["a.ts", "b.ts"]));
+    await userEvent.click(choice.getByRole("button", { name: "Depuis ma relecture" }));
+    await waitFor(() => expect(names()).toEqual(["b.ts", "revenu.ts"]));
+    await waitFor(() => expect(diff).toHaveBeenCalledWith(REPO_A, "a".repeat(40), expect.any(String), "b.ts", null, expect.anything()));
+    // Un fichier qui n'est plus dans la MR n'a pas de case.
+    expect(await screen.findByText(/0 vu sur 1/)).toBeInTheDocument();
+    await userEvent.click(choice.getByRole("button", { name: "Tout" }));
+    await waitFor(() => expect(names()).toEqual(["a.ts", "b.ts"]));
+  });
+
+  it("revenir à « Tout » : un fichier de sa liste s'ouvre, même après une liste vide", async () => {
+    const choice = await open();
+    await userEvent.click(choice.getByRole("button", { name: "Depuis ma relecture" }));
+    await userEvent.click(await screen.findByRole("option", { name: "revenu.ts" }));
+    await userEvent.click(choice.getByRole("button", { name: "Tout" }));
+    await waitFor(() => expect(screen.getByRole("option", { selected: true })).toHaveAccessibleName("a.ts"));
+  });
+
+  it("commenter : à la place de la ligne dans la MR, avec son ancien nom ; sinon refusé", async () => {
+    const lines = (list: [number | null, number | null][]) => ({
+      binary: false,
+      truncated: false,
+      hunks: [{ header: "@@ -1,2 +1,2 @@", lines: list.map(([old, now]) => ({ kind: old === null ? "+" : " ", old, new: now, text: `l${now}` })) }],
+    });
+    markReviewed(ctx, 12, "a".repeat(40));
+    vi.spyOn(api, "pullFiles").mockResolvedValue([{ path: "b.ts", oldPath: "avant.ts", status: "R" }]);
+    vi.spyOn(api, "compareFiles").mockResolvedValue([file("b.ts")]);
+    // Ligne 1 rétablie depuis la relecture : hors du diff de la MR. Ligne 2 : du contexte pour elle.
+    vi.spyOn(api, "rangeDiff").mockResolvedValue(lines([[null, 1], [null, 2]]) as never);
+    vi.spyOn(api, "pullFileDiff").mockResolvedValue(lines([[7, 2], [null, 3]]) as never);
+    const act = vi.spyOn(api, "pullAct").mockResolvedValue(undefined);
+    await show(12);
+    await userEvent.click(screen.getByRole("tab", { name: /Fichiers/ }));
+    await userEvent.click(within(await group()).getByRole("button", { name: "Depuis ma relecture" }));
+    const add = () => [...document.querySelectorAll<HTMLElement>(".pull-file-diff .ln-add")];
+    await waitFor(() => expect(add().length).toBeGreaterThanOrEqual(2));
+    await userEvent.click(add()[0]);
+    await waitFor(() => expect(useApp.getState().notice?.text ?? "").toMatch(/^Depuis votre relecture/));
+    expect(screen.queryByRole("textbox", { name: /^Commenter la ligne/ })).toBeNull();
+    await userEvent.click(add()[add().length - 1]);
+    const box = await screen.findByRole("textbox", { name: "Commenter la ligne 2" });
+    await userEvent.type(box, "Ici");
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(act).toHaveBeenCalled());
+    expect(act.mock.calls[0][5]).toMatchObject({ type: "lineComment", path: "b.ts", oldPath: "avant.ts", at: { old: 7, new: 2 } });
+  });
+
+  it("cible changée : ce qui a changé depuis la relecture est recalculé", async () => {
+    const since = vi.spyOn(api, "pullSince");
+    const choice = await open();
+    await userEvent.click(choice.getByRole("button", { name: "Depuis ma relecture" }));
+    await waitFor(() => expect(names()).toEqual(["b.ts", "revenu.ts"]));
+    const detail = Object.values(usePullList.getState().details)[0].detail!;
+    vi.spyOn(api, "pullDetail").mockResolvedValue({ ...detail, targetBranch: "autre" });
+    await userEvent.click(screen.getByRole("button", { name: "Actualiser" }));
+    await waitFor(() => expect(since).toHaveBeenLastCalledWith(REPO_A, expect.any(String), expect.stringMatching(/\/autre$/), "a".repeat(40), expect.any(String)));
+  });
+
+  it("version relue introuvable : l'erreur, puis « Réessayer »", async () => {
+    const since = vi.spyOn(api, "pullSince").mockRejectedValueOnce("pull_reviewed_missing");
+    const choice = await open();
+    await userEvent.click(choice.getByRole("button", { name: "Depuis ma relecture" }));
+    await alert(/^La version relue n’est plus disponible/);
+    expect(since).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole("button", { name: "Réessayer" }));
+    await waitFor(() => expect(names()).toEqual(["b.ts", "revenu.ts"]));
+  });
+
+  it("jamais relue : pas de choix ; une relecture envoyée retient la version affichée", async () => {
+    await show(12);
+    await userEvent.click(screen.getByRole("tab", { name: /Fichiers/ }));
+    await screen.findAllByRole("option");
+    expect(screen.queryByRole("group", { name: "Changements à montrer" })).toBeNull();
+    const sha = Object.values(usePullList.getState().details)[0].detail!.headSha!;
+    vi.spyOn(api, "pullAct").mockResolvedValue(undefined);
+    await usePullList.getState().act(ctx, 12, { type: "review", event: "comment", body: "ok", sha, comments: [] });
+    expect(reviewedHead(ctx, 12)).toBe(sha);
   });
 });
 
