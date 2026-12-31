@@ -17,6 +17,7 @@ site, qu'ouvre l'app.
 - **Travail perdu** : retrouver un stash supprimé ou les commits d'une branche supprimée, voir leurs fichiers et les récupérer (palette de commandes, ou depuis le reflog).
 - **Alerte avant un commit** : si le stagé contient une clé privée, un token, un fichier `.env` ou un gros fichier hors LFS, GitGR montre où et propose de le retirer. Un agent, lui, est refusé.
 - **Co-auteurs** : « Co-auteurs », dans la zone de commit, propose les auteurs du dépôt et ajoute au message les lignes `Co-authored-by` que GitHub et GitLab affichent.
+- **Patchs** : exporter un ou plusieurs commits dans un fichier `.patch`, et en appliquer un en le déposant sur la fenêtre (ou clic droit sur l'onglet du dépôt) : ses commits sont recréés, ou seulement les changements des fichiers.
 - **Conflits déjà réglés** : un conflit qui se présente de nouveau revient résolu comme la dernière fois, à relire avant d'enregistrer (clic droit sur l'onglet du dépôt › « Réutiliser les résolutions de conflit »).
 - **Suggestions de code** : dans une PR / MR, proposer un changement depuis une ligne ou une plage du diff (« Suggérer un changement »), et appliquer d'un clic celui d'un relecteur, par un commit ajouté à la branche sur le serveur.
 - **Depuis ma relecture** : l'onglet Fichiers d'une PR / MR peut ne montrer que ce qui a changé depuis votre dernière relecture, même après un rebase ou un push forcé.

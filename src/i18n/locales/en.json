@@ -1645,6 +1645,14 @@
         "acceptOurs": "Keep the current branch",
         "acceptTheirs": "Take the picked commit"
       },
+      "patch": {
+        "ours": "Current branch",
+        "theirs": "Patch commit",
+        "oursHint": "The current branch",
+        "theirsHint": "The patch commit being applied",
+        "acceptOurs": "Keep the current branch",
+        "acceptTheirs": "Take the patch commit"
+      },
       "revert": {
         "ours": "Current branch",
         "theirs": "Reverted commit",
@@ -1746,6 +1754,7 @@
       "merge": "Merge",
       "pull": "Pull",
       "cherryPick": "Cherry-pick",
+      "patch": "Patch",
       "revert": "Revert",
       "branch": "Branch created",
       "clone": "Clone",
@@ -2350,6 +2359,7 @@
   "op": {
     "merge": "Merge in progress",
     "rebase": "Rebase in progress",
+    "am": "Patch in progress",
     "cherry-pick": "Cherry-pick in progress",
     "revert": "Revert in progress",
     "rebaseEdit": "Rebase stopped on {{sha}} to edit it",
@@ -2437,6 +2447,14 @@
     "accountNone": "No {{provider}} account connected for this profile"
   },
   "errors": {
+    "not_a_patch": "This file is not a patch.",
+    "patch_too_large": "This patch is too large (over 50 MB).",
+    "patch_merge": "A merge commit cannot be exported as a patch.",
+    "patch_empty_commit": "A commit with no changes cannot be exported as a patch.",
+    "patch_no_commits": "This patch contains no commits.",
+    "patch_does_not_apply": "The patch does not apply: the files are not in the expected state. Nothing was changed.",
+    "patch_commit_stuck": "A commit of the patch does not apply, and there is no conflict to resolve. Make its changes yourself and stage them to continue, or abort the operation.",
+    "patch_already_applied": "The commits of this patch are already on the branch.",
     "autostash_kept": "{{detail}} Your changes set aside before the operation could not be reapplied cleanly: they stay in the stash list (auto-stash), to apply when possible.",
     "ci_dispatch_refused": "GitHub / GitLab refuses to start the run.",
     "bisect_invalid_terms": "Terms refused by Git: two different words, without spaces, no reserved names (“start”, “run”…), and not “good” and “bad” swapped.",
@@ -3337,6 +3355,7 @@
       "rebase": "rebase",
       "move": "branch move",
       "reset": "reset",
+      "patch": "applying a patch",
       "cherryPick": "cherry-pick",
       "squash": "squash",
       "revert": "revert",
@@ -3349,6 +3368,36 @@
     },
     "undoKeys": "Undo ({{keys}})",
     "byAgent": "{{agent}}'s {{label}}"
+  },
+  "patchFile": {
+    "menu": "Apply a patch…",
+    "menuHint": "A .patch or .diff file, shown before it is applied; you can also drop it on the window",
+    "pick": "Patch to apply",
+    "title": "Apply {{name}}?",
+    "commits_one": "{{count}} commit",
+    "commits_other": "{{count}} commits",
+    "files_one": "{{count}} file",
+    "files_other": "{{count}} files",
+    "bodyCommits": "{{commits}}, {{files}}. Recreate the commits on {{branch}}, with their author and message, or take only the file changes and commit them yourself.",
+    "bodyDiff": "{{files}}. The changes are made in your files, for you to commit.",
+    "content": "Patch content",
+    "more_one": "… and {{count}} more",
+    "more_other": "… and {{count}} more",
+    "filesOnly": "Files only",
+    "apply": "Apply",
+    "create_one": "Create the commit",
+    "create_other": "Create the {{count}} commits",
+    "created_one": "Commit from the patch added to {{branch}}.",
+    "created_other": "{{count}} commits from the patch added to {{branch}}.",
+    "applied": "Patch applied: {{files}} to commit.",
+    "noRepo": "First open the repository to apply this patch to.",
+    "export": "Export as .patch…",
+    "exportHint": "A file to send, which GitGR or “git am” can apply",
+    "exportMerge": "A merge commit cannot be exported as a patch.",
+    "save": "Save the patch",
+    "manyName": "{{count}}-commits",
+    "exported_one": "Commit exported to {{name}}.",
+    "exported_other": "{{count}} commits exported to {{name}}."
   },
   "wip": {
     "stash": "Stash changes",
@@ -3765,7 +3814,7 @@
   },
   "drop": {
     "over": "Drop a folder to open it",
-    "hint": "A repository opens in a tab; a folder of repositories offers them all."
+    "hint": "A repository opens in a tab; a folder of repositories offers them all. A .patch file is applied to the repository on screen."
   },
   "reword": {
     "menu": "Edit message…",

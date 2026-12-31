@@ -14,7 +14,7 @@ import { groupKey } from "../lib/groups";
 import { useProfiles } from "../store/profiles";
 import { CloneDialog } from "./CloneDialog";
 import { applyToGroupItem } from "./graph/sidebarMenu";
-import { agentsSub, autoStashSub, rerereSub, locateRepo, removeFromGroupUndoable, renameRepoDialog } from "./groupMenus";
+import { agentsSub, autoStashSub, locateRepo, patchItem, removeFromGroupUndoable, renameRepoDialog, rerereSub } from "./groupMenus";
 import { TabColorPopover } from "./TabColorPopover";
 import { TabIconPopover } from "./TabIconPopover";
 import { TabMark } from "./TabMark";
@@ -106,6 +106,7 @@ export function GroupBar() {
       { label: t("tabs.originalName"), disabled: !r?.alias, title: r?.alias ? undefined : t("tabs.originalNameNone"), onClick: () => app.rename(p, null) },
       { label: t("tabs.color"), onClick: () => setColoring(p) },
       { label: t("tabIcon.menu"), onClick: () => setIconing(p) },
+      patchItem(t, p),
       autoStashSub(t, p),
       rerereSub(t, p),
       ...(sections ? [{ ...sections, label: t("sidebar.applyToGroupFrom") }] : []),

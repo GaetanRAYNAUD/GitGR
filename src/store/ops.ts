@@ -17,11 +17,12 @@ import { nextTagName } from "../lib/releases";
 import { useLostView, useConflictView } from "./range";
 import { AUTOSTASH_PREFIX, validBranchName, validRemoteName } from "../lib/branchName";
 import { errorMessage } from "../lib/errors";
+import { fileName, patchName, patchSummary } from "../lib/patchFile";
 import { remoteProfile } from "../lib/profiles";
 import { repoFree } from "../lib/repoFree";
 import { shortcutText } from "../lib/useShortcut";
 import { goneBranches, splitRemoteBranch } from "../lib/refs";
-import type { GitRef, OpResult, RebaseStep, Restacked, ProviderKind, PullStrategy, ResetMode } from "../lib/types";
+import type { GitRef, OpResult, PatchInfo, RebaseStep, Restacked, ProviderKind, PullStrategy, ResetMode } from "../lib/types";
 import { type NoticeAction, useApp } from "./app";
 import { useDialogs } from "./dialogs";
 import { useGraph, WIP } from "./graph";
@@ -62,6 +63,10 @@ interface OpsStore {
   checkout(path: string, branch: string): Promise<boolean>;
   /** Cherry-pick des commits donnés (du plus ancien au plus récent) sur la branche courante. */
   cherryPick(path: string, shas: string[]): Promise<boolean>;
+  /** Applique un patch (`file` ; sans : demandé) après avoir montré ce qu'il contient. */
+  importPatch(path: string, file?: string): Promise<boolean>;
+  /** Exporte ces commits (du plus ancien au plus récent) dans un fichier `.patch`. */
+  exportPatch(path: string, commits: { sha: string; subject: string }[]): Promise<boolean>;
   /** Annule les commits donnés (du plus récent au plus ancien) par de nouveaux commits. */
   revert(path: string, shas: string[]): Promise<boolean>;
   /** Squash d'une suite contiguë de commits (`ordered` : du plus récent au plus ancien), message demandé. */
@@ -1250,6 +1255,58 @@ export const useOps = create<OpsStore>((set, get) => {
         notify(t("notice.cherryPicked", { count: shas.length, branch: label }));
         await selectHead(path);
       }
+      return true;
+    },
+
+    async importPatch(path, given) {
+      const file = given ?? (await api.pickPatch(t("patchFile.pick")));
+      if (!file) return false;
+      let info: PatchInfo;
+      try {
+        info = await api.inspectPatch(path, file);
+      } catch (e) {
+        return fail(errorCode(e));
+      }
+      const label = currentBranch(path) ?? "HEAD";
+      const files = t("patchFile.files", { count: info.files.length });
+      const pick = await useDialogs.getState().choose({
+        repo: path,
+        title: t("patchFile.title", { name: fileName(file) }),
+        body: info.total ? t("patchFile.bodyCommits", { commits: t("patchFile.commits", { count: info.total }), files, branch: label }) : t("patchFile.bodyDiff", { files }),
+        output: patchSummary(info, (count) => t("patchFile.more", { count })),
+        outputLabel: t("patchFile.content"),
+        choices: [
+          { id: "files", label: t(info.total ? "patchFile.filesOnly" : "patchFile.apply") },
+          ...(info.total ? [{ id: "commits", label: t("patchFile.create", { count: info.total }) }] : []),
+        ],
+      });
+      if (!pick) return false;
+      const commits = pick === "commits";
+      const out = await exec(path, commits ? ["operation", "patch"] : "operation", () => api.applyPatch(path, file, commits, autoStash(path)));
+      if (!out.ok) return fail(out.error);
+      report(out.value, label);
+      if (out.value.conflicts) return true;
+      if (commits) {
+        // Stash gardé : l'avertissement posé par `report` reste affiché.
+        if (!out.value.stashKept) notify(t("patchFile.created", { count: info.total, branch: label }));
+        await selectHead(path);
+      } else {
+        notify(t("patchFile.applied", { files }));
+        useGraph.getState().select(path, WIP);
+      }
+      return true;
+    },
+
+    async exportPatch(path, commits) {
+      const name = commits.length === 1 ? patchName(commits[0].subject) : t("patchFile.manyName", { count: commits.length });
+      const dest = await api.savePatchAs(t("patchFile.save"), `${name}.patch`);
+      if (!dest) return false;
+      try {
+        await api.exportPatch(path, commits.map((c) => c.sha), dest);
+      } catch (e) {
+        return fail(errorCode(e));
+      }
+      notify(t("patchFile.exported", { count: commits.length, name: fileName(dest) }));
       return true;
     },
 

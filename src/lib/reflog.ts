@@ -16,6 +16,7 @@ export type ReflogOp =
   | "pull"
   | "cherryPick"
   | "revert"
+  | "patch"
   | "branch"
   | "clone"
   | "push"
@@ -36,6 +37,7 @@ export function reflogOp(action: string): ReflogOp | null {
   if (/^merge\b/.test(a)) return "merge";
   if (a === "cherry-pick") return "cherryPick";
   if (a === "revert") return "revert";
+  if (a === "am") return "patch";
   if (a === "branch") return "branch";
   if (a === "Branch") return "rename";
   if (/^clone\b/.test(a)) return "clone";

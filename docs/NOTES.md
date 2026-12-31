@@ -39,16 +39,12 @@ Les étapes 1 à 14 et les demandes du 18/12 sont faites (cf. FAIT.md). Les limi
 
 ### Étape 15 — idées retenues le 31/12
 
-Les trois premières (conflits prévus, fixup vers un commit, branches empilées), les 4 à 6 (fichiers vus, depuis ma relecture, suggestions de code) et les 7 à 12 (alerte avant un commit, travail perdu, agents, co-auteurs, `rerere`) sont faites, cf. FAIT.md. Reste : 13.
+Les trois premières (conflits prévus, fixup vers un commit, branches empilées), les 4 à 6 (fichiers vus, depuis ma relecture, suggestions de code) et les 7 à 13 (alerte avant un commit, travail perdu, agents, co-auteurs, `rerere`, patchs) sont faites, cf. FAIT.md. Reste :
 
 **Historique et branches**
 - [ ] **2. Fixup vers un commit**, fait (cf. FAIT.md) ; reste, plus tard peut-être :
   - passer par un rebase arrêté sur le conflit au lieu de refuser ;
   - proposer le commit d'après le blame des lignes (comme `git absorb`).
-
-**Petits ajouts**
-- [ ] **13. Patchs** : exporter des commits en `.patch`, en appliquer un par glisser-déposer.
-  - Par défaut : import par glisser-déposer et par menu.
 
 ---
 

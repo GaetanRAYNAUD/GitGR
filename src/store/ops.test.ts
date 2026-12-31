@@ -785,3 +785,14 @@ describe("publier", () => {
     expect(useApp.getState().error).toBe("remote_exists");
   });
 });
+
+describe("appliquer un patch", () => {
+  it("modifications gardées dans le stash : l'avertissement n'est pas remplacé", async () => {
+    await open(REPO_B);
+    vi.spyOn(api, "applyPatch").mockResolvedValue({ stashed: true, stashKept: true, conflicts: false, stopped: false });
+    const done = ops().importPatch(REPO_B, "C:/x/a.patch");
+    await answer("commits");
+    expect(await done).toBe(true);
+    expect(useApp.getState().notice?.text).toContain("GitGR-autostash: ");
+  });
+});

@@ -4371,7 +4371,7 @@ body.resizing-y * {
 .dialog-output {
   max-height: 240px;
   overflow: auto;
-  margin: 0;
+  margin: 12px 0 0;
   padding: 8px 10px;
   background: var(--panel2);
   border: 1px solid var(--border);

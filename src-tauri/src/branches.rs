@@ -95,10 +95,12 @@ pub(crate) fn git_dir(path: &Path) -> Result<PathBuf, String> {
 // ---------------------------------------------------------------------------
 
 /// Opération laissée en cours par git (conflits à résoudre) : "merge", "rebase",
-/// "cherry-pick" ou "revert".
+/// "cherry-pick", "revert" ou "am" (commits d'un patch).
 pub fn operation(path: &Path) -> Option<&'static str> {
     let dir = git_dir(path).ok()?;
-    if dir.join("rebase-merge").is_dir() || dir.join("rebase-apply").is_dir() {
+    if dir.join("rebase-apply").join("applying").is_file() {
+        Some("am")
+    } else if dir.join("rebase-merge").is_dir() || dir.join("rebase-apply").is_dir() {
         Some("rebase")
     } else if dir.join("MERGE_HEAD").is_file() {
         Some("merge")
@@ -191,6 +193,20 @@ pub fn abort_operation(path: &Path) -> Result<(), String> {
     run(Some(path), &[op, "--abort"]).map(|_| ())
 }
 
+/// Le commit du patch en cours était-il en conflit, réglé depuis ? L'index garde les versions
+/// d'un conflit résolu (`--resolve-undo`), parfois celles d'un commit précédent : seules comptent
+/// celles que cite le patch en cours.
+fn am_conflict_resolved(path: &Path) -> bool {
+    let Some(patch) = git_dir(path).ok().and_then(|d| std::fs::read(d.join("rebase-apply").join("patch")).ok()) else { return false };
+    let undo = run(Some(path), &["ls-files", "--resolve-undo"]).unwrap_or_default();
+    // « mode sha étape<tab>fichier » ; étape 1 : la version d'origine, 3 : celle du patch.
+    let sides: Vec<(&str, &str)> = undo.lines().filter_map(|l| l.split_once('\t')?.0.split_once(' ')?.1.split_once(' ')).collect();
+    let text = String::from_utf8_lossy(&patch);
+    text.lines()
+        .filter_map(|l| l.strip_prefix("index ")?.split_whitespace().next()?.split_once(".."))
+        .any(|(old, new)| sides.iter().any(|(sha, stage)| (*stage == "1" && sha.starts_with(old)) || (*stage == "3" && sha.starts_with(new))))
+}
+
 /// Poursuit l'opération en cours une fois les conflits résolus et indexés (rebase,
 /// cherry-pick, revert ; un merge se termine par un commit).
 pub fn continue_operation(path: &Path) -> Result<OpResult, String> {
@@ -208,13 +224,22 @@ pub fn continue_operation(path: &Path) -> Result<OpResult, String> {
         return Err("rebase_edit_unstaged".into());
     }
     // Pas d'éditeur : le message d'origine est repris tel quel.
-    let res = run_signing(path, &[op, "--continue"], &[("GIT_EDITOR", "true")]);
+    // Conflit d'un patch réglé en gardant notre version : `am --continue` refuserait un commit
+    // vide. Sans conflit réglé, le commit n'a pas pu être appliqué : le sauter le perdrait.
+    let nothing = || op == "am" && run(Some(path), &["diff", "--cached", "--quiet"]).is_ok();
+    let skip = nothing();
+    if skip && !am_conflict_resolved(path) {
+        return Err("patch_commit_stuck".into());
+    }
+    let res = run_signing(path, &[op, if skip { "--skip" } else { "--continue" }], &[("GIT_EDITOR", "true")]);
     match res {
         // Arrêté sur le commit suivant à modifier.
         Ok(_) if op == "rebase" && rebase_edit(path).is_some() => Ok(OpResult { stopped: true, ..Default::default() }),
         Ok(_) => Ok(OpResult::default()),
         // Le commit suivant du rebase est lui aussi en conflit.
         Err(_) if operation(path).is_some() && has_conflicts(path) => Ok(OpResult { conflicts: true, ..Default::default() }),
+        // Le commit suivant du patch ne s'applique pas, sans conflit à résoudre.
+        Err(_) if operation(path) == Some("am") && nothing() => Err("patch_commit_stuck".into()),
         Err(e) => Err(classify(&e)),
     }
 }

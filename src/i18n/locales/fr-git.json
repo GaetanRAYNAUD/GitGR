@@ -205,7 +205,12 @@
     "menuHint": "Clic droit : profil du remote, push, pull",
     "fetchNow": "Fetch de ses branches tout de suite"
   },
+  "patchFile": {
+    "exportMerge": "Un commit de merge ne s’exporte pas en patch."
+  },
   "errors": {
+    "patch_merge": "Un commit de merge ne s’exporte pas en patch.",
+    "patch_commit_stuck": "Un commit du patch ne s’applique pas, sans conflit à résoudre. Faites ses changements vous-même et stagez-les pour continuer, ou annulez l’opération.",
     "sensitive_content": "Le stagé contient ce qui ressemble à un secret, ou un gros fichier : à relire et commiter depuis l’onglet du dépôt.",
     "release_tag_missing": "Le tag n’est pas sur le dépôt distant : pushez-le d’abord.",
     "release_push_failed": "Le tag n’a pas pu être pushé : la release n’a pas été créée (voir le message de l’envoi).",
