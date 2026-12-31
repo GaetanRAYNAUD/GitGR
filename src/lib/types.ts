@@ -977,6 +977,17 @@ export interface OpResult {
   stopped?: boolean;
 }
 
+/** Ce que donnerait un merge ou un rebase, calculé sans toucher au dépôt. */
+export interface Forecast {
+  /** `unknown` : pas vérifié (plage avec des merges ou trop longue, outil de merge configuré, git trop ancien). */
+  state: "clean" | "conflicts" | "upToDate" | "unknown";
+  /** Fichiers en conflit (rebase : ceux du premier commit qui s'arrête). */
+  files: string[];
+  /** Rebase en conflit : rang du commit qui s'arrête, sur `total` ; 0 pour un merge. */
+  step: number;
+  total: number;
+}
+
 /** Côté d'un diff de la copie de travail. */
 export type DiffArea = "unstaged" | "staged" | "untracked" | "conflicted";
 

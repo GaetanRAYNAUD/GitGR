@@ -26,6 +26,14 @@ export interface MenuKeys {
   aria: string;
 }
 
+/** Indication calculée après l'ouverture du menu (conflits prévus…), à droite du libellé. */
+export interface MenuHint {
+  text: string;
+  /** Ajouté à l'infobulle de l'élément. */
+  title?: string;
+  warn?: boolean;
+}
+
 /** Élément qui lance une action. */
 export interface MenuAction {
   label: string;
@@ -42,6 +50,8 @@ export interface MenuAction {
   image?: string | null;
   /** Raccourci qui fait la même chose hors du menu. */
   keys?: MenuKeys;
+  /** Lue à l'ouverture du menu, sans le retarder ; rien ne s'affiche si elle échoue. */
+  hint?: () => Promise<MenuHint>;
 }
 
 /** Sous-menu : ouvert au survol, au clic ou avec → (← le referme). */
@@ -154,6 +164,7 @@ function MenuList({ x, y, items, label, labelledBy, altX, onBack, focusFirst, on
   const ref = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
+  const [hints, setHints] = useState<Record<number, MenuHint | null>>({});
   const shown = options?.filter ? filterMenu(items, query) : items.map((item, index) => ({ item, index }));
   const [pos, setPos] = useState({ left: x, top: y });
   const [sub, setSub] = useState<{ index: number; x: number; y: number; altX: number; focus: boolean } | null>(null);
@@ -165,12 +176,15 @@ function MenuList({ x, y, items, label, labelledBy, altX, onBack, focusFirst, on
   };
   useEffect(() => cancelClose, []);
 
+  /** Ouvert vers la gauche : son bord droit reste en place s'il s'élargit. */
+  const leftward = useRef(false);
   // Reste dans la fenêtre : ouvert vers la gauche / le haut s'il déborderait.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const { width, height } = el.getBoundingClientRect();
-    const left = x + width + MARGIN > window.innerWidth ? Math.max(MARGIN, (altX ?? x) - width) : x;
+    leftward.current = x + width + MARGIN > window.innerWidth;
+    const left = leftward.current ? Math.max(MARGIN, (altX ?? x) - width) : x;
     // Un sous-menu remonte juste ce qu'il faut ; le menu principal s'ouvre au-dessus du clic.
     const top =
       altX !== undefined
@@ -179,8 +193,31 @@ function MenuList({ x, y, items, label, labelledBy, altX, onBack, focusFirst, on
           ? Math.max(MARGIN, y - height)
           : y;
     setPos({ left, top });
-    if (focusFirst) (filterRef.current ?? entries(el).find(enabled) ?? entries(el)[0])?.focus();
-  }, [x, y, altX, focusFirst]);
+  }, [x, y, altX]);
+
+  // À part : un sous-menu déplacé (cf. plus bas) garde le focus où il est.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && focusFirst) (filterRef.current ?? entries(el).find(enabled) ?? entries(el)[0])?.focus();
+  }, [focusFirst]);
+
+  // Une indication arrivée après coup élargit le menu : ramené dans la fenêtre, sans grandir sous
+  // le pointeur s'il est ouvert vers la gauche.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    // À l'ouverture, l'effet ci-dessus place déjà le menu (position pas encore appliquée ici).
+    if (!el || !Object.keys(hints).length) return;
+    const { width, right } = el.getBoundingClientRect();
+    const over = right + MARGIN - window.innerWidth;
+    if (leftward.current) setPos((p) => ({ ...p, left: Math.max(MARGIN, (altX ?? x) - width) }));
+    else if (over > 0) setPos((p) => ({ ...p, left: Math.max(MARGIN, p.left - over) }));
+  }, [hints, x, altX]);
+
+  // Le sous-menu ouvert suit alors le bord du menu.
+  useLayoutEffect(() => {
+    const r = sub && ref.current?.querySelector(`:scope > button[data-sub="${sub.index}"]`)?.getBoundingClientRect();
+    if (r && (sub.x !== r.right + 2 || sub.altX !== r.left - 2)) setSub({ ...sub, x: r.right + 2, altX: r.left - 2 });
+  }, [hints, pos, sub]);
 
   const openSub = (index: number, el: HTMLElement, focus: boolean) => {
     cancelClose();
@@ -254,9 +291,26 @@ function MenuList({ x, y, items, label, labelledBy, altX, onBack, focusFirst, on
 
   const subItem = sub ? items[sub.index] : undefined;
 
+  // Indications : la place est prise d'office (« … »), puis remplie à mesure qu'elles arrivent.
+  useEffect(() => {
+    let live = true;
+    const set = (i: number, hint: MenuHint | null) => live && setHints((h) => ({ ...h, [i]: hint }));
+    items.forEach((item, i) => {
+      if (item === "sep" || !("hint" in item) || !item.hint || item.disabled) return;
+      item.hint().then(
+        (hint) => set(i, hint),
+        () => set(i, null),
+      );
+    });
+    return () => {
+      live = false;
+    };
+  }, [items]);
+  const hinted = items.some((item) => item !== "sep" && "hint" in item && item.hint && !item.disabled);
+
   return (
     <div
-      className={[altX === undefined ? "context-menu" : "context-menu submenu", options?.filter && "filtered"].filter(Boolean).join(" ")}
+      className={[altX === undefined ? "context-menu" : "context-menu submenu", options?.filter && "filtered", hinted && "hinted"].filter(Boolean).join(" ")}
       role="menu"
       aria-label={labelledBy ? undefined : (label ?? items.find(isHeader)?.header)}
       aria-labelledby={labelledBy}
@@ -317,6 +371,7 @@ function MenuList({ x, y, items, label, labelledBy, altX, onBack, focusFirst, on
             </button>
           );
         }
+        const hint = hints[i];
         return (
           <button
             key={`${i}:${item.label}`}
@@ -326,11 +381,11 @@ function MenuList({ x, y, items, label, labelledBy, altX, onBack, focusFirst, on
             aria-disabled={item.disabled || undefined}
             // La raison d'un élément grisé, lue avec lui (pas seulement en infobulle).
             // Action destructive : dite aussi, pas seulement par la couleur.
-            aria-description={[item.disabled && item.title, item.danger && t("menu.destructive")].filter(Boolean).join(" · ") || undefined}
+            aria-description={[item.disabled && item.title, hint?.text, hint?.title, item.danger && t("menu.destructive")].filter(Boolean).join(" · ") || undefined}
             aria-keyshortcuts={item.keys?.aria}
             className={[item.danger ? "menu-item danger" : "menu-item", options?.mono && "mono"].filter(Boolean).join(" ")}
             // Libellé complet en infobulle quand il est coupé (nom de branche long).
-            title={item.title ?? item.label}
+            title={[item.title ?? item.label, hint?.title].filter(Boolean).join("\n")}
             onMouseEnter={(e) => {
               // Le survol déplace le focus : un seul élément mis en avant à la fois.
               e.currentTarget.focus({ preventScroll: true });
@@ -355,6 +410,11 @@ function MenuList({ x, y, items, label, labelledBy, altX, onBack, focusFirst, on
               )
             )}
             <span className="menu-label">{item.label}</span>
+            {item.hint && !item.disabled && hint !== null && (
+              <span className={hint?.warn ? "menu-forecast warn" : "menu-forecast"} aria-hidden="true">
+                {hint?.text ?? "…"}
+              </span>
+            )}
             {item.keys && (
               <span className="menu-key" aria-hidden="true">
                 {item.keys.label}

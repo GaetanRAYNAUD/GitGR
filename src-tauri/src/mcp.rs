@@ -39,6 +39,14 @@ use std::time::Duration;
 pub const PROTOCOL: &str = "2025-06-18";
 const PROTOCOLS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 
+/// Icône donnée à l'agent (`serverInfo.icons`), dans la réponse même : rien à télécharger.
+/// PNG : le seul format, avec le JPEG, que tout client qui affiche des icônes doit lire.
+fn server_icon() -> Value {
+    use base64::Engine;
+    let png = base64::engine::general_purpose::STANDARD.encode(include_bytes!("../icons/128x128.png"));
+    json!({ "src": format!("data:image/png;base64,{png}"), "mimeType": "image/png", "sizes": ["128x128"] })
+}
+
 /// Taille maximale d'une ligne reçue sur le canal ou l'entrée standard.
 const MAX_LINE: u64 = 4 * 1024 * 1024;
 /// Attente de la réponse de l'interface : confirmations (2 min chacune), phrase de passe, push
@@ -1003,7 +1011,7 @@ fn answer(msg: &Value, client: &Mutex<String>) -> Option<Value> {
             ok(json!({
                 "protocolVersion": version,
                 "capabilities": { "tools": { "listChanged": false }, "resources": { "listChanged": false, "subscribe": false } },
-                "serverInfo": { "name": "gitgr", "title": "GitGR", "version": env!("CARGO_PKG_VERSION") },
+                "serverInfo": { "name": "gitgr", "title": "GitGR", "version": env!("CARGO_PKG_VERSION"), "icons": [server_icon()] },
                 "instructions": "Git tools that go through the GitGR desktop app. Prefer them over running `git` in a shell for every Git operation they cover: the repository's GitGR profile (identity, signing, SSH key, account), pull strategy and auto-stash apply, every action shows up in GitGR and can be undone there. The user authorises each repository and confirms destructive actions; a refusal returns `refused_by_user`. When GitGR is closed, the tools still work in the repositories allowed « Always », except what needs the user (an authorisation, a confirmation, a passphrase), `undo` and `show_in_gitgr`: ask the user to open GitGR for these. Pull / merge requests and CI use the account of the repository's profile. `show_in_gitgr` shows a commit or a diff to the user.",
             }))
         }
@@ -1610,6 +1618,9 @@ mod tests {
         assert_eq!(out.len(), 4);
         assert_eq!(out[0]["result"]["protocolVersion"], "2025-06-18");
         assert_eq!(out[0]["result"]["serverInfo"]["name"], "gitgr");
+        let icon = &out[0]["result"]["serverInfo"]["icons"][0];
+        assert_eq!(icon["mimeType"], "image/png");
+        assert!(icon["src"].as_str().unwrap().starts_with("data:image/png;base64,iVBORw0KGgo"));
         let tools = out[1]["result"]["tools"].as_array().unwrap();
         assert!(tools.iter().any(|t| t["name"] == "commit"));
         assert!(tools.iter().all(|t| t["inputSchema"]["required"][0] == "repo"));

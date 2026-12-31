@@ -39,13 +39,9 @@ Les étapes 1 à 14 et les demandes du 18/12 sont faites (cf. FAIT.md). Les limi
 
 ### Étape 15 — idées retenues le 31/12
 
-Les trois premières sont cadrées (31/12) et se font dans l'ordre ; l'ordre des autres n'est pas décidé.
+La première (conflits prévus) est faite, cf. FAIT.md. La 2 et la 3 sont cadrées (31/12) et se font dans l'ordre ; l'ordre des autres n'est pas décidé.
 
 **Historique et branches**
-- [ ] **1. Prévoir les conflits avant un merge ou un rebase** : indication dans le menu d'une branche et celui du glisser-déposer (« 2 conflits », fichiers en infobulle), calculée après l'ouverture du menu.
-  - Merge : un `git merge-tree` entre les deux branches. Rebase : simulation commit par commit, arrêtée au premier conflit (« conflit au commit 3/8 »).
-  - Pas de prévision (plage avec des merges, plus de 50 commits, git trop ancien) : « non vérifié », jamais « sans conflit ». Les modifications en cours ne sont pas prises en compte.
-  - Décidé : un clic lance directement, même avec un conflit prévu (pas de confirmation).
 - [ ] **2. Fixup vers un commit** : clic droit sur un commit de la branche › « Ajouter l'indexé à ce commit », aussi dans la palette. Le commit et ses descendants sont recréés (`merge-tree` + `commit-tree`, comme `reword`) : copie de travail intacte, annulable. Confirmation si le commit est poussé ; refus si la plage contient un merge.
   - Décidé : si un commit suivant entre en conflit, refus sans rien changer, en nommant le commit et les fichiers. Plus tard, peut-être : passer par un rebase arrêté sur le conflit.
   - Plus tard : proposer le commit d'après le blame des lignes (comme `git absorb`).

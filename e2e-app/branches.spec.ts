@@ -47,6 +47,32 @@ test("pull déjà à jour en mode rebase, copie sale : aucun stash", async ({ sa
   }
 });
 
+test("menu d'une branche : conflits prévus d'un merge et d'un rebase", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  git(mine, "switch", "-q", "-c", "feature");
+  sandbox.commit(mine, "neuf.txt", "neuf\n", "feature: neuf");
+  sandbox.commit(mine, "a.txt", "un\n2\n3\n4\n5\n", "feature: ligne 1");
+  git(mine, "switch", "-q", "main");
+  sandbox.commit(mine, "a.txt", "UN\n2\n3\n4\n5\n", "main: ligne 1");
+  git(mine, "switch", "-q", "feature");
+  const head = git(mine, "rev-parse", "HEAD");
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    const locals = page.getByRole("navigation", { name: "Branches et tags" }).locator(".side-group").first();
+    await locals.getByRole("treeitem", { name: /^main/ }).click({ button: "right" });
+    const hint = (name: string) => page.getByRole("menuitem", { name }).locator(".menu-forecast");
+    await expect(hint("Merge dans feature")).toHaveText("1 conflit");
+    await expect(hint("Rebase de feature dessus")).toHaveText("conflit au commit 2/2");
+    await expect(page.getByRole("menuitem", { name: "Merge dans feature" })).toHaveAttribute("title", /a\.txt/);
+    expect(git(mine, "rev-parse", "HEAD")).toBe(head);
+    expect(git(mine, "status", "--porcelain")).toBe("");
+  } finally {
+    await app.close();
+  }
+});
+
 test("checkout qui exige un stash : réappliqué ; en conflit, gardé et signalé", async ({ sandbox }) => {
   const mine = sandbox.clone("mine");
   git(mine, "switch", "-q", "-c", "feature");

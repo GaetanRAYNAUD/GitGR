@@ -194,6 +194,74 @@ test.describe("dépôt propre", () => {
     await expect(current(page)).toHaveText("feature/profils");
   });
 
+  test("le menu d'une branche prévoit les conflits, sans empêcher de lancer", async ({ page }) => {
+    await branch(page, "ssh-agent").click({ button: "right" });
+    const merge = menu(page).getByRole("menuitem", { name: "Merge dans main" });
+    await expect(merge.locator(".menu-forecast")).toHaveText("2 conflits");
+    await expect(merge).toHaveAttribute("title", /src\/ssh\/agent\.ts/);
+    await expect(merge).toHaveAttribute("aria-description", /^2 conflits/);
+    await expect(menu(page).getByRole("menuitem", { name: "Rebase de main dessus" }).locator(".menu-forecast")).toHaveText("conflit au commit 2/3");
+    await page.keyboard.press("Escape");
+    await branch(page, "profils").click({ button: "right" });
+    await expect(merge.locator(".menu-forecast")).toHaveText("sans conflit");
+  });
+
+  test("un menu ouvert près du bord droit s'arrête au clic", async ({ page }) => {
+    const x = page.viewportSize()!.width - 40;
+    await graph(page).getByRole("option").nth(3).evaluate((el, clientX) => {
+      el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX, clientY: 200 }));
+    }, x);
+    const box = (await menu(page).boundingBox())!;
+    expect(Math.abs(box.x + box.width - x)).toBeLessThan(2);
+  });
+
+  test("une indication qui élargit le menu garde son bord droit et déplace le sous-menu ouvert", async ({ page }) => {
+    // Menu dont l'indication n'arrive qu'à la demande (`window.reveal`).
+    const open = (x: number) =>
+      page.evaluate(async (at) => {
+        const { useContextMenu } = await import("/src/components/ContextMenu.tsx");
+        const hint = () => new Promise<{ text: string }>((done) => Object.assign(window, { reveal: () => done({ text: "conflit au commit 12/40, bien plus large" }) }));
+        const nothing = () => {};
+        useContextMenu.getState().open(at, 200, [
+          { label: "Rebase de feature/profils dessus", onClick: nothing, hint },
+          { label: "Extraire", items: [{ label: "Un", onClick: nothing }, { label: "Deux", onClick: nothing }] },
+        ]);
+      }, x);
+    const reveal = async () => {
+      const before = (await menu(page).boundingBox())!;
+      await page.evaluate(() => (window as unknown as { reveal(): void }).reveal());
+      await expect(menu(page).locator(".menu-forecast")).toHaveText(/12\/40/);
+      const after = (await menu(page).boundingBox())!;
+      expect(after.width).toBeGreaterThan(before.width);
+      return after;
+    };
+
+    const first = page.getByRole("menuitem", { name: "Rebase de feature/profils dessus" });
+    // Pointeur hors des menus : le survol déplacerait le focus.
+    await page.mouse.move(5, 5);
+    // Ouvert vers la gauche : il ne grandit pas sous le pointeur.
+    const right = page.viewportSize()!.width - 40;
+    await open(right);
+    await expect(first).toBeFocused();
+    const left = await reveal();
+    expect(Math.abs(left.x + left.width - right)).toBeLessThan(2);
+    await page.keyboard.press("Escape");
+    await expect(graph(page)).toBeFocused();
+
+    // Sous-menu ouvert : il suit le bord du menu, sans perdre le focus.
+    await open(300);
+    await expect(first).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowDown");
+    const second = page.getByRole("menuitem", { name: "Deux" });
+    await expect(second).toBeFocused();
+    const parent = await reveal();
+    const sub = (await page.getByRole("menu").nth(1).boundingBox())!;
+    expect(sub.x).toBeGreaterThanOrEqual(parent.x + parent.width - 4);
+    await expect(second).toBeFocused();
+  });
+
   test("l'infobulle d'un titre sans lien laisse cliquer la ligne qu'elle couvre", async ({ page }) => {
     const row = (n: number) => graph(page).getByRole("option").nth(n);
     await page.mouse.move(5, 5);

@@ -1021,6 +1021,111 @@ pub fn stash_conflicts(path: &Path, sha: Option<&str>) -> Result<Vec<String>, St
     }
 }
 
+/// Ce que donnerait un merge ou un rebase, sans rien changer au dépôt.
+#[derive(Serialize, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Forecast {
+    /// `clean`, `conflicts`, `upToDate` (rien à faire) ou `unknown` (pas vérifié).
+    pub state: &'static str,
+    /// Fichiers en conflit (d'un rebase : ceux du premier commit qui s'arrête). Peut être vide
+    /// même en conflit (dossier renommé vers deux endroits).
+    pub files: Vec<String>,
+    /// Rebase en conflit : rang du commit qui s'arrête, sur `total` commits rejoués.
+    pub step: usize,
+    pub total: usize,
+}
+
+impl Forecast {
+    fn of(state: &'static str) -> Self {
+        Forecast { state, ..Default::default() }
+    }
+}
+
+/// Au-delà, un rebase n'est pas simulé (un `merge-tree` par commit).
+const FORECAST_MAX_COMMITS: usize = 50;
+
+/// Réglages (`-c`) qui remplacent les outils de merge configurés (`merge.<nom>.driver`) par un
+/// échec : `merge-tree` les lancerait, et certains écrivent dans la copie de travail (`%P`,
+/// `npm install`…). Le message sur la sortie d'erreur fait échouer la lecture de l'arbre même
+/// avec un git qui prendrait ce code pour un conflit. `None` : nom que `-c` ne sait pas porter.
+fn disabled_drivers(path: &Path) -> Option<Vec<String>> {
+    let names = run(Some(path), &["config", "--name-only", "-z", "--get-regexp", r"^merge\..*\.driver$"]).unwrap_or_default();
+    let names = names.split('\0').filter(|n| !n.is_empty());
+    names.map(|n| (!n.contains('=')).then(|| format!("{n}=echo merge driver >&2; exit 129"))).collect()
+}
+
+/// Fusion à blanc de deux commits (ou arbres) : `Ok(arbre)` sans conflit, sinon
+/// `Err(fichiers en conflit)`. C'est le code de retour qui dit s'il y a conflit : la liste des
+/// fichiers peut être vide (dossier renommé vers deux endroits).
+/// `None` quand git ne sait pas la faire (trop ancien, historiques sans rapport…), ou quand un
+/// fichier passe par un des outils de merge `drivers` (cf. [`disabled_drivers`]).
+fn try_merge(path: &Path, drivers: &[String], base: Option<&str>, ours: &str, theirs: &str) -> Option<Result<String, Vec<String>>> {
+    let base = base.map(|b| format!("--merge-base={b}"));
+    let mut args: Vec<&str> = drivers.iter().flat_map(|d| ["-c", d.as_str()]).collect();
+    args.extend(["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z"]);
+    args.extend(base.as_deref());
+    args.extend([ours, theirs]);
+    // Code 1 (conflits) : `run` rend la sortie, comme pour [`stash_conflicts`].
+    let result = run(Some(path), &args);
+    let clean = result.is_ok();
+    let (Ok(out) | Err(out)) = result;
+    let mut parts = out.split('\0');
+    let tree = parts.next().filter(|t| check_sha(t).is_ok())?.to_string();
+    if clean {
+        return Some(Ok(tree));
+    }
+    let mut files: Vec<String> = parts.filter(|f| !f.is_empty()).map(str::to_string).collect();
+    files.dedup();
+    Some(Err(files))
+}
+
+/// Prévoit le merge de `theirs` dans `ours`, ou (`rebase`) le rebase de `ours` sur `theirs` :
+/// noms complets de branches. Compare les commits seulement, pas les modifications en cours. Un
+/// rebase est simulé commit par commit, jusqu'au premier conflit : la suite dépend de sa
+/// résolution. Une plage avec des merges ou trop longue, un fichier confié à un outil de merge
+/// configuré : pas vérifié (`unknown`).
+pub fn forecast(path: &Path, rebase: bool, ours: &str, theirs: &str) -> Result<Forecast, String> {
+    check_dir(path)?;
+    check_branch_ref(path, ours)?;
+    check_branch_ref(path, theirs)?;
+    let within = |a: &str, b: &str| run(Some(path), &["merge-base", "--is-ancestor", a, b]).is_ok();
+    if within(theirs, ours) {
+        return Ok(Forecast::of("upToDate"));
+    }
+    // Avance rapide : rien à fusionner ni à rejouer.
+    if within(ours, theirs) {
+        return Ok(Forecast::of("clean"));
+    }
+    let Some(drivers) = disabled_drivers(path) else { return Ok(Forecast::of("unknown")) };
+    if !rebase {
+        return Ok(match try_merge(path, &drivers, None, ours, theirs) {
+            None => Forecast::of("unknown"),
+            Some(Ok(_)) => Forecast::of("clean"),
+            Some(Err(files)) => Forecast { files, ..Forecast::of("conflicts") },
+        });
+    }
+    let range = format!("{theirs}..{ours}");
+    let max = (FORECAST_MAX_COMMITS + 1).to_string();
+    let listed = run(Some(path), &["rev-list", "--parents", "-n", &max, &range])?;
+    // Un seul parent par commit : ni merge, ni premier commit d'un historique.
+    if listed.lines().count() > FORECAST_MAX_COMMITS || listed.lines().any(|l| l.split_whitespace().count() != 2) {
+        return Ok(Forecast::of("unknown"));
+    }
+    // Comme `git rebase` : les commits déjà présents de l'autre côté sont sautés.
+    let both = format!("{theirs}...{ours}");
+    let picked = run(Some(path), &["rev-list", "--reverse", "--topo-order", "--right-only", "--cherry-pick", "--parents", &both])?;
+    let commits: Vec<(&str, &str)> = picked.lines().filter_map(|l| l.split_once(' ')).collect();
+    let mut tip = run(Some(path), &["rev-parse", &format!("{theirs}^{{tree}}")])?;
+    for (i, (sha, parent)) in commits.iter().enumerate() {
+        match try_merge(path, &drivers, Some(parent), &tip, sha) {
+            None => return Ok(Forecast::of("unknown")),
+            Some(Ok(tree)) => tip = tree,
+            Some(Err(files)) => return Ok(Forecast { state: "conflicts", files, step: i + 1, total: commits.len() }),
+        }
+    }
+    Ok(Forecast::of("clean"))
+}
+
 /// Remet dans la copie de travail la version d'un fichier gardée par le stash `sha` (son
 /// troisième parent pour un fichier non suivi), sans toucher à l'index ni au reste du stash.
 pub fn stash_restore_file(path: &Path, sha: &str, file: &str, untracked: bool) -> Result<(), String> {
@@ -1519,6 +1624,114 @@ mod tests {
         commit_file(a.path(), "f.txt", "1\n");
         git(a.path(), &["push", "-q", "-u", "origin", "main"]);
         (remote, a)
+    }
+
+    #[test]
+    fn forecasts_merge_and_rebase_without_touching_the_repository() {
+        let repo = temp_repo();
+        let p = repo.path();
+        let (main, side) = ("refs/heads/main", "refs/heads/side");
+        commit_file(p, "é.txt", "1\n");
+        commit_file(p, "b.txt", "1\n");
+        git(p, &["branch", "-M", "main"]);
+        git(p, &["switch", "-q", "-c", "side"]);
+        assert_eq!(forecast(p, false, main, side).unwrap(), Forecast::of("upToDate"));
+        commit_file(p, "c.txt", "side\n");
+        // Avance rapide.
+        assert_eq!(forecast(p, false, main, side).unwrap(), Forecast::of("clean"));
+        git(p, &["switch", "-q", "main"]);
+        commit_file(p, "d.txt", "main\n");
+        assert_eq!(forecast(p, false, main, side).unwrap(), Forecast::of("clean"));
+        assert_eq!(forecast(p, true, side, main).unwrap(), Forecast::of("clean"));
+
+        // Deuxième commit de la branche en conflit, un troisième ensuite.
+        commit_file(p, "é.txt", "main\n");
+        git(p, &["switch", "-q", "side"]);
+        commit_file(p, "é.txt", "side\n");
+        commit_file(p, "b.txt", "side\n");
+        let before = (git(p, &["rev-parse", "main", "side", "HEAD"]), git(p, &["status", "--porcelain"]));
+        assert_eq!(forecast(p, false, main, side).unwrap(), Forecast { files: vec!["é.txt".into()], ..Forecast::of("conflicts") });
+        let stop = Forecast { state: "conflicts", files: vec!["é.txt".into()], step: 2, total: 3 };
+        assert_eq!(forecast(p, true, side, main).unwrap(), stop);
+        assert_eq!((git(p, &["rev-parse", "main", "side", "HEAD"]), git(p, &["status", "--porcelain"])), before);
+        // La prévision dit vrai.
+        assert!(rebase_onto(p, main, false).unwrap().conflicts);
+        assert_eq!(git(p, &["log", "-1", "--format=%s", "REBASE_HEAD"]), git(p, &["log", "-1", "--format=%s", "side~1"]));
+        abort_operation(p).unwrap();
+
+        // Une plage avec un merge n'est pas vérifiée.
+        git(p, &["merge", "-q", "-s", "ours", "--no-edit", "main"]);
+        git(p, &["switch", "-q", "main"]);
+        commit_file(p, "d.txt", "encore\n");
+        assert_eq!(forecast(p, true, side, main).unwrap(), Forecast::of("unknown"));
+        assert_eq!(forecast(p, true, side, "refs/heads/absente").unwrap_err(), "branch_not_found");
+    }
+
+    #[test]
+    fn forecasts_a_conflict_without_conflicting_files() {
+        let repo = temp_repo();
+        let p = repo.path();
+        let (main, side) = ("refs/heads/main", "refs/heads/side");
+        std::fs::create_dir_all(p.join("z")).unwrap();
+        let text = |from: usize| (from..from + 20).map(|i| format!("ligne {i}\n")).collect::<String>();
+        commit_file(p, "z/b", &text(0));
+        commit_file(p, "z/c", &text(100));
+        git(p, &["branch", "-M", "main"]);
+        git(p, &["switch", "-q", "-c", "side"]);
+        commit_file(p, "z/d", &text(200));
+        // Dossier renommé vers deux endroits : conflit, sans fichier en conflit.
+        git(p, &["switch", "-q", "main"]);
+        for (dir, file) in [("y", "b"), ("w", "c")] {
+            std::fs::create_dir_all(p.join(dir)).unwrap();
+            git(p, &["mv", &format!("z/{file}"), &format!("{dir}/{file}")]);
+        }
+        git(p, &["commit", "-q", "-m", "dossier coupé"]);
+        assert_eq!(forecast(p, false, main, side).unwrap(), Forecast::of("conflicts"));
+        assert_eq!(forecast(p, true, side, main).unwrap(), Forecast { step: 1, total: 1, ..Forecast::of("conflicts") });
+    }
+
+    #[test]
+    fn forecast_never_runs_merge_drivers() {
+        let repo = temp_repo();
+        let p = repo.path();
+        let (main, side) = ("refs/heads/main", "refs/heads/side");
+        commit_file(p, ".gitattributes", "lock.json merge=x\n");
+        commit_file(p, "lock.json", "1\n");
+        git(p, &["branch", "-M", "main"]);
+        git(p, &["switch", "-q", "-c", "side"]);
+        commit_file(p, "b.txt", "side\n");
+        git(p, &["switch", "-q", "main"]);
+        commit_file(p, "lock.json", "main\n");
+        git(p, &["config", "merge.x.driver", "echo lance > %P; cp %P %A"]);
+        // Aucun fichier à fusionner ne passe par l'outil.
+        assert_eq!(forecast(p, false, main, side).unwrap(), Forecast::of("clean"));
+        git(p, &["switch", "-q", "side"]);
+        commit_file(p, "lock.json", "side\n");
+        assert_eq!(forecast(p, false, main, side).unwrap(), Forecast::of("unknown"));
+        assert_eq!(forecast(p, true, side, main).unwrap(), Forecast::of("unknown"));
+        assert_eq!(git(p, &["status", "--porcelain"]), "");
+    }
+
+    #[test]
+    fn forecast_of_a_rebase_skips_picked_commits_and_gives_up_on_long_ranges() {
+        let repo = temp_repo();
+        let p = repo.path();
+        let (main, side) = ("refs/heads/main", "refs/heads/side");
+        commit_file(p, "a.txt", "1\n");
+        git(p, &["branch", "-M", "main"]);
+        git(p, &["switch", "-q", "-c", "side"]);
+        commit_file(p, "a.txt", "2\n");
+        git(p, &["switch", "-q", "main"]);
+        commit_file(p, "z.txt", "z\n");
+        git(p, &["cherry-pick", "side"]);
+        commit_file(p, "a.txt", "3\n");
+        // Déjà repris dans main, qui a changé depuis : le rejouer ferait un conflit, git le saute.
+        assert_eq!(forecast(p, true, side, main).unwrap(), Forecast::of("clean"));
+        git(p, &["switch", "-q", "side"]);
+        for i in 0..FORECAST_MAX_COMMITS {
+            git(p, &["commit", "-q", "--allow-empty", "-m", &i.to_string()]);
+        }
+        assert_eq!(forecast(p, true, side, main).unwrap(), Forecast::of("unknown"));
     }
 
     /// gpg factice qui échoue au premier appel (agent pas prêt), puis signe.

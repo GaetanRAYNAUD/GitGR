@@ -465,6 +465,13 @@ Compléments et retours d'utilisation, par thème.
   - Bisect : Alt+G bon, Alt+B mauvais, Alt+S passer, sur le commit à tester (réglables, dans la page des raccourcis et les infobulles des boutons du bandeau) ; sans effet pendant une commande, comme les boutons.
   - Demande d'un agent : décompte sous le texte (« Sans réponse : « Refuser » dans 1:45 »), en avertissement les 30 dernières secondes, lu aux lecteurs d'écran à 30 puis 10 secondes ; le texte ne cite plus les 2 minutes.
 
+### Étape 15 — idées retenues le 31/12
+
+- **Conflits prévus d'un merge ou d'un rebase** (1) : à droite de l'action, dans le menu d'une branche et celui du glisser-déposer : « sans conflit », « déjà à jour », « 2 conflits », « conflit au commit 3/8 » (fichiers en infobulle), calculé après l'ouverture du menu (`MenuAction.hint`). `branches::forecast` : un `git merge-tree` pour un merge ; pour un rebase, un par commit rejoué, jusqu'au premier conflit (les commits déjà repris de l'autre côté sont sautés, comme `git rebase`). Rien n'est changé dans le dépôt. Un clic lance directement, même avec un conflit prévu.
+  - « Non vérifié » : plage avec des merges, plus de 50 commits, fichier confié à un outil de merge configuré (`merge.<nom>.driver`, jamais lancé pour une prévision), git trop ancien (2.38 pour un merge, 2.40 pour un rebase).
+  - Limites : les modifications en cours ne sont pas prises en compte ; la palette, qui reprend ces actions, ne montre pas la prévision ; les options de merge de la config (`merge.renames`…) peuvent donner un résultat un peu différent.
+- **Icône du serveur MCP** : `serverInfo.icons` (PNG de 128 px en `data:`). L'affichage dépend du client ; pas vérifié dans Claude.
+
 ### Retours de la 1.0.0 (issues #220 à #227)
 
 - **Confirmations par onglet** (#224) : une demande porte son dépôt (`repo` dans `store/dialogs.ts`) ; si un autre onglet est affiché, ou le devient, elle attend le sien et un message propose d'y aller. Onglet fermé : la demande est annulée.
