@@ -80,6 +80,50 @@ test("reset hard, puis le reflog retrouve le commit perdu et une branche le réc
   }
 });
 
+test("travail perdu : une branche supprimée et un stash supprimé, retrouvés avec leurs fichiers puis récupérés", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  git(mine, "switch", "-q", "-c", "sujet");
+  sandbox.commit(mine, "b.txt", "b\n", "premier du sujet");
+  sandbox.commit(mine, "c.txt", "c\n", "dernier du sujet");
+  const lost = git(mine, "rev-parse", "HEAD");
+  git(mine, "switch", "-q", "main");
+  git(mine, "branch", "-q", "-D", "sujet");
+  sandbox.write(mine, "neuf.txt", "neuf\n");
+  git(mine, "stash", "push", "-q", "-u", "-m", "essai en cours");
+  git(mine, "stash", "drop", "-q");
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    await page.getByRole("button", { name: "Reflog" }).click();
+    await page.getByRole("region", { name: "Reflog" }).getByRole("button", { name: "Travail perdu" }).click();
+    const view = page.getByRole("region", { name: "Travail perdu" });
+    const rows = view.getByRole("option");
+    await expect(rows).toHaveCount(2);
+
+    // Le stash : son fichier non suivi dans le panneau, puis de retour dans la pile.
+    await view.getByRole("option", { name: "essai en cours" }).click();
+    const panel = page.getByRole("complementary", { name: /essai en cours/ });
+    await expect(panel).toContainText("Stash supprimé");
+    await expect(panel).toContainText("neuf.txt");
+    await view.getByRole("button", { name: "Remettre dans les stashes" }).click();
+    await expect(rows).toHaveCount(1);
+    expect(git(mine, "stash", "list", "--format=%gs")).toBe("On main: essai en cours");
+
+    // La branche : une ligne pour ses deux commits, récupérée au clavier, sans checkout.
+    await expect(rows.first()).toContainText("+ 1 commit avant");
+    await view.getByRole("listbox").press("Shift+Enter");
+    const dialog = page.getByRole("dialog", { name: "Nouvelle branche" });
+    await expect(dialog.getByLabel("Passer sur la nouvelle branche")).not.toBeChecked();
+    await dialog.getByRole("button", { name: "Créer" }).click();
+    await expect(view).toContainText("Rien de perdu");
+    expect(git(mine, "rev-parse", `recup-${lost.slice(0, 7)}`)).toBe(lost);
+    expect(git(mine, "branch", "--show-current")).toBe("main");
+  } finally {
+    await app.close();
+  }
+});
+
 test("chercher quand un texte a été ajouté puis retiré, limité à un fichier", async ({ sandbox }) => {
   const mine = sandbox.clone("mine");
   sandbox.commit(mine, "a.txt", "aiguille\n", "ajout de l'aiguille");

@@ -51,7 +51,9 @@ import {
   mockRevert,
   mockSquash,
   mockReword,
+  mockLost,
   mockReflog,
+  mockStashStore,
   mockResetTo,
   mockStashDrop,
   mockStashRename,
@@ -119,6 +121,7 @@ import type { AgentCiPlan, AgentPullPlan, CiJob, CiLog,
   SystemInfo,
   LineRef,
   NewPull,
+  LostEntry,
   OpResult,
   Profile,
   ProviderKind,
@@ -303,6 +306,10 @@ export interface Api {
   blame(path: string, file: string, rev: string | null): Promise<Blame>;
   /** Positions passées de HEAD (`"HEAD"`) ou d'une branche locale, la plus récente d'abord. */
   reflog(path: string, refname: string): Promise<ReflogEntry[]>;
+  /** Commits qu'aucune ref ne tient plus et stashes retirés de la pile, les plus récents d'abord. */
+  lostWork(path: string): Promise<LostEntry[]>;
+  /** Remet dans la pile un stash qui en a été retiré. */
+  stashStore(path: string, sha: string): Promise<void>;
   /** Auteurs de l'historique (toutes branches), du plus actif au moins actif. */
   repoAuthors(path: string): Promise<Author[]>;
   /** SHA des commits (toutes branches) de ces auteurs (e-mails, sans casse). */
@@ -916,6 +923,8 @@ const tauriApi: Api = {
   rangeDiff: (path, base, tip, file, oldFile, opts) => invoke("range_diff", { path, base, tip, file, oldFile, ignoreWs: !!opts?.ignoreWs, full: !!opts?.full }),
   compareFiles: (path, base, tip) => invoke("compare_files", { path, base, tip }),
   reflog: (path, refname) => invoke("reflog", { path, refname }),
+  lostWork: (path) => invoke("lost_work", { path }),
+  stashStore: (path, sha) => invoke("stash_store", { path, sha }),
   repoAuthors: (path) => invoke("repo_authors", { path }),
   authorCommits: (path, ids) => invoke("author_commits", { path, ids }),
   blobPreview: (path, side) => invoke("blob_preview", { path, rev: side.rev, file: side.file }),
@@ -1900,6 +1909,8 @@ const mockApi: Api = {
       truncated: false,
     };
   },
+  lostWork: async (path) => mockLost(path),
+  stashStore: async (path, sha) => mockStashStore(path, sha),
   async reflog(path, refname) {
     await mockDelay();
     return mockReflog(path, refname);

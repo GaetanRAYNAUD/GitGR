@@ -156,6 +156,10 @@ fn signs_commits(path: &Path) -> bool {
     run(Some(path), &["config", "--type=bool", "--get", "commit.gpgsign"]).is_ok_and(|v| v == "true")
 }
 
+/// Message des commits provisoires (sans parent, tenus par aucune ref) qui portent un arbre à
+/// `merge-tree` : « Travail perdu » ne les montre pas.
+pub(crate) const SCRATCH: &str = "GitGR: commit provisoire";
+
 /// `git commit-tree` (`args` : l'arbre et les parents) avec `message` ; renvoie le SHA du commit.
 /// Cette commande ignore `commit.gpgsign` : la signature est demandée par `sign`. gpg-agent pas
 /// prêt : deux nouveaux essais au plus, comme `run_signing`.
@@ -1489,7 +1493,7 @@ pub fn fixup(path: &Path, sha: &str, allow_pushed: bool) -> Result<Fixup, String
     // D'abord les arbres, avec des commits provisoires non signés (`merge-tree` ne prend des
     // arbres que depuis git 2.45) : un conflit au milieu n'aura rien signé pour rien.
     let drivers = disabled_drivers(path).ok_or("fixup_unavailable")?;
-    let wrap = |tree: &str| commit_tree(path, false, &[tree], "fixup", &[]);
+    let wrap = |tree: &str| commit_tree(path, false, &[tree], SCRATCH, &[]);
     let mut trees = Vec::with_capacity(commits.len());
     let (mut base, mut theirs) = (head.clone(), wrap(&index)?);
     let mut ours = sha.clone();
@@ -1828,7 +1832,7 @@ fn replay(path: &Path, mut moved: std::collections::HashMap<String, String>, old
                         trial.insert(sha.to_string(), (ours, None));
                     }
                     Some(Ok(tree)) => {
-                        let wrapped = commit_tree(path, false, &[&tree], "restack", &[])?;
+                        let wrapped = commit_tree(path, false, &[&tree], SCRATCH, &[])?;
                         trial.insert(sha.to_string(), (wrapped, Some(tree)));
                     }
                     Some(Err(files)) => {

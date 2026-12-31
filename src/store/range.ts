@@ -6,11 +6,11 @@
 import { create } from "zustand";
 import { useIssues } from "./issues";
 import { useReleases } from "./releases";
-import type { RangeDirection } from "../lib/types";
+import type { RangeDirection, StashEntry } from "../lib/types";
 
 /** Ferme toutes les vues ouvertes à la place du graphe pour ce dépôt. */
 export function closeCenterViews(path: string) {
-  for (const view of [useRangeView, useReflogView, useSearchView, useFileHistoryView, useBlameView, useConflictView, useRebaseView, useCiView, useIssues, useReleases]) {
+  for (const view of [useRangeView, useReflogView, useLostView, useSearchView, useFileHistoryView, useBlameView, useConflictView, useRebaseView, useCiView, useIssues, useReleases]) {
     view.getState().close(path);
   }
 }
@@ -45,6 +45,27 @@ export const useReflogView = create<ReflogViewState>((set) => ({
     set((s) => ({ open: { ...s.open, [path]: refname } }));
   },
   close: (path) => set((s) => (s.open[path] === undefined ? s : { open: { ...s.open, [path]: undefined } })),
+}));
+
+/** « Travail perdu » ouvert à la place du graphe, un par dépôt. */
+interface LostViewState {
+  open: Record<string, boolean | undefined>;
+  /** Stash supprimé dont le contenu est dans le panneau de droite. */
+  stash: Record<string, StashEntry | undefined>;
+  show(path: string): void;
+  pick(path: string, stash: StashEntry | null): void;
+  close(path: string): void;
+}
+
+export const useLostView = create<LostViewState>((set) => ({
+  open: {},
+  stash: {},
+  show: (path) => {
+    closeCenterViews(path);
+    set((s) => ({ open: { ...s.open, [path]: true } }));
+  },
+  pick: (path, stash) => set((s) => ({ stash: { ...s.stash, [path]: stash ?? undefined } })),
+  close: (path) => set((s) => (s.open[path] === undefined ? s : { open: { ...s.open, [path]: undefined }, stash: { ...s.stash, [path]: undefined } })),
 }));
 
 /** Recherche dans les modifications : la dernière demande, gardée en revenant au graphe. */

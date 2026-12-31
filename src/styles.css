@@ -7562,6 +7562,78 @@ p.pf-account-keys.bad,
   padding: 2px 12px 6px;
 }
 
+/* Travail perdu (LostView) : liste à parcourir, l'état collé au nom. */
+.lost-recover {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.lost-note {
+  margin: 0;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Centre étroit : le SHA puis l'auteur laissent leur place au nom (ils restent dans le panneau). */
+.lost-view {
+  container-type: inline-size;
+}
+
+@container (max-width: 620px) {
+  .lost-list .reflog-sha {
+    display: none;
+  }
+}
+
+@container (max-width: 520px) {
+  .lost-list .lost-author {
+    display: none;
+  }
+}
+
+.lost-list .reflog-row {
+  align-items: center;
+  min-height: 36px;
+}
+
+.lost-list .reflog-action {
+  min-width: 56px;
+}
+
+.lost-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.lost-subject {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+
+/* Un long nom de branche se coupe : il ne prend pas la place du nom, ni celle des colonnes. */
+.lost-tag {
+  flex-shrink: 0;
+  max-width: min(180px, 45%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.lost-author {
+  flex-shrink: 0;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Recherche dans les modifications (SearchView). */
 .search-form {
   display: flex;

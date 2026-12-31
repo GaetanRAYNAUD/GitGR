@@ -5,7 +5,7 @@ import { mockHistory, mockNewCommit, setMockMessage } from "./mockHistory";
 type MockCommit = ReturnType<typeof mockHistory>["commits"][number];
 import { mockChangeCount, mockCommitIndex, mockDiscardAll, mockRestore, mockRestoreFile, mockSnapshot } from "./mockWorktree";
 import { AUTOSTASH_PREFIX, validBranchName, validRemoteName } from "./branchName";
-import type { AutoStash, BisectState, FixupResult, Forecast, RebasePlan, RebaseStep, Worktree, FileChange, GitRef, OpResult, PullStrategy, ReflogEntry, RemoteInfo, ResetMode, StashChanges, StashEntry } from "./types";
+import type { LostEntry, AutoStash, BisectState, FixupResult, Forecast, RebasePlan, RebaseStep, Worktree, FileChange, GitRef, OpResult, PullStrategy, ReflogEntry, RemoteInfo, ResetMode, StashChanges, StashEntry } from "./types";
 
 const OK: OpResult = { stashed: false, stashKept: false, conflicts: false };
 
@@ -18,6 +18,8 @@ interface MockStash {
   files: ReturnType<typeof mockSnapshot>;
 }
 const stashes = new Map<string, MockStash[]>();
+/** Stashes retirés de la pile, par dépôt (« Travail perdu »). */
+const dropped = new Map<string, MockStash[]>();
 let stashSeq = 0;
 
 export function mockStashCount(path: string): number {
@@ -56,7 +58,7 @@ export function mockListStashes(path: string): StashEntry[] {
 }
 
 export function mockStashChanges(path: string, sha: string): StashChanges {
-  const s = (stashes.get(path) ?? []).find((x) => x.sha === sha);
+  const s = [...(stashes.get(path) ?? []), ...(dropped.get(path) ?? [])].find((x) => x.sha === sha);
   if (!s) throw "stash_missing";
   const change = (p: string): FileChange => ({ status: "M", path: p, oldPath: null });
   const untracked = s.files.filter((f) => f.unstaged?.status === "?");
@@ -118,8 +120,26 @@ export function mockStashDrop(path: string, sha: string) {
   const list = stashes.get(path) ?? [];
   const i = list.findIndex((s) => s.sha === sha);
   if (i < 0) throw "stash_missing";
-  list.splice(i, 1);
+  dropped.set(path, [...list.splice(i, 1), ...(dropped.get(path) ?? [])]);
   touchRefs(path);
+}
+
+export function mockStashStore(path: string, sha: string) {
+  const s = (dropped.get(path) ?? []).find((x) => x.sha === sha);
+  if (!s) throw "stash_missing";
+  dropped.set(path, (dropped.get(path) ?? []).filter((x) => x !== s));
+  stashes.set(path, [s, ...(stashes.get(path) ?? [])]);
+  touchRefs(path);
+}
+
+/** Stashes supprimés, puis positions du reflog hors de l'historique (après un reset). */
+export function mockLost(path: string): LostEntry[] {
+  const known = new Set(mockHistory(path).commits.map((c) => c.sha));
+  const commits = mockReflog(path, "HEAD").filter((e, i, all) => !known.has(e.sha) && all.findIndex((x) => x.sha === e.sha) === i);
+  return [
+    ...(dropped.get(path) ?? []).map((s) => ({ sha: s.sha, base: s.base, message: s.message, author: "Camille", time: s.time, stash: true, commits: 1, rewritten: false })),
+    ...commits.map((e) => ({ sha: e.sha, base: "", message: e.subject, author: "Camille", time: e.time, stash: false, commits: 1, rewritten: false })),
+  ];
 }
 
 /** Nouvel objet refs (nombre de stashes à jour) : l'empreinte change, la barre latérale relit. */

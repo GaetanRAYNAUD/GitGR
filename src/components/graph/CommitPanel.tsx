@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { openContextMenu } from "../ContextMenu";
-import { useCiView } from "../../store/range";
+import { useLostView, useCiView } from "../../store/range";
 import { PROVIDER_NAMES } from "../../lib/providers";
 import { AuthorBadge, useAuthorContext } from "./CommitGraph";
 import { fileMenu } from "./menus";
@@ -330,7 +330,11 @@ export function CommitPanel({ path }: { path: string }) {
   const multi = useGraph((s) => (s.graphs[path]?.picked.length ?? 0) > 1);
   const widthStyle = useWidthStyle(LAYOUT.panel);
   const { list: stashes, ready: stashesReady } = useStashList(path);
-  const stash = selected ? stashes.find((s) => s.sha === selected) : undefined;
+  const picked = useLostView((s) => s.stash[path]);
+  const inStack = selected ? stashes.find((s) => s.sha === selected) : undefined;
+  // Stash supprimé, choisi dans « Travail perdu ».
+  const lost = !inStack && !!picked && picked.sha === selected;
+  const stash = inStack ?? (lost ? picked : undefined);
   // Stash sélectionné puis retiré de la pile (pop, suppression) : plus rien à montrer.
   const shownStash = useRef<string | null>(null);
   useEffect(() => {
@@ -355,7 +359,7 @@ export function CommitPanel({ path }: { path: string }) {
 
   let content;
   if (stash) {
-    content = <StashPanel key={stash.sha} path={path} entry={stash} />;
+    content = <StashPanel key={stash.sha} path={path} entry={stash} lost={lost} />;
   } else if (!selected) {
     content = (
       <div className="panel-empty">

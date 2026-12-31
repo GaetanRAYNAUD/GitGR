@@ -32,6 +32,7 @@ import { reportFeedback, useIssueDialog } from "../store/issues";
 import { closeCenterViews, useBlameView, useCiView, useConflictView, useFileHistoryView, useReflogView, useSearchView } from "../store/range";
 import { usePullList } from "../store/pullList";
 import { api } from "../lib/api";
+import { openLost } from "./graph/StashesSection";
 import { useWork } from "../store/worktree";
 import { useSubmodules } from "../store/submodules";
 import { useWorktrees } from "../store/worktrees";
@@ -229,6 +230,7 @@ export function buildCommands(t: TFunction): Command[] {
       cmd("authorFilter", t("authorFilter.byAuthorButton"), r, () => useGraphFind.getState().showAuthors(path, [])),
       cmd("searchChanges", t("palette.searchChanges"), r, () => useSearchView.getState().show(path)),
       cmd("reflog", t("palette.reflog"), r, () => useReflogView.getState().show(path, "HEAD")),
+      cmd("lost", t("palette.lost"), r, () => openLost(path)),
       cmd("ci", t("ci.title"), r, () => useCiView.getState().show(path, null), noRemote ? t("palette.noRemote") : null),
       cmd("ciDispatch", t("palette.ciDispatch"), r, () => useCiDispatch.getState().show(path), noRemote ? t("palette.noRemote") : null),
       cmd("createPull", t("palette.createPull"), r, () => usePullDialog.getState().show(path), noRemote ? t("palette.noRemote") : null),

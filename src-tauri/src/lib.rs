@@ -47,6 +47,7 @@ mod locks;
 mod links;
 mod submodule;
 mod icons;
+mod lost;
 mod precheck;
 mod profiles;
 mod notifications;
@@ -280,6 +281,8 @@ pub fn run() {
             commands::range_diff,
             commands::compare_files,
             commands::reflog,
+            commands::lost_work,
+            commands::stash_store,
             commands::list_issues,
             commands::issue_detail,
             commands::issue_action,

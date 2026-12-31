@@ -40,7 +40,8 @@ import { usePullOptions, type OptionsContext } from "../store/pullOptions";
 import { pullCtxKey, usePullContexts, usePullList } from "../store/pullList";
 import { PullView } from "../components/graph/PullView";
 import { RangeView } from "../components/graph/RangeView";
-import { closeCenterViews, useCiView, useRebaseView, useConflictView, useBlameView, useFileHistoryView, useRangeView, useReflogView, useSearchView } from "../store/range";
+import { closeCenterViews, useCiView, useRebaseView, useConflictView, useBlameView, useFileHistoryView, useLostView, useRangeView, useReflogView, useSearchView } from "../store/range";
+import { LostView } from "../components/graph/LostView";
 import { ReflogView } from "../components/graph/ReflogView";
 import { RebaseView } from "../components/graph/RebaseView";
 import { CiView } from "../components/graph/CiView";
@@ -1086,13 +1087,14 @@ export function RepoView({ path }: { path: string }) {
   const openIssue = useIssues((s) => s.open[path]);
   const openRelease = useReleases((s) => s.open[path]);
   const openReflog = useReflogView((s) => s.open[path]);
+  const openLost = useLostView((s) => s.open[path]);
   const openSearch = useSearchView((s) => s.open[path]);
   const openFileHistory = useFileHistoryView((s) => s.open[path]);
   const openBlame = useBlameView((s) => s.open[path]);
   const openConflict = useConflictView((s) => s.open[path]);
   // Vue d'une PR / MR au centre : le panneau des détails, sans rapport, lui laisse la place ;
   // il revient dès qu'un commit est choisi depuis la PR (SHA cité, lien d'un commit).
-  const pullShown = !!openPull && !openConflict && !diff && !workDiff && !openBlame && !openFileHistory && !openSearch && !openReflog && !openRange;
+  const pullShown = !!openPull && !openConflict && !diff && !workDiff && !openBlame && !openFileHistory && !openSearch && !openReflog && !openLost && !openRange;
   const pullKey = openPull ? `${openPull.ctx.remote}#${openPull.number}` : null;
   const [pullSel, setPullSel] = useState<{ key: string | null; sel: string | null }>({ key: pullKey, sel: selected });
   if (pullSel.key !== pullKey) setPullSel({ key: pullKey, sel: selected });
@@ -1330,6 +1332,8 @@ export function RepoView({ path }: { path: string }) {
             <SearchView path={path} />
           ) : openReflog ? (
             <ReflogView key={openReflog} path={path} refname={openReflog} />
+          ) : openLost ? (
+            <LostView path={path} />
           ) : openIssue ? (
             <IssueView key={`${openIssue.ctx.remote}#${openIssue.number}`} path={path} ctx={openIssue.ctx} number={openIssue.number} />
           ) : openRelease ? (
