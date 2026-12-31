@@ -12,6 +12,7 @@ test("bisect : un mauvais, un bon, des verdicts jusqu'au premier mauvais commit,
   await expect(page.locator(".branch-chip-label")).toHaveText("main");
 
   await graph(page).getByRole("option").first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Plus", exact: true }).hover();
   await page.getByRole("menuitem", { name: "Bisect : marquer comme mauvais" }).click();
   await expect(banner(page)).toContainText("marquez un commit bon");
   await expect(graph(page).locator(".bisect-mark.bad")).toHaveText("mauvais");
@@ -55,6 +56,7 @@ test("bisect avec vos termes : avant / après le changement à la place de bon /
   await page.goto("/");
   await openNextRepo(page, "GitGR");
   await graph(page).getByRole("option").first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Plus", exact: true }).hover();
   await page.getByRole("menuitem", { name: "Bisect avec vos termes" }).hover();
   await page.getByRole("menuitem", { name: "Ce commit est après le changement…" }).click();
   const dialog = page.getByRole("dialog", { name: "Bisect avec vos termes" });
@@ -86,7 +88,9 @@ test("bisect automatique : commande de test, arrêt avec la sortie, puis premier
   await page.goto("/");
   await openNextRepo(page, "GitGR");
   await graph(page).getByRole("option").first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Plus", exact: true }).hover();
   await page.getByRole("menuitem", { name: "Bisect : marquer comme mauvais" }).click();
+  await expect(banner(page)).toBeVisible();
   await graph(page).getByRole("option").nth(12).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Bisect : marquer comme bon" }).click();
   await expect(banner(page)).toContainText(/testez [0-9a-f]{7}/);

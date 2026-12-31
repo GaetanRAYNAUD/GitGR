@@ -437,7 +437,8 @@ test.describe("tags", () => {
   test("clic droit sur un commit : tag annoté poussé, puis supprimé depuis la barre latérale", async ({ page }) => {
     const row = graph(page).getByRole("option").nth(3);
     await row.click({ button: "right" });
-    await menu(page).getByRole("menuitem", { name: "Nouveau tag ici…" }).click();
+    await page.getByRole("menuitem", { name: "Créer ici", exact: true }).hover();
+    await page.getByRole("menuitem", { name: "Nouveau tag ici…" }).click();
     const dialog = page.getByRole("dialog", { name: "Nouveau tag" });
     await expect(dialog).toContainText(/Sur [0-9a-f]{7}/);
     // Version suivante proposée (patch), minor et major d'un clic.

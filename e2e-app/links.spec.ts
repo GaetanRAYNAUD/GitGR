@@ -17,7 +17,8 @@ test("lancée par le lien d'un commit : le dépôt du remote s'ouvre, le commit 
     await expect(graph.getByRole("option", { name: /commit visé/ })).toHaveAttribute("aria-selected", "true", { timeout: 20_000 });
     // Le menu du commit donne le lien à partager (page du site).
     await graph.getByRole("option", { name: /commit suivant/ }).click({ button: "right" });
-    await expect(page.getByRole("menu").getByRole("menuitem", { name: "Copier le lien GitGR" })).toBeVisible();
+    await page.getByRole("menuitem", { name: "Plus", exact: true }).hover();
+    await expect(page.getByRole("menuitem", { name: "Copier le lien GitGR" })).toBeVisible();
   } finally {
     await app.close();
   }

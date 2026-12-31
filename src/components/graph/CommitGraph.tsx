@@ -9,7 +9,7 @@ import { useLivePoll } from "../../lib/activity";
 import { CI_ICONS } from "./CiView";
 import { useGraphFind } from "../../store/graphFind";
 import { useBisect } from "../../store/bisect";
-import { AuthorFilter, authorIdOf } from "./AuthorFilter";
+import { AuthorFilter } from "./AuthorFilter";
 import { api, errorCode } from "../../lib/api";
 import { useTranslation } from "react-i18next";
 import { commitDate, initials } from "../../lib/format";
@@ -32,7 +32,7 @@ import { goToHead, useGraph, WIP } from "../../store/graph";
 import { type MenuItem, openContextMenu, useContextMenu } from "../ContextMenu";
 import { Icon } from "../Icon";
 import { RemoteMark, remoteMarkOf, type RemoteMarkInfo } from "../RemoteMark";
-import { checkoutRef, commitDropMenu, commitMenu, pickedDropMenu, pickedMenu, refMenu, startBranchDrag, wipMenu } from "./menus";
+import { authorItem, checkoutRef, commitDropMenu, commitMenu, pickedDropMenu, pickedMenu, refMenu, startBranchDrag, wipMenu } from "./menus";
 import { startCommitDrag } from "./commitDrag";
 import { orderPicked } from "../../lib/multiSelect";
 import { Splitter } from "../Splitter";
@@ -777,8 +777,8 @@ export function CommitGraph({ path, changes }: Props) {
   };
 
   /** Menu d'une ligne : la sélection multiple si la ligne en fait partie, la ligne « en
-   *  cours », un stash, ou le commit (qui devient alors la sélection). */
-  const rowMenu = (i: number): MenuItem[] => {
+   *  cours », un stash, ou le commit (qui devient alors la sélection). `onAuthor` : clic sur l'auteur. */
+  const rowMenu = (i: number, onAuthor = false): MenuItem[] => {
     const c = commits[i];
     if (!c || !graph) return [];
     if (c.sha === WIP) return wipMenu(t, path, graph.refs?.headBranch ?? null, changes, !!head);
@@ -786,11 +786,8 @@ export function CommitGraph({ path, changes }: Props) {
     if (stash) return stashMenu(t, path, stash, () => {});
     if (pickedSet.has(c.sha)) return pickedMenu(t, path, orderPicked(graph.commits, picked ?? []), graph.refs);
     select(path, c.sha);
-    return [
-      { label: t("authorFilter.byAuthor", { name: c.author || c.email }), onClick: () => useGraphFind.getState().showAuthors(path, [authorIdOf(c.author, c.email)]) },
-      "sep",
-      ...commitMenu(t, path, c.sha, graph.refs),
-    ];
+    const items = commitMenu(t, path, c.sha, graph.refs);
+    return onAuthor ? [authorItem(t, path, c.author, c.email), "sep", ...items] : items;
   };
 
   /** Menu de la ligne active au clavier (Maj+F10, touche Menu), ouvert sous son message. */
@@ -1259,7 +1256,7 @@ export function CommitGraph({ path, changes }: Props) {
                 // Double-clic sur un stash : pop, comme « Pop » au clic droit (en conflit, le
                 // stash est gardé : il n'a été qu'appliqué).
                 onDoubleClick={stash ? () => void useOps.getState().applyStash(path, stash.sha, true) : undefined}
-                onContextMenu={(e) => openContextMenu(e, rowMenu(i))}
+                onContextMenu={(e) => openContextMenu(e, rowMenu(i, !!(e.target as Element).closest(".commit-author > *")))}
               >
                 {visible.map((col) => cell(col, c, row.color, isWip, isStash))}
               </div>
