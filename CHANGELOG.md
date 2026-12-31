@@ -7,6 +7,11 @@ site, qu'ouvre l'app.
 
 ## Non publié
 
+### Nouveautés et améliorations
+
+- **Merge et rebase** : le menu d'une branche, et celui du glisser-déposer, disent avant de lancer s'il y aura des conflits, dans quels fichiers et, pour un rebase, à quel commit.
+- **Agents** : le serveur MCP de GitGR fournit son icône, pour les agents qui l'affichent.
+
 ## [1.4.0] — 2026-12-28
 
 ### Nouveautés et améliorations

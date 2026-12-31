@@ -56,6 +56,7 @@ import {
   mockStashDrop,
   mockStashRename,
   mockStashPop,
+  mockForecast,
   mockStashConflicts,
   mockStashRestoreFile,
   mockStashPush,
@@ -108,6 +109,7 @@ import type { AgentCiPlan, AgentPullPlan, CiJob, CiLog,
   DiffArea,
   FileChange,
   FileDiff,
+  Forecast,
   NotificationPoll,
   GitInfo,
   GpgKey,
@@ -466,6 +468,9 @@ export interface Api {
   moveBranch(path: string, branch: string, sha: string): Promise<void>;
   /** Rebase la branche courante sur la branche `branch` (nom complet). */
   rebaseOnto(path: string, branch: string, autoStash: boolean): Promise<OpResult>;
+  /** Conflits prévus du merge de `theirs` dans `ours`, ou (`rebase`) du rebase de `ours` sur
+   *  `theirs` (noms complets), sans rien changer. Ne compte pas les modifications en cours. */
+  forecast(path: string, rebase: boolean, ours: string, theirs: string): Promise<Forecast>;
   // Remotes
   addRemote(path: string, name: string, url: string): Promise<void>;
   renameRemote(path: string, oldName: string, newName: string): Promise<void>;
@@ -988,6 +993,7 @@ const tauriApi: Api = {
   listStashes: (path) => invoke("list_stashes", { path }),
   stashApply: (path, sha, drop) => invoke("stash_apply", { path, sha, drop }),
   stashDrop: (path, sha) => invoke("stash_drop", { path, sha }),
+  forecast: (path, rebase, ours, theirs) => invoke("forecast", { path, rebase, ours, theirs }),
   stashConflicts: (path, sha) => invoke("stash_conflicts", { path, sha }),
   stashRestoreFile: (path, sha, file, untracked) => invoke("stash_restore_file", { path, sha, file, untracked }),
   stashRename: (path, sha, message) => invoke("stash_rename", { path, sha, message }),
@@ -2124,6 +2130,7 @@ const mockApi: Api = {
   listStashes: async (path) => mockListStashes(path),
   stashApply: async (path, sha, drop) => mockStashApply(path, sha, drop),
   stashDrop: async (path, sha) => mockStashDrop(path, sha),
+  forecast: async (_path, rebase, ours, theirs) => mockForecast(rebase, ours, theirs),
   stashConflicts: async (path, sha) => mockStashConflicts(path, sha),
   stashRestoreFile: async (path, sha, file) => mockStashRestoreFile(path, sha, file),
   stashRename: async (path, sha, message) => mockStashRename(path, sha, message),

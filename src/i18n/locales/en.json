@@ -2241,6 +2241,17 @@
     "cherryPickOnto": "Cherry-pick {{sha}} onto {{branch}}",
     "cherryPickOntoOther": "Cherry-pick {{sha}} onto {{branch}}",
     "moveBranch": "Move {{branch}} to {{sha}}…",
+    "forecast": {
+      "clean": "no conflicts",
+      "upToDate": "already up to date",
+      "unknown": "not checked",
+      "unknownHint": "Conflicts not checked: too many commits, merges to replay, a custom merge driver on a file, or a Git version that is too old.",
+      "conflicts_zero": "conflicts",
+      "conflicts_one": "{{count}} conflict",
+      "conflicts_other": "{{count}} conflicts",
+      "step": "conflict at commit {{step}}/{{total}}",
+      "files": "Conflicting files:"
+    },
     "short": {
       "pullFf": "Pull (fast-forward)",
       "merge": "Merge into {{branch}}",

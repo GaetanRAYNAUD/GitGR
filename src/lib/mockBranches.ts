@@ -5,7 +5,7 @@ import { mockHistory, mockNewCommit, setMockMessage } from "./mockHistory";
 type MockCommit = ReturnType<typeof mockHistory>["commits"][number];
 import { mockChangeCount, mockDiscardAll, mockRestore, mockRestoreFile, mockSnapshot } from "./mockWorktree";
 import { AUTOSTASH_PREFIX, validBranchName, validRemoteName } from "./branchName";
-import type { AutoStash, BisectState, RebasePlan, RebaseStep, Worktree, FileChange, GitRef, OpResult, PullStrategy, ReflogEntry, RemoteInfo, ResetMode, StashChanges, StashEntry } from "./types";
+import type { AutoStash, BisectState, Forecast, RebasePlan, RebaseStep, Worktree, FileChange, GitRef, OpResult, PullStrategy, ReflogEntry, RemoteInfo, ResetMode, StashChanges, StashEntry } from "./types";
 
 const OK: OpResult = { stashed: false, stashKept: false, conflicts: false };
 
@@ -78,6 +78,12 @@ export function mockStashApply(path: string, sha: string, drop: boolean): OpResu
   if (drop) list.splice(i, 1);
   touchRefs(path);
   return OK;
+}
+
+/** Prévision simulée : seule la branche `fix/ssh-agent` entre en conflit avec une autre. */
+export function mockForecast(rebase: boolean, ours: string, theirs: string): Forecast {
+  if (![ours, theirs].some((b) => b.endsWith("fix/ssh-agent"))) return { state: "clean", files: [], step: 0, total: 0 };
+  return { state: "conflicts", files: ["src/ssh/agent.ts", "src/ssh/keys.ts"], step: rebase ? 2 : 0, total: rebase ? 3 : 0 };
 }
 
 /** Conflits simulés : un stash dont le message contient « conflit » touche des fichiers

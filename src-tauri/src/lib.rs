@@ -403,6 +403,7 @@ pub fn run() {
             commands::stash_apply,
             commands::stash_drop,
             commands::stash_conflicts,
+            commands::forecast,
             commands::fetch_remote,
             commands::unshallow,
             commands::stash_restore_file,

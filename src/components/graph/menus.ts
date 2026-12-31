@@ -22,7 +22,7 @@ import { useReleaseDialog } from "../ReleaseDialog";
 import { useProfiles } from "../../store/profiles";
 import { usePublishDialog } from "../../store/publish";
 import { usePullDialog } from "../../store/pulls";
-import { type MenuItem, useContextMenu } from "../ContextMenu";
+import { type MenuHint, type MenuItem, useContextMenu } from "../ContextMenu";
 import { startCommitDrag } from "./commitDrag";
 import { onHead, squashable } from "../../lib/multiSelect";
 import { startReword } from "../../store/reword";
@@ -173,6 +173,25 @@ async function mergeInBranch(path: string, source: GitRef, target: string) {
   await ops.mergeInto(path, source);
 }
 
+/** Fichiers en conflit cités dans l'infobulle. */
+const FORECAST_FILES = 10;
+
+/** Conflits prévus du merge de `theirs` dans `ours`, ou du rebase de `ours` sur `theirs`, dits
+ *  dans le menu (l'action reste directe). */
+export const forecastHint = (t: TFunction, path: string, kind: "merge" | "rebase", ours: string, theirs: string) => async (): Promise<MenuHint> => {
+  const f = await api.forecast(path, kind === "rebase", ours, theirs);
+  if (f.state === "clean") return { text: t("menu.forecast.clean") };
+  if (f.state === "upToDate") return { text: t("menu.forecast.upToDate") };
+  if (f.state === "unknown") return { text: t("menu.forecast.unknown"), title: t("menu.forecast.unknownHint") };
+  const more = f.files.length - FORECAST_FILES;
+  return {
+    text: f.step ? t("menu.forecast.step", { step: f.step, total: f.total }) : t("menu.forecast.conflicts", { count: f.files.length }),
+    // Un conflit peut ne viser aucun fichier (dossier renommé vers deux endroits).
+    title: f.files.length ? [t("menu.forecast.files"), ...f.files.slice(0, FORECAST_FILES), ...(more > 0 ? [`+${more}`] : [])].join("\n") : undefined,
+    warn: true,
+  };
+};
+
 /** Merge de la branche dans la courante et, pour une locale, de la courante dans elle ; rebase de
  *  la courante sur elle. */
 function integrateItems(t: TFunction, path: string, r: GitRef, refs: RefsInfo | null): MenuItem[] {
@@ -181,13 +200,14 @@ function integrateItems(t: TFunction, path: string, r: GitRef, refs: RefsInfo | 
   const busy = !!useWork.getState().repos[path]?.status?.operation;
   const why = !head ? t("menu.why.detached") : busy ? t("menu.why.operation") : undefined;
   const label = head ?? "HEAD";
+  const current = `refs/heads/${label}`;
   const own = refs?.refs.find((x) => x.kind === "local" && x.short === head);
   return [
-    { label: t("menu.short.merge", { branch: label }), disabled: !!why, title: why, onClick: () => void ops.mergeInto(path, r) },
+    { label: t("menu.short.merge", { branch: label }), disabled: !!why, title: why, hint: forecastHint(t, path, "merge", current, r.name), onClick: () => void ops.mergeInto(path, r) },
     ...(r.kind === "local"
-      ? [{ label: t("menu.short.mergeHead", { branch: label }), disabled: !!why || !own, title: why ?? t("menu.why.checkoutFirst", { branch: r.short }), onClick: () => void (own && mergeInBranch(path, own, r.short)) }]
+      ? [{ label: t("menu.short.mergeHead", { branch: label }), disabled: !!why || !own, title: why ?? t("menu.why.checkoutFirst", { branch: r.short }), hint: forecastHint(t, path, "merge", r.name, current), onClick: () => void (own && mergeInBranch(path, own, r.short)) }]
       : []),
-    { label: t("menu.short.rebase", { branch: label }), disabled: !!why, title: why, onClick: () => void ops.rebaseOnto(path, r) },
+    { label: t("menu.short.rebase", { branch: label }), disabled: !!why, title: why, hint: forecastHint(t, path, "rebase", current, r.name), onClick: () => void ops.rebaseOnto(path, r) },
   ];
 }
 
@@ -439,11 +459,11 @@ export function branchDropMenu(t: TFunction, path: string, source: GitRef, targe
   const pulls = source.kind === "local" ? pullItems(t, path, target, refs, source.short) : [];
   const items: MenuItem[] = [];
   if (target.kind === "local")
-    items.push({ label: t("menu.mergeInto", { source: source.short, branch: target.short }), disabled: !!why, title: why ?? first(target.short), onClick: () => void merge() });
+    items.push({ label: t("menu.mergeInto", { source: source.short, branch: target.short }), disabled: !!why, title: why ?? first(target.short), hint: forecastHint(t, path, "merge", target.name, source.name), onClick: () => void merge() });
   if (source.kind === "local")
-    items.push({ label: t("menu.rebaseOnto", { branch: source.short, onto: target.short }), disabled: !!why, title: why ?? first(source.short), onClick: () => void rebase() });
+    items.push({ label: t("menu.rebaseOnto", { branch: source.short, onto: target.short }), disabled: !!why, title: why ?? first(source.short), hint: forecastHint(t, path, "rebase", source.name, target.name), onClick: () => void rebase() });
   else if (target.kind === "local")
-    items.push({ label: t("menu.rebaseOnto", { branch: target.short, onto: source.short }), disabled: !!why, title: why ?? first(target.short), onClick: () => void rebaseLocal() });
+    items.push({ label: t("menu.rebaseOnto", { branch: target.short, onto: source.short }), disabled: !!why, title: why ?? first(target.short), hint: forecastHint(t, path, "rebase", target.name, source.name), onClick: () => void rebaseLocal() });
   if (pulls.length) items.push(...(items.length ? (["sep"] as MenuItem[]) : []), ...pulls);
   return items;
 }

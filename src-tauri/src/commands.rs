@@ -1036,6 +1036,15 @@ pub async fn stash_restore_file(path: String, sha: String, file: String, untrack
     branches::stash_restore_file(Path::new(&path), &sha, &file, untracked)
 }
 
+/// Conflits prévus d'un merge ou d'un rebase (jusqu'à un processus git par commit : hors du
+/// runtime async).
+#[tauri::command]
+pub async fn forecast(path: String, rebase: bool, ours: String, theirs: String) -> Result<branches::Forecast, String> {
+    tauri::async_runtime::spawn_blocking(move || branches::forecast(Path::new(&path), rebase, &ours, &theirs))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Fichiers qui entreraient en conflit à la réapplication du stash (le dernier sans `sha`).
 #[tauri::command]
 pub async fn stash_conflicts(path: String, sha: Option<String>) -> Result<Vec<String>, String> {

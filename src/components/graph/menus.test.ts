@@ -6,7 +6,8 @@ import { useBranchColorPopover } from "../BranchColorPopover";
 import { type MenuAction, type MenuItem, useContextMenu } from "../ContextMenu";
 import { useWork } from "../../store/worktree";
 import { useDialogs } from "../../store/dialogs";
-import { absolutePath, branchColorItems, commitMenu, fileMenu, refMenu } from "./menus";
+import { api } from "../../lib/api";
+import { absolutePath, branchColorItems, branchDropMenu, commitMenu, fileMenu, forecastHint, refMenu } from "./menus";
 
 const t = ((key: string) => key) as unknown as TFunction;
 const ref = (kind: GitRef["kind"], short: string): GitRef => ({
@@ -26,6 +27,37 @@ describe("absolutePath", () => {
     expect(absolutePath("C:\\dev\\repo", "src/a.ts")).toBe("C:\\dev\\repo\\src\\a.ts");
     expect(absolutePath("C:\\dev\\repo\\", "a.ts")).toBe("C:\\dev\\repo\\a.ts");
     expect(absolutePath("/home/me/repo/", "src/a.ts")).toBe("/home/me/repo/src/a.ts");
+  });
+});
+
+describe("conflits prévus", () => {
+  const forecast = (f: object) => vi.spyOn(api, "forecast").mockResolvedValue({ state: "clean", files: [], step: 0, total: 0, ...f });
+
+  it("dit le nombre de fichiers d'un merge, le commit d'un rebase, et cite les fichiers", async () => {
+    const files = Array.from({ length: 12 }, (_, i) => `f${i}`);
+    forecast({ state: "conflicts", files });
+    const merge = await forecastHint(t, "/r", "merge", "a", "b")();
+    expect(merge).toMatchObject({ text: "menu.forecast.conflicts", warn: true });
+    expect(merge.title).toMatch(/f9\n\+2$/);
+    forecast({ state: "conflicts", files: ["x"], step: 2, total: 3 });
+    expect((await forecastHint(t, "/r", "rebase", "a", "b")()).text).toBe("menu.forecast.step");
+    // Conflit sans fichier : signalé quand même, sans liste.
+    forecast({ state: "conflicts" });
+    expect(await forecastHint(t, "/r", "merge", "a", "b")()).toEqual({ text: "menu.forecast.conflicts", title: undefined, warn: true });
+    forecast({ state: "unknown" });
+    expect(await forecastHint(t, "/r", "rebase", "a", "b")()).toEqual({ text: "menu.forecast.unknown", title: "menu.forecast.unknownHint" });
+  });
+
+  it("demande la prévision dans le sens de chaque action du glisser-déposer", async () => {
+    const spy = forecast({});
+    spy.mockClear();
+    const items = branchDropMenu(t, "/r", ref("local", "x"), ref("local", "main"), null) as MenuAction[];
+    await items[0].hint!();
+    await items[1].hint!();
+    expect(spy.mock.calls).toEqual([
+      ["/r", false, "refs/heads/main", "refs/heads/x"],
+      ["/r", true, "refs/heads/x", "refs/heads/main"],
+    ]);
   });
 });
 
