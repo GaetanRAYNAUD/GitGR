@@ -1558,9 +1558,14 @@ h2 {
   font-size: 12px;
 }
 
+/* Au plus 60 % de la ligne : une précision longue ne cache pas le nom de l'élément. */
 .pick-hint {
   margin-left: auto;
   flex-shrink: 0;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 11.5px;
 }
 

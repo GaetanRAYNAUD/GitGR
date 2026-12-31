@@ -1,0 +1,155 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../lib/api";
+import type { PullList, StackPush } from "../lib/types";
+import { useApp } from "./app";
+import { useDialogs } from "./dialogs";
+import { useGraph } from "./graph";
+import { useProfiles } from "./profiles";
+import { pushStack } from "./stack";
+
+const PATH = "C:/depot";
+const ACCOUNT = { id: "github|https://github.com|demo", kind: "github", url: "https://github.com", login: "demo", name: null } as const;
+
+const b = (name: string, below: string | null, state: StackPush["state"]): StackPush => ({ name, below, state, remote: "origin", remoteBranch: name, remoteSha: state === "new" || state === "gone" ? null : `sha-${name}` });
+const list = (over: Partial<PullList> = {}): PullList => ({ pulls: [], fetchedAt: 0, truncated: false, ...over });
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  useDialogs.setState({ current: null, waiting: [], shown: { active: PATH, tabs: [PATH] } });
+  useApp.setState({ error: null });
+  useProfiles.setState({ profiles: [{ id: "p", name: "Perso", userName: "Demo", userEmail: "demo@exemple.fr", sshKey: null, rules: [], color: 0, accounts: [ACCOUNT] }], repoProfiles: { [PATH]: { active: "p", allowed: ["p"] } as never } });
+  useGraph.setState({ graphs: { [PATH]: { refs: { head: null, headBranch: "b", refs: [], remotes: [{ name: "origin", url: "https://github.com/o/d.git", pushUrl: null }] } } } } as never);
+  vi.spyOn(useProfiles.getState(), "confirmIdentity").mockResolvedValue(true);
+  vi.spyOn(api, "listPulls").mockResolvedValue(list());
+  vi.spyOn(api, "repoParent").mockResolvedValue(null);
+  vi.spyOn(api, "remoteDefaultBranch").mockResolvedValue("main");
+});
+
+/** Demande affichée par `pushStack`. */
+async function asked() {
+  await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
+  const request = useDialogs.getState().current!.request;
+  if (request.kind !== "input") throw new Error("liste attendue");
+  return request;
+}
+
+describe("pushStack", () => {
+  it("force seulement où il le faut, laisse une branche en retard, crée les PR vers celle du dessous", async () => {
+    vi.spyOn(api, "stack").mockResolvedValue([b("a", null, "force"), b("b", "a", "ahead"), b("c", "b", "upToDate"), b("d", "c", "behind")]);
+    const push = vi.spyOn(api, "pushBranch").mockResolvedValue();
+    const create = vi.spyOn(api, "createPull").mockImplementation(async (_k, _u, _a, r) => ({ number: r.sourceBranch === "a" ? 1 : 2, title: r.title, url: "", existing: false, warnings: [] }));
+    const run = pushStack(PATH, "b");
+    const request = await asked();
+    expect(request.picks!.checked).toEqual(["a", "b", "c"]);
+    expect(request.picks!.status!("d", "", true).disabled).toBe(true);
+    expect(request.picks!.status!("b", "", true).ref).toBe("a");
+    expect(request.picks!.status!("b", "", false).ref).toBeUndefined();
+    // Rien n'est créé sur la forge sans l'avoir demandé.
+    expect(request.checkbox!.checked).toBe(false);
+    useDialogs.getState().answer({ value: "", checked: true, picked: ["a", "b"] });
+    expect(await run).toBe(true);
+    expect(push.mock.calls).toEqual([
+      [PATH, "a", true, null, "sha-a"],
+      [PATH, "b", false, null, null],
+    ]);
+    expect(create.mock.calls.map(([, , , r]) => [r.sourceBranch, r.targetBranch])).toEqual([
+      ["a", "main"],
+      ["b", "a"],
+    ]);
+  });
+
+  it("une branche refusée n'arrête pas les autres, et sa PR n'est pas créée", async () => {
+    vi.spyOn(api, "stack").mockResolvedValue([b("a", null, "new"), b("b", "a", "new")]);
+    vi.spyOn(api, "pushBranch").mockImplementation(async (_p, name) => {
+      if (name === "a") throw "push_rejected";
+    });
+    const create = vi.spyOn(api, "createPull");
+    const run = pushStack(PATH, "a");
+    await asked();
+    useDialogs.getState().answer({ value: "", checked: true, picked: ["a", "b"] });
+    expect(await run).toBe(false);
+    expect(create).not.toHaveBeenCalled();
+    expect(useApp.getState().error).toMatch(/b .*a : /);
+  });
+
+  it("fork, ou liste incomplète : pousse sans proposer de PR", async () => {
+    vi.spyOn(api, "stack").mockResolvedValue([b("a", null, "new"), b("b", "a", "new")]);
+    vi.spyOn(api, "repoParent").mockResolvedValue({ repo: "autre/d", defaultBranch: "main" });
+    let run = pushStack(PATH, "a");
+    expect((await asked()).checkbox).toBeUndefined();
+    useDialogs.getState().answer(null);
+    expect(await run).toBe(false);
+    vi.spyOn(api, "repoParent").mockResolvedValue(null);
+    vi.spyOn(api, "listPulls").mockResolvedValue(list({ truncated: true }));
+    run = pushStack(PATH, "a");
+    expect((await asked()).checkbox).toBeUndefined();
+    useDialogs.getState().answer(null);
+    await run;
+  });
+
+  it("ne coche pas d'office ce qui écraserait des commits ou recréerait une branche, refuse celle qui en suit une autre", async () => {
+    vi.spyOn(api, "stack").mockResolvedValue([b("a", null, "gone"), { ...b("b", "a", "other"), remoteBranch: "main" }, b("c", "b", "diverged"), b("d", "c", "ahead")]);
+    const push = vi.spyOn(api, "pushBranch").mockResolvedValue();
+    const run = pushStack(PATH, "a");
+    const request = await asked();
+    expect(request.picks!.checked).toEqual(["d"]);
+    expect(request.picks!.items[1].label).toBe("b → origin/main");
+    expect(request.picks!.status!("b", "", true).disabled).toBe(true);
+    // Pas de PR vers la branche que b suit : elle contiendrait les commits de b.
+    expect(request.picks!.status!("c", "", true).ref).toBeUndefined();
+    useDialogs.getState().answer({ value: "", checked: false, picked: ["c"] });
+    expect(await run).toBe(true);
+    expect(push.mock.calls).toEqual([[PATH, "c", true, null, "sha-c"]]);
+  });
+
+  it.each(["network_unreachable", "network_stalled"])("%s : s'arrête, et « Réessayer » rouvre la fenêtre", async (code) => {
+    vi.spyOn(api, "stack").mockResolvedValue([b("a", null, "new"), b("b", "a", "new")]);
+    const push = vi.spyOn(api, "pushBranch").mockRejectedValue(code);
+    const run = pushStack(PATH, "a");
+    await asked();
+    useDialogs.getState().answer({ value: "", checked: true, picked: ["a", "b"] });
+    expect(await run).toBe(false);
+    expect(push).toHaveBeenCalledTimes(1);
+    useApp.getState().errorActions!.actions[0].onClick();
+    expect((await asked()).picks!.items.map((i) => i.id)).toEqual(["a", "b"]);
+    useDialogs.getState().answer(null);
+  });
+
+  it("n'annule pas une fenêtre ouverte pendant la lecture de la forge, et ne s'ouvre qu'une fois", async () => {
+    const read = vi.spyOn(api, "stack").mockResolvedValue([b("a", null, "new"), b("b", "a", "new")]);
+    let answerForge = (_: PullList) => {};
+    const forge = vi.spyOn(api, "listPulls").mockReturnValue(new Promise((done) => (answerForge = done)));
+    const run = pushStack(PATH, "a");
+    await vi.waitFor(() => expect(forge).toHaveBeenCalled());
+    expect(await pushStack(PATH, "a")).toBe(false);
+    expect(read).toHaveBeenCalledTimes(1);
+    const other = useDialogs.getState().input({ repo: PATH, title: "Nouvelle branche", label: "Nom", initial: "", submit: "Créer" });
+    answerForge(list());
+    await vi.waitFor(() => expect(useDialogs.getState().waiting).toHaveLength(1));
+    expect(useDialogs.getState().current!.request.title).toBe("Nouvelle branche");
+    useDialogs.getState().answer({ value: "x", checked: false });
+    expect((await other)?.value).toBe("x");
+    expect((await asked()).picks).toBeDefined();
+    useDialogs.getState().answer(null);
+    expect(await run).toBe(false);
+  });
+
+  it("ferme l'issue de la branche, et ne coche pas la branche par défaut de la forge", async () => {
+    vi.spyOn(api, "stack").mockResolvedValue([b("develop", null, "ahead"), b("12-titre", "develop", "upToDate")]);
+    vi.spyOn(api, "remoteDefaultBranch").mockResolvedValue("develop");
+    vi.spyOn(api, "issueDetail").mockResolvedValue({ number: 12, state: "open" } as never);
+    const create = vi.spyOn(api, "createPull").mockResolvedValue({ number: 3, title: "", url: "", existing: false, warnings: [] });
+    const run = pushStack(PATH, "12-titre");
+    expect((await asked()).picks!.checked).toEqual(["12-titre"]);
+    useDialogs.getState().answer({ value: "", checked: true, picked: ["12-titre"] });
+    expect(await run).toBe(true);
+    expect(create.mock.calls[0][3].targetBranch).toBe("develop");
+    expect(create.mock.calls[0][3].body).toMatch(/Closes #12$/);
+  });
+
+  it("branche seule : le dit, sans fenêtre", async () => {
+    vi.spyOn(api, "stack").mockResolvedValue([b("a", null, "new")]);
+    expect(await pushStack(PATH, "a")).toBe(false);
+    expect(useDialogs.getState().current).toBeNull();
+  });
+});

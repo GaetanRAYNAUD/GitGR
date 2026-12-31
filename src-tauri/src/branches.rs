@@ -899,10 +899,21 @@ pub fn push_target(path: &Path, branch: &str, to: Option<&str>) -> Result<PushTa
 
 /// Pousse la branche locale `branch`, courante ou non, avec les mêmes règles que `push`.
 pub fn push_branch(path: &Path, branch: &str, force: bool, to: Option<&str>) -> Result<(), String> {
+    push_branch_with(path, branch, force, to, None)
+}
+
+/// Comme [`push_branch`] ; `expected` : commit que la branche distante doit encore avoir pour un
+/// push forcé, au lieu de celui du dernier fetch (un fetch a pu passer depuis la confirmation).
+pub fn push_branch_with(path: &Path, branch: &str, force: bool, to: Option<&str>, expected: Option<&str>) -> Result<(), String> {
     let target = push_target(path, branch, to)?;
+    let mut lease = "--force-with-lease".to_string();
+    if let Some(sha) = expected {
+        check_sha(sha)?;
+        lease = format!("{lease}={}:{sha}", target.branch);
+    }
     let mut args = vec!["push", "-q"];
     if force {
-        args.push("--force-with-lease");
+        args.push(&lease);
     }
     if target.track {
         args.push("-u");
@@ -1541,6 +1552,19 @@ fn rebasing_refs(path: &Path) -> Vec<String> {
     texts.iter().flat_map(|t| t.lines()).filter(|l| l.starts_with("refs/heads/")).map(str::to_string).collect()
 }
 
+/// Branches locales (`args` : filtres de `for-each-ref`), avec leur commit, sans les refs
+/// symboliques (cf. [`other_branches`]).
+fn local_branches(path: &Path, args: &[&str]) -> Result<Vec<(String, String)>, String> {
+    let base = ["for-each-ref", "--format=%(objectname) %(refname) %(symref)"];
+    let out = run(Some(path), &[&base, args, &["refs/heads/"]].concat())?;
+    let all = out.lines().filter_map(|l| {
+        let mut fields = l.split_whitespace();
+        let (sha, full, None) = (fields.next()?, fields.next()?, fields.next()) else { return None };
+        Some((full.strip_prefix("refs/heads/")?.to_string(), sha.to_string()))
+    });
+    Ok(all.collect())
+}
+
 /// Branches locales autres que la courante (`args` : filtres de `for-each-ref`), avec leur commit.
 /// Sans les refs symboliques (`master` → `main`) : elles suivent la branche qu'elles désignent, et
 /// git refuse de déplacer les deux à la fois.
@@ -1548,14 +1572,10 @@ fn other_branches(path: &Path, args: &[&str]) -> Result<Vec<(StackBranch, String
     let current = current_branch(path);
     let used = run(Some(path), &["worktree", "list", "--porcelain"]).unwrap_or_default();
     let rebasing = rebasing_refs(path);
-    let base = ["for-each-ref", "--format=%(objectname) %(refname) %(symref)"];
-    let out = run(Some(path), &[&base, args, &["refs/heads/"]].concat())?;
-    let all = out.lines().filter_map(|l| {
-        let mut fields = l.split_whitespace();
-        let (sha, full, None) = (fields.next()?, fields.next()?, fields.next()) else { return None };
-        let name = full.strip_prefix("refs/heads/")?.to_string();
-        let elsewhere = used.lines().any(|l| l.strip_prefix("branch ") == Some(full)) || rebasing.iter().any(|r| r == full);
-        (current.as_deref() != Some(&name)).then(|| (StackBranch { name, elsewhere }, sha.to_string()))
+    let all = local_branches(path, args)?.into_iter().filter(|(name, _)| current.as_ref() != Some(name)).map(|(name, sha)| {
+        let full = format!("refs/heads/{name}");
+        let elsewhere = used.lines().any(|l| l.strip_prefix("branch ") == Some(&full)) || rebasing.contains(&full);
+        (StackBranch { name, elsewhere }, sha)
     });
     Ok(all.collect())
 }
@@ -1642,6 +1662,98 @@ pub fn stack_behind(path: &Path, old: &str, new: &str) -> Result<Vec<StackBranch
     let trunks = trunks(path);
     let all = other_branches(path, &[])?.into_iter().filter(|(b, _)| !trunks.contains(&b.name));
     Ok(all.filter(|(b, sha)| moved.contains_key(sha) || above.contains(&b.name)).map(|(b, _)| b).collect())
+}
+
+/// Branche d'une pile à pousser ([`stack`]).
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct StackPush {
+    pub name: String,
+    /// Branche de la pile juste en dessous ; absente : la branche principale.
+    pub below: Option<String>,
+    /// Où elle part (mêmes règles que [`push_branch`]).
+    pub remote: String,
+    pub remote_branch: String,
+    /// Commit de la branche distante au dernier fetch.
+    pub remote_sha: Option<String>,
+    /// Par rapport au dernier fetch : `new`, `gone` (suivie, mais disparue du serveur), `upToDate`,
+    /// `ahead`, `behind`, `force` (réécrite ici : un push simple serait refusé), `diverged` (la
+    /// distante a aussi des commits que la locale n'a jamais eus), ou `other` (elle suit la branche
+    /// principale ou celle d'une autre : la pousser l'écraserait).
+    pub state: &'static str,
+}
+
+/// La branche locale a-t-elle déjà contenu le commit `sha` (d'après son reflog) ?
+fn once_had(path: &Path, name: &str, sha: &str) -> bool {
+    let log = run(Some(path), &["log", "-g", "-n", "500", "--no-show-signature", "--format=%H", &format!("refs/heads/{name}"), "--"]).unwrap_or_default();
+    let mut seen: Vec<&str> = log.lines().collect();
+    seen.sort_unstable();
+    seen.dedup();
+    !seen.is_empty() && run(Some(path), &[&["rev-list", "-n", "1", sha, "--not"], seen.as_slice()].concat()).is_ok_and(|out| out.is_empty())
+}
+
+/// Pile dont fait partie `branch`, de bas en haut : les branches locales sur sa ligne de premiers
+/// parents, en dessous (jusqu'à la branche principale) et au-dessus. Vide pour la branche
+/// principale ou une branche qui n'a pas de commit à elle.
+pub fn stack(path: &Path, branch: &str) -> Result<Vec<StackPush>, String> {
+    check_dir(path)?;
+    if branch.starts_with('-') || !local_exists(path, branch) {
+        return Err("branch_not_found".into());
+    }
+    let trunks = trunks(path);
+    if trunks.iter().any(|t| t == branch) {
+        return Ok(Vec::new());
+    }
+    // Commits à exclure : ceux de la branche principale, locale ou sur un remote.
+    let bases = run(Some(path), &["for-each-ref", "--format=%(refname)", "refs/heads/", "refs/remotes/"])?;
+    let remotes = remotes(path);
+    let is_trunk = |full: &str| {
+        trunks.iter().any(|t| full.strip_prefix("refs/heads/") == Some(t) || remotes.iter().any(|r| full.strip_prefix("refs/remotes/") == Some(&format!("{r}/{t}"))))
+    };
+    let bases: Vec<&str> = bases.lines().filter(|full| is_trunk(full)).collect();
+    // Du plus récent au plus ancien, sans suivre les branches fusionnées dans celle-ci.
+    let line = |full: &str| -> Result<Vec<String>, String> {
+        let out = run(Some(path), &[&["rev-list", "--first-parent", full, "--not"], bases.as_slice()].concat())?;
+        Ok(out.lines().map(str::to_string).collect())
+    };
+    let own = line(&format!("refs/heads/{branch}"))?;
+    let Some(tip) = own.first() else { return Ok(Vec::new()) };
+    let above = local_branches(path, &["--contains", tip])?;
+    let mut members: Vec<(String, Vec<String>)> = Vec::new();
+    for (name, sha) in local_branches(path, &[])? {
+        if trunks.contains(&name) {
+            continue;
+        }
+        let commits = if own.contains(&sha) || above.iter().any(|(n, _)| *n == name) { line(&format!("refs/heads/{name}"))? } else { continue };
+        if own.contains(&sha) || commits.contains(tip) {
+            members.push((name, commits));
+        }
+    }
+    members.sort_by_key(|(_, commits)| commits.len());
+    let targets = members.iter().map(|(name, _)| push_target(path, name, None)).collect::<Result<Vec<_>, _>>()?;
+    let mut out = Vec::new();
+    for (i, (name, commits)) in members.iter().enumerate() {
+        let below = commits.iter().skip(1).find_map(|c| members.iter().find(|(_, other)| other.first() == Some(c)));
+        let target = &targets[i];
+        let remote_branch = target.branch.strip_prefix("refs/heads/").unwrap_or(&target.branch).to_string();
+        let ancestor = |a: &str, b: &str| run(Some(path), &["merge-base", "--is-ancestor", a, b]).is_ok();
+        let remote_sha = run(Some(path), &["rev-parse", "-q", "--verify", &format!("refs/remotes/{}/{remote_branch}^{{commit}}", target.remote)]).ok();
+        // `git switch -c b origin/a` : b suit la branche de a, et `git push` irait dessus.
+        let shared = || targets.iter().enumerate().any(|(j, t)| j != i && t.remote == target.remote && t.branch == target.branch);
+        let other = trunks.contains(&remote_branch) || (remote_branch != *name && (local_exists(path, &remote_branch) || shared()));
+        let state = match &remote_sha {
+            _ if other => "other",
+            None if upstream_of(path, name).is_some_and(|(r, _)| r != ".") => "gone",
+            None => "new",
+            Some(there) if *there == commits[0] => "upToDate",
+            Some(there) if ancestor(there, &commits[0]) => "ahead",
+            Some(there) if ancestor(&commits[0], there) => "behind",
+            Some(there) if once_had(path, name, there) => "force",
+            Some(_) => "diverged",
+        };
+        out.push(StackPush { name: name.clone(), below: below.map(|(n, _)| n.clone()), remote: target.remote.clone(), remote_branch, remote_sha, state });
+    }
+    Ok(out)
 }
 
 /// Issue de [`restack`] pour une branche ; `conflict` : elle n'a pas bougé.
@@ -3060,6 +3172,79 @@ mod tests {
         assert_eq!(git(p, &["show", "refs/heads/c:c.txt"]), "1");
         assert_eq!(read(p, "f.txt"), "local\n");
         assert_eq!(restack(p, &old, &new, &all).unwrap_err(), "stack_stale");
+    }
+
+    #[test]
+    fn stack_to_push_says_what_each_branch_needs() {
+        let repo = temp_repo();
+        let p = repo.path();
+        stack(p);
+        let bare = tempfile::tempdir().unwrap();
+        git(bare.path(), &["init", "-q", "--bare"]);
+        git(p, &["remote", "add", "origin", &bare.path().to_string_lossy()]);
+        git(p, &["push", "-q", "-u", "origin", "main", "a", "b"]);
+        let list = |b: &str| -> Vec<String> {
+            let all = super::stack(p, b).unwrap().into_iter();
+            all.map(|s| format!("{} sur {} : {}", s.name, s.below.unwrap_or("-".into()), s.state)).collect()
+        };
+        assert_eq!(list("a"), ["a sur - : upToDate", "b sur a : upToDate", "c sur b : new"]);
+        assert_eq!(list("c"), list("a"));
+        assert!(list("main").is_empty());
+
+        // a réécrite, b et c rejouées : a et b demandent un push forcé.
+        git(p, &["switch", "-q", "a"]);
+        let old = git(p, &["rev-parse", "HEAD"]);
+        git(p, &["commit", "-q", "--amend", "-m", "autre"]);
+        restack(p, &old, &git(p, &["rev-parse", "HEAD"]), &["b".into(), "c".into()]).unwrap();
+        assert_eq!(list("b"), ["a sur - : force", "b sur a : force", "c sur b : new"]);
+        push_branch(p, "a", true, None).unwrap();
+        commit_file(p, "a2.txt", "2\n");
+        // a a avancé : b part du milieu de sa ligne, elle n'est plus au-dessus.
+        assert_eq!(list("a"), ["a sur - : ahead"]);
+        git(p, &["push", "-q"]);
+        git(p, &["reset", "-q", "--hard", "HEAD~1"]);
+        assert_eq!(list("b"), ["a sur - : behind", "b sur a : force", "c sur b : new"]);
+
+        // Une branche qui a fusionné la pile n'en fait pas partie, et n'a pas de pile à elle.
+        git(p, &["switch", "-q", "-c", "essais", "main"]);
+        commit_file(p, "e.txt", "e\n");
+        git(p, &["merge", "-q", "--no-edit", "c"]);
+        assert_eq!(list("c").len(), 3);
+        assert_eq!(list("essais"), ["essais sur - : new"]);
+    }
+
+    #[test]
+    fn stack_to_push_spots_what_a_push_would_overwrite() {
+        let repo = temp_repo();
+        let p = repo.path();
+        let [_, _, c] = stack(p);
+        let bare = tempfile::tempdir().unwrap();
+        git(bare.path(), &["init", "-q", "--bare"]);
+        git(p, &["remote", "add", "origin", &bare.path().to_string_lossy()]);
+        git(p, &["push", "-q", "-u", "origin", "main", "a", "b", "c"]);
+        let states = || super::stack(p, "a").unwrap().into_iter().map(|s| s.state).collect::<Vec<_>>();
+
+        // Commit d'un collègue sur c, récupéré mais jamais repris, puis c réécrite ici.
+        git(p, &["switch", "-q", "--detach", "c"]);
+        commit_file(p, "collegue.txt", "1\n");
+        git(p, &["push", "-q", "origin", "HEAD:refs/heads/c"]);
+        git(p, &["switch", "-q", "c"]);
+        git(p, &["commit", "-q", "--amend", "-m", "réécrite"]);
+        assert_eq!(states(), ["upToDate", "upToDate", "diverged"]);
+        // Le fetch a eu lieu après la confirmation : le commit attendu n'est plus le bon.
+        assert_eq!(push_branch_with(p, "c", true, None, Some(&c)).unwrap_err(), "push_stale");
+        let there = super::stack(p, "a").unwrap()[2].remote_sha.clone().unwrap();
+        push_branch_with(p, "c", true, None, Some(&there)).unwrap();
+        assert_eq!(states(), ["upToDate"; 3]);
+
+        // Suivie, mais supprimée du serveur (PR fusionnée par un squash).
+        git(p, &["push", "-q", "origin", "--delete", "a"]);
+        assert_eq!(states(), ["gone", "upToDate", "upToDate"]);
+
+        // b et c suivent la branche d'une autre : jamais poussées dessus.
+        git(p, &["branch", "-q", "-u", "origin/main", "b"]);
+        git(p, &["branch", "-q", "-u", "origin/b", "c"]);
+        assert_eq!(states(), ["gone", "other", "other"]);
     }
 
     #[test]

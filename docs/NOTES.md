@@ -47,7 +47,7 @@ Les deux premières (conflits prévus, fixup vers un commit) sont faites, cf. FA
   - proposer le commit d'après le blame des lignes (comme `git absorb`).
 - [ ] **3. Branches empilées** (`main` ← A ← B ← C), pile déduite du graphe, rien d'enregistré. Une PR par lot :
   - Garder la pile entière : fait, cf. FAIT.md.
-  - Pousser la pile : une confirmation avec la liste des branches, `--force-with-lease` seulement où il le faut ; PR / MR créées avec la branche du dessous pour cible.
+  - Pousser la pile : fait, cf. FAIT.md.
   - Après le merge de A : rejouer B sur `main` sans les commits de A (même après un squash) et passer la cible de sa PR / MR sur `main`.
 
 **Relecture de PR / MR**

@@ -956,10 +956,11 @@ pub async fn push(path: String, force: bool, remote: Option<String>) -> Result<(
     branches::push(Path::new(&path), force, remote.as_deref())
 }
 
-/// Pousse une branche locale qui n'est pas forcément la courante.
+/// Pousse une branche locale qui n'est pas forcément la courante. `expected` : commit que la
+/// branche distante doit encore avoir pour un push forcé (absent : celui du dernier fetch).
 #[tauri::command]
-pub async fn push_branch(path: String, branch: String, force: bool, remote: Option<String>) -> Result<(), String> {
-    branches::push_branch(Path::new(&path), &branch, force, remote.as_deref())
+pub async fn push_branch(path: String, branch: String, force: bool, remote: Option<String>, expected: Option<String>) -> Result<(), String> {
+    branches::push_branch_with(Path::new(&path), &branch, force, remote.as_deref(), expected.as_deref())
 }
 
 /// Met à jour une autre branche que la courante depuis sa branche suivie (avance rapide).
@@ -996,6 +997,12 @@ pub async fn merge_branch(path: String, branch: String, auto_stash: bool, no_ver
 #[tauri::command]
 pub async fn rebase_onto(path: String, branch: String, auto_stash: bool, update_refs: Option<bool>) -> Result<OpResult, String> {
     branches::rebase_onto_with(Path::new(&path), &branch, auto_stash, update_refs)
+}
+
+/// Pile dont fait partie `branch`, de bas en haut, et ce que demande le push de chacune.
+#[tauri::command]
+pub async fn stack(path: String, branch: String) -> Result<Vec<branches::StackPush>, String> {
+    blocking(move || branches::stack(Path::new(&path), &branch)).await
 }
 
 /// Branches de la pile en dessous de la courante, qu'un rebase sur `branch` peut déplacer aussi.

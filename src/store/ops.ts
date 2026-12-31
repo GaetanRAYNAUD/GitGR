@@ -121,6 +121,9 @@ interface OpsStore {
   mergeInto(path: string, ref: GitRef): Promise<boolean>;
   /** Rebase la branche courante sur une branche (locale ou distante). */
   rebaseOnto(path: string, ref: GitRef): Promise<boolean>;
+  /** Pousse ces branches dans l'ordre (`expected` : push forcé, si la distante a encore ce
+   *  commit) ; celles en échec, ou `null` si tout s'est arrêté (dit, avec `retry` pour réessayer). */
+  pushStack(path: string, branches: { name: string; expected: string | null }[], retry: () => unknown): Promise<{ name: string; error: string }[] | null>;
   /** Rejoue `branches` sur la branche courante, réécrite de `old` à `next` (cf. store/stack.ts). */
   restack(path: string, branch: string, old: string, next: string, branches: string[]): Promise<boolean>;
   /** Déplace une branche qui n'est pas la courante sur un commit (confirmation). */
@@ -870,6 +873,26 @@ export const useOps = create<OpsStore>((set, get) => {
         await selectHead(path);
       }
       return true;
+    },
+
+    async pushStack(path, branches, retry) {
+      // Une seule commande pour l'interface ; une branche refusée n'empêche pas les suivantes.
+      const out = await exec(path, "push", async () => {
+        const failed: { name: string; error: string }[] = [];
+        for (const b of branches) {
+          try {
+            await api.pushBranch(path, b.name, b.expected !== null, null, b.expected);
+          } catch (e) {
+            // Annulé, ou serveur injoignable : pas les suivantes.
+            if (["cancelled", "network_stalled"].includes(errorCode(e)) || isNet(errorCode(e))) throw e;
+            failed.push({ name: b.name, error: errorCode(e) });
+          }
+        }
+        return failed;
+      });
+      if (out.ok) return out.value;
+      fail(out.error, netActions(out.error, retry));
+      return null;
     },
 
     async restack(path, branch, old, next, branches) {

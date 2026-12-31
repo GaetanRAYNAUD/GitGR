@@ -325,6 +325,12 @@
     "pushedTitle": "Modifier un commit déjà pushé ?"
   },
   "stack": {
+    "menu": "Pusher la pile…",
+    "pushTitle": "Pusher la pile",
+    "pushSubmit": "Pusher",
+    "pushBodyForce": "De bas en haut, chaque branche vers sa branche distante. Un push forcé remplace les commits du serveur ; il est refusé si quelqu’un a pushé depuis votre dernier fetch.",
+    "pushed_one": "{{branches}} pushée.",
+    "pushed_other": "{{count}} branches pushées : {{branches}}.",
     "body": "{{branch}} a été réécrite. Ces branches partent encore de ses anciens commits ; elles seront rejouées sur les nouveaux, sans toucher à vos fichiers. Celles déjà pushées demanderont un push forcé."
   },
   "fixup": {
