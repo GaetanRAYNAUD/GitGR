@@ -785,6 +785,7 @@ test("une branche mise en avant dans le graphe : ses commits, les autres estomp�
   await page.goto("/");
   await openNextRepo(page, "GitGR");
   await page.getByRole("tree").getByRole("treeitem", { name: /ssh-agent/ }).first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Plus", exact: true }).hover();
   await page.getByRole("menuitem", { name: "Mettre en avant ses commits dans le graphe" }).click();
   const bar = page.getByRole("search", { name: "Chercher dans le graphe" });
   await expect(bar).toContainText("Commits de « fix/ssh-agent »");

@@ -102,16 +102,31 @@ function resetItem(t: TFunction, path: string, sha: string, refs: RefsInfo | nul
   };
 }
 
-/** Actions sur le commit pointé par une branche : nouvelle branche, cherry-pick, reset, revert. */
-function tipItems(t: TFunction, path: string, r: GitRef, refs: RefsInfo | null): MenuItem[] {
+/** Réécrire la branche courante d'après une autre : rebase interactif, reset. Rien pour elle-même. */
+function rewriteItems(t: TFunction, path: string, r: GitRef, refs: RefsInfo | null): MenuItem[] {
+  const head = refs?.headBranch ?? "HEAD";
+  const isHead = r.kind === "local" && r.short === refs?.headBranch;
+  return [
+    ...(isHead || !refs?.headBranch ? [] : [{
+      label: t("rebase.ontoMenu", { branch: head }),
+      title: useWork.getState().repos[path]?.status?.operation ? t("menu.why.operation") : t("rebase.ontoHint", { branch: head, onto: r.short }),
+      disabled: !!useWork.getState().repos[path]?.status?.operation,
+      onClick: () => useRebaseView.getState().show(path, r.name, r.short, true),
+    }]),
+    ...(isHead ? [] : [resetItem(t, path, r.target, refs)]),
+  ];
+}
+
+/** « Plus » d'une branche : le rare, puis ce qui ne change que l'affichage. */
+function moreItem(t: TFunction, path: string, r: GitRef, refs: RefsInfo | null): MenuItem {
   const ops = useOps.getState();
   const head = refs?.headBranch ?? "HEAD";
   const merge = isMergeCommit(path, r.target);
   const noHead = !refs?.head;
   // La branche courante sur elle-même : « Cherry-pick du commit de main sur main » n'a pas de sens.
   const isHead = r.kind === "local" && r.short === refs?.headBranch;
-  return [
-    { label: t("menu.newBranch"), onClick: () => ops.newBranch(path, r.name, r.short) },
+  const items: MenuItem[] = [
+    ...(r.kind === "local" ? [upstreamSub(t, path, r, refs)] : []),
     ...(r.kind !== "tag" && refs?.remotes.length
       ? [{ label: t("ci.branchMenu"), title: t("ci.branchMenuHint"), onClick: () => useCiView.getState().show(path, r.kind === "remote" ? r.short.slice(r.short.indexOf("/") + 1) : r.short) }]
       : []),
@@ -139,27 +154,38 @@ function tipItems(t: TFunction, path: string, r: GitRef, refs: RefsInfo | null):
           title: t("worktrees.newHint"),
           onClick: () => void useWorktrees.getState().create(path, { start: r.name, startLabel: r.short }),
         },
-    ...(isHead || !refs?.headBranch ? [] : [{
-      label: t("rebase.ontoMenu", { branch: head }),
-      title: useWork.getState().repos[path]?.status?.operation ? t("menu.why.operation") : t("rebase.ontoHint", { branch: head, onto: r.short }),
-      disabled: !!useWork.getState().repos[path]?.status?.operation,
-      onClick: () => useRebaseView.getState().show(path, r.name, r.short, true),
-    }]),
+    {
+      label: t("menu.short.detached"),
+      disabled: r.target === refs?.head && !refs?.headBranch,
+      onClick: () => ops.checkoutDetached(path, r.target),
+    },
+    "sep",
     ...(isHead ? [] : [{
       label: t("menu.short.cherryPick", { branch: head }),
       disabled: noHead || r.target === refs?.head || merge,
       title: noHead ? t("menu.why.noHead") : merge ? t("multi.cherryPickMerge") : r.target === refs?.head ? t("menu.why.sameCommit", { branch: head }) : undefined,
       onClick: () => void ops.cherryPick(path, [r.target]),
     }]),
-    resetItem(t, path, r.target, refs),
     {
       label: t("menu.short.revert"),
       disabled: noHead || merge,
       title: noHead ? t("menu.why.noHead") : merge ? t("multi.revertMerge") : t("multi.revertHint"),
       onClick: () => void ops.revert(path, [r.target]),
     },
+    "sep",
+    highlightItem(t, path, r),
+    ...branchColorItems(t, r),
   ];
+  return { label: t("menu.more"), items };
 }
+
+/** Met en avant dans le graphe les commits de la branche ou du tag. */
+function highlightItem(t: TFunction, path: string, r: GitRef): MenuItem {
+  return { label: t("graphFind.refMenu"), title: t("graphFind.refMenuHint"), onClick: () => void showRefInGraph(path, r) };
+}
+
+/** Suppressions possibles : seule, à plat ; plusieurs, dans « Supprimer ». */
+const deleteGroup = (t: TFunction, items: MenuItem[]): MenuItem => (items.length > 1 ? { label: t("menu.deleteGroup"), items } : items[0]);
 
 /** Le commit est-il un merge (d'après l'historique chargé) ? */
 function isMergeCommit(path: string, sha: string): boolean {
@@ -228,10 +254,11 @@ function stackItem(t: TFunction, path: string, r: GitRef, refs: RefsInfo | null)
     return { text: e.above.length === 0 ? t("stack.leaveHintNone") : t(e.merged ? "stack.leaveHintMerged" : "stack.leaveHintUnmerged") };
   };
   const busy = !!useWork.getState().repos[path]?.status?.operation;
-  return [
+  const items: MenuItem[] = [
     ...(refs?.remotes.length ? [{ label: t("stack.menu"), title: t("stack.menuHint"), hint, onClick: () => void pushStack(path, r.short) }] : []),
     { label: t("stack.leave"), disabled: busy, title: busy ? t("menu.why.operation") : t("stack.leaveHint"), hint: exit, onClick: () => void leaveStack(path, r.short) },
   ];
+  return [{ label: t("stack.group"), items }];
 }
 
 /** Branche suivie : les branches du même nom sur chaque remote, une autre au choix, aucune. */
@@ -297,31 +324,28 @@ export function branchColorItems(t: TFunction, r: GitRef): MenuItem[] {
   return items;
 }
 
-/** Clic droit sur une branche (barre latérale ou étiquette du graphe), par groupes : réseau,
- *  merge / rebase, checkout, commit pointé, PR / MR, gestion de la branche. */
+/** Clic droit sur une branche (barre latérale ou étiquette du graphe), par groupes : checkout
+ *  et réseau, merge / rebase, nouvelle branche et PR / MR, réécriture, gestion ; le rare dans « Plus ». */
 export function refMenu(t: TFunction, path: string, r: GitRef, refs: RefsInfo | null): MenuItem[] {
   const ops = useOps.getState();
   const head = refs?.headBranch ?? null;
   const copyName: MenuItem = { label: t("menu.copyName"), onClick: () => copy(r.short) };
-  const colors = r.kind === "tag" ? [] : branchColorItems(t, r);
   const pulls = pullItems(t, path, r, refs);
-  const pullGroup: MenuItem[] = pulls.length ? ["sep", ...pulls] : [];
   // Le nom une fois, en tête ; les actions dessous parlent de « elle ».
   const header: MenuItem = { header: r.short };
-  const highlight: MenuItem = { label: t("graphFind.refMenu"), title: t("graphFind.refMenuHint"), onClick: () => void showRefInGraph(path, r) };
-  const detached: MenuItem = {
-    label: t("menu.short.detached"),
-    disabled: r.target === refs?.head && !head,
-    onClick: () => ops.checkoutDetached(path, r.target),
-  };
+  const newBranch: MenuItem = { label: t("menu.newBranch"), onClick: () => ops.newBranch(path, r.name, r.short) };
+  const rewrite = r.kind === "tag" ? [] : rewriteItems(t, path, r, refs);
+  const rewriteGroup: MenuItem[] = rewrite.length ? ["sep", ...rewrite] : [];
 
   if (r.kind === "local") {
     const current = r.short === head;
     const upstream = r.upstream && !r.gone ? r.upstream : null;
     const noUpstream = r.gone ? t("menu.why.gone", { upstream: r.upstream }) : t("menu.why.noUpstream");
     const remoteOf = upstream ? (refs?.refs ?? []).find((x) => x.kind === "remote" && x.short === upstream) : undefined;
+    const several = r.gone || !!remoteOf;
     return [
       header,
+      ...(current ? [] : [{ label: t("menu.short.checkout"), onClick: () => ops.checkout(path, r.short) }]),
       {
         label: current ? t("menu.pull") : t("menu.short.pullFf"),
         disabled: !upstream,
@@ -333,47 +357,40 @@ export function refMenu(t: TFunction, path: string, r: GitRef, refs: RefsInfo | 
         onClick: () => void (current ? ops.push(path) : ops.pushBranch(path, r.short)),
       },
       ...stackItem(t, path, r, refs),
-      upstreamSub(t, path, r, refs),
       ...(current ? [] : (["sep", ...integrateItems(t, path, r, refs)] as MenuItem[])),
       "sep",
-      {
-        label: t("menu.checkout"),
-        items: [
-          { label: t("menu.short.checkout"), disabled: current, title: current ? t("menu.why.current") : undefined, onClick: () => ops.checkout(path, r.short) },
-          detached,
-        ],
-      },
-      "sep",
-      ...tipItems(t, path, r, refs),
-      ...pullGroup,
+      newBranch,
+      ...pulls,
+      ...rewriteGroup,
       "sep",
       { label: t("menu.rename"), onClick: () => ops.renameBranch(path, r.short) },
-      {
-        label: t("menu.short.delete"),
-        danger: true,
-        disabled: current,
-        title: current ? t("menu.why.deleteCurrent") : undefined,
-        onClick: () => ops.deleteBranch(path, r.short),
-      },
-      ...(r.gone
-        ? ([{ label: t("branch.goneMenu", { count: goneBranches(refs).length }), danger: true, disabled: goneBranches(refs).length === 0, onClick: () => ops.deleteGoneBranches(path) }] as MenuItem[])
-        : []),
-      ...(remoteOf
-        ? ([
-            { label: t("menu.short.deleteOn", { remote: remoteOf.short }), danger: true, onClick: () => ops.deleteRemoteBranch(path, remoteOf.short) },
-            {
-              label: t("menu.short.deleteBoth", { remote: remoteOf.short }),
-              danger: true,
-              disabled: current,
-              title: current ? t("menu.why.deleteCurrent") : undefined,
-              onClick: () => ops.deleteBoth(path, r.short, remoteOf.short),
-            },
-          ] as MenuItem[])
-        : []),
+      deleteGroup(t, [
+        {
+          label: several ? t("menu.short.deleteHere") : t("menu.short.delete"),
+          danger: true,
+          disabled: current,
+          title: current ? t("menu.why.deleteCurrent") : undefined,
+          onClick: () => ops.deleteBranch(path, r.short),
+        },
+        ...(r.gone
+          ? ([{ label: t("branch.goneMenu", { count: goneBranches(refs).length }), danger: true, disabled: goneBranches(refs).length === 0, onClick: () => ops.deleteGoneBranches(path) }] as MenuItem[])
+          : []),
+        ...(remoteOf
+          ? ([
+              { label: t("menu.short.deleteOn", { remote: remoteOf.short }), danger: true, onClick: () => ops.deleteRemoteBranch(path, remoteOf.short) },
+              {
+                label: t("menu.short.deleteBoth", { remote: remoteOf.short }),
+                danger: true,
+                disabled: current,
+                title: current ? t("menu.why.deleteCurrent") : undefined,
+                onClick: () => ops.deleteBoth(path, r.short, remoteOf.short),
+              },
+            ] as MenuItem[])
+          : []),
+      ]),
       "sep",
-      highlight,
-      ...colors,
       copyName,
+      moreItem(t, path, r, refs),
     ];
   }
   if (r.kind === "remote") {
@@ -383,6 +400,7 @@ export function refMenu(t: TFunction, path: string, r: GitRef, refs: RefsInfo | 
     const split = splitRemoteBranch((refs?.remotes ?? []).map((x) => x.name), r.short);
     return [
       header,
+      { label: t("menu.short.checkoutTracking", { branch: local?.short ?? r.short }), onClick: () => ops.checkoutRemote(path, r.short) },
       ...(local
         ? ([
             {
@@ -390,57 +408,51 @@ export function refMenu(t: TFunction, path: string, r: GitRef, refs: RefsInfo | 
               title: localCurrent ? undefined : t("menu.why.ffOnly"),
               onClick: () => void (localCurrent ? ops.pull(path) : ops.fastForward(path, local.short)),
             },
-            "sep",
           ] as MenuItem[])
         : []),
       // Une autre branche distante que celle que suit la branche courante : la tirer dedans
       // (stratégie de pull habituelle), sans changer son suivi.
       ...(head && !localCurrent && split
-        ? ([{ label: t("menu.pullFromOther", { source: r.short, branch: head }), onClick: () => void ops.pullFrom(path, split.remote, split.local) }, "sep"] as MenuItem[])
+        ? ([{ label: t("menu.pullFromOther", { source: r.short, branch: head }), onClick: () => void ops.pullFrom(path, split.remote, split.local) }] as MenuItem[])
         : []),
+      "sep",
       ...integrateItems(t, path, r, refs),
       "sep",
-      {
-        label: t("menu.checkout"),
-        items: [
-          { label: t("menu.short.checkoutTracking", { branch: local?.short ?? r.short }), onClick: () => ops.checkoutRemote(path, r.short) },
-          detached,
-        ],
-      },
+      newBranch,
+      ...pulls,
+      ...rewriteGroup,
       "sep",
-      ...tipItems(t, path, r, refs),
-      ...pullGroup,
+      deleteGroup(t, [
+        { label: t("menu.short.deleteRemote"), danger: true, onClick: () => ops.deleteRemoteBranch(path, r.short) },
+        ...(local
+          ? ([
+              {
+                label: t("menu.short.deleteLocalOf", { branch: local.short }),
+                danger: true,
+                disabled: localCurrent,
+                title: localCurrent ? t("menu.why.deleteCurrent") : undefined,
+                onClick: () => ops.deleteBranch(path, local.short),
+              },
+              {
+                label: t("menu.short.deleteBothRemote", { branch: local.short }),
+                danger: true,
+                disabled: localCurrent,
+                title: localCurrent ? t("menu.why.deleteCurrent") : undefined,
+                onClick: () => ops.deleteBoth(path, local.short, r.short),
+              },
+            ] as MenuItem[])
+          : []),
+      ]),
       "sep",
-      { label: t("menu.short.deleteRemote"), danger: true, onClick: () => ops.deleteRemoteBranch(path, r.short) },
-      ...(local
-        ? ([
-            {
-              label: t("menu.short.deleteLocalOf", { branch: local.short }),
-              danger: true,
-              disabled: localCurrent,
-              title: localCurrent ? t("menu.why.deleteCurrent") : undefined,
-              onClick: () => ops.deleteBranch(path, local.short),
-            },
-            {
-              label: t("menu.short.deleteBothRemote", { branch: local.short }),
-              danger: true,
-              disabled: localCurrent,
-              title: localCurrent ? t("menu.why.deleteCurrent") : undefined,
-              onClick: () => ops.deleteBoth(path, local.short, r.short),
-            },
-          ] as MenuItem[])
-        : []),
-      "sep",
-      highlight,
-      ...colors,
       copyName,
+      moreItem(t, path, r, refs),
     ];
   }
   const remotes = (refs?.remotes ?? []).map((x) => x.name);
   const remote = defaultRemote(remotes);
   return [
     header,
-    { label: t("menu.newBranch"), onClick: () => ops.newBranch(path, r.name, r.short) },
+    newBranch,
     { label: t("menu.checkoutDetached"), onClick: () => ops.checkoutDetached(path, r.target) },
     "sep",
     { label: t("release.menu"), title: t("release.menuHint"), onClick: () => useReleaseDialog.getState().show(path, r.short) },
@@ -454,7 +466,7 @@ export function refMenu(t: TFunction, path: string, r: GitRef, refs: RefsInfo | 
         },
     { label: t("menu.short.delete"), danger: true, onClick: () => void ops.deleteTag(path, r.short) },
     "sep",
-    highlight,
+    highlightItem(t, path, r),
     copyName,
   ];
 }

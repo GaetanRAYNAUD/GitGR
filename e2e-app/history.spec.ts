@@ -736,6 +736,7 @@ test("branche mise en avant dans le graphe : ses commits, les autres estompés",
     const { page } = app;
     const graph = page.getByRole("listbox", { name: "Historique des commits" });
     await page.getByRole("tree", { name: "Branches, tags et stashes" }).getByRole("treeitem", { name: "autre", exact: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Plus", exact: true }).hover();
     await page.getByRole("menuitem", { name: "Mettre en avant ses commits dans le graphe" }).click();
     await expect(page.getByRole("search", { name: "Chercher dans le graphe" })).toContainText("Commits de « autre »");
     await expect(graph.locator(".commit-row.found", { hasText: "b : sur autre" })).toHaveCount(1);

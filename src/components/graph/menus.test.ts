@@ -3,7 +3,7 @@ import type { TFunction } from "i18next";
 import type { GitRef } from "../../lib/types";
 import { useApp } from "../../store/app";
 import { useBranchColorPopover } from "../BranchColorPopover";
-import { type MenuAction, type MenuItem, useContextMenu } from "../ContextMenu";
+import { type MenuAction, type MenuItem, type MenuSub, useContextMenu } from "../ContextMenu";
 import { useBisect } from "../../store/bisect";
 import { useWork } from "../../store/worktree";
 import { useDialogs } from "../../store/dialogs";
@@ -103,8 +103,9 @@ describe("branchColorItems", () => {
   });
 
   it("figure dans le menu des branches, pas dans celui des tags", () => {
-    expect(labels(refMenu(t, "/r", ref("local", "main"), null))).toContain("menu.branchColor");
-    expect(labels(refMenu(t, "/r", ref("remote", "origin/main"), null))).toContain("menu.branchColor");
+    const more = (r: GitRef) => (refMenu(t, "/r", r, null).slice(-1)[0] as MenuSub).items;
+    expect(labels(more(ref("local", "main")))).toContain("menu.branchColor");
+    expect(labels(more(ref("remote", "origin/main")))).toContain("menu.branchColor");
     expect(labels(refMenu(t, "/r", ref("tag", "v1"), null))).not.toContain("menu.branchColor");
   });
 });
@@ -151,6 +152,30 @@ describe("commits d'un auteur", () => {
     useConflictView.getState().show("/r", "a.txt");
     expect(item()).toMatchObject({ disabled: true, title: "menu.why.conflict" });
     useConflictView.getState().close("/r");
+  });
+});
+
+describe("menu d'une branche", () => {
+  const main = { ...ref("local", "main"), target: "h" };
+  const topic = { ...ref("local", "sujet"), upstream: "origin/sujet" };
+  const remote = ref("remote", "origin/sujet");
+  const refs = (list: GitRef[]) => ({ head: "h", headBranch: "main", refs: list, remotes: [] }) as unknown as Parameters<typeof refMenu>[3];
+  const names = (items: MenuItem[]) => items.map((i) => (i === "sep" ? "-" : "items" in i ? `${i.label} >` : "header" in i ? "#" : i.label));
+  const inside = (items: MenuItem[], label: string) => names((items.find((i) => i !== "sep" && "items" in i && i.label === label) as MenuSub).items);
+
+  it("le courant à plat, checkout d'abord ; pile, suppressions et le rare en sous-menus", () => {
+    const items = refMenu(t, "/r", topic, refs([main, topic, remote, ref("local", "autre")]));
+    expect(names(items)).toEqual([
+      ...["#", "menu.short.checkout", "menu.short.pullFf", "menu.push", "stack.group >", "-"],
+      ...["menu.short.merge", "menu.short.mergeHead", "menu.short.rebase", "-", "menu.newBranch", "-"],
+      ...["rebase.ontoMenu", "menu.resetHere", "-", "menu.rename", "menu.deleteGroup >", "-", "menu.copyName", "menu.more >"],
+    ]);
+    expect(inside(items, "menu.deleteGroup")).toEqual(["menu.short.deleteHere", "menu.short.deleteOn", "menu.short.deleteBoth"]);
+    expect(inside(items, "menu.more").slice(0, 6)).toEqual(["menu.upstreamOf >", "worktrees.newSub >", "menu.short.detached", "-", "menu.short.cherryPick", "menu.short.revert"]);
+  });
+
+  it("branche courante : ni checkout, ni merge, ni reset sur elle-même ; une seule suppression reste à plat", () => {
+    expect(names(refMenu(t, "/r", main, refs([main])))).toEqual(["#", "menu.pull", "menu.push", "-", "menu.newBranch", "-", "menu.rename", "menu.short.delete", "-", "menu.copyName", "menu.more >"]);
   });
 });
 
