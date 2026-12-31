@@ -13,8 +13,9 @@ import { useApp } from "../../store/app";
 import { useGraph } from "../../store/graph";
 import { useOps } from "../../store/ops";
 import { usePullList } from "../../store/pullList";
-import { closeCenterViews } from "../../store/range";
+import { closeCenterViews, useLostView } from "../../store/range";
 import { useStashList } from "../../store/stashes";
+import { useWork } from "../../store/worktree";
 import { openContextMenu, type MenuItem } from "../ContextMenu";
 import { Icon } from "../Icon";
 import { sectionItems } from "./sidebarMenu";
@@ -53,6 +54,14 @@ export function openStash(path: string, s: StashEntry) {
   void useGraph.getState().reveal(path, s.base).then(() => useGraph.getState().select(path, s.sha));
 }
 
+/** « Travail perdu » à la place du graphe : un diff ou une PR encore ouverts le cacheraient. */
+export function openLost(path: string) {
+  usePullList.getState().close(path);
+  useGraph.getState().closeDiff(path);
+  useWork.getState().closeDiff(path);
+  useLostView.getState().show(path);
+}
+
 export function StashesSection({ path, query, ui }: { path: string; query: string; ui: RepoUi }) {
   const { t } = useTranslation();
   const setUi = useApp((s) => s.setRepoUi);
@@ -81,6 +90,7 @@ export function StashesSection({ path, query, ui }: { path: string; query: strin
         onContextMenu={(e) =>
           openContextMenu(e, [
             { label: t(open ? "sidebar.collapse" : "sidebar.expand"), onClick: toggleOpen },
+            { label: t("lost.dropped"), onClick: () => openLost(path) },
             ...sectionItems(t, path, STASHES_SECTION),
           ])
         }

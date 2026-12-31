@@ -14,6 +14,7 @@ site, qu'ouvre l'app.
 - **Branches empilées** : un rebase déplace aussi les branches du dessous (case cochée d'office). Quand une branche est réécrite (amend, message, squash, rebase…), GitGR propose de rejouer celles du dessus, sans toucher à vos fichiers.
 - **Pusher la pile** : au clic droit sur une branche, pushe toutes les branches empilées avec elle après une seule confirmation, en forçant seulement où il le faut, et crée si vous le voulez les PR / MR qui manquent, chacune vers la branche du dessous.
 - **Sortir de la pile** : une fois une branche mergée (même par un squash), rejoue celles du dessus sans ses commits et change la cible de leur PR / MR ; proposé après un merge fait dans GitGR, sinon au clic droit sur la branche.
+- **Travail perdu** : retrouver un stash supprimé ou les commits d'une branche supprimée, voir leurs fichiers et les récupérer (palette de commandes, ou depuis le reflog).
 - **Alerte avant un commit** : si le stagé contient une clé privée, un token, un fichier `.env` ou un gros fichier hors LFS, GitGR montre où et propose de le retirer. Un agent, lui, est refusé.
 - **Agents** : le serveur MCP de GitGR fournit son icône, pour les agents qui l'affichent.
 

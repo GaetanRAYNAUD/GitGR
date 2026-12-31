@@ -14,7 +14,7 @@ import { api, type BisectVerdict, errorCode } from "../lib/api";
 import { useBisect } from "./bisect";
 import { BISECT_RESERVED, bisectAmbiguous, bisectFound, bisectRunBody } from "../lib/bisectWords";
 import { nextTagName } from "../lib/releases";
-import { useConflictView } from "./range";
+import { useLostView, useConflictView } from "./range";
 import { AUTOSTASH_PREFIX, validBranchName, validRemoteName } from "../lib/branchName";
 import { errorMessage } from "../lib/errors";
 import { remoteProfile } from "../lib/profiles";
@@ -94,7 +94,7 @@ interface OpsStore {
   checkoutPull(path: string, remote: string, kind: ProviderKind, number: number, branch: string, fork: boolean): Promise<boolean>;
   /** Demande un nom puis crée la branche sur `start` (HEAD si `null`) ; `startLabel` est affiché. */
   /** `initial` : nom proposé (branche pour une issue…). */
-  newBranch(path: string, start: string | null, startLabel: string, initial?: string): Promise<boolean>;
+  newBranch(path: string, start: string | null, startLabel: string, initial?: string, checkout?: boolean): Promise<boolean>;
   renameBranch(path: string, branch: string): Promise<boolean>;
   /** Demande un nom (et un message facultatif : tag annoté) puis crée le tag sur `target`
    *  (HEAD si `null`) ; le pousse si la case est cochée. */
@@ -181,7 +181,10 @@ interface OpsStore {
   /** Renomme un stash (nouveau message demandé). */
   renameStash(path: string, sha: string, label: string): Promise<boolean>;
   /** Nouvelle branche depuis un stash (`git stash branch`), nom demandé. */
-  stashBranch(path: string, sha: string, label: string): Promise<boolean>;
+  /** `lost` : stash retiré de la pile, remis d'abord dedans (il y reste si la branche échoue). */
+  stashBranch(path: string, sha: string, label: string, lost?: boolean): Promise<boolean>;
+  /** Remet dans la pile un stash qui en a été retiré. */
+  recoverStash(path: string, sha: string, label: string): Promise<boolean>;
   abortOperation(path: string): Promise<boolean>;
   continueOperation(path: string): Promise<boolean>;
 }
@@ -560,7 +563,7 @@ export const useOps = create<OpsStore>((set, get) => {
       return true;
     },
 
-    async newBranch(path, start, startLabel, initial = "") {
+    async newBranch(path, start, startLabel, initial = "", checkout = true) {
       const existing = new Set(
         (useGraph.getState().graphs[path]?.refs?.refs ?? []).filter((r) => r.kind === "local").map((r) => r.short),
       );
@@ -572,7 +575,7 @@ export const useOps = create<OpsStore>((set, get) => {
         mono: true,
         initial,
         submit: t("branch.create"),
-        checkbox: { label: t("branch.checkout"), checked: true },
+        checkbox: { label: t("branch.checkout"), checked: checkout },
         validate: (v) => nameError(v) ?? (existing.has(v) ? t("branch.exists") : null),
       });
       if (!answer) return false;
@@ -1367,7 +1370,14 @@ export const useOps = create<OpsStore>((set, get) => {
       return true;
     },
 
-    async stashBranch(path, sha, label) {
+    async recoverStash(path, sha, label) {
+      const out = await exec(path, "stash", () => api.stashStore(path, sha));
+      if (!out.ok) return fail(out.error);
+      notify(t("lost.stashBack", { name: label }));
+      return true;
+    },
+
+    async stashBranch(path, sha, label, lost = false) {
       const existing = new Set(
         (useGraph.getState().graphs[path]?.refs?.refs ?? []).filter((r) => r.kind === "local").map((r) => r.short),
       );
@@ -1382,7 +1392,10 @@ export const useOps = create<OpsStore>((set, get) => {
         validate: (v) => nameError(v) ?? (existing.has(v) ? t("branch.exists") : null),
       });
       if (!answer) return false;
-      const out = await exec(path, ["branch", "newBranch"], () => api.stashBranch(path, sha, answer.value));
+      const out = await exec(path, ["branch", "newBranch"], async () => {
+        if (lost) await api.stashStore(path, sha);
+        await api.stashBranch(path, sha, answer.value);
+      });
       if (!out.ok) return fail(out.error);
       // Les modifications réappliquées sur la nouvelle branche.
       useGraph.getState().select(path, WIP);
@@ -1413,7 +1426,10 @@ export const useOps = create<OpsStore>((set, get) => {
       });
       if (ok !== "drop") return false;
       const out = await exec(path, "stash", () => api.stashDrop(path, sha));
-      return out.ok || fail(out.error);
+      if (!out.ok) return fail(out.error);
+      // La section Stashes disparaît avec le dernier : le chemin du retour est donné ici.
+      useApp.getState().notify(t("lost.dropDone", { name: label }), false, [{ label: t("lost.title"), onClick: () => useLostView.getState().show(path) }]);
+      return true;
     },
 
     async restoreFromStash(path, sha, file, untracked) {

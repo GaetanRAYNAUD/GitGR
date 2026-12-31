@@ -383,6 +383,17 @@ pub async fn blame(path: String, file: String, rev: Option<String>) -> Result<hi
     history::blame(Path::new(&path), &file, rev.as_deref()).map_err(classify)
 }
 
+/// Commits qu'aucune ref ne tient plus et stashes retirés de la pile.
+#[tauri::command]
+pub async fn lost_work(path: String) -> Result<Vec<crate::lost::LostEntry>, String> {
+    blocking(move || crate::lost::lost(Path::new(&path)).map_err(|e| classify(e))).await
+}
+
+#[tauri::command]
+pub async fn stash_store(path: String, sha: String) -> Result<(), String> {
+    crate::lost::stash_store(Path::new(&path), &sha).map_err(|e| branches::classify(&e))
+}
+
 #[tauri::command]
 pub async fn reflog(path: String, refname: String) -> Result<Vec<history::ReflogEntry>, String> {
     history::reflog(Path::new(&path), &refname).map_err(classify)

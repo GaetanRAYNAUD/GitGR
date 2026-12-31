@@ -13,7 +13,7 @@ import { api, errorCode } from "../../lib/api";
 import { reflogMessage, reflogOp } from "../../lib/reflog";
 import type { ReflogEntry } from "../../lib/types";
 import { useGraph } from "../../store/graph";
-import { useReflogView } from "../../store/range";
+import { useLostView, useReflogView } from "../../store/range";
 import { type MenuItem, openContextMenu, useContextMenu } from "../ContextMenu";
 import { useEscape, useReturnFocus } from "./DiffBody";
 import { BackButton } from "./DiffView";
@@ -123,6 +123,9 @@ export function ReflogView({ path, refname }: { path: string; refname: string })
             ))}
           </select>
         </span>
+        <button type="button" className="link lost-recover" title={t("lost.hint")} onClick={() => useLostView.getState().show(path)}>
+          {t("lost.title")}
+        </button>
       </header>
       <p className="muted reflog-hint" title={t("reflog.keys")}>
         {t("reflog.keys")}

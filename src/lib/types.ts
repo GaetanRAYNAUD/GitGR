@@ -483,6 +483,23 @@ export interface ReflogEntry {
   subject: string;
 }
 
+/** Travail perdu : commit qu'aucune ref ne tient plus, ou stash retiré de la pile (src-tauri/src/lost.rs). */
+export interface LostEntry {
+  sha: string;
+  /** Premier parent ; vide : premier commit. */
+  base: string;
+  /** Sujet ; pour un stash, `On main: message`. */
+  message: string;
+  author: string;
+  /** Secondes Unix. */
+  time: number;
+  stash: boolean;
+  /** Commits perdus avec celui-ci, lui compris. */
+  commits: number;
+  /** Un amend ou un rebase en a laissé une autre version dans l'historique. */
+  rewritten: boolean;
+}
+
 export type ResetMode = "soft" | "mixed" | "hard";
 
 /** Une entrée de la pile de stash (la plus récente d'abord). */

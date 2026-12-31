@@ -19,6 +19,7 @@ import { IssuesSection } from "./IssuesSection";
 import { IssueView } from "./IssueView";
 import { RangeView } from "./RangeView";
 import { RebaseView } from "./RebaseView";
+import { LostView } from "./LostView";
 import { ReflogView } from "./ReflogView";
 import { ReleaseView } from "./ReleaseView";
 import { StashPanel } from "./StashPanel";
@@ -45,6 +46,7 @@ describe("vues à la place du graphe : lecture en échec, puis « Réessayer »"
     ["historique d'un fichier", "fileHistory", () => <FileHistoryView path={REPO_A} file="src/App.tsx" />],
     ["blame", "blame", () => <BlameView path={REPO_A} target={{ file: "src/App.tsx", rev: null } as never} />],
     ["reflog", "reflog", () => <ReflogView path={REPO_A} refname="HEAD" />],
+    ["travail perdu", "lostWork", () => <LostView path={REPO_A} />],
     ["commits à pousser", "rangeChanges", () => <RangeView path={REPO_A} direction="push" />],
     ["rebase interactif", "rebasePlan", () => <RebaseView path={REPO_A} base={sha} label="main" />],
     ["stash", "stashChanges", () => <StashPanel path={REPO_A} entry={{ sha, base: sha, message: "On main: essai", time: 0 }} />],

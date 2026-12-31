@@ -13,6 +13,7 @@ import type { FileChange, StashChanges, StashEntry } from "../../lib/types";
 import { useApp } from "../../store/app";
 import { useGraph } from "../../store/graph";
 import { useOps } from "../../store/ops";
+import { useLostView } from "../../store/range";
 import { openContextMenu, openMenuBelow } from "../ContextMenu";
 import { Icon } from "../Icon";
 import { ChangeCounts, FileList, FileViewToggle } from "./FileList";
@@ -22,7 +23,8 @@ import { RetryNotice, useCommitWhen } from "./viewKit";
 
 type StashFile = FileChange & { untracked?: boolean };
 
-export function StashPanel({ path, entry }: { path: string; entry: StashEntry }) {
+/** `lost` : stash retiré de la pile, montré par « Travail perdu », qui porte ses actions. */
+export function StashPanel({ path, entry, lost = false }: { path: string; entry: StashEntry; lost?: boolean }) {
   const { t } = useTranslation();
   const { when, full: fullDate } = useCommitWhen();
   const fileView = useApp((s) => s.settings.fileView ?? "list");
@@ -66,9 +68,9 @@ export function StashPanel({ path, entry }: { path: string; entry: StashEntry })
 
   return (
     <>
-      <div className="details-head stash-panel-head" onContextMenu={(e) => openContextMenu(e, menu())}>
+      <div className="details-head stash-panel-head" onContextMenu={(e) => !lost && openContextMenu(e, menu())}>
         <p className="eyebrow">
-          <Icon name="stash" size={13} /> {t("stashes.panelTitle")}
+          <Icon name="stash" size={13} /> {t(lost ? "lost.stashTitle" : "stashes.panelTitle")}
         </p>
         <h2 className="details-subject">{text}</h2>
         <div className="stash-panel-meta muted">
@@ -83,27 +85,29 @@ export function StashPanel({ path, entry }: { path: string; entry: StashEntry })
               className="link mono"
               title={t("stashes.showBase")}
               aria-label={t("stashes.baseLabel", { sha: entry.base.slice(0, 7) })}
-              onClick={() => void useGraph.getState().reveal(path, entry.base).then((ok) => !ok && notFound())}
+              onClick={() => void useGraph.getState().reveal(path, entry.base).then((ok) => (ok ? lost && useLostView.getState().close(path) : notFound()))}
             >
               {entry.base.slice(0, 7)}
             </button>
           </span>
         </div>
         {/* Pendant une commande : focalisables, la raison lue ; le clic ne fait rien. */}
-        <div className="stash-panel-actions">
-          <button type="button" className="btn sm primary" aria-disabled={running || undefined} aria-description={busy} title={busy ?? t("stashes.pop")} onClick={() => !running && void ops.applyStash(path, entry.sha, true)}>
-            {t("stashes.popShort")}
-          </button>
-          <button type="button" className="btn sm" aria-disabled={running || undefined} aria-description={busy} title={busy ?? t("stashes.apply")} onClick={() => !running && void ops.applyStash(path, entry.sha, false)}>
-            {t("stashes.applyShort")}
-          </button>
-          <button type="button" className="btn sm danger-text" aria-disabled={running || undefined} aria-description={busy} title={busy} onClick={() => !running && void ops.dropStash(path, entry.sha, text)}>
-            {t("stashes.drop")}
-          </button>
-          <button type="button" className="icon-btn" aria-haspopup="menu" aria-label={t("stashes.more")} title={t("stashes.more")} onClick={(e) => openMenuBelow(e.currentTarget, menu())}>
-            <Icon name="more" size={14} />
-          </button>
-        </div>
+        {!lost && (
+          <div className="stash-panel-actions">
+            <button type="button" className="btn sm primary" aria-disabled={running || undefined} aria-description={busy} title={busy ?? t("stashes.pop")} onClick={() => !running && void ops.applyStash(path, entry.sha, true)}>
+              {t("stashes.popShort")}
+            </button>
+            <button type="button" className="btn sm" aria-disabled={running || undefined} aria-description={busy} title={busy ?? t("stashes.apply")} onClick={() => !running && void ops.applyStash(path, entry.sha, false)}>
+              {t("stashes.applyShort")}
+            </button>
+            <button type="button" className="btn sm danger-text" aria-disabled={running || undefined} aria-description={busy} title={busy} onClick={() => !running && void ops.dropStash(path, entry.sha, text)}>
+              {t("stashes.drop")}
+            </button>
+            <button type="button" className="icon-btn" aria-haspopup="menu" aria-label={t("stashes.more")} title={t("stashes.more")} onClick={(e) => openMenuBelow(e.currentTarget, menu())}>
+              <Icon name="more" size={14} />
+            </button>
+          </div>
+        )}
       </div>
 
       {files.length > 0 && (
@@ -133,14 +137,19 @@ export function StashPanel({ path, entry }: { path: string; entry: StashEntry })
             openContextMenu(
               e,
               [
-                // Le fichier seul, sans réappliquer le stash (pas un fichier que le stash supprime).
-                {
-                  label: t("stashes.restoreFile"),
-                  disabled: !!running || f.status === "D",
-                  title: f.status === "D" ? t("stashes.restoreDeleted") : busy,
-                  onClick: () => void ops.restoreFromStash(path, entry.sha, f.path, !!f.untracked),
-                },
-                "sep",
+                // Le fichier seul, sans réappliquer le stash (pas un fichier que le stash supprime) ;
+                // seulement depuis la pile : un stash supprimé y est d'abord remis.
+                ...(lost
+                  ? []
+                  : [
+                      {
+                        label: t("stashes.restoreFile"),
+                        disabled: !!running || f.status === "D",
+                        title: f.status === "D" ? t("stashes.restoreDeleted") : busy,
+                        onClick: () => void ops.restoreFromStash(path, entry.sha, f.path, !!f.untracked),
+                      },
+                      "sep" as const,
+                    ]),
                 ...fileMenu(t, path, f.path, {
                   change: f,
                   load: () => (f.untracked ? api.rangeDiff(path, EMPTY_TREE, changes.untracked!, f.path, f.oldPath) : api.rangeDiff(path, changes.base, changes.tip, f.path, f.oldPath)),

@@ -39,7 +39,7 @@ Les étapes 1 à 14 et les demandes du 18/12 sont faites (cf. FAIT.md). Les limi
 
 ### Étape 15 — idées retenues le 31/12
 
-Les trois premières (conflits prévus, fixup vers un commit, branches empilées) et la 7 (alerte avant un commit) sont faites, cf. FAIT.md. Ordre décidé ensuite : 8, 9 et 10, 4 à 6, puis 11 à 13.
+Les trois premières (conflits prévus, fixup vers un commit, branches empilées), la 7 (alerte avant un commit) et la 8 (travail perdu) sont faites, cf. FAIT.md. Ordre décidé ensuite : 9 et 10, 4 à 6, puis 11 à 13.
 
 **Historique et branches**
 - [ ] **2. Fixup vers un commit**, fait (cf. FAIT.md) ; reste, plus tard peut-être :
@@ -53,10 +53,6 @@ Les trois premières (conflits prévus, fixup vers un commit, branches empilées
   - Par défaut : le dernier commit relu est retenu en local.
 - [ ] **6. Suggestions de code** : écrire un bloc `suggestion` depuis une ligne du diff, en appliquer un d'un clic.
   - Par défaut : appliquée par un commit sur la branche de la PR, via la forge.
-
-**Sécurité du travail**
-- [ ] **8. Retrouver un travail perdu** : stashes supprimés et commits orphelins (`git fsck`), au-delà du reflog.
-  - Par défaut : liste avec aperçu, « Récupérer » crée une branche.
 
 **Agents**
 - [ ] **9. Annuler depuis l'app ce qu'un agent a fait GitGR fermé** (limite notée dans FAIT.md, étape 11).
