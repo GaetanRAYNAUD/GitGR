@@ -28,6 +28,7 @@ import { useGraph, WIP } from "./graph";
 import { useProfiles } from "./profiles";
 import { useWork } from "./worktree";
 import { matches, plan, snapshot, unchanged, type UndoEntry } from "../lib/undo";
+import { clearToCommit } from "./precheck";
 import { offerRestack } from "./stack";
 import { nextEntry, useUndo } from "./undo";
 
@@ -1304,6 +1305,7 @@ export const useOps = create<OpsStore>((set, get) => {
     },
 
     async fixup(path, sha) {
+      if (!(await clearToCommit(path))) return false;
       const run = (allowPushed: boolean) => exec(path, ["operation", "fixup"], () => api.fixup(path, sha, allowPushed), { soft: true });
       let out = await run(false);
       if (!out.ok && out.error === "fixup_pushed") {

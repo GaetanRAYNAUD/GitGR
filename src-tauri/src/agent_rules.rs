@@ -276,6 +276,7 @@ fn agent_error(code: &str) -> Option<&'static str> {
         "identity_needs_app" => "GitGR is closed and the repository's profile does not match its remote: ask the user to open GitGR, then call again so that they can choose the profile.",
         "passphrase_needs_app" => "GitGR is closed and a key needs its passphrase: ask the user to open GitGR, then call again so that they can type it.",
         "repo_busy" => "Another agent is still working in this repository: nothing was done, try again later.",
+        "sensitive_content" => "The staged changes look like they contain a secret, a `.env` file or a large file outside Git LFS (see `found`): nothing was committed. Tell the user what was found and ask them: unstage these files, or let the user commit them in GitGR. Do not commit them another way.",
         "refused_by_user" => "The user refused this action in GitGR.",
         "repo_refused" => "The user did not allow agents in this repository.",
         "repo_network_path" => "This is a network path: GitGR only opens one for an agent once the user has allowed that repository.",

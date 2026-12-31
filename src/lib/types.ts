@@ -983,6 +983,18 @@ export interface StackBranch {
   elsewhere: boolean;
 }
 
+/** Secret ou gros fichier dans l'indexé, avant un commit (src-tauri/src/precheck.rs). */
+export interface StagedFinding {
+  file: string;
+  /** Absente : le fichier entier. */
+  line?: number;
+  kind: "env" | "keystore" | "key" | "token" | "large";
+  /** Service du token (`GitHub`…). */
+  service?: string;
+  /** Octets. */
+  size?: number;
+}
+
 /** Branche d'une pile à pousser. */
 export interface StackPush {
   name: string;

@@ -323,6 +323,8 @@ export async function commitGroup(id: string) {
       if (why) throw why;
       if (stageFirst && st!.unstaged.length) await api.stageAll(p);
       else if (!st!.staged.length) throw "nothing_to_commit";
+      // Une question par dépôt couperait le groupe : à commiter depuis son onglet.
+      if ((await api.stagedFindings(p).catch(() => [])).length) throw "sensitive_content";
       if (!(await useProfiles.getState().confirmIdentity(p))) throw "commit_identity_refused";
       await api.commit(p, message, false, !!useApp.getState().repoUi[p]?.skipHooks);
     },

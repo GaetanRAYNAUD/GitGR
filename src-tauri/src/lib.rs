@@ -47,6 +47,7 @@ mod locks;
 mod links;
 mod submodule;
 mod icons;
+mod precheck;
 mod profiles;
 mod notifications;
 mod pull_view;
@@ -372,6 +373,7 @@ pub fn run() {
             commands::stage_lines,
             commands::discard_lines,
             commands::commit,
+            commands::staged_findings,
             commands::head_message,
             commands::checkout,
             commands::checkout_remote,

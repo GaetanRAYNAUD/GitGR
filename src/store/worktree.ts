@@ -2,6 +2,7 @@
 // brouillon du message de commit, actions d'indexation et commit.
 
 import { snapshot, unchanged } from "../lib/undo";
+import { clearToCommit } from "./precheck";
 import { offerRestack } from "./stack";
 import { useUndo } from "./undo";
 import { create } from "zustand";
@@ -83,6 +84,9 @@ export function fullMessage(d: CommitDraft): string {
 }
 
 const statusRequest: Record<string, number> = {};
+
+/** Dépôts où un commit se prépare : contrôle de l'indexé, puis refs relues. `busy` prend la suite. */
+const preparing = new Set<string>();
 
 export const useWork = create<WorkStore>((set, get) => {
   const repo = (path: string) => get().repos[path] ?? empty();
@@ -270,9 +274,20 @@ export const useWork = create<WorkStore>((set, get) => {
     },
 
     async commit(path) {
-      const draft = repo(path).draft;
-      // Pour Ctrl+Z : refs relues juste avant, puis celles du graphe relu après le commit.
-      const before = await api.repoRefs(path).then(snapshot, () => null);
+      // Un second clic pendant le contrôle (ou sa question) ne commite pas deux fois.
+      if (preparing.has(path)) return false;
+      preparing.add(path);
+      let draft: CommitDraft;
+      let before: ReturnType<typeof snapshot> | null;
+      try {
+        if (!(await clearToCommit(path))) return false;
+        draft = repo(path).draft;
+        // Pour Ctrl+Z : refs relues juste avant, puis celles du graphe relu après le commit.
+        before = await api.repoRefs(path).then(snapshot, () => null);
+      } finally {
+        // Pas plus tard : après un échec (hook…), un nouvel essai doit partir tout de suite.
+        preparing.delete(path);
+      }
       const noVerify = !!useApp.getState().repoUi[path]?.skipHooks;
       const ok = await act(path, () => api.commit(path, fullMessage(draft), draft.amend, noVerify));
       if (ok) patch(path, { draft: emptyDraft() });
