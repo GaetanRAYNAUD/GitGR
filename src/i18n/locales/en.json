@@ -3855,6 +3855,7 @@
     "findPushed": "already pushed",
     "findNone": "No commit of the branch to suggest for these lines. Pick one with a right click in the graph.",
     "findNothing": "Nothing staged.",
+    "findNoCommit": "No commit yet.",
     "pushedTitle": "Add to a commit that was already pushed?",
     "pushedBody": "This commit is already on a remote branch. Once changed, you will have to force push, which rewrites history for everyone who fetched it.",
     "pushedGo": "Add anyway"

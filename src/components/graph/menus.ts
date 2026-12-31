@@ -740,7 +740,8 @@ export function findFixupItem(t: TFunction, path: string): MenuItem {
 export function findFixupWhy(t: TFunction, path: string): string | null {
   const refs = useGraph.getState().graphs[path]?.refs;
   const work = useWork.getState().repos[path];
-  if (!refs?.head || !work?.status?.staged.length) return t("fixup.findNothing");
+  if (!work?.status?.staged.length) return t("fixup.findNothing");
+  if (!refs?.head) return t("fixup.findNoCommit");
   if (work.busy || useOps.getState().running[path]) return t("repo.busy");
   return fixupWhy(t, path, refs.head, refs);
 }

@@ -3855,6 +3855,7 @@
     "findPushed": "déjà poussé",
     "findNone": "Aucun commit de la branche à proposer pour ces lignes. Choisissez-le par un clic droit dans le graphe.",
     "findNothing": "Rien d’indexé.",
+    "findNoCommit": "Pas encore de commit.",
     "pushedTitle": "Ajouter à un commit déjà poussé ?",
     "pushedBody": "Ce commit est déjà sur une branche distante. Une fois modifié, il faudra forcer le push, ce qui réécrit l’historique pour tous ceux qui l’ont récupéré.",
     "pushedGo": "Ajouter quand même"

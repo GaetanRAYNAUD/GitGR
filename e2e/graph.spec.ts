@@ -710,7 +710,7 @@ test("ligne « en cours » : clic droit pour tout indexer, stasher ou tout annul
   const wip = graph(page).getByRole("option", { name: /^Modifications en cours/ });
   await wip.click({ button: "right" });
   const menu = page.getByRole("menu");
-  await expect(menu.getByRole("menuitem")).toHaveText(["Tout stager", "Stasher les modifications", "Tout abandonner…"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Tout stager", "Stasher les modifications", "Ajouter le stagé à un commit…", "Tout abandonner…"]);
   await menu.getByRole("menuitem", { name: "Tout abandonner…" }).click();
   await expect(page.getByRole("alertdialog").or(page.getByRole("dialog"))).toContainText("Abandonner toutes les modifications ?");
 });

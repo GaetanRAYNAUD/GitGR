@@ -29,8 +29,12 @@ test("un dossier dont la configuration lance une commande n'est ouvert qu'avec a
       );
     const tabs = page.getByRole("tablist", { name: "Dépôts ouverts" }).getByRole("tab");
     await expect(tabs).toHaveCount(1);
-    await drop();
     const dialog = page.getByRole("alertdialog", { name: /Faire confiance à « recu »/ });
+    // L'app écoute les dépôts peu après son affichage : un dépôt trop tôt est perdu, on le refait.
+    await expect(async () => {
+      if (!(await dialog.isVisible())) await drop();
+      await expect(dialog).toBeVisible({ timeout: 3000 });
+    }).toPass();
     await expect(dialog).toContainText("core.fsmonitor = touch");
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();

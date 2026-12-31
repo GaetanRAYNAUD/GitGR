@@ -24,7 +24,16 @@ let nextPort = 9333 + workerIndex * 100;
 export function git(cwd: string, ...args: string[]): string {
   // Sans verrou facultatif : un `status` relu en boucle ferait échouer ce que l'app lance en même temps.
   const env = { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "safe.bareRepository", GIT_CONFIG_VALUE_0: "all" };
-  return execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trimEnd();
+  for (let tries = 0; ; tries++) {
+    try {
+      return execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trimEnd();
+    } catch (e) {
+      // Windows : illisible l'instant où l'app le remplace. Git n'a encore rien fait, on recommence.
+      const replaced = /(index file open failed|unable to read config file).*Permission denied/.test(String((e as { stderr?: unknown }).stderr));
+      if (!replaced || tries === 5) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
+  }
 }
 
 /** Clone configuré pour les tests (identité, pas de signature, pas de conversion de fins de ligne). */
