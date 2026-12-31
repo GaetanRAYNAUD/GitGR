@@ -488,6 +488,11 @@ Compléments et retours d'utilisation, par thème.
   - `unstack` : la branche courante passe par un vrai rebase (`--onto`, qui s'arrête sur un conflit comme d'habitude), les autres sont rejouées sans checkout. Après un vrai merge, rien n'est à rejouer : seule la cible change.
   - Case cochée d'office : la cible des PR / MR qui visaient la branche passe sur la nouvelle (`setBase`). Le message propose ensuite « Pusher la pile… ».
   - Limites : un merge automatique ou fait sur la forge n'est pas détecté de lui-même (passer par le menu) ; un squash n'est plus reconnu si la cible a changé depuis les mêmes lignes (l'action reste possible) ; sur un conflit de la courante, rien d'autre ne bouge : les autres branches du dessus restent à rejouer ensuite (relancer l'action) ; une branche qui contient un merge n'est pas rejouée (dit) ; pas de test contre une vraie forge.
+- **Alerte avant un commit** (7) : `src-tauri/src/precheck.rs` lit l'indexé, seulement ce que le commit ajoute par rapport à HEAD : clé privée, token reconnu à son préfixe (GitHub, GitLab, AWS, Slack, Google, Anthropic, OpenAI, Stripe, npm, Docker, PyPI), `.env` (sauf les modèles), magasin de clés, fichier de 10 Mo ou plus hors LFS.
+  - Commit, amend et « Ajouter le stagé à ce commit » : une fenêtre donne les fichiers et les lignes, jamais le secret ; retirer de l'index (sans commiter) ou commiter quand même (`store/precheck.ts`).
+  - Commit de groupe : le dépôt concerné est laissé de côté, à commiter depuis son onglet.
+  - Un agent est refusé (`sensitive_content`, avec la liste) et doit demander à l'utilisateur ; contrôlé à la demande et juste avant le commit.
+  - Limites : un mot de passe sans forme reconnaissable n'est pas vu ; un fichier de plus de 2 Mo, binaire (UTF-16 compris) ou marqué `-diff` dans `.gitattributes` n'est pas relu ; dix lignes au plus par fichier ; pas de contrôle pendant un merge, ni quand on continue un rebase ou un cherry-pick ; pas de réglage pour désactiver l'alerte.
 - **Icône du serveur MCP** : `serverInfo.icons` (PNG de 128 px en `data:`). L'affichage dépend du client ; pas vérifié dans Claude.
 
 ### Retours de la 1.0.0 (issues #220 à #227)

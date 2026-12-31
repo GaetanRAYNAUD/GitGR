@@ -681,6 +681,12 @@ pub async fn discard_lines(path: String, file: String, lines: Vec<LineRef>, fing
     worktree::discard_lines(Path::new(&path), &file, &lines, &fingerprint).map_err(classify)
 }
 
+/// Secrets et gros fichiers que le prochain commit ajouterait.
+#[tauri::command]
+pub async fn staged_findings(path: String) -> Result<Vec<crate::precheck::Finding>, String> {
+    blocking(move || crate::precheck::scan(Path::new(&path))).await
+}
+
 #[tauri::command]
 pub async fn commit(path: String, message: String, amend: bool, no_verify: Option<bool>) -> Result<String, String> {
     worktree::commit(Path::new(&path), &message, amend, no_verify.unwrap_or(false)).map_err(classify)

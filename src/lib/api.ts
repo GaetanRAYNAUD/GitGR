@@ -166,6 +166,7 @@ import type { AgentCiPlan, AgentPullPlan, CiJob, CiLog,
   StackBranch,
   StackExit,
   StackPush,
+  StagedFinding,
   Unstacked,
   StashEntry,
   ConflictVersions,
@@ -394,6 +395,8 @@ export interface Api {
   /** Renvoie le SHA du commit créé. */
   /** `noVerify` : sans les hooks `pre-commit` et `commit-msg` (`--no-verify`). */
   commit(path: string, message: string, amend: boolean, noVerify?: boolean): Promise<string>;
+  /** Secrets et gros fichiers que le prochain commit ajouterait. */
+  stagedFindings(path: string): Promise<StagedFinding[]>;
   headMessage(path: string): Promise<string>;
   // Branches et réseau. `autoStash` : modifications mises de côté puis réappliquées.
   checkout(path: string, branch: string, autoStash: boolean): Promise<OpResult>;
@@ -963,6 +966,7 @@ const tauriApi: Api = {
   stageLines: (path, file, oldFile, lines, fingerprint, unstage) =>
     invoke("stage_lines", { path, file, oldFile, lines, fingerprint, unstage }),
   discardLines: (path, file, lines, fingerprint) => invoke("discard_lines", { path, file, lines, fingerprint }),
+  stagedFindings: (path) => invoke("staged_findings", { path }),
   commit: (path, message, amend, noVerify) => invoke("commit", { path, message, amend, noVerify: !!noVerify }),
   headMessage: (path) => invoke("head_message", { path }),
   checkout: (path, branch, autoStash) => invoke("checkout", { path, branch, autoStash }),
@@ -2020,6 +2024,8 @@ const mockApi: Api = {
   async discardLines(path, file, lines) {
     mockDiscard(path, [file], lines);
   },
+  // Simulé : un `.env` indexé.
+  stagedFindings: async (path) => (await api.workStatus(path)).staged.filter((f) => /(^|\/)\.env$/.test(f.path)).map((f) => ({ file: f.path, kind: "env" as const })),
   async commit(path, message, amend) {
     if (!message.trim()) throw "empty_message";
     if (!mockCommitIndex(path, amend)) throw "nothing_to_commit";

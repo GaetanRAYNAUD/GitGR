@@ -205,6 +205,7 @@
     "fetchNow": "Fetch de ses branches tout de suite"
   },
   "errors": {
+    "sensitive_content": "Le stagé contient ce qui ressemble à un secret, ou un gros fichier : à relire et commiter depuis l’onglet du dépôt.",
     "release_tag_missing": "Le tag n’est pas sur le dépôt distant : pushez-le d’abord.",
     "release_push_failed": "Le tag n’a pas pu être pushé : la release n’a pas été créée (voir le message de l’envoi).",
     "nothing_to_commit": "Rien à commiter : stagez d’abord des modifications.",
@@ -323,6 +324,13 @@
   },
   "reword": {
     "pushedTitle": "Modifier un commit déjà pushé ?"
+  },
+  "precheck": {
+    "body": "Le stagé contient ce qui ressemble à un secret. Une fois pushé, il faut le considérer comme connu de tous et le changer.",
+    "bodyLarge": "Le stagé contient de gros fichiers hors Git LFS. Ils resteront dans l’historique, même supprimés plus tard, et la forge peut les refuser.",
+    "found": "Trouvé dans le stagé",
+    "unstage_one": "Unstager",
+    "unstage_other": "Unstager les {{count}} fichiers"
   },
   "stack": {
     "leaveMerges_one": "{{branches}} contient un commit de merge et ne peut pas être rejouée : elle ne bougera pas.",

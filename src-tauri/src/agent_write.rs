@@ -196,6 +196,15 @@ fn forced(root: &Path, branch: &str, remote: Option<&str>) -> Res<Forced> {
 // Plan
 // ---------------------------------------------------------------------------
 
+/// Un agent ne commite ni secret ni gros fichier : à l'utilisateur de décider. Contrôle impossible :
+/// refusé aussi, avec l'erreur.
+fn nothing_sensitive(root: &Path) -> Res<()> {
+    match crate::precheck::scan(root).map_err(raw)? {
+        found if found.is_empty() => Ok(()),
+        found => Err(refuse("sensitive_content", json!({ "found": found }))),
+    }
+}
+
 /// Écriture que ferait l'outil `tool`, vérifiée sans rien changer.
 pub fn plan(root: &Path, tool: &str, args: &Value, prefs: &Prefs) -> Res<WritePlan> {
     let auto_stash = prefs.auto_stash;
@@ -215,6 +224,7 @@ pub fn plan(root: &Path, tool: &str, args: &Value, prefs: &Prefs) -> Res<WritePl
         }
         "commit" => {
             let message = needed(text(args, "message"))?.to_string();
+            nothing_sensitive(root)?;
             identity = true;
             // Demandé par l'agent : tenté même HEAD détachée, l'agent en lit l'erreur.
             if args["push"].as_bool().unwrap_or(prefs.push_after_commit && branch.is_some()) {
@@ -400,6 +410,8 @@ pub fn run(root: &Path, action: &Write) -> Res<Written> {
                 still_on(root, r.branch.as_deref())?;
                 unmoved(resolve(root, "HEAD")? == r.sha)?;
             }
+            // L'index a pu changer depuis la demande.
+            nothing_sensitive(root)?;
             let sha = worktree::commit(root, message, *amend, *no_verify).map_err(raw)?;
             json!({ "sha": sha, "branch": branches::current_branch(root), "amended": amend, "profile": profile })
         }
@@ -627,6 +639,26 @@ mod tests {
         assert!(plan_with(json!({ "message": "x" })).then.is_none());
         assert_eq!(error(run(p, &plan_with(json!({ "message": "x", "push": true })).then.unwrap())), "detached_head");
         assert_eq!(error(planned(p, "push", json!({}))), "detached_head");
+    }
+
+    #[test]
+    fn an_agent_cannot_commit_a_secret() {
+        let (a, _remote) = repo();
+        let p = a.path();
+        std::fs::write(p.join(".env"), "A=1\n").unwrap();
+        g(p, &["add", ".env"]);
+        let refused = planned(p, "commit", json!({ "message": "x" })).unwrap_err();
+        assert_eq!(refused.error, "sensitive_content");
+        assert_eq!(refused.extra.unwrap()["found"], json!([{ "file": ".env", "kind": "env" }]));
+        // Indexé après l'accord : refusé aussi.
+        g(p, &["reset", "-q"]);
+        std::fs::write(p.join("n.txt"), "n\n").unwrap();
+        g(p, &["add", "n.txt"]);
+        let ok = planned(p, "commit", json!({ "message": "x" })).unwrap().action;
+        g(p, &["add", ".env"]);
+        assert_eq!(error(run(p, &ok)), "sensitive_content");
+        g(p, &["reset", "-q", ".env"]);
+        run(p, &ok).unwrap();
     }
 
     #[test]

@@ -2582,6 +2582,7 @@
     "fixup_unavailable": "Nothing was added: Git is too old (2.40 or later), or one of the files depends on a configured merge driver.",
     "fixup_differs": "Nothing was added: the following commits, once recreated, would not give exactly your files.",
     "stack_no_trunk": "No main branch to replay the stack onto.",
+    "sensitive_content": "The staged changes contain what looks like a secret, or a large file: review and commit them from the repository’s tab.",
     "stack_stale": "Nothing was replayed: the branches moved in the meantime.",
     "stack_unavailable": "Nothing was replayed: Git is too old (2.40 or later), or one of the files depends on a configured merge driver.",
     "stack_encoding": "Nothing was replayed: one of the commits has text that is not UTF-8, recreating it would damage it.",
@@ -3669,6 +3670,23 @@
     "pushedTitle": "Add to a commit that was already pushed?",
     "pushedBody": "This commit is already on a remote branch. Once changed, you will have to force push, which rewrites history for everyone who fetched it.",
     "pushedGo": "Add anyway"
+  },
+  "precheck": {
+    "title": "Commit these files?",
+    "body": "The staged changes contain what looks like a secret. Once pushed, consider it public and replace it.",
+    "bodyLarge": "The staged changes contain large files outside Git LFS. They will stay in the history, even if deleted later, and the server may refuse them.",
+    "found": "Found in the staged changes",
+    "line": "{{where}}: {{what}}",
+    "kind": {
+      "env": "environment file",
+      "keystore": "key store",
+      "key": "private key",
+      "token": "{{service}} token",
+      "large": "{{size}} MB, outside Git LFS"
+    },
+    "unstage_one": "Unstage",
+    "unstage_other": "Unstage the {{count}} files",
+    "commit": "Commit anyway"
   },
   "stack": {
     "leave": "Remove from the stack…",

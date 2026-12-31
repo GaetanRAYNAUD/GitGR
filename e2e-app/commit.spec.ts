@@ -31,6 +31,34 @@ test("hook pre-commit qui échoue : erreur affichée ; « Ignorer les hooks » c
   }
 });
 
+test("secret ou `.env` dans l'indexé : GitGR le montre avant de commiter", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  sandbox.write(mine, "n.txt", "nouveau\n");
+  sandbox.write(mine, ".env", "MOT=1\n");
+  // Assemblé ici : ce fichier ne doit pas contenir de token.
+  sandbox.write(mine, "conf.ts", `// conf\nexport const k = "${["ghp", "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"].join("_")}";\n`);
+  git(mine, "add", "-A");
+  const start = git(mine, "rev-parse", "HEAD");
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    await page.getByPlaceholder("Résumé").fill("ajout de n");
+    const commit = page.getByRole("button", { name: /^Commiter/ });
+    await commit.click();
+    const ask = page.getByRole("alertdialog", { name: "Commiter ces fichiers ?" });
+    await expect(ask.getByRole("region", { name: "Trouvé dans l’indexé" })).toHaveText(".env : fichier d’environnement\nconf.ts:2 : token GitHub");
+    await ask.getByRole("button", { name: "Retirer les 2 fichiers de l’index" }).click();
+    await expect.poll(() => git(mine, "diff", "--cached", "--name-only")).toBe("n.txt");
+    expect(git(mine, "rev-parse", "HEAD")).toBe(start);
+
+    await commit.click();
+    await expect.poll(() => git(mine, "log", "-1", "--format=%s")).toBe("ajout de n");
+  } finally {
+    await app.close();
+  }
+});
+
 test("branche pas encore poussée : la pastille Push compte ses commits depuis origin/main", async ({ sandbox }) => {
   const mine = sandbox.clone("mine");
   git(mine, "switch", "-q", "-c", "feat/neuve");

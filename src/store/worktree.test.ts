@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import { mockHistory } from "../lib/mockHistory";
 import { REPO_A, REPO_B } from "../test/utils";
 import { useApp } from "./app";
+import { useDialogs } from "./dialogs";
 import { useGraph } from "./graph";
 import { areaOf, changedCount, fullMessage, useWork } from "./worktree";
 
@@ -93,6 +94,78 @@ describe("copie de travail : indexation", () => {
     await w().commit(REPO_B);
     expect(spy).toHaveBeenCalledWith(REPO_B, "Sans hooks", false, true);
     useApp.setState({ repoUi: {} });
+  });
+
+  it("secret dans l'indexé : demande avant de commiter ; retirer ne commite pas", async () => {
+    await w().refresh(REPO_B);
+    w().setDraft(REPO_B, { summary: "Config" });
+    vi.spyOn(api, "stagedFindings").mockResolvedValue([{ file: ".env", kind: "env" }, { file: "a.ts", line: 12, kind: "token", service: "GitHub" }]);
+    const commit = vi.spyOn(api, "commit").mockResolvedValue("abc");
+    const unstage = vi.spyOn(api, "unstageFiles").mockResolvedValue();
+    const answer = async (id: string | null) => {
+      await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
+      const request = useDialogs.getState().current!.request;
+      useDialogs.getState().answer(id);
+      return request;
+    };
+    let run = w().commit(REPO_B);
+    // Second clic pendant la question : sans effet.
+    expect(await w().commit(REPO_B)).toBe(false);
+    expect(await answer("unstage")).toMatchObject({ output: expect.stringMatching(/^\.env.*\na\.ts:12.*GitHub/) });
+    expect(await run).toBe(false);
+    expect(unstage).toHaveBeenCalledWith(REPO_B, [".env", "a.ts"]);
+    expect(commit).not.toHaveBeenCalled();
+
+    run = w().commit(REPO_B);
+    await answer("commit");
+    expect(await run).toBe(true);
+    expect(commit).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+
+  it("second clic une fois le contrôle passé : un seul commit", async () => {
+    await w().refresh(REPO_B);
+    w().setDraft(REPO_B, { summary: "Une fois" });
+    vi.spyOn(api, "stagedFindings").mockResolvedValue([]);
+    const commit = vi.spyOn(api, "commit").mockResolvedValue("abc");
+    const readRefs = api.repoRefs;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const refs = vi.spyOn(api, "repoRefs").mockImplementation(async (path) => {
+      await held;
+      return readRefs(path);
+    });
+    const first = w().commit(REPO_B);
+    await vi.waitFor(() => expect(refs).toHaveBeenCalled());
+    const second = w().commit(REPO_B);
+    release();
+    expect(await second).toBe(false);
+    expect(await first).toBe(true);
+    expect(commit).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+
+  it("commit refusé par un hook : un nouvel essai part sans attendre la relecture du dépôt", async () => {
+    await w().refresh(REPO_B);
+    w().setDraft(REPO_B, { summary: "Encore" });
+    vi.spyOn(api, "stagedFindings").mockResolvedValue([]);
+    const commit = vi.spyOn(api, "commit").mockRejectedValueOnce("hook").mockResolvedValue("abc");
+    const readStatus = api.workStatus;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const status = vi.spyOn(api, "workStatus").mockImplementation(async (path) => {
+      await held;
+      return readStatus(path);
+    });
+    const first = w().commit(REPO_B);
+    await vi.waitFor(() => expect(status).toHaveBeenCalled());
+    const second = w().commit(REPO_B);
+    await vi.waitFor(() => expect(commit).toHaveBeenCalledTimes(2));
+    release();
+    expect(await first).toBe(false);
+    expect(await second).toBe(true);
+    vi.restoreAllMocks();
+    useApp.setState({ error: null });
   });
 
   it("un renommage indexé est retiré avec son ancien chemin", async () => {
