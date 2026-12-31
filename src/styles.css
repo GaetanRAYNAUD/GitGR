@@ -7438,6 +7438,14 @@ p.pf-account-keys.bad,
   white-space: nowrap;
 }
 
+/* Colonne étroite : le libellé se coupe, la colonne ne défile pas en largeur. */
+.range-files .section-h > span:first-child,
+.range-commit .range-meta > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 @container (max-width: 720px) {
   .range-files {
     flex-direction: column;
@@ -7560,6 +7568,21 @@ p.pf-account-keys.bad,
 .reflog-missing {
   margin: 0;
   padding: 2px 12px 6px;
+}
+
+/* Travail des agents à relire (AgentReviewView) : les trois issues, ensemble au bout de l'en-tête. */
+.review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/* Beaucoup de lots : les commits et les fichiers restent en vue. */
+.review-batches {
+  flex: none;
+  max-height: 184px;
+  overflow: auto;
 }
 
 /* Travail perdu (LostView) : liste à parcourir, l'état collé au nom. */

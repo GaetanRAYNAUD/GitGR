@@ -546,6 +546,20 @@ export interface RangeChanges {
   files: FileChange[];
 }
 
+/** Commits d'un agent qui se suivent sur une branche, pas encore relus (src-tauri/src/agent_review.rs). */
+export interface AgentBatch {
+  agent: string;
+  branch: string;
+  base: string;
+  tip: string;
+  /** Du plus récent au plus ancien. */
+  commits: Commit[];
+  /** Le plus récent est le bout de la branche. */
+  last: boolean;
+  /** Au moins un est déjà sur une branche distante. */
+  pushed: boolean;
+}
+
 export type RangeDirection = "push" | "pull";
 
 export interface CommitDetails {

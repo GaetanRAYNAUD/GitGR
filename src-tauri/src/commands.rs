@@ -1969,6 +1969,9 @@ pub async fn agent_check(rules: Rules, tool: String, args: serde_json::Value) ->
 pub async fn mcp_reply(id: u64, call: Ended, root: Option<String>, outcome: Outcome) -> Result<Option<serde_json::Value>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let (result, entry) = crate::agent_rules::finish(&call, root.as_deref(), &outcome);
+        if let (Some(dir), Some(root)) = (crate::mcp::config_dir(), root.as_deref()) {
+            crate::agent_review::note(&dir, Path::new(root), &call, &outcome);
+        }
         crate::mcp::deliver(id, result);
         entry
     })
@@ -2013,6 +2016,17 @@ pub async fn agent_repo_free(path: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn agent_undo_left(path: String) -> Result<Vec<crate::agent_undo::Entry>, String> {
     blocking(move || crate::mcp::config_dir().map_or(Ok(vec![]), |dir| crate::agent_undo::read(&dir, Path::new(&path)))).await
+}
+
+/// Commits des agents pas encore relus (cf. agent_review.rs).
+#[tauri::command]
+pub async fn agent_review(path: String) -> Result<Vec<crate::agent_review::Batch>, String> {
+    blocking(move || crate::mcp::config_dir().map_or(Ok(vec![]), |dir| crate::agent_review::batches(&dir, Path::new(&path)))).await
+}
+
+#[tauri::command]
+pub async fn agent_reviewed(path: String, shas: Vec<String>, reviewed: bool) -> Result<(), String> {
+    blocking(move || crate::mcp::config_dir().map_or(Ok(()), |dir| crate::agent_review::mark(&dir, Path::new(&path), &shas, reviewed))).await
 }
 
 /// Écriture Git que ferait un outil d'agent, à confirmer s'il le faut (cf. agent_write.rs).

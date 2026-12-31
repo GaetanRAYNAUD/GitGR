@@ -66,6 +66,8 @@ interface OpsStore {
   revert(path: string, shas: string[]): Promise<boolean>;
   /** Squash d'une suite contiguë de commits (`ordered` : du plus récent au plus ancien), message demandé. */
   squash(path: string, ordered: { sha: string; subject: string }[]): Promise<boolean>;
+  /** Recule la branche (« HEAD » : HEAD détachée) de `tip` à `base`, avant ses `count` derniers commits ; modifications en cours gardées. */
+  dropCommits(path: string, branch: string, tip: string, base: string, count: number): Promise<boolean>;
   /** Change le message d'un commit de la branche courante ; confirmation s'il est déjà poussé.
    *  Renvoie son nouveau SHA (`null` : rien de changé). */
   reword(path: string, sha: string, message: string): Promise<string | null>;
@@ -1284,6 +1286,15 @@ export const useOps = create<OpsStore>((set, get) => {
         notify(t("notice.squashed", { count: shas.length }));
         await selectHead(path);
       }
+      return true;
+    },
+
+    // Sans confirmation : s'annule (message « Annuler », Ctrl+Z).
+    async dropCommits(path, branch, tip, base, count) {
+      const out = await exec(path, ["operation", "reset"], () => api.setBranchTip(path, branch === "HEAD" ? null : branch, tip, base, "keep"));
+      if (!out.ok) return fail(out.error);
+      undoable(path, t("agentReview.dropped", { count, branch }));
+      await selectHead(path);
       return true;
     },
 

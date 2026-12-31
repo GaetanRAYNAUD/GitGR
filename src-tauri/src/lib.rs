@@ -18,6 +18,7 @@
 //! - `agent_alone`: appels d'agents GitGR fermé, faits par le relais.
 //! - `locks`    : verrous entre l'app et les relais d'agents (dépôt, journal).
 //! - `agent_rules`: règles des agents (accès, niveaux, messages, journal).
+//! - `agent_review`: commits des agents à relire.
 //! - `agent_undo`: actions d'agents faites GitGR fermé, à annuler depuis l'app.
 //! - `agent_write`: écritures Git des agents (commit, push, pull, merge…).
 //! - `agent_forge`: outils PR / MR et CI des agents (remote, compte, requête, réponse).
@@ -31,6 +32,7 @@ pub mod credential;
 pub mod mcp;
 mod agent_alone;
 mod agent_forge;
+mod agent_review;
 mod agent_rules;
 mod agent_undo;
 mod agent_write;
@@ -489,6 +491,8 @@ pub fn run() {
             commands::agent_check,
             commands::agent_repo_free,
             commands::agent_undo_left,
+            commands::agent_review,
+            commands::agent_reviewed,
             commands::agent_write_plan,
             commands::agent_write_run,
         ])

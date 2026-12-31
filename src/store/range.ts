@@ -10,7 +10,7 @@ import type { RangeDirection, StashEntry } from "../lib/types";
 
 /** Ferme toutes les vues ouvertes à la place du graphe pour ce dépôt. */
 export function closeCenterViews(path: string) {
-  for (const view of [useRangeView, useReflogView, useLostView, useSearchView, useFileHistoryView, useBlameView, useConflictView, useRebaseView, useCiView, useIssues, useReleases]) {
+  for (const view of [useRangeView, useReflogView, useLostView, useAgentReview, useSearchView, useFileHistoryView, useBlameView, useConflictView, useRebaseView, useCiView, useIssues, useReleases]) {
     view.getState().close(path);
   }
 }
@@ -66,6 +66,26 @@ export const useLostView = create<LostViewState>((set) => ({
   },
   pick: (path, stash) => set((s) => ({ stash: { ...s.stash, [path]: stash ?? undefined } })),
   close: (path) => set((s) => (s.open[path] === undefined ? s : { open: { ...s.open, [path]: undefined }, stash: { ...s.stash, [path]: undefined } })),
+}));
+
+/** « Travail des agents à relire » ouvert à la place du graphe, un par dépôt. */
+interface AgentReviewState {
+  open: Record<string, boolean | undefined>;
+  /** Change quand un commit d'agent vient d'être noté (après l'actualisation du dépôt, qui ne
+   *  suffit donc pas à relire les lots) ou marqué comme relu. */
+  noted: number;
+  show(path: string): void;
+  close(path: string): void;
+}
+
+export const useAgentReview = create<AgentReviewState>((set) => ({
+  open: {},
+  noted: 0,
+  show: (path) => {
+    closeCenterViews(path);
+    set((s) => ({ open: { ...s.open, [path]: true } }));
+  },
+  close: (path) => set((s) => (s.open[path] === undefined ? s : { open: { ...s.open, [path]: undefined } })),
 }));
 
 /** Recherche dans les modifications : la dernière demande, gardée en revenant au graphe. */

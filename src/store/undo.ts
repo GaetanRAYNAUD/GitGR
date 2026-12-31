@@ -65,6 +65,20 @@ export function restoreAgentUndo(path: string): Promise<void> {
   return done;
 }
 
+/** Appelle `f` à chaque fois que `entry` est annulée (`undo`) ou rétablie (`redo`), tant qu'elle
+ *  est dans une des deux piles. */
+export function onReplay(path: string, entry: UndoEntry, f: (dir: "undo" | "redo") => void) {
+  let done = true;
+  const stop = useUndo.subscribe((s) => {
+    const st = s.stacks[path];
+    const now = !!st?.undo.includes(entry);
+    if (!now && !st?.redo.includes(entry)) return stop();
+    if (now === done) return;
+    done = now;
+    f(now ? "redo" : "undo");
+  });
+}
+
 /** Prochaine opération à annuler (`undo`) ou à rétablir (`redo`). */
 export function nextEntry(path: string, dir: "undo" | "redo"): UndoEntry | undefined {
   const st = useUndo.getState().stacks[path];

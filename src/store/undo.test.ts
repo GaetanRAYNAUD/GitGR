@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../lib/api";
 import type { UndoEntry } from "../lib/undo";
-import { nextEntry, restoreAgentUndo, useUndo } from "./undo";
+import { nextEntry, onReplay, restoreAgentUndo, useUndo } from "./undo";
 
 const state = (head: string) => ({ head, headBranch: "main", branches: { main: head } });
 const entry = (label: string, agent?: string): UndoEntry => ({ label, before: state("a"), after: state("b"), soft: true, agent });
@@ -31,4 +31,17 @@ describe("restoreAgentUndo", () => {
     await restoreAgentUndo("/r3");
     expect(nextEntry("/r3", "undo")).toMatchObject({ label: "commit" });
   });
+});
+
+it("onReplay suit une opération annulée puis rétablie, jusqu'à ce qu'elle soit oubliée", () => {
+  const mine = entry("squash");
+  const seen: string[] = [];
+  const undo = useUndo.getState();
+  undo.record("/r4", mine);
+  onReplay("/r4", mine, (dir) => seen.push(dir));
+  undo.moved("/r4", "undo");
+  undo.moved("/r4", "redo");
+  undo.moved("/r4", "undo");
+  undo.record("/r4", entry("commit"));
+  expect(seen).toEqual(["undo", "redo", "undo"]);
 });
