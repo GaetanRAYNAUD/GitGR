@@ -490,6 +490,39 @@ test("ajouter l'indexé à un commit plus ancien : fichiers intacts, annulé, pu
   }
 });
 
+test("ajouter l'indexé à un commit : GitGR propose celui d'où viennent les lignes", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  sandbox.commit(mine, "p.txt", "un\ndeux\n3\n4\n5\nsix\n", "crée p");
+  sandbox.commit(mine, "q.txt", "q\n", "crée q");
+  sandbox.commit(mine, "p.txt", "un\ndeux\n3\n4\n5\nSIX\n", "retouche p");
+  sandbox.write(mine, "p.txt", "UN\nDEUX\n3\n4\n5\nSIX\n");
+  git(mine, "add", "p.txt");
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    const staged = page.getByRole("complementary", { name: "Modifications en cours" }).getByRole("listbox", { name: "Indexés" });
+    const item = page.getByRole("menuitem", { name: "Ajouter l’indexé à un commit…" });
+    await expect(async () => {
+      await page.keyboard.press("Escape");
+      await staged.getByRole("option", { name: /p\.txt/ }).click({ button: "right", timeout: 2000 });
+      await expect(item).toBeEnabled({ timeout: 500 });
+    }).toPass();
+    await item.click();
+    const dialog = page.getByRole("alertdialog", { name: "Ajouter l’indexé à quel commit ?" });
+    await expect(dialog.getByRole("radio")).toHaveCount(1);
+    await expect(dialog.getByRole("radio", { name: "crée p" })).toBeChecked();
+    await expect(dialog).toContainText("2 lignes touchées ou voisines (p.txt)");
+    await dialog.getByRole("button", { name: "Ajouter à ce commit" }).click();
+    await expect(page.getByText(/^Ajouté au commit, devenu/)).toBeVisible();
+    expect(git(mine, "log", "--format=%s", "-n", "3").split("\n")).toEqual(["retouche p", "crée q", "crée p"]);
+    expect(git(mine, "show", "HEAD~2:p.txt")).toBe("UN\nDEUX\n3\n4\n5\nsix");
+    expect(git(mine, "status", "--porcelain")).toBe("");
+  } finally {
+    await app.close();
+  }
+});
+
 test("détails d'un commit : committer différent affiché, parent au clavier puis Alt+← pour revenir", async ({ sandbox }) => {
   const mine = sandbox.clone("mine");
   sandbox.commit(mine, "a.txt", "un\n", "premier");

@@ -6,7 +6,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { openContextMenu, type MenuItem } from "../ContextMenu";
 import { dirIgnore, ignoreChoices } from "../../lib/gitignore";
-import { askDiscardAll, dirMenu, fileMenu, showConflict } from "./menus";
+import { askDiscardAll, dirMenu, fileMenu, findFixupItem, showConflict } from "./menus";
 import { errorMessage } from "../../lib/errors";
 import { LAYOUT, sectionKey, useWidthStyle } from "../../lib/layout";
 import type { StatusFile } from "../../lib/types";
@@ -117,7 +117,7 @@ export function StagingPanel({ path }: { path: string }) {
 
   /** Clic droit sur un fichier : ses actions dans cette liste, avant celles de tout fichier. */
   const stagingItems = (kind: ListKind, f: StatusFile): MenuItem[] => {
-    if (kind === "staged") return [{ label: t("staging.unstage"), disabled: busy, onClick: () => w.unstage(path, [f]) }, stashItem(f), ...lfsItem(f)];
+    if (kind === "staged") return [{ label: t("staging.unstage"), disabled: busy, onClick: () => w.unstage(path, [f]) }, stashItem(f), findFixupItem(t, path), ...lfsItem(f)];
     if (kind === "conflicted")
       return [
         { label: t("conflict.open"), disabled: busy, onClick: () => showConflict(path, f.path) },
@@ -144,7 +144,7 @@ export function StagingPanel({ path }: { path: string }) {
     const count = files.length;
     if (kind === "conflicted") return [{ label: t("staging.resolvedFiles", { count }), disabled: busy, onClick: () => w.stage(path, files) }];
     const stash: MenuItem = { label: t("staging.stashFiles"), disabled: busy, onClick: () => void askStash(files) };
-    if (kind === "staged") return [{ label: t("staging.unstageFiles", { count }), disabled: busy, keys: { label: t("keys.space"), aria: "Space" }, onClick: () => w.unstage(path, files) }, stash];
+    if (kind === "staged") return [{ label: t("staging.unstageFiles", { count }), disabled: busy, keys: { label: t("keys.space"), aria: "Space" }, onClick: () => w.unstage(path, files) }, stash, findFixupItem(t, path)];
     return [
       { label: t("staging.stageFiles", { count }), disabled: busy, keys: { label: t("keys.space"), aria: "Space" }, onClick: () => w.stage(path, files) },
       { label: t("staging.discardFilesMenu", { count }), danger: true, disabled: busy, keys: { label: t("keys.delete"), aria: "Delete" }, onClick: () => void askDiscard(files) },

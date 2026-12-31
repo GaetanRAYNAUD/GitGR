@@ -22,7 +22,7 @@ import { remoteProfile } from "../lib/profiles";
 import { repoFree } from "../lib/repoFree";
 import { shortcutText } from "../lib/useShortcut";
 import { goneBranches, splitRemoteBranch } from "../lib/refs";
-import type { GitRef, OpResult, PatchInfo, RebaseStep, Restacked, ProviderKind, PullStrategy, ResetMode } from "../lib/types";
+import type { FixupTarget, GitRef, OpResult, PatchInfo, RebaseStep, Restacked, ProviderKind, PullStrategy, ResetMode } from "../lib/types";
 import { type NoticeAction, useApp } from "./app";
 import { useDialogs } from "./dialogs";
 import { useGraph, WIP } from "./graph";
@@ -78,6 +78,8 @@ interface OpsStore {
   reword(path: string, sha: string, message: string): Promise<string | null>;
   /** Ajoute ce qui est indexé au commit ; `false` : rien n'a changé (la raison est dite). */
   fixup(path: string, sha: string): Promise<boolean>;
+  /** Propose le commit d'où viennent les lignes indexées, puis y ajoute l'indexé. */
+  findFixup(path: string): Promise<boolean>;
   /** Branche distante (`origin/x`) : passe sur la locale du même nom, créée au besoin (elle suit
    *  alors la distante). Une locale qui existait déjà est ensuite mise à jour depuis la distante,
    *  comme le bouton Pull (même stratégie, auto-stash, arrêt sur les conflits). */
@@ -1424,6 +1426,34 @@ export const useOps = create<OpsStore>((set, get) => {
       notify(t("fixup.done", { sha: next!.slice(0, 7) }));
       await useGraph.getState().reveal(path, next!);
       return true;
+    },
+
+    async findFixup(path) {
+      // À son tour dans la file, dépôt dit occupé : avec beaucoup de fichiers, la recherche prend
+      // quelques secondes, et pendant un rebase elle lirait un HEAD de passage.
+      const out = await exec(path, "operation", () => api.fixupTargets(path));
+      if (!out.ok) return fail(out.error);
+      const targets = out.value;
+      if (!targets.length) {
+        notify(t("fixup.findNone"));
+        return false;
+      }
+      const hint = (c: FixupTarget) => {
+        const files = c.files.slice(0, 3).join(", ") + (c.files.length > 3 ? "…" : "");
+        return [c.sha.slice(0, 7), t("fixup.findLines", { count: c.lines, files }), c.pushed && t("fixup.findPushed")].filter(Boolean).join(" · ");
+      };
+      const sha = await useDialogs.getState().choose({
+        repo: path,
+        title: t("fixup.findTitle"),
+        body: t("fixup.findBody"),
+        choices: [],
+        radio: {
+          label: t("fixup.findLabel"),
+          initial: targets[0].sha,
+          options: targets.map((c) => ({ id: c.sha, label: c.subject || c.sha.slice(0, 7), hint: hint(c), submit: t("fixup.findGo") })),
+        },
+      });
+      return sha ? get().fixup(path, sha) : false;
     },
 
     async revert(path, shas) {

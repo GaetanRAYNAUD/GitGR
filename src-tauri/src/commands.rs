@@ -528,6 +528,12 @@ pub async fn fixup(path: String, sha: String, allow_pushed: bool) -> Result<bran
     blocking(move || branches::fixup(Path::new(&path), &sha, allow_pushed)).await
 }
 
+/// Commits à qui proposer cet ajout, d'après les lignes modifiées.
+#[tauri::command]
+pub async fn fixup_targets(path: String) -> Result<Vec<branches::FixupTarget>, String> {
+    blocking(move || branches::fixup_targets(Path::new(&path))).await
+}
+
 /// Le même ajout, quand il entre en conflit : un rebase arrêté dessus, à résoudre.
 #[tauri::command]
 pub async fn fixup_rebase(path: String, sha: String, allow_pushed: bool, auto_stash: bool) -> Result<OpResult, String> {

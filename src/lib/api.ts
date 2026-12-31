@@ -59,6 +59,7 @@ import {
   mockStashRename,
   mockStashPop,
   mockFixup,
+  mockFixupTargets,
   mockForecast,
   mockStashConflicts,
   mockStashRestoreFile,
@@ -113,6 +114,7 @@ import type { AgentCiPlan, AgentPullPlan, CiJob, CiLog,
   FileChange,
   FileDiff,
   FixupResult,
+  FixupTarget,
   Forecast,
   NotificationPoll,
   GitInfo,
@@ -369,6 +371,8 @@ export interface Api {
   /** Ajoute ce qui est indexé à un commit de la branche courante, sans toucher aux fichiers
    *  (`fixup_pushed` sans `allowPushed` s'il est déjà sur une branche distante). */
   fixup(path: string, sha: string, allowPushed: boolean): Promise<FixupResult>;
+  /** Commits à qui proposer cet ajout, d'après les lignes modifiées : le plus concerné d'abord. */
+  fixupTargets(path: string): Promise<FixupTarget[]>;
   /** Le même ajout, quand il entre en conflit : un rebase arrêté dessus, à résoudre puis à
    *  continuer. L'annuler remet l'ajout dans l'index. */
   fixupRebase(path: string, sha: string, allowPushed: boolean, autoStash: boolean): Promise<OpResult>;
@@ -1007,6 +1011,7 @@ const tauriApi: Api = {
   revert: (path, shas, autoStash) => invoke("revert", { path, shas, autoStash }),
   squash: (path, shas, message, allowPushed, autoStash) => invoke("squash", { path, shas, message, allowPushed, autoStash }),
   fixup: (path, sha, allowPushed) => invoke("fixup", { path, sha, allowPushed }),
+  fixupTargets: (path) => invoke("fixup_targets", { path }),
   fixupRebase: (path, sha, allowPushed, autoStash) => invoke("fixup_rebase", { path, sha, allowPushed, autoStash }),
   reword: (path, sha, message, allowPushed) => invoke("reword", { path, sha, message, allowPushed }),
   workStatus: (path) => invoke("work_status", { path }),
@@ -1956,6 +1961,7 @@ const mockApi: Api = {
   revert: async (path, shas, autoStash) => mockRevert(path, shas, autoStash),
   squash: async (path, shas, message, allowPushed) => mockSquash(path, shas, message, allowPushed),
   fixup: async (path, sha, allowPushed) => mockFixup(path, sha, allowPushed),
+  fixupTargets: async (path) => mockFixupTargets(path),
   // Pas d'opération en cours dans l'historique simulé : dit seulement qu'elle s'est arrêtée.
   fixupRebase: async () => ({ stashed: false, stashKept: false, conflicts: true, stopped: false }),
   reword: async (path, sha, message, allowPushed) => mockReword(path, sha, message, allowPushed),

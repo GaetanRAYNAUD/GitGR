@@ -1579,6 +1579,134 @@ pub fn fixup(path: &Path, sha: &str, allow_pushed: bool) -> Result<Fixup, String
     Ok(Fixup { sha: fixed, conflict: None })
 }
 
+/// Commit à qui proposer l'ajout de l'indexé : les lignes modifiées viennent de lui.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct FixupTarget {
+    pub sha: String,
+    pub subject: String,
+    /// Lignes modifiées, ou voisines d'un ajout, qui viennent de ce commit.
+    pub lines: usize,
+    /// Fichiers de ces lignes.
+    pub files: Vec<String>,
+    pub pushed: bool,
+}
+
+/// Fichiers indexés lus au plus, et commits rendus au plus.
+const TARGET_FILES: usize = 50;
+const TARGETS: usize = 5;
+
+/// Lignes de l'ancienne version que touche un diff `-U0` : celles qu'il change, ou les deux qui
+/// entourent un simple ajout.
+fn touched_lines(diff: &str) -> Vec<usize> {
+    let mut out = vec![];
+    for line in diff.lines() {
+        // « @@ -début[,nombre] +… » ; dans un diff, le contenu ne commence jamais par « @ ».
+        let Some(old) = line.strip_prefix("@@ -").and_then(|l| l.split(' ').next()) else { continue };
+        let (start, count) = old.split_once(',').unwrap_or((old, "1"));
+        let (Ok(start), Ok(count)) = (start.parse::<usize>(), count.parse::<usize>()) else { continue };
+        out.extend(if count == 0 { start..start + 2 } else { start..start + count });
+    }
+    out.retain(|n| *n > 0);
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// Commits de la branche d'où viennent les lignes que l'indexé modifie (`git blame`), celui qui en a
+/// le plus d'abord, le plus récent à égalité. Seulement ceux que [`fixup`] peut recréer : après le
+/// dernier merge, et sur aucune autre branche distante que la sienne. Vide : rien à proposer.
+pub fn fixup_targets(path: &Path) -> Result<Vec<FixupTarget>, String> {
+    check_dir(path)?;
+    let head = run(Some(path), &["rev-parse", "HEAD"])?;
+    // Branche distante où part la courante : ses commits restent proposés (dits poussés), sauf si
+    // c'est une branche principale, que tout le monde partage.
+    let own = current_branch(path).and_then(|b| push_target(path, &b, None).ok()).and_then(|target| {
+        let name = target.branch.strip_prefix("refs/heads/")?;
+        (!trunks(path).iter().any(|t| t == name)).then(|| format!("--exclude=refs/remotes/{}/{name}", target.remote))
+    });
+    let mut args = vec!["log", "--no-show-signature", "--topo-order", "--max-count=500", "--format=%H%x1f%P%x1f%s", &head, "--not"];
+    args.extend(own.as_deref());
+    args.push("--glob=refs/remotes/*");
+    let log = run(Some(path), &args)?;
+    // Clone léger : son plus ancien commit semble avoir écrit tous les fichiers, et `fixup` le refuse.
+    let shallow = run(Some(path), &["rev-parse", "--git-path", "shallow"])?;
+    let shallow = std::fs::read_to_string(path.join(shallow)).unwrap_or_default();
+    // Du plus récent au plus ancien, jusqu'au premier merge.
+    let mut commits: Vec<(&str, &str)> = vec![];
+    let mut base = None;
+    for line in log.lines() {
+        let fields: Vec<&str> = line.splitn(3, '\x1f').collect();
+        let [sha, parents, subject] = fields[..] else { continue };
+        if parents.contains(' ') || shallow.lines().any(|l| l.trim() == sha) {
+            break;
+        }
+        base = Some(parents);
+        commits.push((sha, subject));
+    }
+    let Some(base) = base else { return Ok(vec![]) };
+
+    // Lignes touchées de l'ancienne version, dans l'indexé limité à ces chemins.
+    let touched_in = |paths: &[&str]| -> Result<Vec<usize>, String> {
+        let args = ["--literal-pathspecs", "diff", "--cached", "-U0", "--inter-hunk-context=0", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--"];
+        crate::git::run_bytes(Some(path), &[&args, paths].concat()).map(|diff| touched_lines(&String::from_utf8_lossy(&diff)))
+    };
+    let names = run_raw(Some(path), &["diff", "--cached", "--name-status", "-M", "--diff-filter=MDR", "-z"])?;
+    let mut names = names.split('\0');
+    // Ancien nom, puis le nouveau d'un fichier renommé.
+    let files = std::iter::from_fn(|| {
+        let status = names.next().filter(|s| !s.is_empty())?;
+        let old = names.next()?;
+        Some(if status.starts_with('R') { vec![old, names.next()?] } else { vec![old] })
+    });
+    let mut found: std::collections::HashMap<String, (usize, Vec<String>)> = Default::default();
+    for paths in files.take(TARGET_FILES) {
+        let file = paths[0];
+        let mut touched = touched_in(&paths)?;
+        // Seulement renommé : tout l'ancien fichier compte, comme s'il était supprimé.
+        if touched.is_empty() && paths.len() > 1 {
+            touched = touched_in(&paths[..1])?;
+        }
+        if touched.is_empty() {
+            continue;
+        }
+        let not = format!("^{base}");
+        // Les vraies lignes du fichier et leur vrai auteur, malgré `textconv` et `blame.ignoreRevsFile`.
+        let mut args = vec!["--literal-pathspecs", "blame", "--porcelain", "--no-textconv", "--ignore-revs-file=", &head];
+        if !base.is_empty() {
+            args.push(&not);
+        }
+        args.extend(["--", file]);
+        // Un fichier illisible (sous-module…) n'empêche pas de proposer d'après les autres.
+        let Ok(blame) = crate::git::run_bytes(Some(path), &args) else { continue };
+        for line in String::from_utf8_lossy(&blame).lines().filter(|l| !l.starts_with('\t')) {
+            // En-tête d'une ligne : « sha ancien-numéro numéro [taille du groupe] ».
+            let mut words = line.split(' ');
+            let (Some(sha), Some(_), Some(n)) = (words.next(), words.next(), words.next()) else { continue };
+            if sha.len() < 40 || !commits.iter().any(|c| c.0 == sha) || !n.parse().is_ok_and(|n: usize| touched.binary_search(&n).is_ok()) {
+                continue;
+            }
+            let entry = found.entry(sha.to_string()).or_default();
+            entry.0 += 1;
+            if entry.1.last().map(String::as_str) != Some(file) {
+                entry.1.push(file.to_string());
+            }
+        }
+    }
+    let remote = run(Some(path), &["rev-list", &head, "--not", "--remotes"])?;
+    let local: std::collections::HashSet<&str> = remote.lines().collect();
+    // `commits` va du plus récent au plus ancien : le tri, stable, garde cet ordre à égalité.
+    let mut targets: Vec<FixupTarget> = commits
+        .iter()
+        .filter_map(|(sha, subject)| {
+            let (lines, files) = found.remove(*sha)?;
+            Some(FixupTarget { sha: sha.to_string(), subject: subject.to_string(), lines, files, pushed: !local.contains(sha) })
+        })
+        .collect();
+    targets.sort_by_key(|t| std::cmp::Reverse(t.lines));
+    targets.truncate(TARGETS);
+    Ok(targets)
+}
+
 /// Fichier posé dans le dossier du rebase de [`fixup_rebase`] (git l'efface avec lui) : les champs
 /// de [`FixupStart`], séparés par des espaces.
 const FIXUP_START: &str = "gitgr-fixup";
@@ -3501,6 +3629,108 @@ mod tests {
         let before = state();
         assert_eq!(fixup(p, &target, true).unwrap_err(), "fixup_merges");
         assert_eq!(state(), before);
+    }
+
+    #[test]
+    fn fixup_targets_come_from_the_changed_lines() {
+        let (_origin, a) = with_remote();
+        let p = a.path();
+        commit_file(p, "a.txt", "1\n2\n3\n4\n5\n6\n");
+        git(p, &["push", "-q", "origin", "HEAD"]);
+        git(p, &["switch", "-q", "-c", "sujet"]);
+        let sha = || git(p, &["rev-parse", "HEAD"]);
+        commit_file(p, "a.txt", "1\ndeux\ntrois\n4\n5\n6\n");
+        let first = sha();
+        commit_file(p, "a.txt", "1\ndeux\ntrois\n4\ncinq\n6\n");
+        let second = sha();
+        commit_file(p, "é t.txt", "x\n");
+        let third = sha();
+        let targets = || fixup_targets(p).unwrap().into_iter().map(|t| (t.sha, t.lines, t.files, t.pushed)).collect::<Vec<_>>();
+        assert_eq!(targets(), []);
+
+        // Deux lignes du premier, une du deuxième, une d'un commit déjà partagé (la 1re), un ajout
+        // après la ligne du troisième, et un nouveau fichier.
+        std::fs::write(p.join("a.txt"), "un\nDEUX\nTROIS\n4\nCINQ\n6\n").unwrap();
+        std::fs::write(p.join("é t.txt"), "x\ny\n").unwrap();
+        std::fs::write(p.join("n.txt"), "n\n").unwrap();
+        git(p, &["add", "."]);
+        let f = |s: &str| vec![s.to_string()];
+        assert_eq!(targets(), [(first.clone(), 2, f("a.txt"), false), (third.clone(), 1, f("é t.txt"), false), (second.clone(), 1, f("a.txt"), false)]);
+
+        // Poussés sur leur propre branche : encore proposés, et dits poussés.
+        git(p, &["push", "-q", "-u", "origin", "sujet"]);
+        assert_eq!(targets().iter().map(|t| t.3).collect::<Vec<_>>(), [true, true, true]);
+        // Sur la branche d'un autre : plus proposés.
+        git(p, &["push", "-q", "origin", "HEAD~1:refs/heads/autre"]);
+        assert_eq!(targets(), [(third, 1, f("é t.txt"), true)]);
+
+        // Un fichier supprimé, et rien au-delà d'un merge.
+        git(p, &["push", "-q", "origin", ":autre"]);
+        git(p, &["reset", "-q", "--hard"]);
+        git(p, &["rm", "-q", "a.txt"]);
+        assert_eq!(targets().iter().map(|t| t.0.clone()).collect::<Vec<_>>(), [first, second]);
+        git(p, &["reset", "-q", "--hard"]);
+        git(p, &["switch", "-q", "-c", "cote", "HEAD~1"]);
+        commit_file(p, "s.txt", "s\n");
+        git(p, &["switch", "-q", "sujet"]);
+        git(p, &["merge", "-q", "--no-ff", "--no-edit", "cote"]);
+        std::fs::write(p.join("a.txt"), "1\n").unwrap();
+        git(p, &["add", "a.txt"]);
+        assert_eq!(targets(), []);
+    }
+
+    #[test]
+    fn fixup_targets_read_only_the_lines_really_changed() {
+        let repo = temp_repo();
+        let p = repo.path();
+        let sha = || git(p, &["rev-parse", "HEAD"]);
+        commit_file(p, "a.txt", "1\n2\n3\n4\n5\n6\n7\n8\n");
+        let first = sha();
+        commit_file(p, "a.txt", "un\n2\n3\nquatre\n5\n6\n7\n8\n");
+        let second = sha();
+        let targets = || fixup_targets(p).unwrap().into_iter().map(|t| (t.sha, t.lines)).collect::<Vec<_>>();
+        // Réglages qui réuniraient les deux blocs, ou attribueraient ces lignes à un autre commit.
+        git(p, &["config", "diff.interHunkContext", "5"]);
+        std::fs::write(p.join(".git/ignorees"), format!("{second}\n")).unwrap();
+        git(p, &["config", "blame.ignoreRevsFile", ".git/ignorees"]);
+        git(p, &["config", "diff.inverse.textconv", "sort -r"]);
+        std::fs::write(p.join(".git/info/attributes"), "*.txt diff=inverse\n").unwrap();
+        std::fs::write(p.join("a.txt"), "UN\n2\n3\nQUATRE\n5\n6\n7\n8\n").unwrap();
+        git(p, &["add", "a.txt"]);
+        assert_eq!(targets(), [(second.clone(), 2)]);
+        // Renommé en plus : les mêmes lignes. Seulement renommé : tout le fichier.
+        git(p, &["mv", "a.txt", "b.txt"]);
+        assert_eq!(targets(), [(second.clone(), 2)]);
+        git(p, &["reset", "-q", "--hard"]);
+        git(p, &["mv", "a.txt", "b.txt"]);
+        assert_eq!(targets(), [(first, 6), (second, 2)]);
+    }
+
+    #[test]
+    fn fixup_targets_leave_shared_and_cut_commits() {
+        let (origin, a) = with_remote();
+        let p = a.path();
+        let targets = |p: &Path| fixup_targets(p).unwrap().into_iter().map(|t| (t.sha, t.pushed)).collect::<Vec<_>>();
+        // main poussée, sans `origin/HEAD` pour dire que c'est la branche par défaut.
+        std::fs::write(p.join("f.txt"), "2\n").unwrap();
+        git(p, &["add", "f.txt"]);
+        assert_eq!(targets(p), []);
+        // Poussée sans être suivie : c'est quand même la branche distante de la courante.
+        git(p, &["switch", "-q", "-c", "sujet"]);
+        git(p, &["commit", "-q", "-m", "deux"]);
+        let two = git(p, &["rev-parse", "HEAD"]);
+        git(p, &["push", "-q", "origin", "sujet"]);
+        std::fs::write(p.join("f.txt"), "3\n").unwrap();
+        git(p, &["add", "f.txt"]);
+        assert_eq!(targets(p), [(two, true)]);
+        // Clone léger de cette branche : son seul commit connu ne peut pas être recréé.
+        let dir = tempfile::tempdir().unwrap();
+        let url = format!("file://{}", origin.path().to_string_lossy().replace('\\', "/"));
+        git(dir.path(), &["clone", "-q", "--depth", "1", "--branch", "sujet", &url, "leger"]);
+        let light = dir.path().join("leger");
+        std::fs::write(light.join("f.txt"), "4\n").unwrap();
+        git(&light, &["add", "f.txt"]);
+        assert_eq!(targets(&light), []);
     }
 
     #[test]

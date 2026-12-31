@@ -363,6 +363,10 @@
     "nothingStaged": "Rien de stagé : stagez d’abord ce qu’il faut ajouter à ce commit.",
     "conflictTarget": "Ce qui est stagé ne s’applique pas au commit {{sha}} « {{subject}} » : des commits plus récents ont changé les mêmes lignes ({{files}}).",
     "conflictBody": "Vous pouvez résoudre maintenant : un rebase s’arrête sur chaque conflit. L’annuler remet tout comme avant, l’ajout de nouveau stagé.",
+    "findMenu": "Ajouter le stagé à un commit…",
+    "findTitle": "Ajouter le stagé à quel commit ?",
+    "findPushed": "déjà pushé",
+    "findNothing": "Rien de stagé.",
     "pushedTitle": "Ajouter à un commit déjà pushé ?"
   }
 }
