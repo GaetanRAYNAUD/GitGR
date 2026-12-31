@@ -998,6 +998,27 @@ export interface StackPush {
   state: "new" | "gone" | "upToDate" | "ahead" | "behind" | "force" | "diverged" | "other";
 }
 
+/** Ce que donnerait la sortie d'une branche de sa pile. */
+export interface StackExit {
+  /** Où vont les branches du dessus : nom complet, puis court (`origin/main`). */
+  onto: string;
+  ontoShort: string;
+  /** Son contenu y est déjà (merge, squash ou rebase). */
+  merged: boolean;
+  /** Ses commits y sont tels quels : rien à rejouer. */
+  contained: boolean;
+  /** `direct` : juste au-dessus (sa PR / MR la vise) ; `merges` : contient un merge, ne se rejoue pas. */
+  above: (StackBranch & { direct: boolean; merges: boolean })[];
+}
+
+/** Issue d'une sortie de la pile : le rebase de la courante, les branches rejouées, et celles
+ *  restées en place (rebase arrêté sur un conflit, ou pas rejouables après lui). */
+export interface Unstacked {
+  result: OpResult;
+  branches: Restacked[];
+  left: string[];
+}
+
 /** Branche de la pile rejouée ; `conflict` : elle n'a pas bougé. */
 export interface Restacked {
   branch: string;
@@ -1357,6 +1378,8 @@ export type PullAction =
   | { type: "unapprove" }
   | { type: "setOpen"; open: boolean }
   | { type: "setDraft"; draft: boolean }
+  /** Change la branche cible. */
+  | { type: "setBase"; branch: string }
   | { type: "merge"; method: MergeMethod; deleteBranch: boolean; auto: boolean; sha?: string }
   | { type: "updateBranch" }
   | { type: "retryFailed"; runs: number[] }

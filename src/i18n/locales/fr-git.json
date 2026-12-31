@@ -325,6 +325,12 @@
     "pushedTitle": "Modifier un commit déjà pushé ?"
   },
   "stack": {
+    "leaveMerges_one": "{{branches}} contient un commit de merge et ne peut pas être rejouée : elle ne bougera pas.",
+    "leaveMerges_other": "{{branches}} contiennent un commit de merge et ne peuvent pas être rejouées : elles ne bougeront pas.",
+    "leaveHintMerged": "mergée",
+    "leaveHintUnmerged": "pas mergée",
+    "leaveUnmerged": "{{branch}} n’a pas l’air mergée dans {{onto}} : ses changements ne seront plus dans les branches du dessus.",
+    "leaveHint": "Rejoue les branches du dessus sans les commits de celle-ci, une fois qu’elle est mergée",
     "menu": "Pusher la pile…",
     "pushTitle": "Pusher la pile",
     "pushSubmit": "Pusher",

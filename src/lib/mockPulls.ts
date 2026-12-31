@@ -207,6 +207,9 @@ export function mockPullAct(kind: ProviderKind, url: string, repo: string, numbe
       p.state = action.open ? "open" : "closed";
       blockers(action.open ? [] : ["not_open"]);
       break;
+    case "setBase":
+      p.targetBranch = action.branch;
+      break;
     case "setDraft":
       p.state = action.draft ? "draft" : "open";
       blockers(action.draft ? ["draft", ...p.merge.blockers] : p.merge.blockers.filter((b) => b !== "draft"));

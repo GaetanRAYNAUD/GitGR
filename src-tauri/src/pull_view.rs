@@ -214,6 +214,8 @@ pub enum PullAction {
     Unapprove,
     SetOpen { open: bool },
     SetDraft { draft: bool },
+    /// Change la branche cible.
+    SetBase { branch: String },
     Merge {
         method: String,
         #[serde(rename = "deleteBranch")]
@@ -1117,6 +1119,7 @@ fn github_action(api: &str, token: &str, repo: &str, number: u64, action: &PullA
         }
         PullAction::Unapprove => Err("review_invalid".into()),
         PullAction::SetOpen { open } => send(kind, api, token, &format!("{base}/pulls/{number}"), Method::Patch(&json!({ "state": if *open { "open" } else { "closed" } })), false).map(|_| ()),
+        PullAction::SetBase { branch } => send(kind, api, token, &format!("{base}/pulls/{number}"), Method::Patch(&json!({ "base": branch })), false).map(|_| ()),
         PullAction::SetDraft { draft } => {
             let (id, _, _) = github_node(api, token, repo, number)?;
             let q = if *draft {
@@ -1280,6 +1283,7 @@ fn gitlab_action(api: &str, token: &str, repo: &str, number: u64, action: &PullA
         },
         PullAction::Unapprove => post(format!("{base}/unapprove"), json!({})),
         PullAction::SetOpen { open } => send(kind, api, token, &base, Method::Put(&json!({ "state_event": if *open { "reopen" } else { "close" } })), false).map(|_| ()),
+        PullAction::SetBase { branch } => send(kind, api, token, &base, Method::Put(&json!({ "target_branch": branch })), false).map(|_| ()),
         PullAction::SetDraft { draft } => {
             let mr = get_ok(kind, api, &base, token)?;
             let title = mr["title"].as_str().unwrap_or_default();
@@ -1654,6 +1658,7 @@ mod tests {
         let cases: Vec<(PullAction, bool, &str, &str)> = vec![
             (PullAction::SetOpen { open: false }, false, "PATCH /repos/o/r/pulls/12 ", r#""state":"closed""#),
             (PullAction::SetOpen { open: true }, false, "PATCH /repos/o/r/pulls/12 ", r#""state":"open""#),
+            (PullAction::SetBase { branch: "main".into() }, false, "PATCH /repos/o/r/pulls/12 ", r#""base":"main""#),
             (PullAction::SetDraft { draft: true }, true, "POST /graphql ", "convertPullRequestToDraft("),
             (PullAction::SetDraft { draft: false }, true, "POST /graphql ", "markPullRequestReadyForReview("),
             (merge("squash", true), true, "POST /graphql ", r#""mergeMethod":"SQUASH""#),
@@ -1684,6 +1689,7 @@ mod tests {
             (PullAction::Resolve { thread: "d1".into(), resolved: false }, "PUT /projects/g%2Fp/merge_requests/5/discussions/d1?resolved=false ", ""),
             (PullAction::SetOpen { open: false }, "PUT /projects/g%2Fp/merge_requests/5 ", r#""state_event":"close""#),
             (PullAction::SetOpen { open: true }, "PUT /projects/g%2Fp/merge_requests/5 ", r#""state_event":"reopen""#),
+            (PullAction::SetBase { branch: "main".into() }, "PUT /projects/g%2Fp/merge_requests/5 ", r#""target_branch":"main""#),
             (review("approve", ""), "POST /projects/g%2Fp/merge_requests/5/approve ", ""),
             (review("comment", "vu"), "POST /projects/g%2Fp/merge_requests/5/notes ", r#""body":"vu""#),
             (PullAction::Unapprove, "POST /projects/g%2Fp/merge_requests/5/unapprove ", ""),

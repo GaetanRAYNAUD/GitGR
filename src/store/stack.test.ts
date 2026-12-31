@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../lib/api";
-import type { PullList, StackPush } from "../lib/types";
+import type { PullList, PullSummary, StackExit, StackPush } from "../lib/types";
 import { useApp } from "./app";
 import { useDialogs } from "./dialogs";
 import { useGraph } from "./graph";
+import { useOps } from "./ops";
 import { useProfiles } from "./profiles";
-import { pushStack } from "./stack";
+import { usePullList } from "./pullList";
+import { leaveStack, pushStack } from "./stack";
 
 const PATH = "C:/depot";
 const ACCOUNT = { id: "github|https://github.com|demo", kind: "github", url: "https://github.com", login: "demo", name: null } as const;
@@ -150,6 +152,146 @@ describe("pushStack", () => {
   it("branche seule : le dit, sans fenêtre", async () => {
     vi.spyOn(api, "stack").mockResolvedValue([b("a", null, "new")]);
     expect(await pushStack(PATH, "a")).toBe(false);
+    expect(useDialogs.getState().current).toBeNull();
+  });
+});
+
+describe("leaveStack", () => {
+  const local = (short: string) => ({ kind: "local", short, name: `refs/heads/${short}`, target: "1", upstream: `origin/${short}`, ahead: 0, behind: 0, gone: false });
+  const pull = (number: number, sourceBranch: string, targetBranch: string) => ({ number, sourceBranch, targetBranch, fork: false }) as PullSummary;
+  const exit = (over: Partial<StackExit> = {}): StackExit => ({
+    onto: "refs/remotes/origin/main",
+    ontoShort: "origin/main",
+    merged: true,
+    contained: false,
+    above: [
+      { name: "b", elsewhere: false, merges: false, direct: true },
+      { name: "c", elsewhere: false, merges: false, direct: false },
+    ],
+    ...over,
+  });
+  const onto = { onto: "refs/remotes/origin/main" };
+  const choice = async () => {
+    await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
+    const request = useDialogs.getState().current!.request;
+    if (request.kind !== "choice") throw new Error("choix attendu");
+    return request;
+  };
+
+  beforeEach(() => {
+    useGraph.setState({ graphs: { [PATH]: { refs: { head: null, headBranch: "main", refs: ["a", "b", "c"].map(local), remotes: [{ name: "origin", url: "https://github.com/o/d.git", pushUrl: null }] } } } } as never);
+    vi.spyOn(api, "listPulls").mockResolvedValue(list({ pulls: [pull(2, "b", "a"), pull(3, "c", "b"), pull(4, "z", "a")] }));
+  });
+
+  it("rejoue les branches du dessus, et change la cible de la seule PR qui visait la branche", async () => {
+    vi.spyOn(api, "stackExit").mockResolvedValue(exit());
+    const act = vi.spyOn(api, "pullAct").mockResolvedValue(undefined as never);
+    const unstack = vi.spyOn(useOps.getState(), "unstack").mockResolvedValue([]);
+    const run = leaveStack(PATH, "a", onto);
+    const request = await choice();
+    expect(request.checks).toMatchObject([{ id: "base", checked: true }]);
+    expect(request.checks![0].label).toContain("#2");
+    expect(request.checks![0].label).not.toMatch(/#3|#4/);
+    useDialogs.getState().answer("go", ["base"]);
+    expect(await run).toBe(true);
+    expect(unstack.mock.calls[0].slice(0, 4)).toEqual([PATH, "a", "refs/remotes/origin/main", "origin/main"]);
+    expect(act.mock.calls.map((c) => [c[3], c[5]])).toEqual([[2, { type: "setBase", branch: "main" }]]);
+  });
+
+  it("vrai merge : rien à rejouer, seulement la cible", async () => {
+    vi.spyOn(api, "stackExit").mockResolvedValue(exit({ contained: true }));
+    const act = vi.spyOn(api, "pullAct").mockResolvedValue(undefined as never);
+    const unstack = vi.spyOn(useOps.getState(), "unstack").mockResolvedValue([]);
+    const run = leaveStack(PATH, "a", onto);
+    await choice();
+    useDialogs.getState().answer("go");
+    await run;
+    expect(unstack).not.toHaveBeenCalled();
+    expect(act).toHaveBeenCalledTimes(1);
+  });
+
+  it("une branche en conflit n'empêche pas de changer la cible des autres", async () => {
+    vi.spyOn(api, "stackExit").mockResolvedValue(exit({ above: ["b", "c"].map((name) => ({ name, elsewhere: false, merges: false, direct: true })) }));
+    vi.spyOn(api, "listPulls").mockResolvedValue(list({ pulls: [pull(2, "b", "a"), pull(3, "c", "a")] }));
+    const act = vi.spyOn(api, "pullAct").mockResolvedValue(undefined as never);
+    vi.spyOn(useOps.getState(), "unstack").mockResolvedValue(["c"]);
+    const run = leaveStack(PATH, "a", onto);
+    await choice();
+    useDialogs.getState().answer("go", ["base"]);
+    expect(await run).toBe(false);
+    expect(act.mock.calls.map((c) => c[3])).toEqual([2]);
+  });
+
+  it("pushe ensuite une branche rejouée, même seule sur la principale", async () => {
+    vi.spyOn(api, "stackExit").mockResolvedValue(exit({ above: [{ name: "b", elsewhere: false, merges: false, direct: true }] }));
+    vi.spyOn(api, "pullAct").mockResolvedValue(undefined as never);
+    vi.spyOn(api, "stack").mockResolvedValue([{ name: "b", below: null, remote: "origin", remoteBranch: "b", remoteSha: "1", state: "force" }]);
+    const unstack = vi.spyOn(useOps.getState(), "unstack").mockResolvedValue([]);
+    const run = leaveStack(PATH, "a", onto);
+    await choice();
+    useDialogs.getState().answer("go");
+    await run;
+    unstack.mock.calls[0][4]("b");
+    await vi.waitFor(() => expect(useDialogs.getState().current?.request.kind).toBe("input"));
+    useDialogs.getState().answer(null);
+  });
+
+  it("cible refusée : dite, et réessayée sans refaire la sortie de la pile", async () => {
+    vi.spyOn(api, "stackExit").mockResolvedValue(exit());
+    const act = vi.spyOn(api, "pullAct").mockRejectedValueOnce("network_unreachable").mockResolvedValue(undefined as never);
+    const unstack = vi.spyOn(useOps.getState(), "unstack").mockResolvedValue([]);
+    const run = leaveStack(PATH, "a", onto);
+    await choice();
+    useDialogs.getState().answer("go", ["base"]);
+    expect(await run).toBe(false);
+    expect(useApp.getState().error).toContain("#2");
+    useApp.getState().errorActions!.actions[0].onClick();
+    await vi.waitFor(() => expect(act).toHaveBeenCalledTimes(2));
+    expect(unstack).toHaveBeenCalledTimes(1);
+  });
+
+  it("le push proposé pendant le changement de cible attend sa fin ; la PR affichée est relue", async () => {
+    vi.spyOn(api, "stackExit").mockResolvedValue(exit());
+    let release = () => {};
+    vi.spyOn(api, "pullAct").mockReturnValue(new Promise<void>((done) => (release = done)));
+    const stack = vi.spyOn(api, "stack").mockResolvedValue([]);
+    const load = vi.spyOn(usePullList.getState(), "loadDetail").mockResolvedValue();
+    const ctx = { remote: "origin", kind: "github", url: "https://github.com", repo: "o/d", account: ACCOUNT.id } as const;
+    usePullList.setState({ open: { [PATH]: { ctx, number: 2 } } });
+    vi.spyOn(useOps.getState(), "unstack").mockImplementation(async (...args) => {
+      args[4]("b");
+      return [];
+    });
+    const run = leaveStack(PATH, "a", onto);
+    await choice();
+    useDialogs.getState().answer("go", ["base"]);
+    await vi.waitFor(() => expect(api.pullAct).toHaveBeenCalled());
+    expect(stack).not.toHaveBeenCalled();
+    release();
+    expect(await run).toBe(true);
+    expect(load).toHaveBeenCalledWith(ctx, 2);
+    await vi.waitFor(() => expect(stack).toHaveBeenCalledWith(PATH, "b"));
+    usePullList.setState({ open: {} });
+  });
+
+  it("une branche avec un merge : dite, pas rejouée", async () => {
+    vi.spyOn(api, "stackExit").mockResolvedValue(exit({ above: [{ name: "b", elsewhere: false, direct: true, merges: true }] }));
+    vi.spyOn(api, "listPulls").mockResolvedValue(list({ pulls: [] }));
+    expect(await leaveStack(PATH, "a", onto)).toBe(false);
+    expect(useApp.getState().notice?.text).toContain("b contient");
+  });
+
+  it("proposée après un vrai merge : muette sans PR à changer de cible", async () => {
+    vi.spyOn(api, "stackExit").mockResolvedValue(exit({ contained: true }));
+    vi.spyOn(api, "listPulls").mockResolvedValue(list({ pulls: [] }));
+    useApp.setState({ notice: null });
+    expect(await leaveStack(PATH, "a", onto)).toBe(false);
+    expect(useApp.getState().notice).toBeNull();
+  });
+
+  it("proposée après un merge : muette sans branche au-dessus", async () => {
+    vi.spyOn(api, "stackExit").mockResolvedValue(exit({ above: [] }));
+    expect(await leaveStack(PATH, "a", onto)).toBe(false);
     expect(useDialogs.getState().current).toBeNull();
   });
 });

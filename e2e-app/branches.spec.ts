@@ -146,6 +146,38 @@ test("pousser la pile : une confirmation, push forcé seulement pour les branche
   }
 });
 
+test("sortir de la pile une branche squashée sur le serveur : celles du dessus partent de main, sans ses commits", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  for (const b of ["bas", "milieu", "haut"]) {
+    git(mine, "switch", "-q", "-c", b);
+    sandbox.commit(mine, `${b}.txt`, "1\n", `commit ${b}`);
+  }
+  git(mine, "push", "-q", "-u", "origin", "bas", "milieu", "haut");
+  git(mine, "switch", "-q", "milieu");
+  // Le squash fait sur la forge, que ce clone ne connaît pas encore.
+  const other = sandbox.clone("autre");
+  git(other, "merge", "-q", "--squash", "origin/bas");
+  git(other, "commit", "-q", "-m", "bas (#1)");
+  git(other, "push", "-q");
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    const locals = page.getByRole("navigation", { name: "Branches et tags" }).locator(".side-group").first();
+    await locals.getByRole("treeitem", { name: /^bas/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Sortir de la pile…" }).click();
+    const ask = page.getByRole("alertdialog", { name: "Sortir bas de la pile" });
+    await expect(ask).toContainText("Le contenu de bas est déjà dans origin/main.");
+    await ask.getByRole("button", { name: "Rejouer sur origin/main" }).click();
+    await expect(page.getByText("2 branches rejouées sur origin/main : milieu, haut.")).toBeVisible();
+    expect(git(mine, "log", "--format=%s", "-n", "3", "haut").split("\n")).toEqual(["commit haut", "commit milieu", "bas (#1)"]);
+    expect(git(mine, "rev-parse", "haut~1")).toBe(git(mine, "rev-parse", "milieu"));
+    expect(git(mine, "status", "--porcelain")).toBe("");
+  } finally {
+    await app.close();
+  }
+});
+
 test("checkout qui exige un stash : réappliqué ; en conflit, gardé et signalé", async ({ sandbox }) => {
   const mine = sandbox.clone("mine");
   git(mine, "switch", "-q", "-c", "feature");
