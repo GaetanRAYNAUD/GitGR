@@ -1,6 +1,6 @@
 # Essai
 
-Première ligne à corriger
+Première ligne corrigée, « été »
 Deuxième ligne
 Troisième ligne
 Dernière ligne
