@@ -84,6 +84,52 @@ describe("ajouter l'indexé à un commit", () => {
   });
 });
 
+describe("trouver le commit où ajouter l'indexé", () => {
+  const target = (sha: string, pushed = false) => ({ sha, subject: `sujet ${sha}`, lines: 2, files: ["a.txt"], pushed });
+
+  it("le plus concerné est choisi d'avance, un autre se choisit, rien sans accord", async () => {
+    await open(REPO_B);
+    vi.spyOn(api, "fixupTargets").mockResolvedValue([target("aaa"), target("bbb", true)]);
+    const add = vi.spyOn(api, "fixup").mockResolvedValue({ sha: refs(REPO_B).head!, conflict: null });
+    const refused = ops().findFixup(REPO_B);
+    await vi.waitFor(() => expect(useDialogs.getState().current).not.toBeNull());
+    const request = useDialogs.getState().current!.request;
+    expect(request.kind === "choice" && request.radio).toMatchObject({ initial: "aaa", options: [{ hint: "aaa · 2 lignes touchées ou voisines (a.txt)" }, { hint: expect.stringContaining("déjà") }] });
+    await answer(null);
+    expect(await refused).toBe(false);
+    expect(add).not.toHaveBeenCalled();
+    const accepted = ops().findFixup(REPO_B);
+    await answer("bbb");
+    expect(await accepted).toBe(true);
+    expect(add).toHaveBeenCalledWith(REPO_B, "bbb", false);
+  });
+
+  it("dépôt occupé pendant la recherche, qui attend l'opération en cours", async () => {
+    await open(REPO_B);
+    let fetched = () => {};
+    vi.spyOn(api, "fetch").mockReturnValue(new Promise<void>((done) => (fetched = done)));
+    let found = (_: ReturnType<typeof target>[]) => {};
+    const search = vi.spyOn(api, "fixupTargets").mockReturnValue(new Promise((done) => (found = done)));
+    void ops().fetch(REPO_B);
+    const asked = ops().findFixup(REPO_B);
+    await vi.waitFor(() => expect(api.fetch).toHaveBeenCalled());
+    expect(search).not.toHaveBeenCalled();
+    fetched();
+    await vi.waitFor(() => expect(search).toHaveBeenCalled());
+    expect(ops().running[REPO_B]).toBe("operation");
+    found([]);
+    expect(await asked).toBe(false);
+    expect(ops().running[REPO_B]).toBeUndefined();
+  });
+
+  it("aucun commit trouvé : dit comment en choisir un", async () => {
+    await open(REPO_B);
+    vi.spyOn(api, "fixupTargets").mockResolvedValue([]);
+    expect(await ops().findFixup(REPO_B)).toBe(false);
+    expect(useApp.getState().notice?.text).toContain("clic droit");
+  });
+});
+
 describe("branches empilées", () => {
   const b = (name: string, elsewhere = false) => ({ name, elsewhere });
 

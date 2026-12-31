@@ -1097,6 +1097,16 @@ export interface FixupResult {
   conflict: { sha: string; subject: string; files: string[] } | null;
 }
 
+/** Commit d'où viennent des lignes que l'indexé modifie : à qui proposer l'ajout. */
+export interface FixupTarget {
+  sha: string;
+  subject: string;
+  /** Lignes modifiées, ou voisines d'un ajout, qui viennent de ce commit. */
+  lines: number;
+  files: string[];
+  pushed: boolean;
+}
+
 /** Ce que donnerait un merge ou un rebase, calculé sans toucher au dépôt. */
 export interface Forecast {
   /** `unknown` : pas vérifié (plage avec des merges ou trop longue, outil de merge configuré, git trop ancien). */

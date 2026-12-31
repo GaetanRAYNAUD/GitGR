@@ -40,7 +40,7 @@ import { useWorktrees } from "../store/worktrees";
 import { groupOf } from "../lib/groups";
 import { goneBranches } from "../lib/refs";
 import { branchGroup, commitGroup, fetchGroup, pullGroup, pushGroup, stageGroup, switchGroup } from "../store/groupOps";
-import { commitMenu, fileMenu } from "./graph/menus";
+import { commitMenu, fileMenu, findFixupWhy } from "./graph/menus";
 import { stashMenu } from "./graph/StashesSection";
 import { useStashes } from "../store/stashes";
 import { isHeader, isSub, type MenuItem } from "./ContextMenu";
@@ -227,6 +227,7 @@ export function buildCommands(t: TFunction): Command[] {
       cmd("deleteGone", t("branch.goneMenu", { count: goneBranches(refs ?? null).length }), r, () => void ops.deleteGoneBranches(path), goneBranches(refs ?? null).length ? busy : t("branch.goneNone")),
       cmd("stash", t("shortcuts.items.stash"), r, () => void ops.stash(path), blocked),
       cmd("pop", t("shortcuts.items.pop"), r, () => void ops.pop(path), refs?.stashes ? blocked : t("palette.noStash")),
+      cmd("findFixup", t("fixup.findMenu"), r, () => void ops.findFixup(path), blocked ?? findFixupWhy(t, path)),
       cmd("patch", t("patchFile.menu"), r, () => void ops.importPatch(path), blocked),
       cmd("find", t("shortcuts.items.find"), r, () => useGraphFind.getState().open(path)),
       cmd("authorFilter", t("authorFilter.byAuthorButton"), r, () => useGraphFind.getState().showAuthors(path, [])),

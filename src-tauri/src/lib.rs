@@ -370,6 +370,7 @@ pub fn run() {
             commands::reword,
             commands::fixup,
             commands::fixup_rebase,
+            commands::fixup_targets,
             commands::work_status,
             commands::work_diff,
             commands::stage_files,

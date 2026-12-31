@@ -5,7 +5,7 @@ import { mockHistory, mockNewCommit, setMockMessage } from "./mockHistory";
 type MockCommit = ReturnType<typeof mockHistory>["commits"][number];
 import { mockChangeCount, mockCommitIndex, mockDiscardAll, mockRestore, mockRestoreFile, mockSnapshot } from "./mockWorktree";
 import { AUTOSTASH_PREFIX, validBranchName, validRemoteName } from "./branchName";
-import type { LostEntry, AutoStash, BisectState, FixupResult, Forecast, RebasePlan, RebaseStep, Worktree, FileChange, GitRef, OpResult, PullStrategy, ReflogEntry, RemoteInfo, ResetMode, StashChanges, StashEntry } from "./types";
+import type { LostEntry, AutoStash, BisectState, FixupResult, FixupTarget, Forecast, RebasePlan, RebaseStep, Worktree, FileChange, GitRef, OpResult, PullStrategy, ReflogEntry, RemoteInfo, ResetMode, StashChanges, StashEntry } from "./types";
 
 const OK: OpResult = { stashed: false, stashKept: false, conflicts: false };
 
@@ -434,6 +434,14 @@ export function mockFixup(path: string, sha: string, allowPushed: boolean): Fixu
   if (c.subject.includes("conflit")) return { sha: null, conflict: { sha, subject: c.subject, files: ["src/graph/lanes.ts"] } };
   if (!mockCommitIndex(path, false)) throw "nothing_staged";
   return { sha: mockReword(path, sha, c.subject, true), conflict: null };
+}
+
+/** Commits proposés pour l'ajout : les deux derniers de la branche, sans merge. */
+export function mockFixupTargets(path: string): FixupTarget[] {
+  const h = mockHistory(path);
+  const mine = ancestors(path, h.refs.head);
+  const found = h.commits.filter((c) => mine.has(c.sha) && c.parents.length === 1).slice(0, 2);
+  return found.map((c, i) => ({ sha: c.sha, subject: c.subject, lines: 3 - i, files: ["src/graph/lanes.ts"], pushed: i > 0 }));
 }
 
 /** Revert simulé : un commit « Revert "…" » par commit choisi (du plus récent au plus ancien). */

@@ -663,6 +663,7 @@ export function wipMenu(t: TFunction, path: string, branch: string | null, chang
       disabled: busy || total === 0 || !hasHead,
       onClick: () => void w.stashAll(path, t("staging.stashMessage", { branch: branch ?? "HEAD" })),
     },
+    findFixupItem(t, path),
     "sep",
     { label: t("wip.discardAll"), danger: true, disabled: busy || total === 0, onClick: () => void askDiscardAll(t, path, total, branch) },
   ];
@@ -729,7 +730,23 @@ export function rewordWhy(t: TFunction, path: string, sha: string, refs: RefsInf
   return null;
 }
 
-/** Pourquoi l'indexé ne s'ajoute pas à un commit (`null` : il s'ajoute). */
+/** « Ajouter l'indexé à un commit… » : GitGR propose lequel. */
+export function findFixupItem(t: TFunction, path: string): MenuItem {
+  const why = findFixupWhy(t, path);
+  return { label: t("fixup.findMenu"), title: why ?? t("fixup.findHint"), disabled: !!why, onClick: () => void useOps.getState().findFixup(path) };
+}
+
+/** Pourquoi aucun commit n'est cherché pour l'indexé (`null` : il l'est). */
+export function findFixupWhy(t: TFunction, path: string): string | null {
+  const refs = useGraph.getState().graphs[path]?.refs;
+  const work = useWork.getState().repos[path];
+  if (!work?.status?.staged.length) return t("fixup.findNothing");
+  if (!refs?.head) return t("fixup.findNoCommit");
+  if (work.busy || useOps.getState().running[path]) return t("repo.busy");
+  return fixupWhy(t, path, refs.head, refs);
+}
+
+/** Pourquoi l'indexé ne s'ajoute pas à ce commit (`null` : il s'ajoute). */
 function fixupWhy(t: TFunction, path: string, sha: string, refs: RefsInfo | null): string | null {
   return rewordWhy(t, path, sha, refs) ?? (useWork.getState().repos[path]?.status?.staged.length ? null : t("fixup.nothingStaged"));
 }
