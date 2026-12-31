@@ -248,6 +248,17 @@ describe("copie de travail : commit", () => {
   it("message complet : résumé, ligne vide, description", () => {
     expect(fullMessage({ summary: " titre ", body: "", amend: false })).toBe("titre");
     expect(fullMessage({ summary: "titre", body: "\ncorps\n", amend: false })).toBe("titre\n\ncorps");
+    expect(fullMessage({ summary: "titre", body: "", amend: false, coAuthors: ["Zoé <z@x.fr>"] })).toBe("titre\n\nCo-authored-by: Zoé <z@x.fr>");
+  });
+
+  it("amend : les co-auteurs du message vont dans leur champ, et le brouillon revient avec les siens", async () => {
+    await w().refresh(REPO_B);
+    w().setDraft(REPO_B, { summary: "a", body: "b", coAuthors: ["Max <m@x.fr>"] });
+    vi.spyOn(api, "headMessage").mockResolvedValueOnce("titre\n\ncorps\n\nCo-authored-by: Zoé <z@x.fr>\n");
+    await w().setAmend(REPO_B, true);
+    expect(repo().draft).toMatchObject({ summary: "titre", body: "corps", coAuthors: ["Zoé <z@x.fr>"] });
+    await w().setAmend(REPO_B, false);
+    expect(repo().draft).toEqual({ summary: "a", body: "b", coAuthors: ["Max <m@x.fr>"], amend: false });
   });
 
   it("commite l'index, vide le brouillon et recharge le graphe", async () => {

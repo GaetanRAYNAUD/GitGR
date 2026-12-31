@@ -15,6 +15,7 @@ import { useWork } from "../../store/worktree";
 import { ShaText } from "../ShaText";
 import { Icon } from "../Icon";
 import { ProfilePill } from "../ProfilePill";
+import { CoAuthors } from "./CoAuthors";
 import { DEFAULT_REPO_UI } from "./RefsSidebar";
 import { pressed, useShortcuts } from "../../lib/useShortcut";
 
@@ -118,12 +119,18 @@ export function CommitBox({ path, onStash }: { path: string; onStash?: () => voi
   const canCommit =
     !busy && draft.summary.trim() !== "" && (draft.amend || staged > 0 || operation === "merge") && conflicts === 0;
   const length = draft.summary.length;
+  // Champ des co-auteurs : ouvert à la demande (pour ce dépôt), et dès que le message en a.
+  const [coOpen, setCoOpen] = useState<string | null>(null);
+  const coAuthors = draft.coAuthors ?? [];
+  const coShown = coOpen === path || coAuthors.length > 0;
 
   const submit = async () => {
     if (!canCommit) return;
     // Garde-fou : profil actif qui ne correspond pas au remote.
     if (!(await useProfiles.getState().confirmIdentity(path))) return;
-    if ((await commit(path)) && pushAfter) await push(path);
+    if (!(await commit(path))) return;
+    setCoOpen(null);
+    if (pushAfter) await push(path);
   };
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (pressed(e.nativeEvent, "commit")) {
@@ -160,6 +167,11 @@ export function CommitBox({ path, onStash }: { path: string; onStash?: () => voi
       {operation && <OperationBanner path={path} op={operation} edit={rebaseEdit} />}
       <div className="commit-label">
         <label htmlFor={`summary-${path}`}>{t("commit.message")}</label>
+        {!coShown && (
+          <button type="button" className="link commit-coauthors-add" disabled={busy} aria-label={t("commit.coAuthorsAdd")} title={t("commit.coAuthorsHint")} onClick={() => setCoOpen(path)}>
+            {t("commit.coAuthors")}
+          </button>
+        )}
         <span id={countId} className={length > SUMMARY_LIMIT ? "commit-count over" : "commit-count"} title={t("commit.countHint", { limit: SUMMARY_LIMIT })}>
           {length} / {SUMMARY_LIMIT}
         </span>
@@ -184,6 +196,17 @@ export function CommitBox({ path, onStash }: { path: string; onStash?: () => voi
         onKeyDown={onKeyDown}
         spellCheck
       />
+      {coShown && (
+        <CoAuthors
+          key={path}
+          path={path}
+          me={identity?.email ?? null}
+          selected={coAuthors}
+          focus={coOpen === path}
+          disabled={busy}
+          onChange={(people) => setDraft(path, { coAuthors: people })}
+        />
+      )}
       <div className="commit-options">
         <label title={t("commit.amendHint")}>
           <input type="checkbox" checked={draft.amend} disabled={busy || !hasHead} aria-description={t("commit.amendHint")} onChange={(e) => setAmend(path, e.target.checked)} />

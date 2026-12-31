@@ -59,6 +59,41 @@ test("secret ou `.env` dans l'indexé : GitGR le montre avant de commiter", asyn
   }
 });
 
+test("co-auteurs : choisis parmi les auteurs du dépôt, lus par git, repris par un amend", async ({ sandbox }) => {
+  const mine = sandbox.clone("mine");
+  git(mine, "-c", "user.name=Zoé Leroy", "-c", "user.email=zoe@exemple.fr", "commit", "-q", "--allow-empty", "-m", "De Zoé");
+  sandbox.write(mine, "n.txt", "nouveau\n");
+  git(mine, "add", "n.txt");
+  // Reste à commiter : la zone de commit ne se ferme pas après le premier.
+  sandbox.write(mine, "reste.txt", "reste\n");
+  const trailers = () => git(mine, "log", "-1", "--format=%s|%(trailers:key=Co-authored-by,valueonly,separator=%x2C)");
+
+  const app = await launchApp(sandbox, [mine]);
+  try {
+    const { page } = app;
+    await page.getByPlaceholder("Résumé").fill("ajout de n");
+    await page.getByPlaceholder("Description (optionnelle)").fill("Pourquoi.\n\nRefs: 12");
+    await page.getByRole("button", { name: "Ajouter des co-auteurs" }).click();
+    const field = page.getByRole("combobox", { name: "Co-auteurs" });
+    await expect(field).toBeFocused();
+    await field.fill("zoe");
+    await expect(page.getByRole("listbox", { name: "Co-auteurs" }).getByRole("option", { name: /Zoé Leroy/ })).toBeVisible();
+    await field.press("Enter");
+    await page.getByRole("button", { name: /^Commiter/ }).click();
+    await expect.poll(trailers).toBe("ajout de n|Zoé Leroy <zoe@exemple.fr>");
+    expect(git(mine, "log", "-1", "--format=%b")).toBe("Pourquoi.\n\nRefs: 12\nCo-authored-by: Zoé Leroy <zoe@exemple.fr>");
+    await expect(field).toHaveCount(0);
+
+    await page.getByRole("checkbox", { name: "Amend" }).click();
+    await expect(page.getByPlaceholder("Description (optionnelle)")).toHaveValue("Pourquoi.\n\nRefs: 12");
+    await page.getByRole("button", { name: "Retirer Zoé Leroy" }).click();
+    await page.getByRole("button", { name: "Modifier le dernier commit" }).click();
+    await expect.poll(trailers).toBe("ajout de n|");
+  } finally {
+    await app.close();
+  }
+});
+
 test("branche pas encore poussée : la pastille Push compte ses commits depuis origin/main", async ({ sandbox }) => {
   const mine = sandbox.clone("mine");
   git(mine, "switch", "-q", "-c", "feat/neuve");
