@@ -6,7 +6,7 @@ import { openContextMenu } from "../ContextMenu";
 import { useLostView, useCiView } from "../../store/range";
 import { PROVIDER_NAMES } from "../../lib/providers";
 import { AuthorBadge, useAuthorContext } from "./CommitGraph";
-import { fileMenu } from "./menus";
+import { authorItem, fileMenu } from "./menus";
 import { CommitText, jumpBack, jumpTo, panelNav } from "./CommitText";
 import { api } from "../../lib/api";
 import { useLivePoll } from "../../lib/activity";
@@ -241,7 +241,7 @@ function Details({ path, d }: { path: string; d: CommitDetails }) {
           <div className="person">
             <AuthorBadge name={d.author} avatar={avatar} className="author-avatar details-avatar" />
             <div className="person-text">
-              <div className="person-id" title={`${d.author} <${d.email}>`}>
+              <div className="person-id" title={`${d.author} <${d.email}>`} onContextMenu={(e) => openContextMenu(e, [authorItem(t, path, d.author, d.email)])}>
                 <span className="person-name">{d.author}</span> <span className="person-email">{d.email}</span>
               </div>
               <time className="person-date" dateTime={new Date(d.time * 1000).toISOString()}>

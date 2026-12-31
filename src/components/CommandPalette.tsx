@@ -110,11 +110,16 @@ export function withRecentFirst(list: Command[], recent: string[]): Command[] {
   return [...first, ...list.filter((c) => !ids.has(c.id))];
 }
 
-/** Éléments d'un menu en commandes (en-têtes, séparateurs et sous-menus laissés de côté). */
-function menuCommands(items: MenuItem[], prefix: string, group: string, unavailable: string): Command[] {
+/** Éléments d'un menu en commandes (en-têtes et séparateurs laissés de côté). Les sous-menus aussi,
+ *  sauf avec `subs` : leurs éléments, dont le libellé se comprend seul, y sont alors à plat. */
+function menuCommands(items: MenuItem[], prefix: string, group: string, unavailable: string, subs = false): Command[] {
   const out: Command[] = [];
   items.forEach((item, i) => {
-    if (item === "sep" || isHeader(item) || isSub(item)) return;
+    if (item === "sep" || isHeader(item)) return;
+    if (isSub(item)) {
+      if (subs) out.push(...menuCommands(item.items, `${prefix}:${i}`, group, unavailable));
+      return;
+    }
     out.push({ id: `${prefix}:${i}`, label: item.label, group, why: item.disabled ? (item.title ?? unavailable) : undefined, danger: item.danger, run: () => void item.onClick() });
   });
   return out;
@@ -285,7 +290,7 @@ export function buildCommands(t: TFunction): Command[] {
     if (stash) {
       list.push(...menuCommands(stashMenu(t, path, stash, () => {}), `commit:${stash.sha}`, t("stashes.panelTitle"), t("palette.unavailableStash")));
     } else if (sha && sha !== WIP) {
-      list.push(...menuCommands(commitMenu(t, path, sha, refs), `commit:${sha}`, t("palette.groups.commit", { sha: sha.slice(0, 7) }), t("palette.unavailableCommit")));
+      list.push(...menuCommands(commitMenu(t, path, sha, refs), `commit:${sha}`, t("palette.groups.commit", { sha: sha.slice(0, 7) }), t("palette.unavailableCommit"), true));
     }
     const b = t("palette.groups.branches");
     for (const ref of refs?.refs ?? []) {

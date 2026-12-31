@@ -4,10 +4,13 @@ import type { GitRef } from "../../lib/types";
 import { useApp } from "../../store/app";
 import { useBranchColorPopover } from "../BranchColorPopover";
 import { type MenuAction, type MenuItem, useContextMenu } from "../ContextMenu";
+import { useBisect } from "../../store/bisect";
 import { useWork } from "../../store/worktree";
 import { useDialogs } from "../../store/dialogs";
+import { useGraphFind } from "../../store/graphFind";
+import { useConflictView, useReflogView } from "../../store/range";
 import { api } from "../../lib/api";
-import { absolutePath, branchColorItems, branchDropMenu, commitMenu, fileMenu, forecastHint, refMenu } from "./menus";
+import { absolutePath, authorItem, branchColorItems, branchDropMenu, commitMenu, fileMenu, forecastHint, refMenu } from "./menus";
 
 const t = ((key: string) => key) as unknown as TFunction;
 const ref = (kind: GitRef["kind"], short: string): GitRef => ({
@@ -118,6 +121,36 @@ describe("rebase interactif pendant une opération", () => {
     const free = entry(commitMenu(t, "/r", "abc", refs), "rebase.fromHere");
     expect(free.disabled).toBe(false);
     expect(free.title).toBe("rebase.fromHereHint");
+  });
+
+  it("le rare dans « Créer ici » et « Plus », les verdicts à plat pendant un bisect", () => {
+    const names = (items: MenuItem[]): unknown[] => items.map((i) => (i === "sep" ? "-" : "items" in i ? [i.label, names(i.items)] : "label" in i ? i.label : ""));
+    const top = () => names(commitMenu(t, "/r", "abc", refs));
+    const verdicts = ["bisect.markBad", "bisect.markGood"];
+    const begin = ["menu.checkoutDetached", "menu.newBranch", ["menu.createHere", ["tag.newHere", "worktrees.newMenu"]], "-", "menu.cherryPick", "menu.revert", "-"];
+    const rewrite = ["reword.menu", "fixup.menu", "rebase.fromHere", "menu.resetHere", "-"];
+    const terms = ["bisect.terms.start", ["bisect.terms.markNew", "bisect.terms.markOld"]];
+    expect(top()).toEqual([...begin, ...rewrite, "menu.copySha", ["menu.more", ["patchFile.export", "-", ...verdicts, terms]]]);
+    useBisect.setState({ states: { "/r": { terms: null } } } as never);
+    expect(top()).toEqual([...begin, ...rewrite, ...verdicts, "bisect.markSkip", "-", "menu.copySha", ["menu.more", ["patchFile.export"]]]);
+    useBisect.setState({ states: {} });
+  });
+});
+
+describe("commits d'un auteur", () => {
+  const item = () => authorItem(t, "/r", "Zoé", "zoe@x.fr") as MenuAction;
+  it("revient au graphe et le filtre", () => {
+    useReflogView.getState().show("/r", "HEAD");
+    expect(item().disabled).toBe(false);
+    item().onClick();
+    expect(useReflogView.getState().open["/r"]).toBeUndefined();
+    expect(useGraphFind.getState().authors["/r"]).toEqual(["zoe@x.fr"]);
+  });
+
+  it("grisé, avec la raison, pendant une résolution de conflit", () => {
+    useConflictView.getState().show("/r", "a.txt");
+    expect(item()).toMatchObject({ disabled: true, title: "menu.why.conflict" });
+    useConflictView.getState().close("/r");
   });
 });
 

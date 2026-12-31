@@ -226,7 +226,8 @@ test("tag annoté créé sur un commit et poussé, puis supprimé ici et sur le 
     const graph = page.getByRole("listbox", { name: "Historique des commits" });
     const row = graph.getByRole("option").filter({ hasText: "premier" });
     await row.click({ button: "right" });
-    await page.getByRole("menu").first().getByRole("menuitem", { name: "Nouveau tag ici…" }).click();
+    await page.getByRole("menuitem", { name: "Créer ici", exact: true }).hover();
+    await page.getByRole("menuitem", { name: "Nouveau tag ici…" }).click();
     const dialog = page.getByRole("dialog", { name: "Nouveau tag" });
     await dialog.getByLabel("Nom du tag").fill("v1.0.0");
     await dialog.getByLabel(/^Message/).fill("Version 1");
@@ -627,7 +628,7 @@ test("filtre par auteur : commits lus dans git, sur toutes les branches", async 
   try {
     const { page } = app;
     const graph = page.getByRole("listbox", { name: "Historique des commits" });
-    await graph.getByRole("option", { name: /zoé : un/ }).click({ button: "right" });
+    await graph.getByRole("option", { name: /zoé : un/ }).locator(".commit-author-name").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Commits de Zoé" }).click();
     const found = graph.locator(".commit-row.found");
     await expect(found).toHaveCount(2);
@@ -707,7 +708,7 @@ test("filtre par auteur : un auteur sans e-mail, retrouvé par son nom", async (
   try {
     const { page } = app;
     const graph = page.getByRole("listbox", { name: "Historique des commits" });
-    await graph.getByRole("option", { name: /lou : un/ }).click({ button: "right" });
+    await graph.getByRole("option", { name: /lou : un/ }).locator(".commit-author-name").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Commits de Lou" }).click();
     const found = graph.locator(".commit-row.found");
     await expect(found).toHaveCount(2);

@@ -295,8 +295,18 @@ test("historique d'un fichier : double-clic ouvre le diff en plein écran, Écha
 
 test("filtre par auteur : depuis un commit, puis un second auteur ; les autres commits estompés", async ({ page }) => {
   const first = graph(page).getByRole("option").first();
-  await first.click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Commits de Sam Leroy" }).click();
+  const byAuthor = page.getByRole("menuitem", { name: "Commits de Sam Leroy" });
+  // Seulement sur le nom de l'auteur : ailleurs sur la ligne, le menu du commit sans lui.
+  await first.locator(".commit-msg").click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Copier le SHA" })).toBeVisible();
+  await expect(byAuthor).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  // Et sur son nom dans les détails du commit.
+  await panel(page).locator(".person-id").click({ button: "right" });
+  await expect(page.getByRole("menuitem")).toHaveText(["Commits de Sam Leroy"]);
+  await page.keyboard.press("Escape");
+  await first.locator(".commit-author-name").click({ button: "right" });
+  await byAuthor.click();
   const bar = page.getByRole("search", { name: "Chercher dans le graphe" });
   await expect(bar.getByRole("button", { name: "Filtrer par auteur" })).toHaveAttribute("aria-pressed", "true");
   await expect(bar.locator(".mpick-chip-text")).toHaveText(["Sam Leroy"]);
@@ -315,6 +325,17 @@ test("filtre par auteur : depuis un commit, puis un second auteur ; les autres c
   await bar.getByRole("button", { name: "Filtrer par auteur" }).click();
   await expect(bar.getByRole("textbox")).toBeVisible();
   await expect(graph(page).locator(".commit-row.dim")).toHaveCount(0);
+});
+
+test("filtre par auteur depuis les détails du commit : un diff ouvert laisse la place au graphe", async ({ page }) => {
+  await graph(page).getByRole("option").first().click();
+  await panel(page).locator(".file-row").first().click();
+  await expect(page.getByRole("region", { name: /^Diff de / })).toBeVisible();
+  await panel(page).locator(".person-id").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Commits de Sam Leroy" }).click();
+  await expect(page.getByRole("region", { name: /^Diff de / })).toHaveCount(0);
+  await expect(page.getByRole("search", { name: "Chercher dans le graphe" }).locator(".mpick-chip-text")).toHaveText(["Sam Leroy"]);
+  await expect(graph(page).locator(".commit-row.found").first()).toBeVisible();
 });
 
 test("Ctrl+F : commits trouvés mis en avant, Entrée pour passer de l'un à l'autre, Échap ferme", async ({ page }) => {

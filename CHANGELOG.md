@@ -11,6 +11,7 @@ site, qu'ouvre l'app.
 
 - **Merge et rebase** : le menu d'une branche, et celui du glisser-déposer, disent avant de lancer s'il y aura des conflits, dans quels fichiers et, pour un rebase, à quel commit.
 - **Ajouter à un commit** : clic droit sur un commit de la branche › « Ajouter le stagé à ce commit », aussi dans la palette. Vos fichiers ne changent pas ; en cas de conflit, GitGR dit avec quel commit et propose de le résoudre, sans rien changer avant votre accord. « Ajouter le stagé à un commit… » propose lequel, d'après les lignes modifiées.
+- **Menu d'un commit** : plus court. Tag et worktree passent dans « Créer ici » ; export, lien et bisect dans « Plus » (les verdicts en sortent pendant un bisect). « Commits de … » s'ouvre par un clic droit sur le nom de l'auteur, dans le graphe ou les détails du commit.
 - **Branches empilées** : un rebase déplace aussi les branches du dessous (case cochée d'office). Quand une branche est réécrite (amend, message, squash, rebase…), GitGR propose de rejouer celles du dessus, sans toucher à vos fichiers.
 - **Pusher la pile** : au clic droit sur une branche, pushe toutes les branches empilées avec elle après une seule confirmation, en forçant seulement où il le faut, et crée si vous le voulez les PR / MR qui manquent, chacune vers la branche du dessous.
 - **Sortir de la pile** : une fois une branche mergée (même par un squash), rejoue celles du dessus sans ses commits et change la cible de leur PR / MR ; proposé après un merge fait dans GitGR, sinon au clic droit sur la branche.

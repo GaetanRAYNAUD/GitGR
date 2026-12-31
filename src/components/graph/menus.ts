@@ -24,6 +24,7 @@ import { useProfiles } from "../../store/profiles";
 import { usePublishDialog } from "../../store/publish";
 import { usePullDialog } from "../../store/pulls";
 import { type MenuHint, type MenuItem, useContextMenu } from "../ContextMenu";
+import { authorIdOf } from "./AuthorFilter";
 import { startCommitDrag } from "./commitDrag";
 import { onHead, squashable } from "../../lib/multiSelect";
 import { startReword } from "../../store/reword";
@@ -669,15 +670,39 @@ export function wipMenu(t: TFunction, path: string, branch: string | null, chang
   ];
 }
 
-/** Clic droit sur un commit du graphe. */
+/** Clic droit sur un commit du graphe : le courant à plat, le rare dans « Créer ici » et « Plus ». */
 export function commitMenu(t: TFunction, path: string, sha: string, refs: RefsInfo | null): MenuItem[] {
   const ops = useOps.getState();
   const here = (refs?.refs ?? []).filter((r) => r.target === sha && r.kind === "local" && r.short !== refs?.headBranch);
+  const bisecting = !!useBisect.getState().states[path];
+  const link = linkContextOf(path, refs?.remotes);
   return [
     ...here.map((r): MenuItem => ({ label: t("menu.checkoutBranch", { branch: r.short }), onClick: () => ops.checkout(path, r.short) })),
     { label: t("menu.checkoutDetached"), disabled: sha === refs?.head && !refs?.headBranch, onClick: () => ops.checkoutDetached(path, sha) },
     { label: t("menu.newBranch"), onClick: () => ops.newBranch(path, sha, sha.slice(0, 7)) },
-    { label: t("worktrees.newMenu"), title: t("worktrees.newHint"), onClick: () => void useWorktrees.getState().create(path, { start: sha, startLabel: sha.slice(0, 7) }) },
+    {
+      label: t("menu.createHere"),
+      items: [
+        { label: t("tag.newHere"), onClick: () => void ops.newTag(path, sha, sha.slice(0, 7)) },
+        { label: t("worktrees.newMenu"), title: t("worktrees.newHint"), onClick: () => void useWorktrees.getState().create(path, { start: sha, startLabel: sha.slice(0, 7) }) },
+      ],
+    },
+    "sep",
+    {
+      label: t("menu.cherryPick", { branch: refs?.headBranch ?? "HEAD" }),
+      disabled: !refs?.head || sha === refs.head,
+      onClick: () => void ops.cherryPick(path, [sha]),
+    },
+    { label: t("menu.revert"), title: t("multi.revertHint"), disabled: !refs?.head, onClick: () => void ops.revert(path, [sha]) },
+    "sep",
+    (() => {
+      const why = rewordWhy(t, path, sha, refs);
+      return { label: t("reword.menu"), title: why ?? t("reword.hint"), disabled: !!why, onClick: () => void startReword(path, sha) };
+    })(),
+    (() => {
+      const why = fixupWhy(t, path, sha, refs);
+      return { label: t("fixup.menu"), title: why ?? t("fixup.hint"), disabled: !!why, onClick: () => void ops.fixup(path, sha) };
+    })(),
     (() => {
       // Grisée pendant une opération (merge, rebase, cherry-pick… en cours), la raison dite.
       const inOp = !!useWork.getState().repos[path]?.status?.operation;
@@ -688,22 +713,6 @@ export function commitMenu(t: TFunction, path: string, sha: string, refs: RefsIn
         onClick: () => openRebaseFrom(path, sha),
       };
     })(),
-    (() => {
-      const why = rewordWhy(t, path, sha, refs);
-      return { label: t("reword.menu"), title: why ?? t("reword.hint"), disabled: !!why, onClick: () => void startReword(path, sha) };
-    })(),
-    (() => {
-      const why = fixupWhy(t, path, sha, refs);
-      return { label: t("fixup.menu"), title: why ?? t("fixup.hint"), disabled: !!why, onClick: () => void ops.fixup(path, sha) };
-    })(),
-    { label: t("tag.newHere"), onClick: () => void ops.newTag(path, sha, sha.slice(0, 7)) },
-    "sep",
-    {
-      label: t("menu.cherryPick", { branch: refs?.headBranch ?? "HEAD" }),
-      disabled: !refs?.head || sha === refs.head,
-      onClick: () => void ops.cherryPick(path, [sha]),
-    },
-    { label: t("menu.revert"), title: t("multi.revertHint"), disabled: !refs?.head, onClick: () => void ops.revert(path, [sha]) },
     {
       label: t("menu.resetHere", { branch: refs?.headBranch ?? "HEAD" }),
       danger: true,
@@ -711,15 +720,38 @@ export function commitMenu(t: TFunction, path: string, sha: string, refs: RefsIn
       onClick: () => void ops.resetTo(path, sha),
     },
     "sep",
-    ...bisectItems(t, path, sha),
-    "sep",
-    exportItem(t, path, [sha], (useGraph.getState().graphs[path]?.commits.find((c) => c.sha === sha)?.parents.length ?? 0) > 1),
+    // Bisect en cours : ses verdicts servent à chaque commit, ils sortent de « Plus ».
+    ...(bisecting ? [...bisectItems(t, path, sha), "sep" as const] : []),
     { label: t("menu.copySha"), onClick: () => copy(sha) },
-    ...(() => {
-      const ctx = linkContextOf(path, refs?.remotes);
-      return ctx ? [{ label: t("links.copy"), title: t("links.copyHint"), onClick: () => copyGitgrLink(ctx, "commit", sha) }] : [];
-    })(),
+    {
+      label: t("menu.more"),
+      items: [
+        ...(link ? [{ label: t("links.copy"), title: t("links.copyHint"), onClick: () => copyGitgrLink(link, "commit", sha) }] : []),
+        exportItem(t, path, [sha], (useGraph.getState().graphs[path]?.commits.find((c) => c.sha === sha)?.parents.length ?? 0) > 1),
+        ...(bisecting ? [] : ["sep" as const, ...bisectItems(t, path, sha)]),
+      ],
+    },
   ];
+}
+
+/** « Commits de … » : filtre le graphe par cet auteur (clic droit sur son nom). */
+export function authorItem(t: TFunction, path: string, name: string, email: string): MenuItem {
+  // Une résolution de conflit a sa propre sortie (confirmation) : on ne la ferme pas, et le graphe
+  // qu'elle cache ne montrerait rien.
+  const resolving = !!useConflictView.getState().open[path];
+  return {
+    label: t("authorFilter.byAuthor", { name: name || email }),
+    disabled: resolving,
+    title: resolving ? t("menu.why.conflict") : undefined,
+    onClick: () => {
+      // Depuis les détails, un diff ou une autre vue peut cacher le graphe : retour au graphe.
+      closeCenterViews(path);
+      usePullList.getState().close(path);
+      useGraph.getState().closeDiff(path);
+      useWork.getState().closeDiff(path);
+      useGraphFind.getState().showAuthors(path, [authorIdOf(name, email)]);
+    },
+  };
 }
 
 /** Pourquoi le message d'un commit ne se modifie pas (`null` : il se modifie). */

@@ -85,6 +85,8 @@ it("↑ / ↓ passe d'un lot à l'autre sans perdre le focus", async () => {
   vi.spyOn(api, "agentReview").mockResolvedValue([batch(), other]);
   render(<AgentReviewView path={REPO_A} />);
   const list = await screen.findByRole("listbox", { name: "À relire (2)" });
+  // L'ouverture donne le focus aux commits juste après l'affichage : pris plus tôt, il serait repris.
+  await waitFor(() => expect(screen.getByRole("listbox", { name: "2 commits" })).toHaveFocus());
   list.focus();
   await userEvent.keyboard("{ArrowDown}");
   expect(await screen.findByText("1 commit de Codex sur feature/profils")).toBeInTheDocument();

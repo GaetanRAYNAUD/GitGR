@@ -20,6 +20,7 @@ test("patch : un commit exporté depuis le graphe, appliqué ailleurs, puis en c
     await tab("origine").click();
     const graph = page.getByRole("listbox", { name: "Historique des commits" });
     await graph.getByRole("option", { name: /L'été : première ligne/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Plus", exact: true }).hover();
     await page.getByRole("menuitem", { name: "Exporter en .patch…" }).click();
     await expect(page.getByText("Commit exporté dans export.patch.")).toBeVisible();
     expect(readFileSync(file, "utf8")).toContain("+été");

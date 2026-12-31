@@ -144,7 +144,9 @@ test("palette : verdicts du bisect, nouveau worktree", async ({ page }) => {
   const palette = page.getByRole("dialog", { name: "Palette de commandes" });
   const input = palette.getByRole("combobox");
   await graph.getByRole("option").first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Plus", exact: true }).hover();
   await page.getByRole("menuitem", { name: "Bisect : marquer comme mauvais" }).click();
+  await expect(banner).toBeVisible();
   await graph.getByRole("option").nth(12).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Bisect : marquer comme bon" }).click();
   await expect(banner).toContainText(/testez [0-9a-f]{7}/);
@@ -185,4 +187,16 @@ test("palette : alias git, lettres trouvées soulignées, actions destructives m
   const reset = palette.getByRole("option").filter({ hasText: /^Reset/ }).first();
   await expect(reset).toHaveClass(/danger/);
   await expect(reset).toHaveAttribute("aria-description", /Action destructive/);
+});
+
+test("commit sélectionné : les actions rangées en sous-menu restent dans la palette", async ({ page }) => {
+  await page.goto("/");
+  await openNextRepo(page, "GitGR");
+  await page.getByRole("listbox", { name: "Historique des commits" }).getByRole("option").nth(3).click();
+  await page.keyboard.press("Control+p");
+  const palette = page.getByRole("dialog", { name: "Palette de commandes" });
+  for (const name of ["Nouveau tag ici…", "Créer un worktree…", "Exporter en .patch…", "Copier le lien GitGR", "Bisect : marquer comme mauvais", "Reset de main ici…"]) {
+    await palette.getByRole("combobox").fill(name);
+    await expect(palette.getByRole("option", { name }).first()).toBeVisible();
+  }
 });

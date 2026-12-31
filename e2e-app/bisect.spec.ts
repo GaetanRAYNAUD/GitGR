@@ -13,6 +13,7 @@ test("bisect : mauvais puis bon au clic droit, verdicts dans le bandeau, premier
     const graph = page.getByRole("listbox", { name: "Historique des commits" });
     const banner = page.locator(".bisect-banner");
     await graph.getByRole("option", { name: /^c7/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Plus", exact: true }).hover();
     await page.getByRole("menuitem", { name: "Bisect : marquer comme mauvais" }).click();
     await expect(banner).toContainText("marquez un commit bon");
     await graph.getByRole("option", { name: /^c0/ }).click({ button: "right" });
@@ -57,6 +58,7 @@ test("bisect avec vos termes : vrai git bisect --term-old / --term-new, puis l'a
     const graph = page.getByRole("listbox", { name: "Historique des commits" });
     const banner = page.locator(".bisect-banner");
     await graph.getByRole("option", { name: /^c0/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Plus", exact: true }).hover();
     await page.getByRole("menuitem", { name: "Bisect avec vos termes" }).hover();
     await page.getByRole("menuitem", { name: "Ce commit est avant le changement…" }).click();
     const dialog = page.getByRole("dialog", { name: "Bisect avec vos termes" });
@@ -101,7 +103,9 @@ test("bisect automatique : une commande de test trouve le premier mauvais commit
     const graph = page.getByRole("listbox", { name: "Historique des commits" });
     const banner = page.locator(".bisect-banner");
     await graph.getByRole("option", { name: /^c7/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Plus", exact: true }).hover();
     await page.getByRole("menuitem", { name: "Bisect : marquer comme mauvais" }).click();
+    await expect(banner).toBeVisible();
     await graph.getByRole("option", { name: /^c0/ }).click({ button: "right" });
     await page.getByRole("menuitem", { name: "Bisect : marquer comme bon" }).click();
     await expect(banner).toContainText(/testez [0-9a-f]{7} \(extrait\)/);
@@ -131,7 +135,9 @@ test("bisect automatique : sortie en direct, puis commande interrompue", async (
     const graph = page.getByRole("listbox", { name: "Historique des commits" });
     const banner = page.locator(".bisect-banner");
     await graph.getByRole("option", { name: /^c3/ }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Plus", exact: true }).hover();
     await page.getByRole("menuitem", { name: "Bisect : marquer comme mauvais" }).click();
+    await expect(banner).toBeVisible();
     await graph.getByRole("option", { name: /^c0/ }).click({ button: "right" });
     await page.getByRole("menuitem", { name: "Bisect : marquer comme bon" }).click();
     await expect(banner).toContainText(/testez [0-9a-f]{7} \(extrait\)/);
