@@ -833,7 +833,8 @@ export function DiffBody({ data, error, hunkActions, selection, onKeyAction, onR
     if (e.key === "Enter" && plain && notes?.size) {
       const row = document.getElementById(cellId(activeRef.hunk, activeRef.line))?.closest("tr");
       const note = row?.nextElementSibling?.classList.contains("diff-note") ? row.nextElementSibling : null;
-      const target = note?.querySelector<HTMLElement>("button, textarea, a[href]");
+      // Pas sur « Appliquer » d'une suggestion : une seconde Entrée ajouterait un commit sur le serveur.
+      const target = [...(note?.querySelectorAll<HTMLElement>("button, textarea, a[href]") ?? [])].find((x) => !x.closest(".suggestion"));
       if (target) {
         e.preventDefault();
         target.focus();

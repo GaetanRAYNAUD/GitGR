@@ -127,6 +127,7 @@ pub fn detail(kind: Kind, api: &str, token: &str, repo: &str, number: u64) -> Re
             a.iter()
                 .filter(|n| !n["system"].as_bool().unwrap_or(false))
                 .map(|n| Comment {
+                    suggestions: Vec::new(),
                     id: n["id"].to_string(),
                     author: parse_person(kind, &n[if kind == Kind::GitHub { "user" } else { "author" }]),
                     body: n["body"].as_str().unwrap_or("").to_string(),

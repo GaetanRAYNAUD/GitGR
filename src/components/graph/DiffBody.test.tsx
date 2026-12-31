@@ -367,6 +367,25 @@ describe("<DiffBody /> notes", () => {
     expect(screen.getByText("Pourquoi B ?")).toBeInTheDocument();
   });
 
+  it("Entrée va dans le fil, sans s'arrêter sur « Appliquer » d'une suggestion", () => {
+    const d: FileDiff = { binary: false, truncated: false, fingerprint: "n", hunks: [{ header: "@@ -1 +1 @@", lines: [add(1, "a")] }] };
+    const note = (
+      <div key="n">
+        <div className="suggestion">
+          <button>Appliquer</button>
+        </div>
+        <button>Répondre</button>
+      </div>
+    );
+    useApp.setState((s) => ({ settings: { ...s.settings, diffView: "inline" } }));
+    render(<DiffBody data={d} notes={new Map([["new:1", note]])} />);
+    const grid = screen.getByRole("grid");
+    grid.focus();
+    fireEvent.keyDown(grid, { key: "ArrowDown" });
+    fireEvent.keyDown(grid, { key: "Enter" });
+    expect(screen.getByRole("button", { name: "Répondre" })).toHaveFocus();
+  });
+
   it("une note sur une ligne supprimée, sous elle, côté ancienne version", () => {
     const d: FileDiff = { binary: false, truncated: false, fingerprint: "n", hunks: [{ header: "@@ -1,2 +1,1 @@", lines: [ctx(1, "a"), del(2, "b")] }] };
     const notes = new Map([["old:2", <span key="n">Pourquoi retirer b ?</span>]]);

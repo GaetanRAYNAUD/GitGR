@@ -338,6 +338,40 @@ test("commenter une ligne du diff, puis répondre au fil depuis le diff", async 
   await expect(body.locator(".diff-thread.resolved", { hasText: "Pourquoi ce choix ?" })).toBeVisible();
 });
 
+test("suggestion de code : écrite depuis une ligne, appliquée depuis un fil", async ({ page }) => {
+  await seed(page);
+  await item(page, "!12").click();
+  // Lignes actuelles et proposées, puis un commit ajouté par la forge : le fil est résolu.
+  const block = view(page).locator(".suggestion").first();
+  await expect(block).toContainText("Changement proposé, ligne 42");
+  await expect(block.locator("del")).toHaveText("-const COLORS = 8;");
+  await expect(block.locator("ins")).toHaveText("+const COLORS = 10;");
+  await block.getByRole("button", { name: "Appliquer" }).click();
+  await expect(page.locator(".toast", { hasText: "Suggestion appliquée" })).toBeVisible();
+  const applied = (await actions(page)).find((a) => a.action.type === "applySuggestion");
+  expect(applied?.action).toMatchObject({ suggestion: 7, thread: "t2", start: 42, line: 42, lines: ["const COLORS = 10;"] });
+
+  await view(page).getByRole("tab", { name: "Fichiers" }).click();
+  await view(page).locator(".pull-file-list .file-row").first().click();
+  const body = view(page).locator(".pull-file-diff .diff-body");
+  const ln = body.locator("td.ln2").filter({ hasText: /\d/ }).first();
+  const n = (await ln.innerText()).trim();
+  await ln.click({ button: "right" });
+  await page.getByRole("menu").getByRole("menuitem", { name: `Commenter la ligne ${n}` }).click();
+  const box = body.getByRole("textbox", { name: `Commenter la ligne ${n}` });
+  await box.fill("Plutôt :");
+  const write = body.getByRole("button", { name: "Suggérer un changement" });
+  await write.click();
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue(/^Plutôt :\n\n```suggestion:-0\+0\n[^]*\n```$/);
+  await expect(write).toBeDisabled();
+  // Le curseur attend au bout du code.
+  await page.keyboard.type(" // ici");
+  await expect(box).toHaveValue(/ \/\/ ici\n```$/);
+  await box.press("Control+Enter");
+  await expect(body.locator(".diff-thread .suggestion ins").last()).toContainText("// ici");
+});
+
 test("barre d'outils : « MR » ouvre la création d'une merge request", async ({ page }) => {
   await seed(page);
   const tool = page.getByRole("toolbar", { name: "Actions du dépôt" }).getByRole("button", { name: "Créer une merge request…" });
@@ -431,6 +465,13 @@ test("ligne supprimée, plage de lignes, relecture en brouillon publiée d'un co
   await body.getByRole("button", { name: /^Lignes commentées/ }).click();
   await page.getByRole("menuitemradio", { name: `Depuis la ligne ${first}` }).click();
   const range = body.getByRole("textbox", { name: `Commenter les lignes ${first} à ${second}` });
+  // Échap puis réouverture : la plage revient avec le texte.
+  await range.fill("Ce");
+  await range.press("Escape");
+  await expect(range).toHaveCount(0);
+  await added.nth(1).click({ button: "right" });
+  await page.getByRole("menu").getByRole("menuitem", { name: `Commenter la ligne ${second}` }).click();
+  await expect(range).toHaveValue("Ce");
   await range.fill("Ce bloc");
   await body.getByRole("button", { name: "Ajouter à la relecture" }).click();
   await expect(view(page).locator(".pull-review-bar")).toContainText("2 commentaires en attente");

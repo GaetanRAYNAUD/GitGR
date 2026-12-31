@@ -16,6 +16,7 @@ site, qu'ouvre l'app.
 - **Sortir de la pile** : une fois une branche mergée (même par un squash), rejoue celles du dessus sans ses commits et change la cible de leur PR / MR ; proposé après un merge fait dans GitGR, sinon au clic droit sur la branche.
 - **Travail perdu** : retrouver un stash supprimé ou les commits d'une branche supprimée, voir leurs fichiers et les récupérer (palette de commandes, ou depuis le reflog).
 - **Alerte avant un commit** : si le stagé contient une clé privée, un token, un fichier `.env` ou un gros fichier hors LFS, GitGR montre où et propose de le retirer. Un agent, lui, est refusé.
+- **Suggestions de code** : dans une PR / MR, proposer un changement depuis une ligne ou une plage du diff (« Suggérer un changement »), et appliquer d'un clic celui d'un relecteur, par un commit ajouté à la branche sur le serveur.
 - **Depuis ma relecture** : l'onglet Fichiers d'une PR / MR peut ne montrer que ce qui a changé depuis votre dernière relecture, même après un rebase ou un push forcé.
 - **Fichiers « vus » d'une PR / MR** : une case par fichier (Espace dans la liste), décochée quand le fichier change. Sur GitHub, ce sont les cases « Viewed » du site ; sur GitLab, elles sont gardées sur l'ordinateur.
 - **Relire le travail d'un agent** : ses commits d'une branche en un seul diff, à garder, réunir en un commit ou retirer (« Relire » dans son message, ou palette de commandes).

@@ -9,6 +9,8 @@
 // repliables ; en ligne : code, gras, italique,
 // barré, liens (et adresses nues), images (montrées comme des liens : rien n'est chargé).
 
+import { isSuggestion } from "./suggestion";
+
 export type Inline =
   | { t: "text"; v: string }
   | { t: "code"; v: string }
@@ -20,7 +22,8 @@ export type Inline =
 export type Block =
   | { t: "p"; c: Inline[] }
   | { t: "h"; level: number; c: Inline[] }
-  | { t: "code"; lang: string; v: string }
+  /** `empty` : aucune ligne (une seule, vide, a le même `v`). */
+  | { t: "code"; lang: string; v: string; empty?: true }
   | { t: "quote"; c: Block[] }
   | { t: "list"; ordered: boolean; start: number; items: { task: boolean | null; c: Block[] }[] }
   | { t: "table"; align: ("left" | "center" | "right" | null)[]; head: Inline[][]; rows: Inline[][][] }
@@ -39,10 +42,14 @@ const DETAILS_TAG = /<(\/?)details(?=[\s>])[^>]*>/gi;
 
 const blank = (l: string) => l.trim() === "";
 
-/** Retire les commentaires HTML hors des blocs de code (ils peuvent tenir sur plusieurs lignes). */
-function stripComments(lines: string[]): string[] {
+const expandTabs = (l: string) => l.replace(/\t/g, "    ");
+
+/** Retire les commentaires HTML hors des blocs de code (ils peuvent tenir sur plusieurs lignes), et
+ *  met les tabulations en espaces, sauf dans une suggestion de code : son texte va dans le fichier. */
+function clean(lines: string[]): string[] {
   const out: string[] = [];
   let fence: string | null = null;
+  let verbatim = false;
   let chunk: string[] = [];
   const flush = () => {
     if (chunk.length) out.push(...chunk.join("\n").replace(/<!--[\s\S]*?(?:-->|$)/g, "").split("\n"));
@@ -51,13 +58,14 @@ function stripComments(lines: string[]): string[] {
   for (const l of lines) {
     const m = FENCE.exec(l);
     if (fence) {
-      out.push(l);
+      out.push(verbatim ? l : expandTabs(l));
       if (m && m[1][0] === fence[0] && m[1].length >= fence.length && !m[2]) fence = null;
     } else if (m) {
       flush();
-      out.push(l);
+      out.push(expandTabs(l));
       fence = m[1];
-    } else chunk.push(l);
+      verbatim = isSuggestion(m[2]);
+    } else chunk.push(expandTabs(l));
   }
   flush();
   return out;
@@ -154,7 +162,7 @@ function parseBlocks(lines: string[]): Block[] {
         body.push(lines[i].replace(new RegExp(`^ {0,${indent}}`), ""));
         i++;
       }
-      blocks.push({ t: "code", lang: fence[2], v: body.join("\n") });
+      blocks.push({ t: "code", lang: fence[2], v: body.join("\n"), ...(body.length ? {} : { empty: true as const }) });
       continue;
     }
     if (DETAILS.test(l)) {
@@ -423,5 +431,5 @@ export function parseInline(s: string): Inline[] {
 }
 
 export function parseMarkdown(src: string): Block[] {
-  return parseBlocks(stripComments(src.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n")));
+  return parseBlocks(clean(src.replace(/\r\n?/g, "\n").split("\n")));
 }

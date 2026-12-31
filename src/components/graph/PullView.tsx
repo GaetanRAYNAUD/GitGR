@@ -25,7 +25,7 @@ import type { PersonContext } from "../../store/avatars";
 import { useOps } from "../../store/ops";
 import { useGraph } from "../../store/graph";
 import { detailEntry, usePullList, type PullContext } from "../../store/pullList";
-import { Markdown } from "../Markdown";
+import { Markdown, type RenderSuggestion } from "../Markdown";
 import { Icon } from "../Icon";
 import { PersonAvatar } from "../PersonAvatar";
 import { PullEdit } from "./PullEdit";
@@ -43,6 +43,8 @@ import { openContextMenu } from "../ContextMenu";
 import { useRefreshHint, useViewRefresh } from "../../lib/viewRefresh";
 import { copyGitgrLink } from "../../store/links";
 import { leaveStack } from "../../store/stack";
+import { linesOf, moveSuggestion, suggestionBlock } from "../../lib/suggestion";
+import { SuggestionBlock } from "./SuggestionBlock";
 import { markReviewed, reviewedHead } from "../../store/reviewed";
 import { setViewed, useViewedFiles } from "../../store/viewedFiles";
 
@@ -272,8 +274,8 @@ export function PullView({ path, ctx, number }: { path: string; ctx: PullContext
 
 /** Texte d'une PR / MR ou d'un commentaire : Markdown, avec les liens des messages de commit
  *  (`#12`, `!5`, SHA) dans le texte. */
-function Body({ path, text, empty }: { path: string; text: string; empty?: React.ReactNode }) {
-  return <Markdown text={text} className="pull-text" empty={empty} renderText={(v, k) => <CommitText key={k} path={path} text={v} />} />;
+function Body({ path, text, empty, renderSuggestion }: { path: string; text: string; empty?: React.ReactNode; renderSuggestion?: RenderSuggestion }) {
+  return <Markdown text={text} className="pull-text" empty={empty} renderSuggestion={renderSuggestion} renderText={(v, k) => <CommitText key={k} path={path} text={v} />} />;
 }
 
 function Conversation({
@@ -489,7 +491,7 @@ function ThreadCard({
               <strong>{c.author ? personLabel(c.author) : t("prv.ghost")}</strong>
               <span className="muted">{ago(c.at)}</span>
             </div>
-            <Body path={path} text={c.body} />
+            <Body path={path} text={c.body} renderSuggestion={(lines, n, nested) => <SuggestionBlock ctx={ctx} d={d} th={th} comment={c} n={n} nested={nested} lines={lines} />} />
           </div>
         ))}
       {!folded && <ThreadActions path={path} ctx={ctx} d={d} th={th} />}
@@ -519,7 +521,7 @@ function DiffThread({ path, ctx, d, th }: { path: string; ctx: PullContext; d: P
           {th.comments.map((c) => (
             <div key={c.id} className="diff-thread-comment">
               <strong>{c.author ? personLabel(c.author) : t("prv.ghost")}</strong> <span className="muted diff-thread-when">{ago(c.at)}</span>
-              <Markdown text={c.body} className="pull-text" />
+              <Markdown text={c.body} className="pull-text" renderSuggestion={(lines, n, nested) => <SuggestionBlock ctx={ctx} d={d} th={th} comment={c} n={n} nested={nested} lines={lines} />} />
             </div>
           ))}
           <ThreadActions path={path} ctx={ctx} d={d} th={th} />
@@ -616,6 +618,18 @@ function lineName(t: TFunction, at: LineAt): string {
   return sideOf(at) === "old" ? t("prv.lineDeleted", { line: numberOf(at) }) : String(numberOf(at));
 }
 
+/** Début de la plage d'un brouillon de ligne, et la tête où il a été choisi : une suggestion rouverte
+ *  sans sa plage ne remplacerait que la dernière ligne. */
+const draftRanges = new Map<string, { head: string | null; from: LineAt }>();
+function keptRange(draft: string, head: string | null, starts: LineAt[]): LineAt | null {
+  const kept = draftRanges.get(draft);
+  // Tête changée depuis : la ligne du même numéro, si une plage peut encore y commencer.
+  const from = kept?.head === head ? kept?.from : starts.find((x) => kept && numberOf(x) === numberOf(kept.from));
+  if (from && drafts.get(draft)) return from;
+  draftRanges.delete(draft);
+  return null;
+}
+
 /** Nouveau fil sur une ligne (ou une plage qui finit sur elle) du diff : sous la ligne,
  *  Ctrl+Entrée envoie, Échap ferme (le texte reste en brouillon pour cette ligne), « Annuler »
  *  l'oublie. « Ajouter à la relecture » le garde pour une relecture publiée d'un coup. */
@@ -625,6 +639,7 @@ function LineComposer({
   draft,
   at,
   hunk,
+  source,
   onSend,
   onDraft,
   onClose,
@@ -633,7 +648,10 @@ function LineComposer({
   d: PullDetail;
   draft: string;
   at: LineAt;
+  /** Bloc où choisir le début d'une plage. */
   hunk: Hunk | undefined;
+  /** Bloc où lire le contenu des lignes (suggestion). */
+  source: Hunk | undefined;
   onSend: (body: string, from: LineAt | null) => Promise<boolean>;
   onDraft: (body: string, from: LineAt | null) => void;
   onClose: (keep: boolean) => void;
@@ -641,8 +659,34 @@ function LineComposer({
   const { t } = useTranslation();
   const busy = usePullList((s) => detailEntry(s, ctx, d.number)?.busy ?? null);
   const [text, setText] = useDraft(draft);
-  const [from, setFrom] = useState<LineAt | null>(null);
   const starts = useMemo(() => (hunk ? rangeStarts(hunk, at) : []), [hunk, at]);
+  const [from, setFromState] = useState<LineAt | null>(() => keptRange(draft, d.headSha, starts));
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  /** Bloc de suggestion pour les lignes choisies (côté nouvelle version seulement). */
+  const suggestion = (start: LineAt | null) => (source && sideOf(at) === "new" ? suggestionBlock(ctx.kind, linesOf(source, at, start)) : null);
+  const setFrom = (start: LineAt | null) => {
+    const [was, now] = [suggestion(from), suggestion(start)];
+    if (was && now) {
+      const moved = moveSuggestion(text, was, now);
+      if (moved !== text) setText(moved);
+    }
+    if (start) draftRanges.set(draft, { head: d.headSha, from: start });
+    else draftRanges.delete(draft);
+    setFromState(start);
+  };
+  const suggesting = /^`{3,}suggestion/m.test(text);
+  const suggest = () => {
+    const block = suggestion(from);
+    if (!block) return;
+    const before = text.trim() ? `${text.replace(/\s+$/, "")}\n\n` : "";
+    setText(before + block);
+    // Le curseur au bout du code proposé, prêt à le modifier.
+    requestAnimationFrame(() => {
+      const caret = before.length + block.lastIndexOf("\n");
+      textRef.current?.focus();
+      textRef.current?.setSelectionRange(caret, caret);
+    });
+  };
   const login = ctx.account?.split("|").pop();
   const what = from ? { key: "prv.rangeComment", from: numberOf(from), to: lineName(t, at) } : { key: "prv.lineComment", line: lineName(t, at) };
   const send = async () => {
@@ -677,8 +721,9 @@ function LineComposer({
         </div>
       )}
       <textarea
-        className="pf-input"
-        rows={3}
+        ref={textRef}
+        className={suggesting ? "pf-input code" : "pf-input"}
+        rows={suggesting ? 7 : 3}
         autoFocus
         value={text}
         placeholder={t(`${what.key}Placeholder`, what)}
@@ -697,6 +742,11 @@ function LineComposer({
         }}
       />
       <div className="pull-compose-actions">
+        {source && sideOf(at) === "new" && (
+          <button className="link" disabled={!!busy || suggesting} title={t("prv.suggestion.writeHint")} onClick={suggest}>
+            {t("prv.suggestion.write")}
+          </button>
+        )}
         {login && <span className="muted pull-as">{t("prv.as", { login })}</span>}
         <span className="status-spacer" />
         <button
@@ -1052,7 +1102,7 @@ function Files({ path, ctx, d, want, asked, onFinish }: { path: string; ctx: Pul
                 <strong>{t("prv.draftAuthor")}</strong>
                 <span className="pull-draft-badge">{t("prv.draftBadge")}</span>
                 {c.from && <span className="muted diff-thread-state">{t("prv.lines", { from: numberOf(c.from), to: numberOf(c.at) })}</span>}
-                <Markdown text={c.body} className="pull-text" />
+                <Markdown text={c.body} className="pull-text" renderSuggestion={(lines, n) => <SuggestionBlock ctx={ctx} d={d} n={n} lines={lines} />} />
               </div>
               <div className="pull-thread-actions">
                 <button
@@ -1073,6 +1123,7 @@ function Files({ path, ctx, d, want, asked, onFinish }: { path: string; ctx: Pul
               ctx={ctx}
               d={d}
               at={composing}
+              source={diff?.data ? hunkOf(diff.data.hunks, composing) : undefined}
               hunk={diff?.data && !from ? hunkOf(diff.data.hunks, composing) : undefined}
               draft={draftKey(path, ctx, d.number, `line:${file.path}:${k}`)}
               onSend={(body, from) => act(ctx, d.number, { type: "lineComment", path: file.path, oldPath, at: composing, from, sha: head, body })}
